@@ -51,15 +51,19 @@ Dependabot 的 pip PR：每月一個 python group，加上 sqlalchemy、ruff、m
 4. 看過 constraints 與鎖檔的 diff（照第 1 步改過 pin 時，constraints 跟 PR 不同是預期的），推到同一個 PR；鎖檔有變就在該分支
    手動跑 `verify-sidecar.yml`（Dependabot 的分支在同一個 repo，可以直接觸發）
 
-⚠️ conftest 有兩個 session autouse fixture，**別拿掉**（`client` 會跑 lifespan 的 star 同步，沒有它們本機測試會用真 token 打 GitHub）：
-- `isolate_github_credentials`：keyring 換成 null；`GITHUB_TOKEN` 設成**空字串佔位而不是刪掉**——`main.py` import 時的
-  `load_dotenv()` 會補回不存在的 key。它從 `main.py` 所在目錄往上找第一個 `.env`（coverage／debugger 底下改從 cwd 找），
-  沒有 `sidecar/.env` 時就會找到 repo 根目錄那份放著真 token 的
+⚠️ conftest 的 GitHub 憑證與外網隔離**別拿掉**（`client` 測試打的端點——刪除 repo 會到 GitHub 取消 star、查 rate limit——走
+`get_github_service()`，照 Keychain → 資料庫 → 環境變數解析 token；沒有隔離的話本機測試會拿真 token 打 GitHub）：
+- conftest 開頭、任何 import 之前把 `GITHUB_TOKEN` 設成**空字串佔位而不是刪掉**——`main.py` import 時的 `load_dotenv()`
+  會補回不存在的 key（收集階段就可能 import main）。它從 `main.py` 所在目錄往上找第一個 `.env`（coverage／debugger 底下改從
+  cwd 找），沒有 `sidecar/.env` 時就會找到 repo 根目錄那份放著真 token 的
+- session autouse fixture `isolate_github_credentials`：keyring 換成 null
 - `block_real_network`：httpx 的真 transport 一律拋錯（MockTransport、TestClient 不受影響）。它只擋流量：錯誤一樣被 lifespan
   吞掉、全套照樣綠，只在 captured log 留一行「測試不能連外網」——漏 mock 不會因此浮上來
 
 conftest 沒拿到 `STARSCOPE_DATA_DIR` 時會自己指到暫存目錄（`tests/test_suite_isolation.py` 守住）：預設的 `~/.starscope`
-是真實資料，而 APScheduler 的 jobstore 用的是真的 `DATABASE_URL`，跑 lifespan 的測試會把排程寫進去。
+是真實資料，而 APScheduler 的 jobstore 用的是真的 `DATABASE_URL`：沒 mock 排程器就跑 lifespan 的話會把排程寫進去，
+測排程器本身、自己跑 lifespan 的測試也會在資料目錄建資料庫檔。client 測試的 lifespan 由 conftest 的 `inert_lifespan`
+擋下（patch 打在 `main` 上：main 在模組層級用名稱 import 排程器的函式）
 
 測試自己 `create_engine` 的要在收尾時 `dispose()`：`pytest.ini` 把沒關的連線當成錯誤，紅的是回收剛好發生的那條測試、
 不一定是漏的那條；查法見 `pytest.ini` 的註解。

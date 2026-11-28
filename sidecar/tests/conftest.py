@@ -10,17 +10,23 @@ import tempfile
 
 # 沒拿到 STARSCOPE_DATA_DIR 就指到暫存目錄，而且要在 import db.database 之前：它在 import 時就
 # 固定資料庫路徑，預設是真實資料所在的 ~/.starscope（安裝版、開發模式、collector 共用）。
-# APScheduler 的 jobstore 用的是真的 DATABASE_URL，跑 lifespan 的測試會把排程寫進去
-#（tests/test_suite_isolation.py 守住）
+# APScheduler 的 jobstore 用的是真的 DATABASE_URL：沒 mock 排程器就跑 lifespan 的話會把排程寫進去，測排程器本身、
+# 自己跑 lifespan 的測試也會在這裡建資料庫檔（tests/test_suite_isolation.py 守住）
 # 開發者 shell 裡要是 export 了改連假 GitHub 的網址，整個 session 的 GitHubService 都會被改連（還會丟掉 token）：
 # 同樣要在 import services.github 之前清掉
 os.environ.pop("STARSCOPE_GITHUB_API_BASE", None)
+# GITHUB_TOKEN 設成空字串佔位（不是刪掉）：main.py 在 import 時呼叫 load_dotenv()，它不覆蓋已存在的 key，但會把不存在的
+# key 從 .env 補回來——從 main.py 所在目錄往上找第一個 .env（coverage／debugger 底下改從 cwd 找），沒有 sidecar/.env 時
+# 就會找到 repo 根目錄那份放著真 token 的。收集階段就可能 import main（tests/test_client_lifespan_inert.py），所以在這裡、
+# 任何 import 之前佔住；shell 裡 export 的 token 也一併蓋掉，這個行程的測試看不到
+os.environ["GITHUB_TOKEN"] = ""
 
 if "STARSCOPE_DATA_DIR" not in os.environ:
     _data_dir = tempfile.mkdtemp(prefix="starscope-tests-")
     os.environ["STARSCOPE_DATA_DIR"] = _data_dir
     atexit.register(lambda: shutil.rmtree(_data_dir, ignore_errors=True))
 
+from types import SimpleNamespace
 from typing import Generator
 from unittest.mock import AsyncMock, patch
 
@@ -45,33 +51,22 @@ install_archive_filter()
 
 @pytest.fixture(scope="session", autouse=True)
 def isolate_github_credentials() -> Generator[None, None, None]:
-    """讓測試碰不到開發者的 GitHub 憑證（Keychain 與 GITHUB_TOKEN 環境變數）。
+    """讓測試碰不到開發者的 GitHub 憑證：Keychain 換成 null backend（GITHUB_TOKEN 環境變數在這個檔開頭就佔位成空字串）。
 
-    client 的 lifespan 會跑 star 同步，不隔離的話在開發機上會用真 token 打 GitHub；
-    忘了 mock 的寫入路徑（儲存、刪除 token）則會直接改動開發者的 Keychain。
+    client 測試打的端點（刪除 repo 會到 GitHub 取消 star、查 rate limit）走 get_github_service()，它照
+    Keychain → 資料庫 → 環境變數解析 token：不隔離的話會拿開發機的真 token 打 GitHub；忘了 mock 的寫入路徑
+    （儲存、刪除 token）則會直接改動開發者的 Keychain。
     null backend 對所有操作都回 None：寫入後的讀回驗證會失敗，而不是悄悄寫進真的 Keychain。
-
-    GITHUB_TOKEN 設成空字串而不是刪掉：main.py 在 import 時呼叫 load_dotenv()，它不覆蓋
-    已存在的 key，但會把不存在的 key 從 .env 補回來。它從 main.py 所在目錄往上找第一個
-    .env（coverage／debugger 底下改從 cwd 找）——沒有 sidecar/.env 時就會找到 repo 根目錄
-    那份放著真 token 的。
     """
     import keyring
     from keyring.backends.null import Keyring as NullKeyring
-    from constants import GITHUB_TOKEN_ENV_VAR
 
     previous_backend = keyring.get_keyring()
-    previous_token = os.environ.get(GITHUB_TOKEN_ENV_VAR)
     keyring.set_keyring(NullKeyring())
-    os.environ[GITHUB_TOKEN_ENV_VAR] = ""
     try:
         yield
     finally:
         keyring.set_keyring(previous_backend)
-        if previous_token is None:
-            os.environ.pop(GITHUB_TOKEN_ENV_VAR, None)
-        else:
-            os.environ[GITHUB_TOKEN_ENV_VAR] = previous_token
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -151,24 +146,46 @@ def test_session_local(test_engine):
 
 
 @pytest.fixture
-def client(test_db, test_session_local) -> Generator[TestClient, None, None]:
+def inert_lifespan() -> Generator[SimpleNamespace, None, None]:
+    """跑 main.app 的 lifespan 時不讓它在背景做事。
+
+    - 排程器：真的啟動的話會把 job 寫進 DATABASE_URL 的 jobstore
+    - 啟動時那一輪（star 同步、抓取）：用的 SessionLocal 是當下 patch 過的，會在測試進行中、跟測試共用同一條
+      StaticPool 連線寫資料庫，紅哪一條看當下的時序
+    main 在模組層級用名稱 import 排程器的函式，main 第一次被 import 時拿到什麼就一直用什麼：patch 要打在 main 上
+    （只 patch services.scheduler 的話，main 先在別處被 import〔例如在函式裡 import main 的測試先跑〕時用的是真的）。
+    star 同步在 _sync_then_fetch 裡才 import，patch 原模組；它要排在 main 的 patch 之後（那幾個會先 import main）：
+    main 第一次被 import 時 routers.repos 用名稱 import 它，那時 patch 已經生效的話就永遠綁到 mock。
+    回 SyncResult()：AsyncMock 的 skipped_reason 是 truthy，每次啟動都會記一行「star 同步略過」。
+    啟動任務仍會呼叫 get_github_service()、讀一次設定，那在 TestClient 交出去之前就做完
+    """
+    from services.star_sync import SyncResult
+
+    with patch("main.start_scheduler", return_value=None) as start_scheduler, \
+         patch("main.stop_scheduler", new_callable=AsyncMock) as stop_scheduler, \
+         patch("main.trigger_fetch_now", new_callable=AsyncMock) as trigger_fetch_now, \
+         patch(
+             "services.star_sync.sync_starred_repos", new_callable=AsyncMock, return_value=SyncResult()
+         ) as sync_starred_repos:
+        yield SimpleNamespace(
+            start_scheduler=start_scheduler,
+            stop_scheduler=stop_scheduler,
+            trigger_fetch_now=trigger_fetch_now,
+            sync_starred_repos=sync_starred_repos,
+        )
+
+
+@pytest.fixture
+def client(test_db, test_session_local, inert_lifespan) -> Generator[TestClient, None, None]:
     """
     Create a test client with database override.
     Mocks the scheduler to prevent background tasks during tests.
     Also patches SessionLocal to use the test database for services that bypass DI.
     """
-    # Mock scheduler, init_db, and trigger_fetch_now to prevent lifespan
-    # from interfering with the test session's SQLite connection.
-    # Also patch SessionLocal so services like settings.py use test DB.
-    with patch("services.scheduler.start_scheduler") as mock_start, \
-         patch("services.scheduler.stop_scheduler", new_callable=AsyncMock), \
-         patch("services.scheduler.trigger_fetch_now", return_value=None), \
-         patch("main.init_db"), \
+    # lifespan 在背景做的事由 inert_lifespan 擋下。SessionLocal 也 patch：settings.py 等繞過 DI 的服務才會用測試的資料庫
+    with patch("main.init_db"), \
          patch("db.database.SessionLocal", test_session_local), \
          patch("services.settings.SessionLocal", test_session_local):
-        mock_start.return_value = None
-
-        # Import app after patching to ensure patches take effect
         from main import app
 
         def override_get_db():
