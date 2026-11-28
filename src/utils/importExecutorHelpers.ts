@@ -30,32 +30,37 @@ async function runImportLoop(
   existingSet: Set<string>,
   updateRepo: (fullName: string, updates: Partial<ParsedRepo>) => void,
   t: TranslationKeys,
-  onProgress?: () => Promise<void>
+  onProgress?: () => Promise<void>,
+  reloadExisting?: () => Promise<void>
 ): Promise<ImportOutcome> {
   let success = 0;
   let skipped = 0;
   let failed = 0;
   let uncertain = 0;
+  // GitHub 的配額用完之後就停：配額要到 GitHub 的重置時間才恢復，GitHub 也要求那之前別再送（繼續送可能
+  // 被封鎖）。後面的不送出，照實說沒有加入、配額用完了；之後再匯入一次，已經加入的會略過
+  let quotaExhausted: ApiError | null = null;
 
   for (const repo of reposToProcess) {
     if (abortController.signal.aborted) break;
 
-    const outcome = await processSingleRepo(
-      repo,
-      abortController.signal,
-      existingSet,
-      updateRepo,
-      t
-    );
+    const outcome: RepoOutcome | ApiError = quotaExhausted
+      ? markNotSent(repo, quotaExhausted, existingSet, updateRepo, t)
+      : await processSingleRepo(repo, abortController.signal, existingSet, updateRepo, t);
 
-    if (outcome === "success") success++;
+    if (outcome instanceof ApiError) {
+      quotaExhausted = outcome;
+      failed++;
+      await reloadExisting?.();
+    } else if (outcome === "success") success++;
     else if (outcome === "skipped") skipped++;
     else if (!abortController.signal.aborted) {
       if (outcome === "uncertain") uncertain++;
       else failed++;
     }
 
-    if (!abortController.signal.aborted && onProgress) {
+    // 配額用完之後不再送出，不用等
+    if (!abortController.signal.aborted && onProgress && !quotaExhausted) {
       try {
         await onProgress();
       } catch {
@@ -79,24 +84,39 @@ export async function executeImportFlow(
   updateRepo: (fullName: string, updates: Partial<ParsedRepo>) => void,
   t: TranslationKeys
 ): Promise<ImportOutcome> {
-  const existingSet = await fetchExistingRepoSet(abortController.signal);
+  const loaded = await fetchExistingRepoSet(abortController.signal);
+  const existingSet = loaded ?? new Set<string>();
+  // 預查讀不到時，碰到配額用完再讀一次（只讀本機、不打 GitHub）：之後的列不再送出，已經在追蹤的
+  // 要靠這份清單才認得出來，否則會被說成沒有加入
+  const reloadExisting = loaded
+    ? undefined
+    : async () => {
+        const again = await fetchExistingRepoSet(abortController.signal);
+        again?.forEach((name) => existingSet.add(name));
+      };
 
-  return runImportLoop(parsedRepos, abortController, existingSet, updateRepo, t, async () =>
-    abortableDelay(IMPORT_ITEM_DELAY_MS, abortController.signal)
+  return runImportLoop(
+    parsedRepos,
+    abortController,
+    existingSet,
+    updateRepo,
+    t,
+    async () => abortableDelay(IMPORT_ITEM_DELAY_MS, abortController.signal),
+    reloadExisting
   );
 }
 
 /**
- * 預先去重用的既有清單：省請求。讀不到時照樣逐筆送，已經在追蹤的由後端回 ALREADY_TRACKED、歸成略過
+ * 預先去重用的既有清單：省請求。讀不到時回 null，照樣逐筆送，已經在追蹤的由後端回 ALREADY_TRACKED、歸成略過
  * （後端認得大小寫不同與改名前的舊名）。
  */
-async function fetchExistingRepoSet(signal?: AbortSignal): Promise<Set<string>> {
+async function fetchExistingRepoSet(signal?: AbortSignal): Promise<Set<string> | null> {
   try {
     const response = await getRepos(signal);
     return new Set(response.repos.map((r) => normalizeRepoName(r.full_name)));
   } catch (err) {
     if (!signal?.aborted) logger.warn("[Import] 取得現有 repos 進行去重檢查失敗:", err);
-    return new Set();
+    return null;
   }
 }
 
@@ -121,44 +141,35 @@ function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/**
- * 以指數退避重試執行非同步操作，用於處理 rate limit。
- */
-async function executeWithRetry<T>(
-  operation: () => Promise<T>,
-  signal: AbortSignal,
-  maxAttempts: number = 3
-): Promise<T> {
-  let lastError: Error = new Error("Failed");
+type RepoOutcome = "success" | "skipped" | "failed" | "uncertain";
 
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    if (signal.aborted) throw new Error("Aborted");
+/** GitHub 的配額用完（本機節流不算：那是你點太快，等一分鐘就好） */
+function isGitHubQuotaExhausted(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 429 && err.code === "GITHUB_RATE_LIMIT";
+}
 
-    try {
-      return await operation();
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-
-      // 看狀態碼不看訊息字串：已在追蹤的回應 detail 帶著 repo 名稱，名字有 rate 的會被當成限流。
-      // 本機節流不重試（同 apiCall）：slowapi 的窗口以分鐘計，2s／4s 退避等不到重置；這個端點目前也沒掛 limiter
-      const isRateLimit =
-        err instanceof ApiError && err.status === 429 && err.code !== "LOCAL_RATE_LIMIT";
-
-      if (isRateLimit && attempt < maxAttempts - 1) {
-        // 指數退避：2s、4s、8s...
-        const delay = Math.pow(2, attempt + 1) * 1000;
-        await abortableDelay(delay, signal);
-        continue;
-      }
-      throw lastError;
-    }
+/** 配額用完之後的列：不送出。已經在追蹤清單的照樣算略過，其餘說沒有加入、配額用完了 */
+function markNotSent(
+  repo: ParsedRepo,
+  quotaExhausted: ApiError,
+  existingSet: Set<string>,
+  updateRepo: (fullName: string, updates: Partial<ParsedRepo>) => void,
+  t: TranslationKeys
+): RepoOutcome {
+  if (existingSet.has(normalizeRepoName(repo.fullName))) {
+    updateRepo(repo.fullName, { status: "skipped", error: undefined });
+    return "skipped";
   }
-  throw lastError;
+  updateRepo(repo.fullName, {
+    status: "error",
+    error: describeWriteFailure(quotaExhausted, t, t.discovery.addFailed),
+  });
+  return "failed";
 }
 
 /**
  * 處理單一儲存庫的匯入。
- * 回傳結果狀態。
+ * 回傳結果狀態；GitHub 的配額用完時回傳那個錯誤（這一列已標成失敗），呼叫端就停止送出。
  */
 async function processSingleRepo(
   repo: ParsedRepo,
@@ -166,7 +177,7 @@ async function processSingleRepo(
   existingSet: Set<string>,
   updateRepo: (fullName: string, updates: Partial<ParsedRepo>) => void,
   t: TranslationKeys
-): Promise<"success" | "skipped" | "failed" | "uncertain"> {
+): Promise<RepoOutcome | ApiError> {
   // 檢查是否已取消
   if (signal.aborted) return "failed";
 
@@ -181,7 +192,9 @@ async function processSingleRepo(
   updateRepo(repo.fullName, { status: "importing", error: undefined });
 
   try {
-    await executeWithRetry(() => addRepo({ owner: repo.owner, name: repo.name }), signal);
+    // 不重試：主要配額要等到 GitHub 的重置時間（可能一小時）。次級限制：讀取被擋時後端不等；加星被擋且有
+    // Retry-After 時後端最多等兩次、每次至多 60 秒；沒給時要至少等一分鐘。幾秒的退避都等不到
+    await addRepo({ owner: repo.owner, name: repo.name });
 
     updateRepo(repo.fullName, { status: "success" });
     existingSet.add(normalizeRepoName(repo.fullName));
@@ -193,6 +206,13 @@ async function processSingleRepo(
       updateRepo(repo.fullName, { status: "skipped" });
       existingSet.add(normalizeRepoName(repo.fullName));
       return "skipped";
+    }
+    if (isGitHubQuotaExhausted(err)) {
+      updateRepo(repo.fullName, {
+        status: "error",
+        error: describeWriteFailure(err, t, t.discovery.addFailed),
+      });
+      return err;
     }
     // 等不到回應：伺服器可能晚一點才做完，不能說失敗
     if (isRequestTimeout(err)) {

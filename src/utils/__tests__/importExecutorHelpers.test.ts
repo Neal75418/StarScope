@@ -1,5 +1,5 @@
 /**
- * importExecutorHelpers 單元測試 — executeImportFlow、重試、中止、去重
+ * importExecutorHelpers 單元測試 — executeImportFlow、限流、中止、去重
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -45,6 +45,9 @@ describe("executeImportFlow", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // mockReset：clearAllMocks 不清 mock*Once 排好的佇列，前一條沒用完的會漏到下一條
+    vi.mocked(apiClient.getRepos).mockReset();
+    vi.mocked(apiClient.addRepo).mockReset();
     vi.mocked(apiClient.getRepos).mockResolvedValue({
       repos: [],
       total: 0,
@@ -130,7 +133,7 @@ describe("executeImportFlow", () => {
   });
 
   it("does not take a repository with 'rate' in its name for a rate limit", async () => {
-    // 已在追蹤的回應 detail 帶著 repo 名稱：看訊息字串判斷限流的話，名字有 rate 的會被退避重試
+    // 已在追蹤的回應 detail 帶著 repo 名稱：看訊息字串判斷限流的話，名字有 rate 的會被當成配額用完
     vi.useFakeTimers();
     vi.mocked(apiClient.addRepo).mockRejectedValue(
       new ApiError(
@@ -312,41 +315,11 @@ describe("executeImportFlow", () => {
     // Abort is not a dedup error
   });
 
-  it("abort during retry backoff stops immediately", async () => {
-    vi.useFakeTimers();
+  // ==================== Rate limit ====================
 
-    const controller = new AbortController();
-
-    vi.mocked(apiClient.addRepo).mockRejectedValue(
-      new ApiError(
-        429,
-        "GitHub API rate limit exceeded. Please try again later.",
-        "GITHUB_RATE_LIMIT"
-      )
-    );
-
-    const repos = [makeParsedRepo("owner/repo")];
-    const promise = executeImportFlow(repos, controller, updateRepo, t);
-
-    // Rate limit hit, waiting for backoff delay — abort during wait
-    await vi.advanceTimersByTimeAsync(500);
-    controller.abort();
-    await vi.advanceTimersByTimeAsync(5000);
-
-    const result = await promise;
-
-    // Aborted during backoff — not counted as failed (abort guard in runImportLoop)
-    expect(result.success).toBe(0);
-    expect(result.failed).toBe(0);
-    // Only the initial attempt, no retry after abort
-    expect(apiClient.addRepo).toHaveBeenCalledTimes(1);
-
-    vi.useRealTimers();
-  });
-
-  // ==================== Rate limit 重試 ====================
-
-  it("retries on GitHub's rate limit with exponential backoff", async () => {
+  it("does not retry GitHub's rate limit: the quota resets on GitHub's clock, not in seconds", async () => {
+    // 主要配額要等到 GitHub 的重置時間（可能一小時）；次級限制讀取被擋時後端不等，加星被擋且有 Retry-After 時
+    // 後端已經等過（沒給時要至少等一分鐘）。幾秒的退避都等不到，再送只會多打一次、多跳一次限流事件
     vi.useFakeTimers();
 
     vi.mocked(apiClient.addRepo)
@@ -363,34 +336,130 @@ describe("executeImportFlow", () => {
 
     const promise = executeImportFlow(repos, new AbortController(), updateRepo, t);
 
-    // Fast-forward past the retry delay (2s for first retry)
-    await vi.advanceTimersByTimeAsync(2500);
-
-    const result = await promise;
-
-    expect(result.success).toBe(1);
-    expect(apiClient.addRepo).toHaveBeenCalledTimes(2);
-
-    vi.useRealTimers();
-  });
-
-  it("does not retry the engine's own rate limit: its window is a minute, the backoff is seconds", async () => {
-    vi.useFakeTimers();
-
-    vi.mocked(apiClient.addRepo).mockRejectedValueOnce(
-      new ApiError(429, "Rate limit exceeded: 5 per 1 minute", "LOCAL_RATE_LIMIT")
-    );
-
-    const repos = [makeParsedRepo("owner/repo")];
-
-    const promise = executeImportFlow(repos, new AbortController(), updateRepo, t);
-
     await vi.advanceTimersByTimeAsync(10_000);
 
     const result = await promise;
 
     expect(apiClient.addRepo).toHaveBeenCalledTimes(1);
     expect(result.failed).toBe(1);
+    expect(updateRepo).toHaveBeenLastCalledWith(
+      "owner/repo",
+      expect.objectContaining({
+        status: "error",
+        error: expect.stringContaining(t.failure.githubRateLimit),
+      })
+    );
+
+    vi.useRealTimers();
+  });
+
+  it("stops sending once GitHub's quota runs out: the rest say so without another request", async () => {
+    // GitHub 要求配額重置之前別再送（繼續送可能被封鎖）。已經在追蹤清單的照樣算略過
+    vi.mocked(apiClient.getRepos).mockResolvedValue({
+      repos: [{ full_name: "owner/existing" }],
+      total: 1,
+    } as never);
+    vi.mocked(apiClient.addRepo).mockRejectedValueOnce(
+      new ApiError(
+        429,
+        "GitHub API rate limit exceeded. Please try again later.",
+        "GITHUB_RATE_LIMIT"
+      )
+    );
+
+    // 已追蹤的那列大小寫不同、帶著上一輪的說明：跳過時要認得出來、也要清掉舊的說明
+    const repos = [
+      makeParsedRepo("owner/first"),
+      { ...makeParsedRepo("Owner/Existing"), error: "earlier note" },
+      makeParsedRepo("owner/later"),
+    ];
+    // 不再送出就不用等：不到一筆的間隔（500ms）就結束
+    vi.useFakeTimers();
+    let done = false;
+    const promise = executeImportFlow(repos, new AbortController(), updateRepo, t).then((r) => {
+      done = true;
+      return r;
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(done).toBe(true);
+    const result = await promise;
+
+    expect(apiClient.addRepo).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ success: 0, skipped: 1, failed: 2, uncertain: 0 });
+    expect(updateRepo).toHaveBeenCalledWith(
+      "owner/later",
+      expect.objectContaining({
+        status: "error",
+        error: expect.stringContaining(t.failure.githubRateLimit),
+      })
+    );
+    expect(updateRepo).toHaveBeenCalledWith(
+      "Owner/Existing",
+      expect.objectContaining({ status: "skipped", error: undefined })
+    );
+  });
+
+  it("reads the tracked list again once the quota runs out, if it could not be read before", async () => {
+    // 預查讀不到時本來靠後端回 ALREADY_TRACKED 認出已追蹤的；配額用完之後不再送出，要再讀一次（只讀本機）
+    vi.mocked(apiClient.getRepos)
+      .mockRejectedValueOnce(new Error("engine busy"))
+      .mockResolvedValueOnce({ repos: [{ full_name: "owner/existing" }], total: 1 } as never);
+    vi.mocked(apiClient.addRepo).mockRejectedValueOnce(
+      new ApiError(
+        429,
+        "GitHub API rate limit exceeded. Please try again later.",
+        "GITHUB_RATE_LIMIT"
+      )
+    );
+
+    const repos = [
+      makeParsedRepo("owner/first"),
+      makeParsedRepo("owner/existing"),
+      makeParsedRepo("owner/later"),
+    ];
+    const result = await executeImportFlow(repos, new AbortController(), updateRepo, t);
+
+    expect(apiClient.getRepos).toHaveBeenCalledTimes(2);
+    expect(apiClient.addRepo).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ success: 0, skipped: 1, failed: 2, uncertain: 0 });
+    expect(updateRepo).toHaveBeenCalledWith(
+      "owner/existing",
+      expect.objectContaining({ status: "skipped" })
+    );
+  });
+
+  it("does not stop for the engine's own rate limit: that is clicking too fast, not GitHub's quota", async () => {
+    vi.mocked(apiClient.addRepo).mockRejectedValueOnce(
+      new ApiError(429, "Rate limit exceeded: 5 per 1 minute", "LOCAL_RATE_LIMIT")
+    );
+
+    const repos = [makeParsedRepo("owner/first"), makeParsedRepo("owner/second")];
+    const result = await executeImportFlow(repos, new AbortController(), updateRepo, t);
+
+    expect(apiClient.addRepo).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({ success: 1, skipped: 0, failed: 1, uncertain: 0 });
+  });
+
+  it("does not count a failure that comes back after cancelling", async () => {
+    // 離開頁面時取消：還在路上的那筆回來的失敗不算失敗，也不在那一列寫失敗原因
+    const controller = new AbortController();
+    vi.mocked(apiClient.addRepo).mockImplementation(async () => {
+      controller.abort();
+      throw new ApiError(502, "GitHub is unavailable");
+    });
+
+    const result = await executeImportFlow(
+      [makeParsedRepo("owner/repo")],
+      controller,
+      updateRepo,
+      t
+    );
+
+    expect(result.failed).toBe(0);
+    expect(updateRepo).not.toHaveBeenCalledWith(
+      "owner/repo",
+      expect.objectContaining({ status: "error" })
+    );
   });
 
   // ==================== 混合結果 ====================
@@ -448,6 +517,9 @@ describe("importing the same list again", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // mockReset：clearAllMocks 不清 mock*Once 排好的佇列，前一條沒用完的會漏到下一條
+    vi.mocked(apiClient.getRepos).mockReset();
+    vi.mocked(apiClient.addRepo).mockReset();
     vi.mocked(apiClient.getRepos).mockResolvedValue({ repos: [], total: 0 } as never);
   });
 
