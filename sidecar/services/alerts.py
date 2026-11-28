@@ -45,12 +45,27 @@ def _is_in_cooldown(db: Session, rule_id: int, repo_id: int) -> bool:
     return time_diff.total_seconds() < ALERT_COOLDOWN_SECONDS
 
 
+@dataclass(frozen=True)
+class TriggeredAlertRecord:
+    """一則剛觸發的警報，寫入當下就記下的值。
+
+    不回 ORM 物件：commit 之後它的屬性都會過期、再讀會重新查詢。從這一則 commit 到組回應之前（這一輪後面的組合
+    還在檢查時也算），那一列被別處刪掉（刪規則、刪 repo 會連帶刪）就丟 ObjectDeletedError；SQLite 重用了 rowid
+    的話還會讀到別則警報的資料（同一輪後面寫入的也可能拿到同一個 rowid）。
+    """
+
+    id: int
+    rule_id: int
+    repo_id: int
+    signal_value: float
+
+
 def _create_triggered_alert(
     db: Session,
     rule: "AlertRule",
     repo: "Repo",
     signal_value: float
-) -> "TriggeredAlert | None":
+) -> TriggeredAlertRecord | None:
     """建立已觸發的警報；冷卻期內已經有同一組（同時跑的另一輪檢查剛觸發）時不建立、回 None。
 
     冷卻檢查與寫入是同一條 INSERT … SELECT … WHERE NOT EXISTS：SQLite 一次只有一個寫入者，這條拿到寫入鎖
@@ -60,16 +75,17 @@ def _create_triggered_alert(
     呼叫端要結束交易：沒寫入時交易也已經開始、拿著寫入鎖。
     """
     now = utc_now()
+    rule_id, repo_id = rule.id, repo.id
     columns = TriggeredAlert.__table__.c
     triggered_recently = exists().where(
-        TriggeredAlert.rule_id == rule.id,
-        TriggeredAlert.repo_id == repo.id,
+        TriggeredAlert.rule_id == rule_id,
+        TriggeredAlert.repo_id == repo_id,
         TriggeredAlert.triggered_at >= now - timedelta(seconds=ALERT_COOLDOWN_SECONDS),
     )
     # 欄位的 Python 端預設值（triggered_at、acknowledged）在 INSERT … SELECT 不會套用，這裡自己給
     row = select(
-        literal(rule.id, columns.rule_id.type),
-        literal(repo.id, columns.repo_id.type),
+        literal(rule_id, columns.rule_id.type),
+        literal(repo_id, columns.repo_id.type),
         literal(signal_value, columns.signal_value.type),
         literal(now, columns.triggered_at.type),
         literal(False, columns.acknowledged.type),
@@ -82,14 +98,13 @@ def _create_triggered_alert(
     if new_id is None:
         logger.debug(f"[警報] {repo.full_name} 同時跑的另一輪檢查剛觸發過 {rule.name}")
         return None
-    triggered = db.get(TriggeredAlert, new_id)
 
     logger.info(
         f"[警報] 已觸發: {rule.name} (repo: {repo.full_name}, "
         f"{rule.signal_type}={signal_value} {rule.operator} {rule.threshold})"
     )
 
-    return triggered
+    return TriggeredAlertRecord(id=new_id, rule_id=rule_id, repo_id=repo_id, signal_value=signal_value)
 
 
 def evaluate_condition(value: float, operator_str: str, threshold: float) -> bool:
@@ -116,7 +131,7 @@ def check_rule_for_repo(
     db: Session,
     rule: "AlertRule",
     repo: "Repo"
-) -> "TriggeredAlert | None":
+) -> TriggeredAlertRecord | None:
     """
     檢查規則是否對特定 repo 觸發。
 
@@ -126,7 +141,7 @@ def check_rule_for_repo(
         repo: 要比對的 repo
 
     Returns:
-        觸發時回傳 TriggeredAlert，否則 None
+        觸發時回傳這則警報寫入當下的值（TriggeredAlertRecord），否則 None
     """
     # 取得所需類型的最新訊號
     signal = (
@@ -161,7 +176,7 @@ def check_rule_for_repo(
 class AlertCheckResult:
     """一輪檢查的結果。failed_rule_ids：讀寫失敗、沒檢查完的規則（那條規則先檢查的 repo 可能已經觸發，算在 triggered 裡）"""
 
-    triggered: list["TriggeredAlert"]
+    triggered: list[TriggeredAlertRecord]
     failed_rule_ids: list[int]
 
 
@@ -177,7 +192,7 @@ def check_all_alerts(db: Session) -> AlertCheckResult:
     Returns:
         觸發的警報與沒檢查完的規則
     """
-    triggered_alerts: list["TriggeredAlert"] = []
+    triggered_alerts: list[TriggeredAlertRecord] = []
     failed_rule_ids: list[int] = []
 
     # 取得所有啟用的規則
@@ -249,7 +264,7 @@ def _get_repos_for_rule_from_map(
 class _PairCheck:
     """一組規則-repo 的檢查結果。attempted_write：試過寫入（不論同時跑的另一輪有沒有先觸發），呼叫端要結束交易"""
     attempted_write: bool
-    triggered: "TriggeredAlert | None" = None
+    triggered: TriggeredAlertRecord | None = None
 
 
 _NOT_TRIGGERED = _PairCheck(attempted_write=False)

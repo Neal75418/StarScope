@@ -500,6 +500,80 @@ class TestAlertCheck:
         assert data["triggered_count"] == 0
         assert data["failed_rule_count"] == 1
 
+    @staticmethod
+    def _trigger_then(test_db, mock_repo, monkeypatch, after_check):
+        """觸發一則警報；check_all_alerts 回來之後、router 組回應之前先做 after_check（模擬別處的寫入）。
+
+        測試的 session 設了 expire_on_commit=False，正式環境沒有：commit 之後 ORM 物件都會過期、再讀會重新查詢。
+        這裡先 expire_all 才是正式環境組回應時的樣子
+        """
+        from sqlalchemy import text
+        from db.models import Signal
+        import routers.alerts as alerts_router
+
+        test_db.add(Signal(
+            repo_id=mock_repo.id, signal_type=SignalType.STARS_DELTA_7D, value=200.0, calculated_at=utc_now(),
+        ))
+        test_db.commit()
+        rule_id = _create_rule(test_db, mock_repo, threshold=100.0, operator=">").id
+        real_check = alerts_router.check_all_alerts
+
+        def check_then_write_elsewhere(db):
+            result = real_check(db)
+            db.expire_all()
+            after_check(db, text)
+            return result
+
+        monkeypatch.setattr(alerts_router, "check_all_alerts", check_then_write_elsewhere)
+        return rule_id
+
+    def test_check_alerts_answers_when_the_alert_is_deleted_before_the_response(
+        self, client, test_db, mock_repo, monkeypatch
+    ):
+        """這一輪觸發的警報在回應組出來之前被別處刪掉（刪規則、刪 repo 會連帶刪）：照樣回這一輪做了什麼，不回 500。"""
+        def delete_elsewhere(db, text):
+            db.execute(text("DELETE FROM triggered_alerts"))
+            db.commit()
+
+        self._trigger_then(test_db, mock_repo, monkeypatch, delete_elsewhere)
+
+        response = client.post("/api/alerts/check")
+
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert data["triggered_count"] == 1
+        assert data["triggered"][0]["signal_value"] == pytest.approx(200.0)
+
+    def test_check_alerts_reports_what_it_triggered_even_if_the_row_id_is_reused(
+        self, client, test_db, mock_repo, monkeypatch
+    ):
+        """刪掉後 SQLite 重用了同一個 rowid：回應要是這一輪觸發的那則，不是後來寫進同一個 id 的別則。"""
+        other_rule = _create_rule(test_db, mock_repo, name="Other", enabled=False)
+        other_rule_id = other_rule.id
+        seen: dict[str, int] = {}
+
+        def delete_and_reuse(db, text):
+            row = db.execute(text("SELECT id FROM triggered_alerts")).scalar_one()
+            seen["row_id"] = row
+            db.execute(text("DELETE FROM triggered_alerts"))
+            db.execute(
+                text(
+                    "INSERT INTO triggered_alerts (id, rule_id, repo_id, signal_value, triggered_at, acknowledged) "
+                    "VALUES (:id, :rule, :repo, 1.0, :at, 0)"
+                ),
+                {"id": row, "rule": other_rule_id, "repo": mock_repo.id, "at": utc_now()},
+            )
+            db.commit()
+
+        rule_id = self._trigger_then(test_db, mock_repo, monkeypatch, delete_and_reuse)
+
+        response = client.post("/api/alerts/check")
+
+        assert response.status_code == 200
+        assert response.json()["data"]["triggered"] == [
+            {"id": seen["row_id"], "rule_id": rule_id, "repo_id": mock_repo.id, "signal_value": pytest.approx(200.0)}
+        ]
+
     def test_check_alerts_no_rules(self, client):
         """Test manual alert check with no rules returns empty."""
         response = client.post("/api/alerts/check")
