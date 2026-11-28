@@ -125,8 +125,10 @@ paths:
   （表沒有 AUTOINCREMENT，id 會重用）
 - `queryKeys.digest` 刻意不在 `dashboard` 底下：Dashboard 重整會 invalidate 整棵，重抓只回新項目會蓋掉這批；重整改走 `appendNew`
 - `useDigest` 只在 `canMarkSeen`（面板真的渲染）時送 seen，每個快取物件只送一次——重新掛載重送舊 cursor 會把壓低的游標抬回去
-- 自動附加有兩個時機：diagnostics 的 `fetch_in_progress` 由 true 轉 false（抓取結束），以及同步狀態的 `last_context_signal_at`
-  變了（HN 與新版本的排程不持有抓取的鎖，抓取結束那一刻還沒寫）。基準都記在 hook 上：離開儀表板期間寫入的，回來時不補；
+- 自動附加：diagnostics 的 `fetch_in_progress` 由 true 轉 false（抓取結束）；同步狀態的 `last_context_signal_at` 跟基準不同
+  （HN 與新版本的排程不持有抓取的鎖，抓取結束那一刻還沒寫）；掛上後、讀到一份掛上之後才讀的同步狀態為止，`last_snapshot_at`
+  也比（在別頁開始並結束的抓取）。基準是讀到畫面上這份摘要時快取裡的同步狀態（`readDigest`，Dashboard 與啟動頁的預抓都用），
+  以 QueryClient 為 key 放模組層級，離開再回來不歸零；讀的時候還不知道同步狀態就不更新基準（沒有基準時，讀到同步狀態時補一次）。
   警報檢查也在鎖外：摘要一次回游標之後三張表的新項目，HN 每一輪都會重新 upsert，所以通常隨下一次 HN／新版本寫入一起補上
   （30 分鐘內）；那一輪沒寫入時才要等抓取結束或按重整
 - 啟動頁先等 sidecarConnection 連上（最多到 `STARTUP_GRACE_MS`）再給 digest 1 秒：發行版 sidecar 冷啟動要好幾秒

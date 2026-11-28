@@ -1,13 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { resolveStartupPage, useStartupPage } from "../useStartupPage";
+import { useDigest } from "../useDigest";
 import { getDigest } from "../../api/client";
-import { queryClient } from "../../lib/react-query";
+import { queryClient, queryKeys } from "../../lib/react-query";
 import { STARTUP_GRACE_MS } from "../../api/sidecarConnection";
 
 vi.mock("../../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/client")>()),
   getDigest: vi.fn(),
+  markDigestSeen: vi.fn(async (cursor: unknown) => cursor),
 }));
 // hook 看的是 AppStatusProvider 啟動的連線狀態；這裡直接當作已經連上
 vi.mock("../../api/sidecarConnection", async (importOriginal) => ({
@@ -158,5 +162,66 @@ describe("useStartupPage", () => {
 
     await waitFor(() => expect(result.current).toBe("trends"));
     expect(queryClient.getQueryData(["digest", "session"])).toEqual(withTier("other"));
+  });
+
+  it("remembers what had been written when it read, so the dashboard adds nothing when nothing came after", async () => {
+    // 沒記到的話儀表板不知道這段期間有沒有寫入，會多讀一次
+    vi.mocked(getDigest).mockResolvedValue(withTier("other"));
+    queryClient.setQueryData(queryKeys.repos.syncStatus(), {
+      last_sync_at: null,
+      running: false,
+      last_snapshot_at: "2026-11-27T01:00:00+00:00",
+      last_context_signal_at: "2026-11-27T01:05:00+00:00",
+    });
+    const startup = renderHook(() => useStartupPage("trends"));
+    await waitFor(() => expect(startup.result.current).toBe("trends"));
+
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const dashboard = renderHook(
+      () => useDigest({ isFetchInProgress: false, canMarkSeen: false }),
+      { wrapper }
+    );
+    await waitFor(() => expect(dashboard.result.current.digest).toBeDefined());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(getDigest).toHaveBeenCalledTimes(1);
+  });
+
+  it("remembers what had been written when it read, so the dashboard adds what came after", async () => {
+    // 啟動時沒有重點、落在別頁；啟動時的抓取接著寫入新版本，之後才切到儀表板：要補上這段期間的
+    const synced = (last_context_signal_at: string | null) => ({
+      last_sync_at: null,
+      running: false,
+      last_snapshot_at: "2026-11-26T03:00:00+00:00",
+      last_context_signal_at,
+    });
+    vi.mocked(getDigest)
+      .mockResolvedValueOnce(withTier("other"))
+      .mockResolvedValueOnce({
+        ...withTier("highlight"),
+        items: [{ ...withTier("highlight").items[0], key: "release:2" }],
+      });
+    queryClient.setQueryData(queryKeys.repos.syncStatus(), synced("2026-11-26T03:05:00+00:00"));
+    const startup = renderHook(() => useStartupPage("trends"));
+    await waitFor(() => expect(startup.result.current).toBe("trends"));
+
+    queryClient.setQueryData(queryKeys.repos.syncStatus(), synced("2026-11-26T03:10:00+00:00"));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const dashboard = renderHook(
+      () => useDigest({ isFetchInProgress: false, canMarkSeen: false }),
+      { wrapper }
+    );
+
+    await waitFor(() => expect(dashboard.result.current.digest?.items).toHaveLength(2));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(getDigest).toHaveBeenCalledTimes(2);
   });
 });

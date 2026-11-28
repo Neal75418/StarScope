@@ -4,16 +4,17 @@
  * 先等 digest 再決定，不先畫上次的頁再跳走。發行版的 sidecar 冷啟動要好幾秒，所以
  * 先等它連上（每 500ms 看一次 sidecarConnection 的狀態，最多等到啟動時間結束），連上之後才給 digest 1 秒。
  * 等待期間每一頁本來也都拿不到資料；sidecar 起不來時 StatusBanner 照樣會顯示。
- * 抓到的結果放進與 useDigest 相同的 query key，Dashboard 不會再打一次。
+ * 抓到的結果放進與 useDigest 相同的 query key（也用 readDigest 記下當時的同步狀態），Dashboard 直接沿用；
+ * 讀的時候還不知道同步狀態的話，Dashboard 讀到同步狀態後會再補讀一次。
  * 這裡不送 seen：沒落在 Dashboard 的話使用者根本沒看到。
  */
 import { useEffect, useState } from "react";
-import { getDigest } from "../api/client";
 import { getSidecarPhase, STARTUP_GRACE_MS } from "../api/sidecarConnection";
 import type { DigestResponse } from "../api/client";
 import { queryClient, queryKeys } from "../lib/react-query";
 import type { Page } from "../types/navigation";
 import { hasHighlights } from "../utils/digest";
+import { readDigest } from "../lib/digestBaseline";
 
 interface StartupDeps {
   fetchDigest: () => Promise<DigestResponse>;
@@ -71,7 +72,8 @@ export function useStartupPage(saved: Page): Page | null {
       fetchDigest: () =>
         queryClient.fetchQuery({
           queryKey: queryKeys.digest.session(),
-          queryFn: ({ signal }) => getDigest(signal),
+          // 跟 Dashboard 用同一支：讀的時候記下基準，之後切到儀表板才知道這段期間有沒有新的寫入
+          queryFn: ({ signal }) => readDigest(queryClient, signal),
           staleTime: Infinity,
         }),
       // 跟 app 其他地方看同一個連線狀態（AppStatusProvider 啟動的監測），不另外打 health

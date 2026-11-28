@@ -2,13 +2,14 @@
  * 「自上次以來」摘要：整個 app session 抓一次，顯示後推進游標，重整只附加。
  *
  * 這個 hook 掛在 Dashboard 上，面板真的顯示時（canMarkSeen）才送 seen。啟動頁的預抓
- * （useStartupPage）只讀同一個 query key，不送 seen。
+ * （useStartupPage）只讀同一個 query key（也用 readDigest，見 lib/digestBaseline），不送 seen。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getDigest, getSyncStatus, markDigestSeen } from "../api/client";
+import { getSyncStatus, markDigestSeen } from "../api/client";
 import type { DigestResponse } from "../api/client";
 import { queryKeys } from "../lib/react-query";
+import { digestBaseline, readDigest, writtenAt } from "../lib/digestBaseline";
 import { mergeDigest } from "../utils/digest";
 import { logger } from "../utils/logger";
 
@@ -36,7 +37,7 @@ export function useDigest({ isFetchInProgress, canMarkSeen }: UseDigestOptions) 
 
   const query = useQuery<DigestResponse>({
     queryKey: DIGEST_KEY,
-    queryFn: ({ signal }) => getDigest(signal),
+    queryFn: ({ signal }) => readDigest(qc, signal),
     staleTime: Infinity,
     gcTime: Infinity,
     refetchOnWindowFocus: false,
@@ -56,7 +57,7 @@ export function useDigest({ isFetchInProgress, canMarkSeen }: UseDigestOptions) 
 
   const appendNew = useCallback(async () => {
     try {
-      const next = await getDigest();
+      const next = await readDigest(qc);
       qc.setQueryData<DigestResponse>(DIGEST_KEY, (prev) =>
         prev ? mergeDigest(prev, next) : next
       );
@@ -74,22 +75,34 @@ export function useDigest({ isFetchInProgress, canMarkSeen }: UseDigestOptions) 
     if (was && !isFetchInProgress && query.data) void appendNew();
   }, [isFetchInProgress, appendNew, query.data]);
 
-  // HN 與新版本由另外的排程寫、不持有抓取的鎖：抓取結束那一刻它們還沒寫進去，上面的轉換接不到。
-  // 讀背景偵測（useBackgroundStarSync）輪詢的同一份同步狀態（停用的觀察者，不另外發請求），
-  // 情境訊號的寫入時間變了就附加；第一次讀到的值只當基準
-  const contextWrittenAt = useQuery({
+  // 讀背景偵測（useBackgroundStarSync）輪詢的同一份同步狀態（停用的觀察者，不另外發請求），跟基準比：
+  // - HN 與新版本由另外的排程寫、不持有抓取的鎖：抓取結束那一刻它們還沒寫進去，上面的轉換接不到，
+  //   情境訊號的寫入時間跟基準不同就附加
+  // - 掛上後、讀到一份掛上之後才讀的同步狀態為止：快照時間也比。在別頁開始並結束的抓取，上面的轉換看不到
+  //   （它只看得到掛著時的變化）；掛上當下快取裡的可能還是離開前讀的，要等下一次輪詢才知道。
+  //   之後不比快照時間：抓取逐筆寫快照，每次輪詢都會變。app 的抓取由抓取結束的轉換接；收集器在另一個行程抓、
+  //   不會讓 fetch_in_progress 變 true，它的項目隨之後的 HN／新版本寫入一起補
+  const status = useQuery({
     queryKey: SYNC_STATUS_KEY,
     queryFn: ({ signal }) => getSyncStatus(signal),
     enabled: false,
-    select: (status) => status.last_context_signal_at,
-  }).data;
-  const seenContextRef = useRef<string | null | undefined>(undefined);
+    select: writtenAt,
+  });
+  const snapshotAt = status.data?.snapshotAt;
+  const contextAt = status.data?.contextAt;
+  // 讀失敗也算 isFetchedAfterMount：只認讀成功的，否則一次失敗的輪詢就讓第一次比用在離開前的舊值上
+  const statusReadAfterMount = status.isFetchedAfterMount && status.isSuccess;
+  const comparedRef = useRef(false);
   useEffect(() => {
-    if (contextWrittenAt === undefined) return;
-    const seen = seenContextRef.current;
-    seenContextRef.current = contextWrittenAt;
-    if (seen !== undefined && seen !== contextWrittenAt && query.data) void appendNew();
-  }, [contextWrittenAt, appendNew, query.data]);
+    if (snapshotAt === undefined || contextAt === undefined || !query.data) return;
+    const base = digestBaseline(qc);
+    const firstLook = !comparedRef.current;
+    if (statusReadAfterMount) comparedRef.current = true;
+    // 沒有基準（讀摘要時還不知道同步狀態）時兩個都算不同：補一次
+    const contextWritten = base?.contextAt !== contextAt;
+    const fetchedWhileAway = firstLook && base?.snapshotAt !== snapshotAt;
+    if (contextWritten || fetchedWhileAway) void appendNew();
+  }, [snapshotAt, contextAt, statusReadAfterMount, appendNew, query.data, qc]);
 
   return {
     digest: query.data,

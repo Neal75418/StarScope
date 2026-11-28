@@ -3,6 +3,7 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, type ReactNode } from "react";
 import { useDigest } from "../useDigest";
+import { readDigest } from "../../lib/digestBaseline";
 import { getDigest, markDigestSeen } from "../../api/client";
 import type { DigestResponse, SyncStatus } from "../../api/client";
 import { queryKeys } from "../../lib/react-query";
@@ -229,6 +230,12 @@ describe("useDigest", () => {
         { wrapper: Wrapper }
       );
       await waitFor(() => expect(result.current.digest).toBeDefined());
+      // 掛上之後先讀到一次沒有變化的（第一次比用掉了）；之後只看情境訊號的時間
+      await act(async () => {
+        qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T03:05:00+00:00"));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(getDigest).toHaveBeenCalledTimes(1);
 
       act(() => {
         qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T03:35:00+00:00"));
@@ -237,7 +244,8 @@ describe("useDigest", () => {
       await waitFor(() => expect(result.current.digest?.items).toHaveLength(2));
     });
 
-    it("takes the first reading as the baseline and only appends when the context time changed", async () => {
+    it("appends once when no status was known at the read, then only when the context time changed", async () => {
+      // 讀摘要時還不知道同步狀態：不知道這段期間有沒有寫入，第一次讀到時補一次（最多多補一次，不漏）
       vi.mocked(getDigest).mockResolvedValue(batch("release:1", 1));
       const { qc, Wrapper } = withClient();
       const { result } = renderHook(
@@ -254,8 +262,9 @@ describe("useDigest", () => {
         });
       };
 
-      // 背景偵測第一次讀到：只當基準
+      // 背景偵測第一次讀到：讀摘要時還不知道，補一次
       await reading(status("2026-11-26T03:05:00+00:00"));
+      expect(getDigest).toHaveBeenCalledTimes(2);
       // 之後每分鐘再讀到同一個值（新的物件、同一個時間）
       await reading(status("2026-11-26T03:05:00+00:00"));
       // 只有快照時間變了（抓取逐筆寫入中）：那由抓取結束的轉換接，不在這裡每分鐘多附加一次
@@ -263,6 +272,269 @@ describe("useDigest", () => {
         ...status("2026-11-26T03:05:00+00:00"),
         last_snapshot_at: "2026-11-26T03:06:00+00:00",
       });
+
+      expect(getDigest).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("離開儀表板期間的寫入", () => {
+    // 「看過」的基準是讀到畫面上這份摘要時的同步狀態，跟著 QueryClient 走：Dashboard 卸載再掛上不歸零
+    const status = (
+      last_snapshot_at: string | null,
+      last_context_signal_at: string | null
+    ): SyncStatus => ({
+      last_sync_at: null,
+      running: false,
+      last_snapshot_at,
+      last_context_signal_at,
+    });
+    const settle = () =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+    function withClient() {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const Wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+      );
+      return { qc, Wrapper };
+    }
+
+    async function visitDashboard(Wrapper: ({ children }: { children: ReactNode }) => ReactNode) {
+      const view = renderHook(() => useDigest({ isFetchInProgress: false, canMarkSeen: true }), {
+        wrapper: Wrapper,
+      });
+      await waitFor(() => expect(view.result.current.digest).toBeDefined());
+      await settle();
+      return view;
+    }
+
+    it("appends on coming back when HN or releases were written while away", async () => {
+      vi.mocked(getDigest)
+        .mockResolvedValueOnce(batch("release:1", 1))
+        .mockResolvedValueOnce(batch("release:2", 2));
+      const { qc, Wrapper } = withClient();
+      qc.setQueryData(
+        queryKeys.repos.syncStatus(),
+        status("2026-11-26T03:00:00+00:00", "2026-11-26T03:05:00+00:00")
+      );
+      (await visitDashboard(Wrapper)).unmount();
+
+      qc.setQueryData(
+        queryKeys.repos.syncStatus(),
+        status("2026-11-26T03:00:00+00:00", "2026-11-26T03:35:00+00:00")
+      );
+      const again = await visitDashboard(Wrapper);
+
+      await waitFor(() => expect(again.result.current.digest?.items).toHaveLength(2));
+      // 補過之後基準換成這次讀的時候：不會一直補下去
+      await settle();
+      expect(getDigest).toHaveBeenCalledTimes(2);
+    });
+
+    it("counts a status that arrives while the digest is being read as a new write", async () => {
+      // 輪詢剛好在讀摘要途中更新：基準要用送出前的那份（只會比摘要舊），之後才比得出這次寫入
+      let answerFirstRead: (value: DigestResponse) => void = () => {};
+      vi.mocked(getDigest)
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            answerFirstRead = resolve;
+          })
+        )
+        .mockResolvedValueOnce(batch("release:2", 2));
+      const { qc, Wrapper } = withClient();
+      qc.setQueryData(
+        queryKeys.repos.syncStatus(),
+        status("2026-11-26T03:00:00+00:00", "2026-11-26T03:05:00+00:00")
+      );
+      const view = renderHook(() => useDigest({ isFetchInProgress: false, canMarkSeen: true }), {
+        wrapper: Wrapper,
+      });
+      await waitFor(() => expect(getDigest).toHaveBeenCalledTimes(1));
+
+      act(() => {
+        qc.setQueryData(
+          queryKeys.repos.syncStatus(),
+          status("2026-11-26T03:00:00+00:00", "2026-11-26T03:35:00+00:00")
+        );
+      });
+      await act(async () => {
+        answerFirstRead(batch("release:1", 1));
+      });
+
+      await waitFor(() => expect(view.result.current.digest?.items).toHaveLength(2));
+    });
+
+    it("appends when the first status read after coming back shows a fetch the cache had not seen yet", async () => {
+      // 回來時快取裡的同步狀態還是離開前讀的（下一次輪詢還沒到）：要等掛上之後讀到的那份，才算比過
+      vi.mocked(getDigest)
+        .mockResolvedValueOnce(batch("release:1", 1))
+        .mockResolvedValueOnce(batch("release:2", 2));
+      const { qc, Wrapper } = withClient();
+      const before = status("2026-11-26T03:00:00+00:00", null);
+      qc.setQueryData(queryKeys.repos.syncStatus(), before);
+      (await visitDashboard(Wrapper)).unmount();
+
+      const again = await visitDashboard(Wrapper);
+      expect(getDigest).toHaveBeenCalledTimes(1);
+
+      // 下一次輪詢：別頁那段期間的抓取寫了快照
+      act(() => {
+        qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T04:00:00+00:00", null));
+      });
+
+      await waitFor(() => expect(again.result.current.digest?.items).toHaveLength(2));
+    });
+
+    it("does not count a failed status read after coming back as having compared", async () => {
+      // 回來後第一次輪詢讀失敗：還不知道離開期間有沒有抓取，等下一次讀成功的再比快照時間
+      vi.mocked(getDigest)
+        .mockResolvedValueOnce(batch("release:1", 1))
+        .mockResolvedValueOnce(batch("release:2", 2));
+      const { qc, Wrapper } = withClient();
+      qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T03:00:00+00:00", null));
+      (await visitDashboard(Wrapper)).unmount();
+
+      const again = await visitDashboard(Wrapper);
+      await act(async () => {
+        await qc
+          .fetchQuery({
+            queryKey: queryKeys.repos.syncStatus(),
+            queryFn: () => Promise.reject(new Error("poll failed")),
+            staleTime: 0,
+          })
+          .catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(getDigest).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T04:00:00+00:00", null));
+      });
+
+      await waitFor(() => expect(again.result.current.digest?.items).toHaveLength(2));
+    });
+
+    it("stops comparing the fetch time once a read after coming back showed no change", async () => {
+      // 回來後讀到一次沒變的：之後只有快照時間變了（抓取逐筆寫入中）不補，交給抓取結束的轉換
+      vi.mocked(getDigest).mockResolvedValue(batch("release:1", 1));
+      const { qc, Wrapper } = withClient();
+      const before = status("2026-11-26T03:00:00+00:00", null);
+      qc.setQueryData(queryKeys.repos.syncStatus(), before);
+      (await visitDashboard(Wrapper)).unmount();
+
+      await visitDashboard(Wrapper);
+      await act(async () => {
+        qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T03:00:00+00:00", null));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      await act(async () => {
+        qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T03:30:00+00:00", null));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      expect(getDigest).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the first look for when the digest is there, if a fetch is seen while it is still loading", async () => {
+      // Dashboard 自己第一次讀摘要的途中，輪詢讀到只有快照時間變了：等摘要到了再比，不能先把「第一次比」用掉
+      let answerFirstRead: (value: DigestResponse) => void = () => {};
+      vi.mocked(getDigest)
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            answerFirstRead = resolve;
+          })
+        )
+        .mockResolvedValueOnce(batch("release:2", 2));
+      const { qc, Wrapper } = withClient();
+      qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T03:00:00+00:00", null));
+      const view = renderHook(() => useDigest({ isFetchInProgress: false, canMarkSeen: true }), {
+        wrapper: Wrapper,
+      });
+      await waitFor(() => expect(getDigest).toHaveBeenCalledTimes(1));
+
+      await act(async () => {
+        qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T04:00:00+00:00", null));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      await act(async () => {
+        answerFirstRead(batch("release:1", 1));
+      });
+
+      await waitFor(() => expect(view.result.current.digest?.items).toHaveLength(2));
+    });
+
+    it("waits for a status before comparing when the status is not known", async () => {
+      // 同步狀態不在快取裡（例如被清掉）：比不了就不補，讀到了再比
+      vi.mocked(getDigest).mockResolvedValue(batch("release:1", 1));
+      const { qc, Wrapper } = withClient();
+      const known = status("2026-11-26T03:00:00+00:00", "2026-11-26T03:05:00+00:00");
+      qc.setQueryData(queryKeys.repos.syncStatus(), known);
+      (await visitDashboard(Wrapper)).unmount();
+
+      qc.removeQueries({ queryKey: queryKeys.repos.syncStatus() });
+      await visitDashboard(Wrapper);
+      expect(getDigest).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        qc.setQueryData(queryKeys.repos.syncStatus(), known);
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(getDigest).toHaveBeenCalledTimes(1);
+    });
+
+    it("appends on coming back when a fetch finished while away", async () => {
+      vi.mocked(getDigest)
+        .mockResolvedValueOnce(batch("release:1", 1))
+        .mockResolvedValueOnce(batch("release:2", 2));
+      const { qc, Wrapper } = withClient();
+      qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T03:00:00+00:00", null));
+      (await visitDashboard(Wrapper)).unmount();
+
+      qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T04:00:00+00:00", null));
+      const again = await visitDashboard(Wrapper);
+
+      await waitFor(() => expect(again.result.current.digest?.items).toHaveLength(2));
+    });
+
+    it("appends on the first visit when the startup read came before new releases", async () => {
+      // 啟動時沒有重點、落在別頁：啟動頁讀了摘要，接著啟動時的抓取寫入新版本，之後才切到儀表板
+      vi.mocked(getDigest)
+        .mockResolvedValueOnce(batch("release:1", 1))
+        .mockResolvedValueOnce(batch("release:2", 2));
+      const { qc, Wrapper } = withClient();
+      qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T03:00:00+00:00", null));
+      await qc.fetchQuery({
+        queryKey: queryKeys.digest.session(),
+        queryFn: ({ signal }) => readDigest(qc, signal),
+        staleTime: Infinity,
+      });
+
+      qc.setQueryData(
+        queryKeys.repos.syncStatus(),
+        status("2026-11-26T03:00:00+00:00", "2026-11-26T03:10:00+00:00")
+      );
+      const view = await visitDashboard(Wrapper);
+
+      await waitFor(() => expect(view.result.current.digest?.items).toHaveLength(2));
+    });
+
+    it("does not append on coming back when nothing was written", async () => {
+      vi.mocked(getDigest).mockResolvedValue(batch("release:1", 1));
+      const { qc, Wrapper } = withClient();
+      qc.setQueryData(
+        queryKeys.repos.syncStatus(),
+        status("2026-11-26T03:00:00+00:00", "2026-11-26T03:05:00+00:00")
+      );
+      (await visitDashboard(Wrapper)).unmount();
+
+      // 背景偵測每分鐘讀到同一個值（新的物件）
+      qc.setQueryData(
+        queryKeys.repos.syncStatus(),
+        status("2026-11-26T03:00:00+00:00", "2026-11-26T03:05:00+00:00")
+      );
+      await visitDashboard(Wrapper);
 
       expect(getDigest).toHaveBeenCalledTimes(1);
     });
