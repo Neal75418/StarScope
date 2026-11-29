@@ -142,7 +142,7 @@ CI 的 e2e 也只連假 GitHub（理由見 test.yml）。sidecar log 有 `上游
 
 ⚠️ **repo 裡有兩份 `.env.example`，用途不同**：`sidecar/.env.example` 是 Python 端（`GITHUB_CLIENT_ID` / `GITHUB_TOKEN` /
 `PORT` 等），根目錄的是 Vite 端（`VITE_API_URL`）。內容直接 `cat` 該檔，這裡不複製一份免得漂移。不設 token 也能跑，只是
-GitHub 配額降到 60/hr。
+GitHub 配額降到 60/hr，也不能回填星數歷史（GitHub 不帶憑證列 stargazers 回 401；app 內連結 GitHub 也算有 token）。
 
 ---
 
