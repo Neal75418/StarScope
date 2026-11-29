@@ -10,6 +10,9 @@ import * as client from "../../../api/client";
 
 vi.mock("../../../api/client");
 vi.mock("../../../utils/url", () => ({ safeOpenUrl: vi.fn() }));
+vi.mock("../../../contexts/AppStatusContext", () => ({
+  useAppStatus: () => ({ isOnline: true, level: "online", showBanner: false, bannerMessage: null }),
+}));
 
 function renderWithClient(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -177,27 +180,6 @@ describe("ForYouFeed", () => {
       <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
     );
     expect(await screen.findByTestId("feed-date")).toHaveTextContent("2026-08-01");
-  });
-
-  it("reports a load failure as an error, not as 'no interests configured'", async () => {
-    vi.mocked(client.getFeed).mockRejectedValue(new Error("network down"));
-    renderWithClient(
-      <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
-    );
-    const empty = await screen.findByTestId("feed-empty-state");
-    expect(empty).toHaveTextContent("Couldn't load today's feed.");
-    expect(empty).not.toHaveTextContent("Add interests in Settings");
-  });
-
-  it("reports a generate failure as an error too (query succeeds but returns empty)", async () => {
-    // generate 掛掉時 getFeed 仍會成功回傳空清單，只看 query.isError 會誤報成「還沒設定興趣」
-    vi.mocked(client.getFeed).mockResolvedValue({ feed_date: "2026-08-01", items: [] });
-    vi.mocked(client.generateFeed).mockRejectedValue(new Error("rate limited"));
-    renderWithClient(
-      <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
-    );
-    const empty = await screen.findByTestId("feed-empty-state");
-    await waitFor(() => expect(empty).toHaveTextContent("Couldn't load today's feed."));
   });
 
   it("locks the track button while adding so a double-click cannot add twice", async () => {

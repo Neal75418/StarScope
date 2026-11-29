@@ -5,10 +5,13 @@
 
 import { memo, useState, useCallback, useMemo } from "react";
 import type { MouseEvent } from "react";
-import { useI18n } from "../../i18n";
+import { interpolate, useI18n } from "../../i18n";
 import { usePersonalizedRecs } from "../../hooks/usePersonalizedRecs";
 import { useDismissedRecs } from "../../hooks/useDismissedRecs";
+import { useAppStatus } from "../../contexts/AppStatusContext";
+import { loadStatus } from "../../lib/react-query";
 import { Skeleton } from "../Skeleton";
+import { LoadError } from "../LoadError";
 import { formatNumber, formatDelta, normalizeRepoName } from "../../utils/format";
 import { safeOpenUrl } from "../../utils/url";
 import { TREND_ARROWS } from "../../constants/trends";
@@ -134,7 +137,10 @@ export const RecommendedForYou = memo(function RecommendedForYou({
   addingRepoIds,
 }: RecommendedForYouProps) {
   const { t } = useI18n();
-  const { data, isLoading, error } = usePersonalizedRecs(FETCH_LIMIT);
+  const { level } = useAppStatus();
+  const recsQuery = usePersonalizedRecs(FETCH_LIMIT);
+  const { data } = recsQuery;
+  const load = loadStatus(recsQuery);
   const { dismissedIds, dismiss } = useDismissedRecs();
   const [collapsed, setCollapsed] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -149,18 +155,8 @@ export const RecommendedForYou = memo(function RecommendedForYou({
 
   const hasMore = filteredRecs.length > INITIAL_DISPLAY_COUNT;
 
-  if (error) {
-    return (
-      <div className={styles.recSection}>
-        <div className={styles.recSectionHeader}>
-          <h3>{t.discovery.recommendations.title}</h3>
-        </div>
-        <div className={styles.recCardDesc}>{t.discovery.recommendations.loadError}</div>
-      </div>
-    );
-  }
-
-  if (isLoading) {
+  // 還沒讀到（含斷線暫停）：骨架。不能只看 isLoading：斷線時讀取是暫停的（isLoading 為 false），整區會直接消失
+  if (!load.ready && !load.failed) {
     return (
       <div className={styles.recSection}>
         <div className={styles.recSectionHeader}>
@@ -179,7 +175,27 @@ export const RecommendedForYou = memo(function RecommendedForYou({
     );
   }
 
-  if (!data || filteredRecs.length === 0) return null;
+  if (filteredRecs.length === 0) {
+    // 沒有可顯示的推薦時整區不出現；但最近一次讀取失敗的話（第一次、或重讀時），說讀不到並給重試，
+    // 重試中說明與按鈕留著。原因同趨勢頁：後端的原字不上畫面，連不上資料引擎時重試在等它恢復
+    if (!load.failed) return null;
+    return (
+      <div className={styles.recSection}>
+        <div className={styles.recSectionHeader}>
+          <h3>{t.discovery.recommendations.title}</h3>
+        </div>
+        <LoadError
+          testId="recs-load-error"
+          message={interpolate(t.failure.withCause, {
+            outcome: t.discovery.recommendations.loadError,
+            cause: level === "sidecar-down" ? t.status.sidecarDown : t.failure.retry,
+          })}
+          onRetry={load.retry}
+          isRetrying={load.inProgress}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className={styles.recSection}>
@@ -199,6 +215,15 @@ export const RecommendedForYou = memo(function RecommendedForYou({
       </div>
       {!collapsed && (
         <>
+          {/* 有推薦之後重讀失敗（追蹤清單或快照一變就重讀，見 invalidateTrackedRepos）：保留這批，另外說它們是之前讀到的 */}
+          {load.failed && (
+            <LoadError
+              testId="recs-refresh-failed"
+              message={t.discovery.recommendations.refreshFailed}
+              onRetry={load.retry}
+              isRetrying={load.inProgress}
+            />
+          )}
           <div className={styles.recGrid}>
             {displayedRecs.map((rec) => (
               <RecCard

@@ -26,10 +26,12 @@ test.describe("Dashboard", () => {
   test("onboarding CTA navigates to Discover", async ({ page }) => {
     await page.locator('[data-testid="dashboard-onboard-cta"]').click();
 
-    // 探索頁預設畫面：feed 或其空狀態（沿用 for-you-feed.spec 的判準）
-    const feed = page.locator('[data-testid="for-you-feed"]');
-    const empty = page.locator('[data-testid="feed-empty-state"]');
-    await expect(feed.or(empty).first()).toBeVisible({ timeout: 15000 });
+    // 探索頁預設畫面：每日推薦這一區（沿用 for-you-feed.spec 的判準）
+    const feed = page.locator(
+      '[data-testid="for-you-feed"], [data-testid="feed-empty-state"], ' +
+        '[data-testid="feed-generate-error"]'
+    );
+    await expect(feed.first()).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-testid="nav-discovery"]')).toHaveClass(/active/);
   });
 

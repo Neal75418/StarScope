@@ -58,6 +58,7 @@ describe("useFeed", () => {
 
     await waitFor(() => expect(result.current.items).toHaveLength(1));
     expect(apiClient.generateFeed).not.toHaveBeenCalled();
+    expect(result.current.generate.inProgress).toBe(false);
   });
 
   it("auto-generates when today's feed is empty", async () => {
@@ -90,7 +91,7 @@ describe("useFeed", () => {
     expect(apiClient.generateFeed).toHaveBeenCalledTimes(1);
   });
 
-  it("isGenerating is true while generate is pending", async () => {
+  it("generate is in progress while it is pending", async () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({ feed_date: "2026-08-01", items: [] });
     let resolveGenerate!: (value: { feed_date: string; generated: number }) => void;
     vi.mocked(apiClient.generateFeed).mockReturnValue(
@@ -101,11 +102,11 @@ describe("useFeed", () => {
 
     const { result } = renderHook(() => useFeed(), { wrapper: createWrapper() });
 
-    await waitFor(() => expect(result.current.isGenerating).toBe(true));
+    await waitFor(() => expect(result.current.generate.inProgress).toBe(true));
 
     resolveGenerate({ feed_date: "2026-08-01", generated: 0 });
 
-    await waitFor(() => expect(result.current.isGenerating).toBe(false));
+    await waitFor(() => expect(result.current.generate.inProgress).toBe(false));
   });
 
   it("feedback calls API", async () => {
@@ -153,7 +154,7 @@ describe("useFeed", () => {
     );
   });
 
-  it("generate 成功後 invalidate feed.all（shown 統計靠它刷新）", async () => {
+  it("generate 成功後重讀今日 feed、失效 stats（shown 統計靠它刷新）", async () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({ feed_date: "2026-08-01", items: [] });
     vi.mocked(apiClient.generateFeed).mockResolvedValue({
       feed_date: "2026-08-01",
@@ -168,9 +169,10 @@ describe("useFeed", () => {
 
     renderHook(() => useFeed(), { wrapper });
 
-    // 空 feed 觸發自動 generate，成功後必須 invalidate feed.all
+    // 空 feed 觸發自動 generate，成功後兩份都要重讀
     await waitFor(() =>
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.feed.all })
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.feed.stats() })
     );
+    await waitFor(() => expect(apiClient.getFeed).toHaveBeenCalledTimes(2));
   });
 });

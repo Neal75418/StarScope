@@ -45,9 +45,16 @@ vi.mock("../../../hooks/usePersonalizedRecs", () => ({
         },
       ],
     },
-    isLoading: false,
-    error: null,
+    isError: false,
+    isPending: false,
+    errorUpdateCount: 0,
+    fetchStatus: "idle",
+    refetch: vi.fn(),
   }),
+}));
+
+vi.mock("../../../contexts/AppStatusContext", () => ({
+  useAppStatus: () => ({ isOnline: true, level: "online", showBanner: false, bannerMessage: null }),
 }));
 
 vi.mock("../../../hooks/useDismissedRecs", () => ({
