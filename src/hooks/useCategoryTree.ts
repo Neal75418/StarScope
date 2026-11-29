@@ -9,9 +9,14 @@ import { useCallback, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CategoryTreeNode, CategoryUpdate } from "../api/client";
 import { createCategory, updateCategory, deleteCategory } from "../api/client";
-import { invalidateTrackedRepos, keepRefetchingAfterTimeout, queryKeys } from "../lib/react-query";
+import {
+  invalidateTrackedRepos,
+  keepRefetchingAfterTimeout,
+  loadStatus,
+  queryKeys,
+} from "../lib/react-query";
+import type { LoadStatus } from "../lib/react-query";
 import { useCategoryTreeQuery } from "./useCategoryQueries";
-import { useI18n } from "../i18n";
 import { logger } from "../utils/logger";
 import { isRequestTimeout } from "../utils/writeFailure";
 
@@ -20,10 +25,11 @@ export type CategoryWriteResult = { ok: true } | { ok: false; error: unknown };
 
 interface UseCategoryTreeResult {
   tree: CategoryTreeNode[];
-  loading: boolean;
-  error: string | null;
-  /** 有樹可顯示、但最近一次重讀失敗（畫面保留舊的樹，要另外提示） */
-  reloadFailed: boolean;
+  /**
+   * 讀取狀態（見 loadStatus）：第一次讀不到時說讀不到並給重試（重試中說明與按鈕留著）；有樹之後重讀失敗保留舊的樹，
+   * 另外說沒有更新成功——側欄上開著的編輯框與刪除確認才不會被整塊換掉而卸載
+   */
+  load: LoadStatus;
   fetchCategories: () => Promise<void>;
   handleCreateCategory: (name: string) => Promise<boolean>;
   handleUpdateCategory: (categoryId: number, data: CategoryUpdate) => Promise<CategoryWriteResult>;
@@ -42,10 +48,9 @@ function reloadAfterFailure(error: unknown, reload: () => void): void {
 const EMPTY_TREE: CategoryTreeNode[] = [];
 
 export function useCategoryTree(): UseCategoryTreeResult {
-  const { t } = useI18n();
   const qc = useQueryClient();
-  const { data, error, isPending, isLoadingError, isRefetchError, refetch } =
-    useCategoryTreeQuery();
+  const query = useCategoryTreeQuery();
+  const { data, error, refetch } = query;
 
   useEffect(() => {
     if (error) logger.error("[CategoryTree] 分類載入失敗:", error);
@@ -110,11 +115,7 @@ export function useCategoryTree(): UseCategoryTreeResult {
 
   return {
     tree: data?.tree ?? EMPTY_TREE,
-    // 只有第一次載入顯示 Loading、只有從沒載入成功過才換成錯誤畫面：之後的重讀（或重讀失敗）
-    // 都保留目前的樹，側欄上開著的編輯框與刪除確認才不會被整塊換掉而卸載
-    loading: isPending,
-    error: isLoadingError ? t.categories.loadError : null,
-    reloadFailed: isRefetchError,
+    load: loadStatus(query),
     fetchCategories,
     handleCreateCategory,
     handleUpdateCategory,

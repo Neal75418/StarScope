@@ -61,11 +61,14 @@ const mockTree: CategoryTreeNode[] = [
   },
 ];
 
+const READY = { ready: true, failed: false, inProgress: false, retry: vi.fn() };
+const LOADING = { ready: false, failed: false, inProgress: true, retry: vi.fn() };
+const LOAD_FAILED = { ready: false, failed: true, inProgress: false, retry: vi.fn() };
+
 function makeCategoryTreeData(overrides: Partial<CategoryTreeData> = {}): CategoryTreeData {
   return {
     tree: mockTree,
-    loading: false,
-    error: null,
+    load: READY,
     fetchCategories: vi.fn().mockResolvedValue(undefined),
     handleCreateCategory: vi.fn().mockResolvedValue(true),
     handleUpdateCategory: vi.fn().mockResolvedValue({ ok: true }),
@@ -86,7 +89,7 @@ describe("CategorySidebar", () => {
       <CategorySidebar
         selectedCategoryId={null}
         onSelectCategory={mockOnSelectCategory}
-        categoryTree={makeCategoryTreeData({ loading: true, tree: [] })}
+        categoryTree={makeCategoryTreeData({ load: LOADING, tree: [] })}
       />
     );
 
@@ -111,7 +114,7 @@ describe("CategorySidebar", () => {
       <CategorySidebar
         selectedCategoryId={null}
         onSelectCategory={mockOnSelectCategory}
-        categoryTree={makeCategoryTreeData({ error: "Failed to load categories", tree: [] })}
+        categoryTree={makeCategoryTreeData({ load: LOAD_FAILED, tree: [] })}
       />
     );
 
@@ -620,7 +623,7 @@ describe("CategorySidebar", () => {
         <CategorySidebar
           selectedCategoryId={3}
           onSelectCategory={mockOnSelectCategory}
-          categoryTree={makeCategoryTreeData({ tree: [], loading: true })}
+          categoryTree={makeCategoryTreeData({ tree: [], load: LOADING })}
         />
       );
 
@@ -632,7 +635,7 @@ describe("CategorySidebar", () => {
         <CategorySidebar
           selectedCategoryId={3}
           onSelectCategory={mockOnSelectCategory}
-          categoryTree={makeCategoryTreeData({ tree: [], error: "Failed to load categories" })}
+          categoryTree={makeCategoryTreeData({ tree: [], load: LOAD_FAILED })}
         />
       );
 

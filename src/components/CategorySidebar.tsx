@@ -9,6 +9,8 @@ import { interpolate, useI18n } from "../i18n";
 import { useCategoryExpand } from "../hooks/useCategoryExpand";
 import { useDeleteConfirm } from "../hooks/useDeleteConfirm";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { LoadError } from "./LoadError";
+import type { LoadStatus } from "../lib/react-query";
 import {
   CategoryAddForm,
   CategoryEditModal,
@@ -27,8 +29,7 @@ import type { CategoryWriteResult } from "../hooks/useCategoryTree";
 
 export interface CategoryTreeData {
   tree: CategoryTreeNode[];
-  loading: boolean;
-  error: string | null;
+  load: LoadStatus;
   fetchCategories: () => Promise<void>;
   handleCreateCategory: (name: string) => Promise<boolean>;
   handleUpdateCategory: (categoryId: number, data: CategoryUpdate) => Promise<CategoryWriteResult>;
@@ -82,8 +83,7 @@ export const CategorySidebar = memo(function CategorySidebar({
 
   const {
     tree,
-    loading,
-    error,
+    load,
     fetchCategories,
     handleCreateCategory,
     handleUpdateCategory,
@@ -96,10 +96,11 @@ export const CategorySidebar = memo(function CategorySidebar({
 
   // 選取跟著樹走：分類在別處被刪了、或刪除逾時其實已經做完，樹重讀之後選取還指著它的話，側欄沒有任何一項
   // 是選取的、主畫面也是空的。樹還沒讀到（載入中、讀取失敗）時樹是空的，不能拿來判斷
+  const treeReady = load.ready;
   useEffect(() => {
-    if (loading || error !== null || selectedCategoryId === null) return;
+    if (!treeReady || selectedCategoryId === null) return;
     if (findCategoryName(tree, selectedCategoryId) === null) onSelectCategory(null);
-  }, [tree, loading, error, selectedCategoryId, onSelectCategory]);
+  }, [tree, treeReady, selectedCategoryId, onSelectCategory]);
   const handleReorderError = useCallback(
     (err: unknown) =>
       showToast(
@@ -229,12 +230,12 @@ export const CategorySidebar = memo(function CategorySidebar({
     deleteTargetName,
   ]);
 
-  if (loading) {
+  if (!load.ready && !load.failed) {
     return <CategorySidebarLoading />;
   }
 
-  if (error) {
-    return <CategorySidebarError error={error} onRetry={fetchCategories} />;
+  if (!load.ready) {
+    return <CategorySidebarError onRetry={load.retry} isRetrying={load.inProgress} />;
   }
 
   return (
@@ -244,6 +245,15 @@ export const CategorySidebar = memo(function CategorySidebar({
         onToggleAddForm={() => setShowAddForm(!showAddForm)}
         disabled={isAddingCategory}
       />
+
+      {/* 新增分類後重讀失敗的話，表單已關、側欄卻看不到新分類：不說的話使用者會再建一次 */}
+      {load.failed && (
+        <LoadError
+          message={t.categories.refreshFailed}
+          onRetry={load.retry}
+          isRetrying={load.inProgress}
+        />
+      )}
 
       {showAddForm && (
         <CategoryAddForm onSubmit={handleCreate} onCancel={() => setShowAddForm(false)} />

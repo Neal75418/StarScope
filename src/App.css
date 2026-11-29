@@ -2271,6 +2271,13 @@ body {
   border-bottom: 1px solid var(--border-default);
 }
 
+/* 側欄裡的讀取說明（讀不到、沒有更新成功）與載入中：對齊標題列的左右內距，狀態切換時文字不左右跳 */
+.category-sidebar .load-error,
+.category-sidebar-loading {
+  margin: 0;
+  padding: 10px 16px;
+}
+
 .category-sidebar-header h3 {
   font-size: 14px;
   font-weight: 600;

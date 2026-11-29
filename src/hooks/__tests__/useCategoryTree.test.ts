@@ -75,9 +75,8 @@ describe("useCategoryTree", () => {
 
     const { result } = renderTree();
 
-    expect(result.current.loading).toBe(true);
+    expect(result.current.load).toMatchObject({ ready: false, failed: false, inProgress: true });
     expect(result.current.tree).toEqual([]);
-    expect(result.current.error).toBe(null);
   });
 
   it("loads category tree successfully", async () => {
@@ -85,10 +84,9 @@ describe("useCategoryTree", () => {
 
     const { result } = renderTree();
 
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
     expect(result.current.tree).toEqual(mockTree);
-    expect(result.current.error).toBe(null);
-    expect(result.current.reloadFailed).toBe(false);
+    expect(result.current.load.failed).toBe(false);
   });
 
   it("handles fetch error", async () => {
@@ -96,19 +94,19 @@ describe("useCategoryTree", () => {
 
     const { result } = renderTree();
 
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.error).toBe("Failed to load categories");
+    await waitFor(() => expect(result.current.load.failed).toBe(true));
+    expect(result.current.load.ready).toBe(false);
     expect(apiClient.getCategoryTree).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the last tree and shows no error when a later refetch fails", async () => {
-    // 錯誤畫面會取代整個側欄，連開著的編輯框、刪除確認都一起卸掉：只在從沒載入成功時才顯示
+  it("keeps the last tree and reports the failure when a later refetch fails", async () => {
+    // 錯誤畫面會取代整個側欄，連開著的編輯框、刪除確認都一起卸掉：還有樹（ready）時側欄保留它、另外說沒有更新成功
     vi.mocked(apiClient.getCategoryTree)
       .mockResolvedValueOnce({ tree: mockTree, total: 1 })
       .mockRejectedValueOnce(new Error("Network error"));
 
     const { result } = renderTree();
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
 
     await act(async () => {
       await result.current.fetchCategories();
@@ -118,9 +116,9 @@ describe("useCategoryTree", () => {
 
     expect(apiClient.getCategoryTree).toHaveBeenCalledTimes(2);
     expect(result.current.tree).toEqual(mockTree);
-    expect(result.current.error).toBe(null);
+    expect(result.current.load.ready).toBe(true);
     // 但要讓頁面說出來：例如新增分類後重讀失敗，表單已關、側欄卻看不到新分類，使用者會再建一次
-    expect(result.current.reloadFailed).toBe(true);
+    expect(result.current.load.failed).toBe(true);
   });
 
   it("creates a category and reloads the tree", async () => {
@@ -128,7 +126,7 @@ describe("useCategoryTree", () => {
     vi.mocked(apiClient.createCategory).mockResolvedValue(created);
 
     const { result } = renderTree();
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
 
     let success = false;
     await act(async () => {
@@ -145,7 +143,7 @@ describe("useCategoryTree", () => {
     vi.mocked(apiClient.createCategory).mockRejectedValue(new Error("Create failed"));
 
     const { result } = renderTree();
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
 
     let success = true;
     await act(async () => {
@@ -160,7 +158,7 @@ describe("useCategoryTree", () => {
     vi.mocked(apiClient.updateCategory).mockResolvedValue({ ...created, id: 1, name: "Updated" });
 
     const { client, result } = renderTree();
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
     client.setQueryData(queryKeys.repos.lists(), []);
 
     let outcome: unknown;
@@ -183,14 +181,14 @@ describe("useCategoryTree", () => {
     vi.mocked(apiClient.updateCategory).mockResolvedValue({ ...created, id: 1, name: "Updated" });
 
     const { result } = renderTree();
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
 
     await act(async () => {
       await result.current.handleUpdateCategory(1, { name: "Updated" });
     });
 
     await waitFor(() => expect(apiClient.getCategoryTree).toHaveBeenCalledTimes(2));
-    expect(result.current.loading).toBe(false);
+    expect(result.current.load.ready).toBe(true);
     expect(result.current.tree).toEqual(mockTree);
   });
 
@@ -201,7 +199,7 @@ describe("useCategoryTree", () => {
     vi.mocked(apiClient.updateCategory).mockRejectedValue(error);
 
     const { client, result } = renderTree();
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
     client.setQueryData(queryKeys.repos.lists(), []);
 
     let outcome: unknown;
@@ -221,7 +219,7 @@ describe("useCategoryTree", () => {
     vi.mocked(apiClient.deleteCategory).mockResolvedValue({ status: "ok", message: "Deleted" });
 
     const { client, result } = renderTree();
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
     client.setQueryData(queryKeys.repos.lists(), []);
 
     let outcome: unknown;
@@ -241,7 +239,7 @@ describe("useCategoryTree", () => {
     vi.mocked(apiClient.deleteCategory).mockRejectedValue(error);
 
     const { client, result } = renderTree();
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
     client.setQueryData(queryKeys.repos.lists(), []);
 
     let outcome: unknown;
@@ -265,7 +263,7 @@ describe("useCategoryTree", () => {
         vi.mocked(apiClient.getCategoryTree).mockResolvedValue({ tree: mockTree, total: 1 });
         vi.mocked(apiClient.updateCategory).mockRejectedValue(timedOut());
         const { client, result } = renderTree();
-        await waitFor(() => expect(result.current.loading).toBe(false));
+        await waitFor(() => expect(result.current.load.ready).toBe(true));
 
         await act(async () => {
           await result.current.handleUpdateCategory(1, { name: "Updated" });
@@ -294,7 +292,7 @@ describe("useCategoryTree", () => {
         vi.mocked(apiClient.getCategoryTree).mockResolvedValue({ tree: mockTree, total: 1 });
         vi.mocked(apiClient.deleteCategory).mockRejectedValue(timedOut());
         const { client, result } = renderTree();
-        await waitFor(() => expect(result.current.loading).toBe(false));
+        await waitFor(() => expect(result.current.load.ready).toBe(true));
 
         await act(async () => {
           await result.current.handleDeleteCategory(1);
@@ -315,7 +313,7 @@ describe("useCategoryTree", () => {
         vi.mocked(apiClient.getCategoryTree).mockResolvedValue({ tree: mockTree, total: 1 });
         vi.mocked(apiClient.updateCategory).mockRejectedValue(new ApiError(500, "boom"));
         const { result } = renderTree();
-        await waitFor(() => expect(result.current.loading).toBe(false));
+        await waitFor(() => expect(result.current.load.ready).toBe(true));
 
         await act(async () => {
           await result.current.handleUpdateCategory(1, { name: "Updated" });
@@ -337,7 +335,7 @@ describe("useCategoryTree", () => {
     vi.mocked(apiClient.createCategory).mockResolvedValue(created);
 
     const { result } = renderTree();
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
 
     let success = false;
     await act(async () => {
@@ -365,7 +363,7 @@ describe("useCategoryTree", () => {
       resolveFirst({ tree: mockTree, total: 1 });
     });
 
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
     expect(apiClient.getCategoryTree).toHaveBeenCalledTimes(1);
     expect(result.current.tree).toEqual(mockTree);
   });
@@ -374,7 +372,7 @@ describe("useCategoryTree", () => {
     vi.mocked(apiClient.getCategoryTree).mockResolvedValue({ tree: mockTree, total: 1 });
 
     const { result } = renderTree();
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
 
     await act(async () => {
       await result.current.fetchCategories();
