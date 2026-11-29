@@ -145,6 +145,12 @@ export function useDashboard() {
         await acknowledgeSignal(signalId);
         // 重新取得 signals 和 summary
         void qc.invalidateQueries({ queryKey: queryKeys.signals.all });
+        // 追蹤清單卡片自己快取的訊號（批次失敗、卡片改走自己抓時用的就是它）裡還有剛確認的這筆：不標過期的話，
+        // 5 分鐘內回到追蹤清單還把它算成活躍。儀表板上沒有卡片，失效只標過期、不重抓；確認前送出、之後才回來的
+        // 卡片請求會清掉這個標記，所以先中止再失效。中止當下把狀態換回它保留的那份（請求開始時的，或途中批次寫進來的），
+        // 順序對調的話失效標記會被它蓋掉
+        void qc.cancelQueries({ queryKey: queryKeys.repoCard.allSignals() });
+        void qc.invalidateQueries({ queryKey: queryKeys.repoCard.allSignals() });
       } catch (err) {
         logger.warn("[useDashboard] 訊號確認失敗:", err);
         // 沒有這個 toast，「按了沒反應、再按還是沒反應」跟按鈕壞掉無法區分

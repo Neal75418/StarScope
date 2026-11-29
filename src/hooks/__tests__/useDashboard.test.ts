@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { useDashboard } from "../useDashboard";
 import * as apiClient from "../../api/client";
-import { createTestQueryClient } from "../../lib/react-query";
+import { createTestQueryClient, queryKeys } from "../../lib/react-query";
 import { computeMovers } from "../../utils/movers";
 
 vi.mock("../../api/client", async (importOriginal) => {
@@ -491,6 +491,90 @@ describe("useDashboard", () => {
     // 成功時不該跳錯誤 toast（與失敗案例成對，防方向反轉）
     expect(showToastMock).not.toHaveBeenCalled();
   });
+
+  it("acknowledging a signal marks the watchlist cards' signals stale too", async () => {
+    // 卡片自己快取的訊號（批次失敗、卡片改走自己抓時用的就是它）裡還有剛確認的這筆：只失效 signals.* 的話，
+    // 5 分鐘內回到追蹤清單，卡片還把它算成活躍
+    vi.mocked(apiClient.acknowledgeSignal).mockResolvedValue({
+      status: "ok",
+      message: "acknowledged",
+    });
+    const client = createTestQueryClient();
+    // 卡片在儀表板上沒有觀察者：測試用的 gcTime 0 會讓它一拍就被清掉，正式是 30 分鐘
+    client.setDefaultOptions({
+      queries: { ...client.getDefaultOptions().queries, gcTime: Infinity },
+    });
+    client.setQueryData(queryKeys.repoCard.signals(1), { items: [], requestSeq: 1 });
+    client.setQueryData(queryKeys.repoCard.badges(1), { items: [], requestSeq: 1 });
+    client.setQueryData(queryKeys.signals.batch([1]), { 1: [] });
+    const { result } = renderHook(() => useDashboard(), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.acknowledgeSignal(1);
+    });
+
+    expect(client.getQueryState(queryKeys.repoCard.signals(1))?.isInvalidated).toBe(true);
+    // 徽章跟確認無關，不動
+    expect(client.getQueryState(queryKeys.repoCard.badges(1))?.isInvalidated).toBe(false);
+    // 其他頁面的訊號（趨勢頁、比較頁用的那份；儀表板上沒有它的觀察者，只標過期）
+    expect(client.getQueryState(queryKeys.signals.batch([1]))?.isInvalidated).toBe(true);
+  });
+
+  it.each([
+    ["with nothing else written meanwhile", false],
+    ["after a recovering batch wrote the same card meanwhile", true],
+  ])(
+    "a card's own read still out when the signal was acknowledged does not make it fresh, %s",
+    async (_when, batchWroteMeanwhile) => {
+      // 卡片的請求在確認前送出、使用者離開追蹤清單去儀表板確認，請求之後才回來（帶著還沒確認的那筆）：
+      // 寫進快取會清掉失效標記、算成新鮮，回到追蹤清單時卡片不重讀，又把剛確認的算成活躍。
+      // 請求途中批次恢復、把它那份寫進同一張卡的話，中止時還原的是那份（新鮮的），先後對調就會蓋掉失效標記
+      vi.mocked(apiClient.acknowledgeSignal).mockResolvedValue({
+        status: "ok",
+        message: "acknowledged",
+      });
+      const client = createTestQueryClient();
+      client.setDefaultOptions({
+        queries: { ...client.getDefaultOptions().queries, gcTime: Infinity },
+      });
+      const key = queryKeys.repoCard.signals(1);
+      const unacknowledged = { items: [makeSignal({ id: 1 })], requestSeq: 1 };
+      let answer: (value: typeof unacknowledged) => void = () => {};
+      const stillOut = client
+        .fetchQuery({
+          queryKey: key,
+          queryFn: () =>
+            new Promise<typeof unacknowledged>((resolve) => {
+              answer = resolve;
+            }),
+        })
+        .catch(() => undefined);
+      if (batchWroteMeanwhile) client.setQueryData(key, { ...unacknowledged, requestSeq: 5 });
+      // 請求真的還在途中（沒送出的話下面的斷言跟中止、先後都無關）
+      expect(client.isFetching({ queryKey: key, exact: true })).toBe(1);
+      const { result } = renderHook(() => useDashboard(), {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(QueryClientProvider, { client }, children),
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      await act(async () => {
+        await result.current.acknowledgeSignal(1);
+      });
+      await act(async () => {
+        answer({ ...unacknowledged, requestSeq: 2 });
+        await stillOut;
+      });
+
+      // 回到追蹤清單時卡片用的判斷（正式 staleTime 5 分鐘）：要算過期才會重讀
+      const cardQuery = client.getQueryCache().find({ queryKey: key, exact: true });
+      expect(cardQuery?.isStaleByTime(5 * 60 * 1000)).toBe(true);
+    }
+  );
 
   it("acknowledgeSignal 失敗時不吞錯：顯示錯誤 toast 且不 throw", async () => {
     vi.mocked(apiClient.acknowledgeSignal).mockRejectedValue(new Error("fail"));

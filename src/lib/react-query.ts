@@ -166,6 +166,8 @@ export const queryKeys = {
     all: ["repoCard"] as const,
     badges: (repoId: number) => [...queryKeys.repoCard.all, "badges", repoId] as const,
     signals: (repoId: number) => [...queryKeys.repoCard.all, "signals", repoId] as const,
+    /** 所有卡片的訊號（前綴） */
+    allSignals: () => [...queryKeys.repoCard.all, "signals"] as const,
     /** 卡片上展開的 HN 討論列表（ContextBadges） */
     hnDiscussions: (repoId: number) =>
       [...queryKeys.repoCard.all, "hnDiscussions", repoId] as const,
