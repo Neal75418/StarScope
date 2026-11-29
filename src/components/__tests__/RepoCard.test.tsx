@@ -1,0 +1,186 @@
+/**
+ * 追蹤清單選取模式：點卡片本身、在卡片上按 Enter／空白鍵各只切換一次；勾選框、按鈕與連結各自做自己的事，不另外切換選取。
+ */
+import { describe, it, expect, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
+import { useState } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "../../lib/react-query";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { RepoCard } from "../RepoCard";
+import type { RepoWithSignals } from "../../api/client";
+
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
+vi.mock("../../hooks/useRepoCardData", () => ({
+  useRepoCardData: () => ({ badges: [], badgesLoading: false, activeSignalCount: 0 }),
+}));
+
+const repo: RepoWithSignals = {
+  id: 1,
+  owner: "facebook",
+  name: "react",
+  full_name: "facebook/react",
+  url: "https://github.com/facebook/react",
+  description: "A JavaScript library",
+  github_id: null,
+  language: "JavaScript",
+  added_at: "2024-01-01T00:00:00Z",
+  updated_at: "2024-06-01T00:00:00Z",
+  stars: 200000,
+  forks: 40000,
+  stars_delta_1d: 70,
+  stars_delta_7d: 500,
+  stars_delta_30d: 2000,
+  velocity: 71.4,
+  acceleration: 5.2,
+  trend: 1,
+  forks_delta_7d: null,
+  forks_delta_30d: null,
+  issues_delta_7d: null,
+  issues_delta_30d: null,
+  last_fetched: "2024-06-01T00:00:00Z",
+  category_ids: [],
+};
+
+const noop = () => {};
+
+/** 選取狀態放在外層的 state（同 Watchlist）：切換兩次就等於沒切換，畫面上看得出來 */
+function Selectable({
+  onToggle,
+  onFetch = noop,
+}: {
+  onToggle: (id: number) => void;
+  onFetch?: (id: number) => void;
+}) {
+  const [selected, setSelected] = useState(false);
+  const [client] = useState(createTestQueryClient);
+  return (
+    <QueryClientProvider client={client}>
+      <RepoCard
+        repo={repo}
+        handlers={{ onFetch, onRemove: noop }}
+        compact
+        isSelectionMode
+        isSelected={selected}
+        onToggleSelection={(id) => {
+          onToggle(id);
+          setSelected((s) => !s);
+        }}
+      />
+    </QueryClientProvider>
+  );
+}
+
+describe("RepoCard selection", () => {
+  it("clicking the checkbox selects the card once", async () => {
+    // 勾選框切換一次、click 冒泡到卡片又切換一次，最後等於沒勾
+    const onToggle = vi.fn();
+    render(<Selectable onToggle={onToggle} />);
+
+    await userEvent.setup().click(screen.getByTestId("repo-select-1"));
+
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("repo-select-1")).toBeChecked();
+  });
+
+  it("Space on the focused checkbox selects it once", async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    render(<Selectable onToggle={onToggle} />);
+    screen.getByTestId("repo-select-1").focus();
+
+    await user.keyboard(" ");
+
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("repo-select-1")).toBeChecked();
+  });
+
+  it("clicking the card itself selects it once", async () => {
+    const onToggle = vi.fn();
+    render(<Selectable onToggle={onToggle} />);
+
+    await userEvent.setup().click(screen.getByText("A JavaScript library"));
+
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("repo-select-1")).toBeChecked();
+  });
+
+  it.each([" ", "{Enter}"])("pressing %s on the focused card selects it once", async (key) => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    const { container } = render(<Selectable onToggle={onToggle} />);
+    (container.querySelector(".repo-card") as HTMLElement).focus();
+
+    await user.keyboard(key);
+
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("repo-select-1")).toBeChecked();
+  });
+
+  it("Enter on the focused checkbox does nothing, like any checkbox", async () => {
+    // 原生勾選框不理 Enter；傳上去的話卡片的鍵盤處理會把它當成切換
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    render(<Selectable onToggle={onToggle} />);
+    screen.getByTestId("repo-select-1").focus();
+
+    await user.keyboard("{Enter}");
+
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the checkbox", () => screen.getByTestId("repo-select-1")],
+    ["the card", (container: HTMLElement) => container.querySelector(".repo-card") as HTMLElement],
+  ])("holding Space on %s selects it once", async (_where, target) => {
+    // 按住不放時 keydown 會一直重複：每次都切換的話，放開時停在哪裡看按了多久
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    const { container } = render(<Selectable onToggle={onToggle} />);
+    target(container).focus();
+
+    await user.keyboard("[Space>4/]");
+
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("repo-select-1")).toBeChecked();
+  });
+
+  it("clicking a button on the card does what the button says, without changing the selection", async () => {
+    const onToggle = vi.fn();
+    const onFetch = vi.fn();
+    render(<Selectable onToggle={onToggle} onFetch={onFetch} />);
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Refresh" }));
+
+    expect(onFetch).toHaveBeenCalledWith(1);
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it.each(["{Enter}", " "])(
+    "pressing %s on a focused button on the card presses the button, not the selection",
+    async (key) => {
+      // 鍵盤在卡片裡的按鈕上按下去，卡片接走當成切換選取、按鈕本身沒反應
+      const user = userEvent.setup();
+      const onToggle = vi.fn();
+      const onFetch = vi.fn();
+      render(<Selectable onToggle={onToggle} onFetch={onFetch} />);
+      screen.getByRole("button", { name: "Refresh" }).focus();
+
+      await user.keyboard(key);
+
+      expect(onFetch).toHaveBeenCalledWith(1);
+      expect(onToggle).not.toHaveBeenCalled();
+    }
+  );
+
+  it("clicking the repository name opens it without changing the selection", async () => {
+    const onToggle = vi.fn();
+    render(<Selectable onToggle={onToggle} />);
+
+    await userEvent.setup().click(screen.getByRole("link", { name: "facebook/react" }));
+
+    expect(openUrl).toHaveBeenCalledWith("https://github.com/facebook/react");
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+});

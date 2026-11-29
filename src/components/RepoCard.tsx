@@ -3,10 +3,18 @@
  */
 
 import { useState, useCallback, memo, useMemo } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import type { ContextBadge, EarlySignal, RepoWithSignals } from "../api/client";
 import { useRepoCardData } from "../hooks/useRepoCardData";
 import { RepoCardHeader, RepoCardStats, RepoCardContent, RepoCardPanels } from "./repo-card";
+
+/**
+ * 選取模式下整張卡片是一顆「切換選取」的按鈕，但卡片裡的勾選框、連結與按鈕要自己處理自己的點擊與按鍵：
+ * 傳上來再切換一次的話，勾選框等於沒勾，標題列的按鈕按下去還順便改了選取，鍵盤在按鈕上按 Enter 反而只切換選取
+ */
+function fromInteractiveElement(target: EventTarget): boolean {
+  return target instanceof Element && target.closest("a, button, input") !== null;
+}
 
 interface RepoCardHandlers {
   onFetch: (id: number) => void;
@@ -91,11 +99,15 @@ export const RepoCard = memo(function RepoCard({
     [categoryContext?.selectedId, categoryContext?.onRemoveFromCategory, handleRemoveFromCategory]
   );
 
-  const handleCardClick = useCallback(() => {
-    if (isSelectionMode && onToggleSelection) {
-      onToggleSelection(repo.id);
-    }
-  }, [isSelectionMode, onToggleSelection, repo.id]);
+  const handleCardClick = useCallback(
+    (e: MouseEvent) => {
+      if (fromInteractiveElement(e.target)) return;
+      if (isSelectionMode && onToggleSelection) {
+        onToggleSelection(repo.id);
+      }
+    },
+    [isSelectionMode, onToggleSelection, repo.id]
+  );
 
   const cardClassName = [
     "repo-card",
@@ -108,6 +120,8 @@ export const RepoCard = memo(function RepoCard({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      // 只處理焦點在卡片本身時的按鍵（焦點在勾選框、按鈕、連結上時由它們自己處理）；按住不放的重複不算
+      if (e.target !== e.currentTarget || e.repeat) return;
       if (isSelectionMode && onToggleSelection && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
         onToggleSelection(repo.id);
