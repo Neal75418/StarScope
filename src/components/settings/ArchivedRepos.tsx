@@ -11,6 +11,7 @@ import { useI18n } from "../../i18n";
 import { deleteArchivedRepo, getArchivedRepos, restarRepo } from "../../api/client";
 import { DATA_RESET_EVENT } from "../../constants/events";
 import {
+  forgetRepo,
   invalidateTrackedRepos,
   keepRefetchingAfterTimeout,
   loadStatus,
@@ -24,6 +25,7 @@ import { Skeleton } from "../Skeleton";
 import { interpolate } from "../../i18n";
 import { ApiError } from "../../api/types";
 import { describeWriteFailure, isRequestTimeout } from "../../utils/writeFailure";
+import { forgetRepoInStorage } from "../../utils/repoIdStorage";
 
 const RESTAR_KEY = ["archivedRepos", "restar"] as const;
 const PURGE_KEY = ["archivedRepos", "purge"] as const;
@@ -68,15 +70,22 @@ export function ArchivedRepos() {
   const purge = useMutation({
     mutationKey: purgeKey,
     mutationFn: (repoId: number) => deleteArchivedRepo(repoId),
-    onSuccess: () => {
+    onSuccess: (_data, repoId) => {
       setPendingDelete(null);
       invalidate();
+      forgetRepoInStorage(repoId);
     },
     // 失敗也關掉確認框：錯誤寫在區塊裡，對話框留著會蓋住它
-    onError: (err) => {
+    onError: (err, repoId) => {
       setPendingDelete(null);
       rereadAfterFailure(err);
+      // 本機記的略過與選取是使用者自己設的：回 400 是又回到追蹤清單、還是同一個 repo，不清。其他失敗都可能已經刪掉
+      // （404 是別處刪了、逾時不知道、伺服器錯誤可能發生在寫入之後），誤清的代價只是復原之後再按一次略過
+      if (!(err instanceof ApiError && err.status === 400)) forgetRepoInStorage(repoId);
     },
+    // 之後加入的 repo 可能拿到同一個 id（見 forgetRepo）。快取成敗都清：失敗也可能已經刪了（逾時）；
+    // 回 400 的話它已經回到追蹤清單，清掉快取也只是下次顯示時多讀一次，不會顯示錯的
+    onSettled: (_data, _error, repoId) => forgetRepo(queryClient, repoId),
   });
   // 寫入在 sidecar 連不上時會立刻失敗（lib/react-query.ts 的 mutations.networkMode）：
   // 一定要說出來，否則使用者只看到按鈕轉一下又恢復。只顯示最近一次操作的錯誤；

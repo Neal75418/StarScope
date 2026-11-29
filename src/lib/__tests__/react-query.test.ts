@@ -6,6 +6,7 @@ import {
   createTestQueryClient,
   invalidateTrackedRepos,
   invalidateTriggeredAlerts,
+  forgetRepo,
 } from "../react-query";
 
 describe("queryKeys", () => {
@@ -389,6 +390,44 @@ describe("invalidateTrackedRepos", () => {
     invalidateTrackedRepos(client);
 
     await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("forgetRepo", () => {
+  it("drops what the screens cache under that repo id, and leaves other repos alone", () => {
+    // repos 表沒有 AUTOINCREMENT：永久刪除 id 最大的那列之後，之後加入的 repo 拿到同一個 id，
+    // 留著的話新卡片、圖表、回填狀態先顯示舊 repo 的，重讀失敗時一直掛著
+    const client = new QueryClient();
+    const gone = [
+      queryKeys.repoCard.badges(7),
+      queryKeys.repoCard.signals(7),
+      queryKeys.repoCard.hnDiscussions(7),
+      queryKeys.starsChart.data(7, "30d"),
+      queryKeys.starsChart.data(7, "all"),
+      queryKeys.backfill.status(7),
+      // id 陣列當 key 的：含這個 id 的才清
+      queryKeys.signals.batch([3, 7]),
+      queryKeys.comparison.chart([7, 9], "30d", false),
+    ];
+    const kept = [
+      queryKeys.repoCard.badges(8),
+      queryKeys.repoCard.signals(70),
+      queryKeys.starsChart.data(8, "30d"),
+      queryKeys.backfill.status(8),
+      queryKeys.signals.batch([3, 8]),
+      queryKeys.comparison.chart([8, 9], "30d", false),
+      queryKeys.repos.lists(),
+    ];
+    for (const key of [...gone, ...kept]) client.setQueryData(key, []);
+
+    forgetRepo(client, 7);
+
+    expect(gone.map((key) => client.getQueryState(key) !== undefined)).toEqual(
+      gone.map(() => false)
+    );
+    expect(kept.map((key) => client.getQueryState(key) !== undefined)).toEqual(
+      kept.map(() => true)
+    );
   });
 });
 

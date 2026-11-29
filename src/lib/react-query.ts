@@ -278,6 +278,38 @@ export function invalidateTrackedRepos(
 }
 
 /**
+ * 永久刪除之後，忘掉這個 repo id 底下的快取：repos 表沒有 AUTOINCREMENT，被刪掉的 id 比剩下的都大時，之後加入的 repo
+ * 會拿到同一個 id，留著的話新卡片的徽章、訊號、HN 討論、星數圖表與回填狀態先顯示舊 repo 的。key 是 id 陣列的
+ * （趨勢頁、比較頁的訊號，比較圖表）含這個 id 的也清。直接移除、不只標過期：標過期時畫面還是先顯示快取。
+ * 呼叫時這些查詢不該有人在看：移除有 observer 的查詢，observer 會變成孤兒、之後的失效碰不到它（永久刪除只在設定頁，
+ * 這些都沒掛著）。queryKeys 裡沒有消費者的 repos.detail、signals.list、contextBadges.batch 沒列，用到時要加進來；
+ * localStorage 那份見 forgetRepoInStorage
+ */
+export function forgetRepo(client: QueryClient, repoId: number): void {
+  for (const queryKey of [
+    queryKeys.repoCard.badges(repoId),
+    queryKeys.repoCard.signals(repoId),
+    queryKeys.repoCard.hnDiscussions(repoId),
+    queryKeys.starsChart.repo(repoId),
+    queryKeys.backfill.status(repoId),
+  ]) {
+    client.removeQueries({ queryKey });
+  }
+  for (const prefix of [
+    [...queryKeys.signals.all, "batch"],
+    [...queryKeys.comparison.all, "chart"],
+  ]) {
+    client.removeQueries({
+      queryKey: prefix,
+      predicate: (query) => {
+        const ids = query.queryKey[prefix.length];
+        return Array.isArray(ids) && ids.includes(repoId);
+      },
+    });
+  }
+}
+
+/**
  * 重讀已觸發警報。有兩份快取：鈴鐺（一分鐘輪詢一次）與 Dashboard（啟用中的警報數、近期活動；不輪詢，掛著時不會自己重讀，
  * 離開再回來也要過了 5 分鐘才重讀）。改到它的寫入之後兩份都要重讀：刪改規則（觸發紀錄跟著刪、標題是規則名）、立即檢查、
  * 封存或刪掉 repo（見 invalidateTrackedRepos）、通知中心的確認與清除。畫面上有的重讀結束（成功或失敗）才 resolve，

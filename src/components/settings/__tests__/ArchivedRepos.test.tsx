@@ -13,6 +13,7 @@ import { ArchivedRepos } from "../ArchivedRepos";
 import * as client from "../../../api/client";
 import { queryKeys } from "../../../lib/react-query";
 import { DATA_RESET_EVENT } from "../../../constants/events";
+import { STORAGE_KEYS } from "../../../constants/storage";
 import { ApiError } from "../../../api/types";
 import { translations } from "../../../i18n/translations";
 import { API_ERROR_MESSAGES, BATCH_ADD_FOLLOWUP_INTERVAL_MS } from "../../../constants/api";
@@ -104,6 +105,106 @@ describe("ArchivedRepos", () => {
 
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
+
+  it.each([
+    ["succeeds", () => vi.mocked(client.deleteArchivedRepo).mockResolvedValue(undefined)],
+    [
+      "fails, which may have deleted it anyway",
+      () =>
+        vi
+          .mocked(client.deleteArchivedRepo)
+          .mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)),
+    ],
+    [
+      "finds it already deleted",
+      () =>
+        vi
+          .mocked(client.deleteArchivedRepo)
+          .mockRejectedValue(new ApiError(404, "Repository not found")),
+    ],
+  ])("forgets what was cached under the repo's id when a delete %s", async (_how, arrange) => {
+    // 之後加入的 repo 可能拿到同一個 id（repos 表沒有 AUTOINCREMENT）：封存的 repo 不在追蹤清單上，
+    // 清掉它的快取最多讓之後復原時多讀一次
+    arrange();
+    const { qc } = renderWithClient(<ArchivedRepos />);
+    qc.setQueryData(queryKeys.repoCard.badges(7), []);
+    qc.setQueryData(queryKeys.starsChart.data(7, "30d"), []);
+    qc.setQueryData(queryKeys.repoCard.badges(8), []);
+    fireEvent.click(await screen.findByTestId("archived-delete-7"));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /永久刪除|Delete permanently/i }));
+
+    await waitFor(() => expect(qc.getQueryState(queryKeys.repoCard.badges(7))).toBeUndefined());
+    expect(qc.getQueryState(queryKeys.starsChart.data(7, "30d"))).toBeUndefined();
+    expect(qc.getQueryState(queryKeys.repoCard.badges(8))).toBeDefined();
+  });
+
+  it.each([
+    ["succeeds", () => vi.mocked(client.deleteArchivedRepo).mockResolvedValue(undefined), true],
+    [
+      "times out, which may have deleted it anyway",
+      () =>
+        vi
+          .mocked(client.deleteArchivedRepo)
+          .mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)),
+      true,
+    ],
+    [
+      "finds it already deleted",
+      () =>
+        vi
+          .mocked(client.deleteArchivedRepo)
+          .mockRejectedValue(new ApiError(404, "Repository not found")),
+      true,
+    ],
+    [
+      "fails on the server, which may have deleted it already",
+      () =>
+        vi
+          .mocked(client.deleteArchivedRepo)
+          .mockRejectedValue(new ApiError(500, "Internal server error")),
+      true,
+    ],
+    [
+      "finds it back on the watchlist",
+      () =>
+        vi
+          .mocked(client.deleteArchivedRepo)
+          .mockRejectedValue(
+            new ApiError(400, "Repository is still tracked; unstar it before deleting")
+          ),
+      false,
+    ],
+  ])(
+    "takes the repo's id out of the dismissed recommendations and the comparison when a delete %s",
+    async (_how, arrange, forgotten) => {
+      // 這兩份以 repo id 記在本機：之後加入的 repo 拿到同一個 id 的話，會被當成略過的推薦藏起來、在比較頁被預先選取。
+      // 回到追蹤清單的（400）還是同一個 repo，略過與選取是使用者自己設的，不能清
+      localStorage.setItem(STORAGE_KEYS.DISMISSED_RECS, JSON.stringify([3, 7]));
+      localStorage.setItem(STORAGE_KEYS.COMPARE_REPOS, JSON.stringify([7, 9]));
+      arrange();
+      renderWithClient(<ArchivedRepos />);
+      fireEvent.click(await screen.findByTestId("archived-delete-7"));
+      const dialog = await screen.findByRole("alertdialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: /永久刪除|Delete permanently/i }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      await waitFor(() => expect(client.deleteArchivedRepo).toHaveBeenCalledTimes(1));
+
+      const stored = (key: string) => JSON.parse(localStorage.getItem(key) ?? "null");
+      await waitFor(() =>
+        expect([stored(STORAGE_KEYS.DISMISSED_RECS), stored(STORAGE_KEYS.COMPARE_REPOS)]).toEqual(
+          forgotten
+            ? [[3], [9]]
+            : [
+                [3, 7],
+                [7, 9],
+              ]
+        )
+      );
+      localStorage.removeItem(STORAGE_KEYS.DISMISSED_RECS);
+      localStorage.removeItem(STORAGE_KEYS.COMPARE_REPOS);
+    }
+  );
 
   it("closes the confirmation and says so when a delete fails", async () => {
     // 錯誤寫在區塊裡：對話框留著的話會蓋住它
