@@ -55,7 +55,8 @@ describe("useRepoCardData", () => {
     expect(result.current.activeSignalCount).toBe(1);
   });
 
-  it("uses preloaded data instead of fetched data", async () => {
+  it("shows the batch's data and sends nothing while the batch owns the data", async () => {
+    // 父層一定把批次資料跟 deferToBatch={batchOwnsData} 一起給：批次負責時不自己抓（批次失敗的退路見 card 整合測試）
     const preloadedBadges = [{ type: "star", label: "Star" }];
     const preloadedSignals = [{ id: 1, signal_type: "growth", acknowledged: true }];
 
@@ -64,19 +65,29 @@ describe("useRepoCardData", () => {
 
     const { result } = renderHook(
       () =>
-        useRepoCardData(42, {
-          badges: preloadedBadges as never,
-          signals: preloadedSignals as never,
-          requestSeq: nextRequestSeq(),
-        }),
+        useRepoCardData(
+          42,
+          {
+            badges: preloadedBadges as never,
+            signals: preloadedSignals as never,
+            requestSeq: nextRequestSeq(),
+          },
+          true
+        ),
       { wrapper: createWrapper() }
     );
 
-    // Should use preloaded data, not fetched data
     expect(result.current.badges).toEqual(preloadedBadges);
     expect(result.current.signals).toEqual(preloadedSignals);
     expect(result.current.badgesLoading).toBe(false);
     expect(result.current.signalsLoading).toBe(false);
+    // 等一拍：請求送出去的話這時已經回來、換掉資料
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(mockGetBadges).not.toHaveBeenCalled();
+    expect(mockGetSignals).not.toHaveBeenCalled();
+    expect(result.current.badges).toEqual(preloadedBadges);
   });
 
   it("counts active (unacknowledged) signals", async () => {

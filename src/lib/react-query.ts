@@ -6,6 +6,7 @@
 
 import { QueryClient, matchQuery } from "@tanstack/react-query";
 import { BATCH_ADD_FOLLOWUP_INTERVAL_MS, BATCH_ADD_TIMEOUT_MS } from "../constants/api";
+import { nextRequestSeq } from "../utils/requestSeq";
 
 /**
  * 建立 QueryClient 實例
@@ -205,6 +206,18 @@ export const queryKeys = {
   },
 } as const;
 
+/** 每個 QueryClient 最後一次在 invalidateTrackedRepos 失效卡片查詢時取的請求號碼（見 repoCardsInvalidatedAt） */
+const repoCardInvalidations = new WeakMap<QueryClient, number>();
+
+/**
+ * 卡片查詢最後一次被 invalidateTrackedRepos 失效時的請求號碼（nextRequestSeq），還沒失效過是 0。
+ * 失效碰不到父層批次讀到、還沒交給卡片的資料：比這個號碼早送出的那批是寫入前讀的，卡片拿它當初始值或寫進快取時
+ * 要算過期（見 useRepoCardData），不然在 staleTime 內算新鮮，批次失敗、卡片改走自己讀時也不讀
+ */
+export function repoCardsInvalidatedAt(client: QueryClient): number {
+  return repoCardInvalidations.get(client) ?? 0;
+}
+
 /**
  * 重取 repo 清單。要重取時用這支，不要只 invalidate repos.all：
  * 警報規則看不看得到跟著 repo 走（後端把綁在封存 repo 上的規則當成不存在），
@@ -238,7 +251,9 @@ export function invalidateTrackedRepos(
   void client.invalidateQueries({ queryKey: queryKeys.signals.all });
   // 卡片自己的查詢：徽章與訊號在批次負責時是停用的，只標過期、不多發請求；批次失敗、卡片改走自己抓時才會重抓。
   // 展開中的 HN 討論列表會跟著重讀（每個展開的面板一個請求），收著的下次展開才重讀。
-  // 跟分類查詢一樣先中止：卡片第一次自己抓還沒回來時只失效的話，會併進那個寫入前送出的請求
+  // 跟分類查詢一樣先中止：卡片第一次自己抓還沒回來時只失效的話，會併進那個寫入前送出的請求。
+  // 父層批次還在途中、或讀到了還沒交給卡片的，由這個號碼判斷（見 repoCardsInvalidatedAt）
+  repoCardInvalidations.set(client, nextRequestSeq());
   void client.cancelQueries({ queryKey: queryKeys.repoCard.all });
   void client.invalidateQueries({ queryKey: queryKeys.repoCard.all });
   void client.invalidateQueries({ queryKey: queryKeys.alertRuleData.rules() });

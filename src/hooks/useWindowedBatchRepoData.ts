@@ -12,7 +12,10 @@ import { nextRequestSeq } from "../utils/requestSeq";
 export interface BatchRepoData {
   badges: ContextBadge[];
   signals: EarlySignal[];
-  /** 這一批是第幾個送出的（nextRequestSeq）：卡片據此判斷它比自己快取裡的新還是舊 */
+  /**
+   * 這一批是第幾個送出的（nextRequestSeq）：卡片據此判斷它比自己快取裡的新還是舊，
+   * 以及是不是卡片查詢最後一次被 invalidateTrackedRepos 失效前送出的（見 repoCardsInvalidatedAt）
+   */
   requestSeq: number;
 }
 
