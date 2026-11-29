@@ -122,8 +122,29 @@ describe("useDigest", () => {
       }
     );
 
-    await waitFor(() => expect(result.current.isError).toBe(true));
+    await waitFor(() => expect(result.current.load.failed).toBe(true));
     expect(markDigestSeen).not.toHaveBeenCalled();
+  });
+
+  // 第一次就讀不到、按重試：React Query 一重試就把 error 清掉，只看 isError 的話面板的說明與重試鈕在重試期間消失
+  it("a failed first read stays failed while it is being retried", async () => {
+    vi.mocked(getDigest)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockReturnValueOnce(new Promise<DigestResponse>(() => {}));
+
+    const { result } = renderHook(
+      () => useDigest({ isFetchInProgress: false, canMarkSeen: true }),
+      {
+        wrapper: wrapper(),
+      }
+    );
+    await waitFor(() => expect(result.current.load.failed).toBe(true));
+
+    act(() => result.current.load.retry());
+
+    await waitFor(() => expect(result.current.load.inProgress).toBe(true));
+    expect(result.current.load.failed).toBe(true);
+    expect(result.current.load.ready).toBe(false);
   });
 
   it("appendNew keeps what is on screen and adds the newer items", async () => {
@@ -203,7 +224,7 @@ describe("useDigest", () => {
         wrapper: wrapper(),
       }
     );
-    await waitFor(() => expect(result.current.isError).toBe(true));
+    await waitFor(() => expect(result.current.load.failed).toBe(true));
 
     await act(() => result.current.appendNew());
     // React Query 以 setTimeout 通知畫面：等一拍，快取若被寫進東西才看得到
@@ -213,7 +234,7 @@ describe("useDigest", () => {
 
     expect(result.current.appendFailed).toBe(false);
     expect(result.current.digest).toBeUndefined();
-    expect(result.current.isError).toBe(true);
+    expect(result.current.load.failed).toBe(true);
   });
 
   it("an append does not re-read a batch that is already on screen, even once it is marked stale", async () => {

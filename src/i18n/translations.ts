@@ -35,6 +35,7 @@ export const translations = {
         fetching: "Fetching from GitHub…",
         neverFetched: "not fetched yet",
         freshnessUnknown: "fetch status unavailable",
+        freshnessChecking: "checking fetch status…",
       },
       digest: {
         title: "{count} new since your last visit",
@@ -44,7 +45,6 @@ export const translations = {
         checking: "Still checking — releases not fetched yet",
         noAlertRules: "no alert rules set",
         loadFailed: "Couldn't load what's new",
-        retry: "Retry",
         others: "Other updates ({count})",
         moreOthers: "{count} more not shown",
         appendFailed: "Couldn't check for newer updates — they'll show next time",
@@ -1243,6 +1243,7 @@ export const translations = {
         fetching: "正在從 GitHub 抓取…",
         neverFetched: "尚未抓取",
         freshnessUnknown: "無法確認抓取狀態",
+        freshnessChecking: "正在確認抓取狀態…",
       },
       digest: {
         title: "自上次以來有 {count} 件事",
@@ -1252,7 +1253,6 @@ export const translations = {
         checking: "正在檢查（版本資料尚未抓取）",
         noAlertRules: "未設定警報規則",
         loadFailed: "摘要載入失敗",
-        retry: "重試",
         others: "其他更新（{count}）",
         moreOthers: "還有 {count} 條未顯示",
         appendFailed: "無法檢查更新的項目，下次開啟會補上",

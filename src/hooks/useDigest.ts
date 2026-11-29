@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getSyncStatus, markDigestSeen } from "../api/client";
 import type { DigestResponse } from "../api/client";
-import { queryKeys } from "../lib/react-query";
+import { loadStatus, queryKeys } from "../lib/react-query";
 import { digestBaseline, readDigest, writtenAt } from "../lib/digestBaseline";
 import { mergeDigest } from "../utils/digest";
 import { logger } from "../utils/logger";
@@ -122,9 +122,8 @@ export function useDigest({ isFetchInProgress, canMarkSeen }: UseDigestOptions) 
 
   return {
     digest: query.data,
-    isLoading: query.isLoading,
-    isError: query.isError,
-    retry: () => void query.refetch(),
+    // 面板照 loadStatus 顯示：只看 isError 的話一重試 React Query 就把 error 清掉，說明與重試鈕在重試期間消失
+    load: loadStatus(query),
     appendNew,
     appendFailed,
   };

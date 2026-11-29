@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Dashboard } from "../Dashboard";
@@ -25,6 +25,16 @@ const { mockAppendNew, mockUseDigestOptions } = vi.hoisted(() => ({
 }));
 
 // 摘要的 API 行為由 useDigest 自己的測試負責；這裡只驗證 Dashboard 有把它接上面板與重整
+// 摘要自己的讀取狀態：跟頁面的 load 分開，才看得出面板接的是哪一份
+const { mockDigestLoad } = vi.hoisted(() => ({
+  mockDigestLoad: { ready: true, failed: false, inProgress: false, retry: () => {} } as {
+    ready: boolean;
+    failed: boolean;
+    inProgress: boolean;
+    retry: () => void;
+  },
+}));
+
 vi.mock("../../hooks/useDigest", () => ({
   useDigest: (options: unknown) => {
     mockUseDigestOptions(options);
@@ -36,9 +46,7 @@ vi.mock("../../hooks/useDigest", () => ({
         last_seen_at: null,
         releases_checked: true,
       },
-      isLoading: false,
-      isError: false,
-      retry: () => {},
+      load: mockDigestLoad,
       appendNew: mockAppendNew,
       appendFailed: false,
     };
@@ -117,7 +125,7 @@ let mockDashboard: {
   isLoading: boolean;
   lastFetchAt: string | null;
   isFetchInProgress: boolean;
-  fetchStatusUnavailable: boolean;
+  fetchStatusLoad: LoadStatus;
   error: string | null;
   load: LoadStatus;
   reposLoad: LoadStatus;
@@ -278,7 +286,7 @@ describe("Dashboard", () => {
       // 不會跟任何一條既有測試斷言的相對時間文字（"Just now"／"2h"／"3d"……）撞在一起
       lastFetchAt: "2024-01-20T12:00:00Z",
       isFetchInProgress: false,
-      fetchStatusUnavailable: false,
+      fetchStatusLoad: loaded,
       error: null,
       load: loaded,
       reposLoad: loaded,
@@ -519,6 +527,25 @@ describe("Dashboard", () => {
     }
   });
 
+  it("the digest panel shows its own read failure, even when the rest of the page loaded", async () => {
+    // 面板要接 useDigest 的 load，不是頁面的 load：接錯的話摘要讀不到時面板永遠算讀到了，只剩一行空白
+    const retry = vi.fn();
+    Object.assign(mockDigestLoad, { ready: false, failed: true, inProgress: false, retry });
+    try {
+      render(<Dashboard />);
+      expect(screen.getByTestId("digest-load-error")).toBeInTheDocument();
+      fireEvent.click(within(screen.getByTestId("digest-load-error")).getByRole("button"));
+      expect(retry).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.assign(mockDigestLoad, {
+        ready: true,
+        failed: false,
+        inProgress: false,
+        retry: () => {},
+      });
+    }
+  });
+
   it("refreshing appends newer digest items instead of invalidating the batch on screen", async () => {
     // 摘要若跟著 invalidate 重抓，只會拿到新項目，使用者正在看的那批會被整個換掉
     const user = userEvent.setup();
@@ -545,10 +572,28 @@ describe("Dashboard", () => {
   it("says the fetch status is unknown when diagnostics failed, instead of claiming the backend never fetched", () => {
     // 「不知道」跟「沒有」是兩件事：diagnostics 回 500 時資料可能五分鐘前才更新過
     mockDashboard.lastFetchAt = null;
-    mockDashboard.fetchStatusUnavailable = true;
+    mockDashboard.fetchStatusLoad = { ...loaded, ready: false, failed: true };
     render(<Dashboard />);
     expect(screen.getByTestId("digest-panel")).toHaveTextContent(/fetch status unavailable/i);
     expect(screen.getByTestId("digest-panel")).not.toHaveTextContent(/not fetched yet/i);
+  });
+
+  it("says it is still checking while the fetch status is being read, instead of claiming it never fetched", () => {
+    // 還沒讀到（讀取中、斷線暫停、第一次失敗前的自動重試）時 lastFetchAt 是 null，那不代表後端從沒抓過
+    mockDashboard.lastFetchAt = null;
+    mockDashboard.fetchStatusLoad = { ...loaded, ready: false, failed: false, inProgress: true };
+    render(<Dashboard />);
+    expect(screen.getByTestId("digest-panel")).toHaveTextContent(/checking fetch status/i);
+    expect(screen.getByTestId("digest-panel")).not.toHaveTextContent(/not fetched yet/i);
+  });
+
+  it("keeps the known fetch time when a later read of the fetch status fails", () => {
+    // 已經讀到過：重讀失敗只代表這一次沒更新，上一次讀到的時間還是對的（換成「不知道」是丟掉已知的值）
+    mockDashboard.lastFetchAt = new Date(Date.now() - 42 * 60 * 1000).toISOString();
+    mockDashboard.fetchStatusLoad = { ...loaded, ready: true, failed: true };
+    render(<Dashboard />);
+    expect(screen.getByTestId("digest-panel")).toHaveTextContent("42m");
+    expect(screen.getByTestId("digest-panel")).not.toHaveTextContent(/fetch status unavailable/i);
   });
 
   it("stays in the fetching state when the backend says a fetch is running, even though the local promise already settled", async () => {

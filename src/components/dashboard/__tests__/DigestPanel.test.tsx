@@ -7,6 +7,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { DigestPanel } from "../DigestPanel";
 import type { DigestItem, DigestResponse } from "../../../api/client";
 import { safeOpenUrl } from "../../../utils/url";
+import type { LoadStatus } from "../../../lib/react-query";
 
 vi.mock("../../../utils/url", () => ({ safeOpenUrl: vi.fn() }));
 
@@ -41,11 +42,11 @@ function digest(items: DigestItem[], over: Partial<DigestResponse> = {}): Digest
   };
 }
 
+const ready: LoadStatus = { ready: true, failed: false, inProgress: false, retry: () => {} };
+
 const base = {
-  isLoading: false,
-  isError: false,
+  load: ready,
   appendFailed: false,
-  onRetry: () => {},
   totalRepos: 98,
   hasAlertRules: true,
   updatedLabel: "5m",
@@ -55,19 +56,41 @@ const base = {
 
 describe("DigestPanel", () => {
   it("while loading it never says nothing happened", () => {
-    render(<DigestPanel {...base} digest={undefined} isLoading />);
-    expect(screen.getByTestId("digest-panel")).not.toHaveTextContent(/nothing worth/i);
+    // 斷線時第一次讀取是暫停的：一樣是讀取中，不能落成一行空白
+    const loading: LoadStatus = { ready: false, failed: false, inProgress: true, retry: () => {} };
+    render(<DigestPanel {...base} digest={undefined} load={loading} />);
+    const panel = screen.getByTestId("digest-panel");
+    expect(panel).not.toHaveTextContent(/nothing worth/i);
+    expect(panel).toHaveAttribute("aria-busy", "true");
+    expect(panel.querySelector(".skeleton")).not.toBeNull();
   });
 
   it("a failed load shows the failure and a retry, not 'nothing'", () => {
-    const onRetry = vi.fn();
-    render(<DigestPanel {...base} digest={undefined} isError onRetry={onRetry} />);
+    const retry = vi.fn();
+    const failed: LoadStatus = { ready: false, failed: true, inProgress: false, retry };
+    render(<DigestPanel {...base} digest={undefined} load={failed} />);
 
     const panel = screen.getByTestId("digest-panel");
     expect(panel).toHaveTextContent(/couldn't load/i);
     expect(panel).not.toHaveTextContent(/nothing worth/i);
-    fireEvent.click(screen.getByTestId("digest-retry"));
-    expect(onRetry).toHaveBeenCalled();
+    expect(panel).toHaveAttribute("aria-busy", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it("keeps the failure and the retry button while retrying", () => {
+    // 只看 isError 的話一重試就換成骨架、按鈕消失（焦點掉到 body）
+    const retrying: LoadStatus = { ready: false, failed: true, inProgress: true, retry: () => {} };
+    render(<DigestPanel {...base} digest={undefined} load={retrying} />);
+
+    const panel = screen.getByTestId("digest-panel");
+    expect(panel).toHaveTextContent(/couldn't load/i);
+    expect(screen.getByRole("button", { name: "Retrying…" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    expect(panel.querySelector(".skeleton")).toBeNull();
+    expect(panel).toHaveAttribute("aria-busy", "true");
   });
 
   it("before releases were ever fetched it says it is still checking", () => {

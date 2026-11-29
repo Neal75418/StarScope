@@ -629,8 +629,22 @@ describe("useDashboard", () => {
   it("reports the fetch status as unavailable when diagnostics fail, without pretending the backend never fetched", async () => {
     vi.mocked(apiClient.getDiagnostics).mockRejectedValue(new Error("500"));
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
-    await waitFor(() => expect(result.current.fetchStatusUnavailable).toBe(true));
+    await waitFor(() => expect(result.current.fetchStatusLoad.failed).toBe(true));
+    expect(result.current.fetchStatusLoad.ready).toBe(false);
     expect(result.current.lastFetchAt).toBeNull();
+  });
+
+  it("keeps the fetch status failed while it is being read again", async () => {
+    // 從沒讀到又讀不到之後重讀（↻ 會失效它）：React Query 一重讀就清掉 error，只看 isError 的話標籤會換成「正在確認」
+    vi.mocked(apiClient.getDiagnostics).mockRejectedValue(new Error("500"));
+    const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.fetchStatusLoad.failed).toBe(true));
+    vi.mocked(apiClient.getDiagnostics).mockReturnValue(new Promise(() => {}) as never);
+
+    act(() => result.current.fetchStatusLoad.retry());
+
+    await waitFor(() => expect(result.current.fetchStatusLoad.inProgress).toBe(true));
+    expect(result.current.fetchStatusLoad.failed).toBe(true);
   });
 
   it("exposes the backend's last fetch time when diagnostics succeed", async () => {
@@ -640,6 +654,7 @@ describe("useDashboard", () => {
     } as never);
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.lastFetchAt).toBe("2026-09-05T00:19:00Z"));
-    expect(result.current.fetchStatusUnavailable).toBe(false);
+    expect(result.current.fetchStatusLoad.ready).toBe(true);
+    expect(result.current.fetchStatusLoad.failed).toBe(false);
   });
 });

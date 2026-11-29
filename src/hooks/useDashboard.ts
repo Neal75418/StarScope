@@ -310,8 +310,11 @@ export function useDashboard() {
     lastFetchAt: diagnosticsQuery.data?.last_fetch_success ?? null,
     /** 後端此刻正在跑全量抓取（含排程觸發的，不只使用者按的那次） */
     isFetchInProgress: diagnosticsQuery.data?.fetch_in_progress ?? false,
-    /** diagnostics 端點失敗：抓取狀態是「不知道」，跟「從未抓過」是兩回事，不能折成同一個 null */
-    fetchStatusUnavailable: diagnosticsQuery.isError,
+    /**
+     * diagnostics 的讀取狀態，給「上次抓取」標籤用：讀到過就顯示讀到的時間（之後重讀失敗也是）；沒讀到過時分讀取中
+     * 與讀不到——lastFetchAt 在還沒讀到時也是 null，跟「從未抓過」是兩回事
+     */
+    fetchStatusLoad: loadStatus(diagnosticsQuery),
     error,
     /** 五份資料的讀取狀態：還沒全部讀到過就失敗時整頁說讀不到，讀到過之後重讀失敗時畫面照常、另外說沒有更新成功 */
     load,

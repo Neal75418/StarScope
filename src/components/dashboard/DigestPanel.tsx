@@ -11,13 +11,13 @@ import { useI18n, interpolate } from "../../i18n";
 import { describeDigestItem } from "../../utils/digestCopy";
 import { formatRelativeTime } from "../../utils/format";
 import { safeOpenUrl } from "../../utils/url";
+import type { LoadStatus } from "../../lib/react-query";
+import { LoadError } from "../LoadError";
 
 interface DigestPanelProps {
   digest: DigestResponse | undefined;
-  isLoading: boolean;
-  isError: boolean;
+  load: LoadStatus;
   appendFailed: boolean;
-  onRetry: () => void;
   totalRepos: number;
   hasAlertRules: boolean;
   updatedLabel: string;
@@ -53,10 +53,8 @@ function DigestRow({ item }: { item: DigestItem }) {
 
 export const DigestPanel = memo(function DigestPanel({
   digest,
-  isLoading,
-  isError,
+  load,
   appendFailed,
-  onRetry,
   totalRepos,
   hasAlertRules,
   updatedLabel,
@@ -73,30 +71,35 @@ export const DigestPanel = memo(function DigestPanel({
     ? interpolate(copy.lastSeen, { time: formatRelativeTime(digest.last_seen_at) })
     : copy.firstVisit;
 
+  // 照 loadStatus：沒讀到也沒失敗（讀取中、斷線暫停）顯示骨架；第一次就讀不到用 LoadError，重試中（含斷線時暫停）
+  // 說明與按鈕留著。讀到之後這個查詢不再重讀（新的由 appendNew 合併，失敗另外說），所以沒有「沒更新成功」那一列
+  const loadFailed = !load.ready && load.failed;
   let status: string;
-  if (isError) status = copy.loadFailed;
-  else if (isLoading || !digest) status = "";
+  if (!digest) status = "";
   else if (!digest.releases_checked && highlights.length === 0) status = copy.checking;
   else if (highlights.length > 0) status = interpolate(copy.title, { count: highlights.length });
   else status = hasAlertRules ? copy.none : `${copy.none} · ${copy.noAlertRules}`;
 
   return (
-    <section className="digest-panel" data-testid="digest-panel" aria-busy={isLoading}>
+    <section
+      className="digest-panel"
+      data-testid="digest-panel"
+      aria-busy={!load.ready && load.inProgress}
+    >
       <div className="digest-status">
-        <span className="digest-status-text">
-          {isLoading ? <span className="skeleton skeleton-text" /> : status}
-        </span>
-        {digest && !isError && <span className="digest-status-since">{since}</span>}
-        {isError && (
-          <button
-            type="button"
-            className="digest-retry"
-            data-testid="digest-retry"
-            onClick={onRetry}
-          >
-            {copy.retry}
-          </button>
+        {loadFailed ? (
+          <LoadError
+            message={copy.loadFailed}
+            onRetry={load.retry}
+            isRetrying={load.inProgress}
+            testId="digest-load-error"
+          />
+        ) : (
+          <span className="digest-status-text">
+            {load.ready ? status : <span className="skeleton skeleton-text" />}
+          </span>
         )}
+        {digest && <span className="digest-status-since">{since}</span>}
         <span className="digest-status-meta">
           {interpolate(t.dashboard.attention.tracking, { count: totalRepos })} ·{" "}
           {isRefreshing ? t.dashboard.attention.fetching : updatedLabel}

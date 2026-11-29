@@ -2186,7 +2186,8 @@ body {
 }
 
 /* 面板用 gap 排間距：LoadError 帶著 .load-error 的 margin-bottom 12px，底下會多一截 */
-.hn-panel .load-error {
+.hn-panel .load-error,
+.digest-status .load-error {
   margin: 0;
 }
 
@@ -4854,8 +4855,7 @@ button.stat-card {
   flex: none;
 }
 
-.digest-others-toggle,
-.digest-retry {
+.digest-others-toggle {
   background: none;
   border: none;
   color: var(--fg-muted);

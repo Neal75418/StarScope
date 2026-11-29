@@ -194,7 +194,7 @@ export function Dashboard() {
     acknowledgeSignal,
     lastFetchAt,
     isFetchInProgress,
-    fetchStatusUnavailable,
+    fetchStatusLoad,
     load,
     reposLoad,
     refresh,
@@ -354,10 +354,12 @@ export function Dashboard() {
   // 用 formatRelativeTime 而非同頁其他地方的 formatCompactRelativeTime：後者一小時內
   // 一律回「剛剛」，而排程是每 30 分鐘抓一次——沒有分鐘刻度的話這個標籤幾乎永遠是
   // 「剛剛」，換了資料來源也還是分不出「剛抓完」與「已經 59 分鐘沒抓」
-  // diagnostics 端點失敗時只知道「不知道」：顯示成「尚未抓取」是把五分鐘前才更新的資料
-  // 說成從沒抓過，換一個假數字而已
-  const freshnessLabel = fetchStatusUnavailable
-    ? t.dashboard.attention.freshnessUnknown
+  // 「尚未抓取」只在讀到 diagnostics、後端確實沒抓過時才說：還沒讀到時 lastFetchAt 也是 null，
+  // 讀取中說正在確認、讀不到說不知道；讀到過之後重讀失敗，上一次讀到的時間還是對的，照樣顯示
+  const freshnessLabel = !fetchStatusLoad.ready
+    ? fetchStatusLoad.failed
+      ? t.dashboard.attention.freshnessUnknown
+      : t.dashboard.attention.freshnessChecking
     : lastFetchAt
       ? formatRelativeTime(lastFetchAt, { justNowText: t.dashboard.activity.justNow })
       : t.dashboard.attention.neverFetched;
@@ -378,10 +380,8 @@ export function Dashboard() {
           所以不放進 FadeIn 的延遲佇列——這是使用者最先要看到的東西 */}
       <DigestPanel
         digest={digest.digest}
-        isLoading={digest.isLoading}
-        isError={digest.isError}
+        load={digest.load}
         appendFailed={digest.appendFailed}
-        onRetry={digest.retry}
         totalRepos={stats.totalRepos}
         hasAlertRules={hasAlertRules}
         updatedLabel={freshnessLabel}
