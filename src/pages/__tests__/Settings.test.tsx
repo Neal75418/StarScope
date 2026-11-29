@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Settings } from "../Settings";
@@ -51,6 +51,12 @@ vi.mock("../../hooks/useOSNotification", () => ({
 // noinspection JSUnusedGlobalSymbols
 vi.mock("../../components/GitHubConnection", () => ({
   GitHubConnection: () => <div data-testid="github-connection">GitHub Connection</div>,
+}));
+
+// 診斷區塊另有測試；在這裡渲染真的會打真的網路（開發時 8008 上的 sidecar 會拿真的 token 去問 GitHub）
+// noinspection JSUnusedGlobalSymbols
+vi.mock("../../components/settings/DiagnosticsSection", () => ({
+  DiagnosticsSection: () => <div data-testid="diagnostics-section">Diagnostics</div>,
 }));
 
 // noinspection JSUnusedGlobalSymbols
@@ -123,8 +129,26 @@ function renderWithClient(ui: ReactElement) {
   return render(createElement(QueryClientProvider, { client }, ui));
 }
 
+// 這頁的區塊都 mock 掉了：掛上、操作、卸載時有任何東西真的發出請求就是漏 mock（會打到開發中的 sidecar）。
+// 延後到下一條測試才發的請求這裡擋不住（見報告 W167）
+const unexpectedFetch = vi.fn(() =>
+  Promise.reject(new Error("unexpected network request in Settings.test"))
+);
+
 describe("Settings", () => {
+  afterEach(() => {
+    try {
+      // 先卸載再斷言：卸載時發的請求也算；斷言紅了，下一條也不會帶著這條的畫面（RTL 自動的 cleanup
+      // 排在這個 hook 之後，這裡丟出就不會跑）。finally 確保 fetch 一定還原
+      cleanup();
+      expect(unexpectedFetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   beforeEach(() => {
+    vi.stubGlobal("fetch", unexpectedFetch);
     vi.clearAllMocks();
     mockAlertsReturn = {
       rules: [],

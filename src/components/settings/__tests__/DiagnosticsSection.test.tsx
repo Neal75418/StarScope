@@ -17,6 +17,10 @@ vi.mock("../../../hooks/useSmartInterval", () => ({
   useSmartInterval: () => () => 60_000,
 }));
 
+vi.mock("../../../contexts/AppStatusContext", () => ({
+  useAppStatus: () => ({ isOnline: true, level: "online", showBanner: false, bannerMessage: null }),
+}));
+
 const mockGetDiagnostics = vi.fn();
 const mockGetGitHubConnectionStatus = vi.fn();
 const mockGetRecentLogs = vi.fn();

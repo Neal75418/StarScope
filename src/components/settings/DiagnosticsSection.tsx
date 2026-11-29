@@ -9,7 +9,9 @@ import type { DiagnosticsResponse } from "../../api/client";
 import { logger } from "../../utils/logger";
 import { useSmartInterval } from "../../hooks/useSmartInterval";
 import { useI18n, interpolate } from "../../i18n";
-import { queryKeys } from "../../lib/react-query";
+import { loadStatus, queryKeys } from "../../lib/react-query";
+import { useAppStatus } from "../../contexts/AppStatusContext";
+import { LoadError } from "../LoadError";
 import { formatRelativeTime, localDateStamp } from "../../utils/format";
 import { saveFile } from "../../utils/saveFile";
 
@@ -24,16 +26,19 @@ function formatUptime(seconds: number): string {
 
 export function DiagnosticsSection() {
   const { t } = useI18n();
+  const { level } = useAppStatus();
   const [exporting, setExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState<"idle" | "success" | "empty" | "error">("idle");
   const diagnosticsInterval = useSmartInterval(60_000);
 
-  const { data, isLoading, error } = useQuery<DiagnosticsResponse>({
+  const diagnosticsQuery = useQuery<DiagnosticsResponse>({
     queryKey: [...queryKeys.connection.all, "diagnostics"],
     queryFn: ({ signal }) => getDiagnostics(signal),
     staleTime: 30_000,
     refetchInterval: diagnosticsInterval,
   });
+  const { data } = diagnosticsQuery;
+  const load = loadStatus(diagnosticsQuery);
 
   // 與 useConnectionStatus 共用同一把 key：這支端點每次都實際打一趟 GitHub 驗證
   // token（實測 414ms 與 766ms），兩把 key 就是同一份資料抓兩次，而這裡還每分鐘
@@ -44,6 +49,7 @@ export function DiagnosticsSection() {
     staleTime: 60_000,
     refetchInterval: diagnosticsInterval,
   });
+  const ghLoad = loadStatus(ghQuery);
 
   const handleExportLogs = async () => {
     setExporting(true);
@@ -70,11 +76,34 @@ export function DiagnosticsSection() {
       <h2>{t.settings.diagnostics.title}</h2>
       <p className="section-description">{t.settings.diagnostics.description}</p>
 
-      {isLoading && <p>{t.common.loading}</p>}
-      {error && <p className="error-text">{t.common.error}</p>}
+      {/* 還沒讀到（含斷線暫停）：讀取中。第一次就讀不到：說讀不到並給重試，重試中與定期重讀時說明與按鈕留著；
+          原因同趨勢頁：後端的原字不上畫面，連不上資料引擎時重試在等它恢復 */}
+      {!load.ready &&
+        (load.failed ? (
+          <LoadError
+            testId="diagnostics-load-error"
+            message={interpolate(t.failure.withCause, {
+              outcome: t.settings.diagnostics.loadFailed,
+              cause: level === "sidecar-down" ? t.status.sidecarDown : t.failure.retry,
+            })}
+            onRetry={load.retry}
+            isRetrying={load.inProgress}
+          />
+        ) : (
+          <p>{t.common.loading}</p>
+        ))}
 
       {data && (
         <>
+          {/* 讀到之後重讀失敗（每分鐘定期重讀）：保留讀到的，另外說沒有更新成功 */}
+          {load.failed && (
+            <LoadError
+              testId="diagnostics-refresh-failed"
+              message={t.settings.diagnostics.refreshFailed}
+              onRetry={load.retry}
+              isRetrying={load.inProgress}
+            />
+          )}
           <div className="diagnostics-grid">
             <div className="diagnostics-item">
               <span className="diagnostics-label">{t.settings.diagnostics.version}</span>
@@ -152,14 +181,26 @@ export function DiagnosticsSection() {
                 {data.last_backup ? formatRelativeTime(new Date(data.last_backup)) : "—"}
               </span>
             </div>
-            {/* GitHub API 配額 */}
-            {ghQuery.data?.rate_limit_remaining != null && (
+            {/* GitHub API 配額：讀到過就顯示讀到的值，之後重讀失敗也照舊（上面的 GitHub 連結卡片會說沒有更新成功）；
+                還沒讀到而且失敗（重讀中也是）說讀不到，不要跟未連線一樣整列不見；未連線與第一次讀取中不顯示。
+                重試交給卡片（同一個查詢） */}
+            {ghQuery.data?.rate_limit_remaining != null ? (
               <div className="diagnostics-item">
                 <span className="diagnostics-label">{t.settings.diagnostics.rateLimit}</span>
                 <span className="diagnostics-value">
                   {ghQuery.data.rate_limit_remaining} / {ghQuery.data.rate_limit_total}
                 </span>
               </div>
+            ) : (
+              !ghLoad.ready &&
+              ghLoad.failed && (
+                <div className="diagnostics-item">
+                  <span className="diagnostics-label">{t.settings.diagnostics.rateLimit}</span>
+                  <span className="diagnostics-value">
+                    {t.settings.diagnostics.rateLimitUnavailable}
+                  </span>
+                </div>
+              )
             )}
           </div>
 
