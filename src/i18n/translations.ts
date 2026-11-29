@@ -1080,13 +1080,18 @@ export const translations = {
       resetsIn: "Resets in",
       refresh: "Refresh",
       disconnect: "Disconnect",
-      connectionError: "Connection error",
-      retry: "Retry",
+      loadFailed: "Couldn't check the GitHub connection.",
+      refreshFailed:
+        "Couldn't update the GitHub connection status. Showing what was loaded earlier.",
       dismiss: "Dismiss",
       errors: {
-        generic: "An error occurred",
         expired: "Authorization expired. Please try again.",
-        failed: "Authorization failed",
+        failed: "Authorization failed. Please try again.",
+        startFailed: "Didn't start connecting to GitHub.",
+        startTimedOut: "Starting the connection got no response. Try again.",
+        disconnectFailed: "Didn't disconnect from GitHub.",
+        disconnectTimedOut:
+          "No response yet, so it's unclear whether GitHub was disconnected. The connection status will update on its own over the next few minutes.",
       },
       status: {
         checking: "Checking... (next check in {seconds}s)",
@@ -2272,13 +2277,16 @@ export const translations = {
       resetsIn: "重置於",
       refresh: "重新整理",
       disconnect: "中斷連線",
-      connectionError: "連線錯誤",
-      retry: "重試",
+      loadFailed: "讀不到 GitHub 連線狀態。",
+      refreshFailed: "GitHub 連線狀態沒有更新成功，顯示的是之前讀到的內容。",
       dismiss: "關閉",
       errors: {
-        generic: "發生錯誤",
         expired: "授權已過期。請重試。",
-        failed: "授權失敗",
+        failed: "授權失敗。請再試一次。",
+        startFailed: "沒有開始連結 GitHub。",
+        startTimedOut: "開始連結等不到回應。請再試一次。",
+        disconnectFailed: "沒有中斷與 GitHub 的連線。",
+        disconnectTimedOut: "還沒有回應，不確定有沒有中斷連線。連線狀態接下來幾分鐘會自己更新。",
       },
       status: {
         checking: "檢查中... (下次檢查在 {seconds} 秒後)",

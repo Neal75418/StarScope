@@ -3,15 +3,11 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { createTestQueryClient } from "../../lib/react-query";
+import type { QueryClient } from "@tanstack/react-query";
+import { createTestQueryClient, queryKeys } from "../../lib/react-query";
 
 vi.mock("../../api/client", () => ({
   getGitHubConnectionStatus: vi.fn(),
-}));
-
-vi.mock("../../utils/error", () => ({
-  getErrorMessage: (err: unknown, fallback: string) =>
-    err instanceof Error ? err.message : fallback,
 }));
 
 import { getGitHubConnectionStatus } from "../../api/client";
@@ -19,149 +15,92 @@ import { useConnectionStatus } from "../useConnectionStatus";
 
 const mockGetStatus = vi.mocked(getGitHubConnectionStatus);
 
-function createWrapper() {
-  const client = createTestQueryClient();
+function createWrapper(client: QueryClient = createTestQueryClient()) {
   return ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client }, children);
 }
 
 describe("useConnectionStatus", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
-  it("starts in loading state", () => {
+  it("is not ready and reading at first", () => {
     mockGetStatus.mockReturnValue(new Promise(() => {}));
 
     const { result } = renderHook(() => useConnectionStatus(), { wrapper: createWrapper() });
-    expect(result.current.state).toBe("loading");
+
     expect(result.current.status).toBeNull();
-    expect(result.current.error).toBeNull();
+    expect(result.current.load.ready).toBe(false);
+    expect(result.current.load.failed).toBe(false);
+    expect(result.current.load.inProgress).toBe(true);
   });
 
-  it("sets connected state when API returns connected", async () => {
-    mockGetStatus.mockResolvedValue({
-      connected: true,
-      username: "testuser",
-    } as never);
+  it("returns the status once it is read", async () => {
+    mockGetStatus.mockResolvedValue({ connected: true, username: "testuser" });
 
     const { result } = renderHook(() => useConnectionStatus(), { wrapper: createWrapper() });
 
-    await waitFor(() => {
-      expect(result.current.state).toBe("connected");
-    });
-
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
     expect(result.current.status?.connected).toBe(true);
     expect(result.current.status?.username).toBe("testuser");
-    expect(result.current.error).toBeNull();
+    expect(result.current.load.failed).toBe(false);
   });
 
-  it("sets disconnected state when API returns not connected", async () => {
-    mockGetStatus.mockResolvedValue({
-      connected: false,
-    } as never);
-
-    const { result } = renderHook(() => useConnectionStatus(), { wrapper: createWrapper() });
-
-    await waitFor(() => {
-      expect(result.current.state).toBe("disconnected");
-    });
-
-    expect(result.current.status?.connected).toBe(false);
-  });
-
-  it("sets error state on API failure", async () => {
+  it("reports a failed read through load, without a status", async () => {
     mockGetStatus.mockRejectedValue(new Error("Network error"));
 
     const { result } = renderHook(() => useConnectionStatus(), { wrapper: createWrapper() });
 
-    await waitFor(() => {
-      expect(result.current.state).toBe("error");
-    });
-
-    expect(result.current.error).toBe("Network error");
+    await waitFor(() => expect(result.current.load.failed).toBe(true));
+    expect(result.current.load.ready).toBe(false);
+    expect(result.current.status).toBeNull();
   });
 
-  it("does not overwrite state when auth is active", async () => {
-    // Initial query returns disconnected
-    mockGetStatus.mockResolvedValueOnce({ connected: false } as never);
-
+  it("keeps the status it read when a re-read fails", async () => {
+    mockGetStatus
+      .mockResolvedValueOnce({ connected: true, username: "testuser" })
+      .mockRejectedValueOnce(new Error("boom"));
     const { result } = renderHook(() => useConnectionStatus(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
 
-    await waitFor(() => {
-      expect(result.current.state).toBe("disconnected");
-    });
-
-    // Simulate device flow starting — set auth active and manually set state
-    act(() => {
-      result.current.setAuthActive(true);
-      result.current.setState("awaiting_auth");
-    });
-
-    expect(result.current.state).toBe("awaiting_auth");
-
-    // Simulate a background refetch completing (e.g., window refocus)
-    mockGetStatus.mockResolvedValueOnce({ connected: false } as never);
     await act(async () => {
-      await result.current.fetchStatus();
+      await result.current.refresh();
     });
 
-    // State should NOT have been overwritten back to "disconnected"
-    // because authActive is true — the useEffect sync is gated
-    expect(result.current.state).toBe("loading"); // fetchStatus sets loading, then effect is skipped
+    // refresh 不會 reject；讀到的狀態留著，另外看 failed
+    await waitFor(() => expect(result.current.load.failed).toBe(true));
+    expect(result.current.load.ready).toBe(true);
+    expect(result.current.status?.username).toBe("testuser");
   });
 
-  it("resumes sync after auth is deactivated", async () => {
-    mockGetStatus.mockResolvedValueOnce({ connected: false } as never);
-
+  it("refresh reads again and resolves once it settled", async () => {
+    mockGetStatus.mockResolvedValueOnce({ connected: false });
     const { result } = renderHook(() => useConnectionStatus(), { wrapper: createWrapper() });
-
-    await waitFor(() => {
-      expect(result.current.state).toBe("disconnected");
-    });
-
-    // Activate auth, then deactivate
-    act(() => {
-      result.current.setAuthActive(true);
-    });
-    act(() => {
-      result.current.setAuthActive(false);
-    });
-
-    // Now a refetch should sync state normally
-    mockGetStatus.mockResolvedValueOnce({
-      connected: true,
-      username: "user",
-    } as never);
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
+    mockGetStatus.mockResolvedValueOnce({ connected: true, username: "newuser" });
 
     await act(async () => {
-      await result.current.fetchStatus();
+      await result.current.refresh();
     });
 
-    await waitFor(() => {
-      expect(result.current.state).toBe("connected");
-    });
+    expect(mockGetStatus).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(result.current.status?.username).toBe("newuser"));
   });
 
-  it("fetchStatus can be called manually to refresh", async () => {
-    mockGetStatus.mockResolvedValueOnce({ connected: false } as never);
+  it("setStatus writes into the query that the diagnostics section shares", async () => {
+    mockGetStatus.mockResolvedValueOnce({ connected: true, username: "testuser" });
+    const client = createTestQueryClient();
+    const { result } = renderHook(() => useConnectionStatus(), { wrapper: createWrapper(client) });
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
 
-    const { result } = renderHook(() => useConnectionStatus(), { wrapper: createWrapper() });
-
-    await waitFor(() => {
-      expect(result.current.state).toBe("disconnected");
+    act(() => {
+      result.current.setStatus(null);
     });
 
-    mockGetStatus.mockResolvedValueOnce({
-      connected: true,
-      username: "newuser",
-    } as never);
-
-    await act(async () => {
-      await result.current.fetchStatus();
-    });
-
-    expect(result.current.state).toBe("connected");
-    expect(result.current.status?.username).toBe("newuser");
+    expect(client.getQueryData(queryKeys.connection.status())).toBeNull();
+    await waitFor(() => expect(result.current.status).toBeNull());
+    // 中斷連結之後設成 null 也算讀到了（同未連線），不是回到讀取中
+    expect(result.current.load.ready).toBe(true);
   });
 });

@@ -21,7 +21,7 @@ const mockPollAuth = vi.mocked(pollAuthorization);
 
 describe("useDeviceFlowPolling", () => {
   const onSuccess = vi.fn<(status: { connected: boolean; username?: string }) => void>();
-  const onError = vi.fn<(error: string) => void>();
+  const onError = vi.fn<() => void>();
   const onExpired = vi.fn<() => void>();
   const setPollStatus = vi.fn<(status: string) => void>();
 
@@ -72,7 +72,7 @@ describe("useDeviceFlowPolling", () => {
     expect(onSuccess).toHaveBeenCalledWith({ connected: true, username: "testuser" });
   });
 
-  it("calls onError when poll returns error status", async () => {
+  it("calls onError without the server's words when poll returns error status", async () => {
     mockPollAuth.mockResolvedValue({ status: "error", error: "Access denied" } as never);
 
     const { result } = renderPolling();
@@ -85,7 +85,55 @@ describe("useDeviceFlowPolling", () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
 
-    expect(onError).toHaveBeenCalledWith("Access denied");
+    // 後端的原字（GitHub 的錯誤代碼、HTTP 狀態）只寫 log，不往畫面送
+    expect(onError).toHaveBeenCalledWith();
+    expect(onExpired).not.toHaveBeenCalled();
+  });
+
+  it("calls onExpired, not onError, when poll says the code expired", async () => {
+    mockPollAuth.mockResolvedValue({ status: "expired", error: "Device code expired" } as never);
+
+    const { result } = renderPolling();
+
+    act(() => {
+      result.current.startPolling("test-code", 10, 300);
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+
+    expect(onExpired).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+
+    // 輪詢已經停了：期限的計時器也要清掉，不能再說一次過期
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300_000);
+    });
+    expect(onExpired).toHaveBeenCalledTimes(1);
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops polling once authorization failed, also the expiry timer", async () => {
+    mockPollAuth.mockResolvedValue({ status: "error", error: "Access denied" } as never);
+
+    const { result } = renderPolling();
+
+    act(() => {
+      result.current.startPolling("test-code", 10, 300);
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300_000);
+    });
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onExpired).not.toHaveBeenCalled();
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
   });
 
   it("calls onExpired when timeout elapses", async () => {

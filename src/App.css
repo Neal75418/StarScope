@@ -3686,17 +3686,6 @@ a:focus-visible {
   font-size: 12px;
 }
 
-.icon-error {
-  background-color: var(--danger-subtle);
-  color: var(--danger-fg);
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .status-content {
   flex: 1;
   min-width: 0;
@@ -3852,6 +3841,17 @@ a:focus-visible {
   color: var(--danger-fg);
   font-size: 13px;
   margin-bottom: 16px;
+}
+
+/* 逾時：不確定有沒有做完，用警告色、不用紅色（關閉鈕也是） */
+.github-error.warning {
+  background-color: var(--warning-subtle);
+  border-color: var(--warning-muted);
+  color: var(--warning-fg);
+}
+
+.github-error.warning .dismiss-btn {
+  color: var(--warning-fg);
 }
 
 .dismiss-btn {

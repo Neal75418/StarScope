@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { ConnectionDisconnected } from "../ConnectionDisconnected";
 import { ConnectionAwaitingAuth } from "../ConnectionAwaitingAuth";
-import { ConnectionError } from "../ConnectionError";
 import { ErrorBanner } from "../ErrorBanner";
 
 describe("ConnectionDisconnected", () => {
@@ -85,24 +84,6 @@ describe("ConnectionAwaitingAuth", () => {
     render(<ConnectionAwaitingAuth {...defaultProps} pollStatus="Checking..." />);
 
     expect(screen.getByText("Checking...")).toBeInTheDocument();
-  });
-});
-
-describe("ConnectionError", () => {
-  it("renders error message and retry button", () => {
-    const onRetry = vi.fn();
-    render(<ConnectionError onRetry={onRetry} />);
-
-    expect(screen.getByText("Connection error")).toBeInTheDocument();
-    expect(screen.getByText("Retry")).toBeInTheDocument();
-  });
-
-  it("calls onRetry when button is clicked", () => {
-    const onRetry = vi.fn();
-    render(<ConnectionError onRetry={onRetry} />);
-
-    fireEvent.click(screen.getByText("Retry"));
-    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
 

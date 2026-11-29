@@ -17,7 +17,8 @@ import { useOnlineStatus } from "./useOnlineStatus";
 
 interface UseDeviceFlowPollingOptions {
   onSuccess: (status: GitHubConnectionStatus) => void;
-  onError: (error: string) => void;
+  /** 授權失敗。後端給的原因（GitHub 的錯誤代碼、HTTP 狀態）是英文內部用語，不往外傳（sidecar 的 log 有記） */
+  onError: () => void;
   onExpired: () => void;
   setPollStatus: (status: string) => void;
 }
@@ -82,10 +83,17 @@ export function useDeviceFlowPolling({
       logger.error("[GitHub 驗證] 授權失敗:", error);
       setPollStatus("");
       stopPolling();
-      onError(error || t.githubConnection.errors.failed);
+      onError();
     },
-    [t, stopPolling, onError, setPollStatus]
+    [stopPolling, onError, setPollStatus]
   );
+
+  // 代碼過期（GitHub 回 expired_token）跟計時器到期是同一件事：說過期、請重來，不說授權失敗
+  const handleExpired = useCallback(() => {
+    setPollStatus("");
+    stopPolling();
+    onExpired();
+  }, [stopPolling, onExpired, setPollStatus]);
 
   const startPolling = useCallback(
     (code: string, interval: number, expiresIn: number) => {
@@ -128,7 +136,9 @@ export function useDeviceFlowPolling({
 
           if (result.status === "success") {
             handleSuccess(result.username);
-          } else if (result.status === "expired" || result.status === "error") {
+          } else if (result.status === "expired") {
+            handleExpired();
+          } else if (result.status === "error") {
             handleError(result.error);
           } else if (result.status === "pending" && result.slow_down && result.interval) {
             const newInterval = result.interval + DEVICE_FLOW_SLOWDOWN_EXTRA_SEC;
@@ -155,7 +165,7 @@ export function useDeviceFlowPolling({
 
       initialDelayRef.current = window.setTimeout(doPoll, DEVICE_FLOW_INITIAL_DELAY_MS);
     },
-    [t, stopPolling, onExpired, setPollStatus, handleSuccess, handleError]
+    [t, stopPolling, onExpired, setPollStatus, handleSuccess, handleError, handleExpired]
   );
 
   // 元件卸載時清理所有 timers
