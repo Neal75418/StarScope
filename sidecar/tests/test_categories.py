@@ -307,6 +307,27 @@ class TestCategoryRepoOperations:
         )
         assert response.status_code == 200
 
+    def test_remove_an_archived_repo_from_a_category(self, client, test_db, mock_category, mock_repo):
+        """封存不刪分類歸屬：畫面上還看得到它的卡片時（背景同步剛封存、取消追蹤逾時其實做完了）移出，要真的移出。
+
+        回 404 的話前端會說它已經不在這個分類，復原之後卻又回到這個分類。
+        """
+        from db.models import RepoCategory
+        from utils.time import utc_now
+
+        client.post(f"/api/categories/{mock_category.id}/repos/{mock_repo.id}")
+        mock_repo.unstarred_at = utc_now()
+        test_db.commit()
+
+        response = client.delete(f"/api/categories/{mock_category.id}/repos/{mock_repo.id}")
+
+        assert response.status_code == 200
+        test_db.expire_all()
+        remaining = test_db.query(RepoCategory).filter(
+            RepoCategory.category_id == mock_category.id, RepoCategory.repo_id == mock_repo.id
+        ).count()
+        assert remaining == 0
+
     def test_remove_repo_not_in_category(self, client, mock_category, mock_repo):
         """Test removing a repo that isn't in the category returns 404."""
         response = client.delete(

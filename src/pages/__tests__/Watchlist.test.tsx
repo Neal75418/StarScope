@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { Watchlist } from "../Watchlist";
 import type { RepoWithSignals } from "../../api/client";
@@ -185,11 +185,18 @@ vi.mock("../../hooks/useWindowedBatchRepoData", () => ({
   },
 }));
 
+const categoryOpsArgs = vi.hoisted(() => ({
+  reload: undefined as unknown,
+  onReport: undefined as unknown,
+  removed: true,
+}));
 // noinspection JSUnusedGlobalSymbols
 vi.mock("../../hooks/useCategoryOperations", () => ({
-  useCategoryOperations: () => ({
-    removeFromCategory: vi.fn().mockResolvedValue(true),
-  }),
+  useCategoryOperations: (reload: unknown, onReport: unknown) => {
+    categoryOpsArgs.reload = reload;
+    categoryOpsArgs.onReport = onReport;
+    return { removeFromCategory: vi.fn(async () => categoryOpsArgs.removed) };
+  },
 }));
 
 vi.mock("../../components/motion", () => ({
@@ -204,8 +211,29 @@ vi.mock("../../components/CategorySidebar", () => ({
 
 // noinspection JSUnusedGlobalSymbols
 vi.mock("../../components/RepoCard", () => ({
-  RepoCard: ({ repo }: { repo: RepoWithSignals }) => (
-    <div data-testid={`repo-card-${repo.id}`}>{repo.full_name}</div>
+  RepoCard: ({
+    repo,
+    categoryContext,
+  }: {
+    repo: RepoWithSignals;
+    categoryContext?: {
+      selectedId?: number | null;
+      onRemoveFromCategory?: (categoryId: number, repoId: number) => void;
+    };
+  }) => (
+    <div data-testid={`repo-card-${repo.id}`}>
+      {repo.full_name}
+      {categoryContext?.selectedId != null && categoryContext.onRemoveFromCategory && (
+        <button
+          type="button"
+          onClick={() =>
+            categoryContext.onRemoveFromCategory?.(categoryContext.selectedId as number, repo.id)
+          }
+        >
+          remove {repo.id} from category
+        </button>
+      )}
+    </div>
   ),
 }));
 
@@ -247,6 +275,7 @@ vi.mock("../../components/EmptyState", () => ({
 
 describe("Watchlist", () => {
   beforeEach(() => {
+    categoryOpsArgs.removed = true;
     mockLevel = "online";
     signalSummary.value = { data: { repos_with_signals: 0 }, isError: false };
     vi.clearAllMocks();
@@ -289,6 +318,7 @@ describe("Watchlist", () => {
       setCategory: mockSetCategory,
       setSearchQuery: mockSetSearchQuery,
       showToast: vi.fn(),
+      invalidateRepos: vi.fn(),
       success: mockSuccess,
       error: mockError,
       info: mockInfo,
@@ -304,6 +334,42 @@ describe("Watchlist", () => {
       isRecalculating: false,
       isInitializing: false,
     };
+  });
+
+  it.each([
+    [true, true],
+    [false, false],
+  ])(
+    "says it was removed from the category only when it was (removed: %s)",
+    async (removed, saysRemoved) => {
+      // 失敗（含已經不在這個分類）時 useCategoryOperations 已經說過了：再跳「已從分類中移除」就是兩個提示互相矛盾
+      categoryOpsArgs.removed = removed;
+      mockState.repos = [makeRepo({ id: 1 })];
+      mockSelectors.displayedRepos = mockState.repos;
+      mockState.filters.selectedCategoryId = 5;
+      render(<Watchlist />);
+
+      await userEvent.setup().click(screen.getByRole("button", { name: "remove 1 from category" }));
+
+      if (saysRemoved) {
+        await waitFor(() => expect(mockSuccess).toHaveBeenCalledWith("Removed from category"));
+      } else {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 20));
+        });
+        expect(mockSuccess).not.toHaveBeenCalled();
+      }
+    }
+  );
+
+  it("tells removing from a category to report through toasts that take a style, and to re-read the list", () => {
+    // 移出分類失敗時逾時要用警告、已經不在用 info：傳只收訊息的 error 的話，樣式字串會被當成訊息顯示
+    render(<Watchlist />);
+
+    expect(categoryOpsArgs.onReport).toBeDefined();
+    expect(categoryOpsArgs.onReport).toBe(mockActions.showToast);
+    expect(categoryOpsArgs.reload).toBeDefined();
+    expect(categoryOpsArgs.reload).toBe(mockActions.invalidateRepos);
   });
 
   it("摘要的「有訊號」數整份清單，不是只數畫面上已載入的那幾張卡", () => {

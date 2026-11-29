@@ -9,19 +9,26 @@ vi.mock("../../utils/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
-vi.mock("../../utils/error", () => ({
-  getErrorMessage: (err: unknown, fallback: string) =>
-    err instanceof Error ? err.message : fallback,
+const keepRefetchingMock = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/react-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/react-query")>()),
+  keepRefetchingAfterTimeout: keepRefetchingMock,
 }));
 
 import { removeRepoFromCategory } from "../../api/client";
+import { ApiError } from "../../api/types";
+import { API_ERROR_MESSAGES } from "../../constants/api";
+import { interpolate } from "../../i18n";
+import { translations } from "../../i18n/translations";
 import { useCategoryOperations } from "../useCategoryOperations";
+
+const t = translations.en;
 
 const mockRemove = vi.mocked(removeRepoFromCategory);
 
 describe("useCategoryOperations", () => {
-  const onSuccess = vi.fn<() => void>();
-  const onError = vi.fn<(msg: string) => void>();
+  const reload = vi.fn<() => void>();
+  const onReport = vi.fn<(type: "error" | "warning" | "info", msg: string) => void>();
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -30,7 +37,7 @@ describe("useCategoryOperations", () => {
   it("removeFromCategory calls API and returns true on success", async () => {
     mockRemove.mockResolvedValue(undefined as never);
 
-    const { result } = renderHook(() => useCategoryOperations(onSuccess, onError));
+    const { result } = renderHook(() => useCategoryOperations(reload, onReport));
 
     let success: boolean | undefined;
     await act(async () => {
@@ -39,14 +46,15 @@ describe("useCategoryOperations", () => {
 
     expect(success).toBe(true);
     expect(mockRemove).toHaveBeenCalledWith(1, 42);
-    expect(onSuccess).toHaveBeenCalled();
-    expect(onError).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalled();
+    expect(onReport).not.toHaveBeenCalled();
   });
 
-  it("removeFromCategory returns false on failure", async () => {
-    mockRemove.mockRejectedValue(new Error("Remove failed"));
+  it("says it was not removed, in the app's words, and reads the list again when removing fails", async () => {
+    // 之前把後端的英文原字直接給使用者看；失敗也可能是別處改過，一律重讀
+    mockRemove.mockRejectedValue(new ApiError(500, "Internal Server Error"));
 
-    const { result } = renderHook(() => useCategoryOperations(onSuccess, onError));
+    const { result } = renderHook(() => useCategoryOperations(reload, onReport));
 
     let success: boolean | undefined;
     await act(async () => {
@@ -54,11 +62,54 @@ describe("useCategoryOperations", () => {
     });
 
     expect(success).toBe(false);
-    expect(onError).toHaveBeenCalledWith("Remove failed");
-    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onReport).toHaveBeenCalledWith(
+      "error",
+      interpolate(t.failure.withCause, {
+        outcome: t.categories.removeFailed.notDone,
+        cause: t.failure.retry,
+      })
+    );
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(keepRefetchingMock).not.toHaveBeenCalled();
   });
 
-  it("works without onSuccess/onError callbacks", async () => {
+  it("says it is unsure when there is no answer, and keeps reading the list for a while", async () => {
+    mockRemove.mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT));
+
+    const { result } = renderHook(() => useCategoryOperations(reload, onReport));
+
+    await act(async () => {
+      await result.current.removeFromCategory(1, 42);
+    });
+
+    expect(onReport).toHaveBeenCalledWith("warning", t.categories.removeFailed.timedOut);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(keepRefetchingMock).toHaveBeenCalledTimes(1);
+    keepRefetchingMock.mock.calls[0][0]();
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["Category not found", "Repository not found", "Repository is not in this category"])(
+    "says it is already out of the category when the server answers 404 %s",
+    async (detail) => {
+      // 404：分類、repo（永久刪除）或這個歸屬已經不在＝使用者要的結果已經成立，不說成沒做成。
+      // 封存的 repo 後端照樣移出（allow_archived），不會走到這裡
+      mockRemove.mockRejectedValue(new ApiError(404, detail));
+
+      const { result } = renderHook(() => useCategoryOperations(reload, onReport));
+
+      let success: boolean | undefined;
+      await act(async () => {
+        success = await result.current.removeFromCategory(1, 42);
+      });
+
+      expect(success).toBe(false);
+      expect(onReport).toHaveBeenCalledWith("info", t.categories.removeFailed.alreadyOut);
+      expect(reload).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("works without reload/onReport callbacks", async () => {
     mockRemove.mockResolvedValue(undefined as never);
 
     const { result } = renderHook(() => useCategoryOperations());

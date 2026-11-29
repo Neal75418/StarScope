@@ -12,7 +12,7 @@ ERROR_REPO_NOT_FOUND = "Repository not found"
 def get_repo_or_404(repo_id: int, db: Session, allow_archived: bool = False) -> Repo:
     """依 ID 取得 repo，不存在則拋出 404。
 
-    allow_archived 供封存清單的檢視、復原與永久刪除使用——預設過濾會讓封存的
+    allow_archived 供封存清單的檢視、復原與永久刪除，以及移出分類使用——預設過濾會讓封存的
     repo 一律 404。
     """
     query = db.query(Repo)

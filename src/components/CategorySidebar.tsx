@@ -10,6 +10,7 @@ import { useCategoryExpand } from "../hooks/useCategoryExpand";
 import { useDeleteConfirm } from "../hooks/useDeleteConfirm";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { LoadError } from "./LoadError";
+import { keepRefetchingAfterTimeout } from "../lib/react-query";
 import type { LoadStatus } from "../lib/react-query";
 import {
   CategoryAddForm,
@@ -21,7 +22,6 @@ import {
 import { DraggableCategoryList } from "./category-sidebar/DraggableCategoryList";
 import { useCategoryReorder } from "../hooks/useCategoryReorder";
 import { useWatchlistActions } from "../contexts/WatchlistContext";
-import { getErrorMessage } from "../utils/error";
 import { logger } from "../utils/logger";
 import { describeWriteFailure, isRequestTimeout } from "../utils/writeFailure";
 import { ApiError } from "../api/types";
@@ -101,13 +101,13 @@ export const CategorySidebar = memo(function CategorySidebar({
     if (!treeReady || selectedCategoryId === null) return;
     if (findCategoryName(tree, selectedCategoryId) === null) onSelectCategory(null);
   }, [tree, treeReady, selectedCategoryId, onSelectCategory]);
+  // 失敗之後 useCategoryReorder 會重讀一次樹；逾時的話伺服器可能還在寫，接下來一陣子定期重讀
   const handleReorderError = useCallback(
-    (err: unknown) =>
-      showToast(
-        "error",
-        interpolate(t.categories.reorderFailed, { reason: getErrorMessage(err, t.common.error) })
-      ),
-    [showToast, t]
+    (err: unknown) => {
+      if (isRequestTimeout(err)) keepRefetchingAfterTimeout(() => void fetchCategories());
+      showToast(failureToastType(err), describeWriteFailure(err, t, t.categories.reorderFailed));
+    },
+    [showToast, t, fetchCategories]
   );
   const { reorder } = useCategoryReorder(tree, fetchCategories, handleReorderError);
 

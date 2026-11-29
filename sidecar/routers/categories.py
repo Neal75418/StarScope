@@ -452,9 +452,12 @@ def remove_repo_from_category(
 ) -> dict:
     """
     從分類中移除 repo。
+
+    封存的 repo 也可以移出：封存不刪分類歸屬，畫面上還看得到它的卡片時（背景同步剛封存、取消追蹤逾時其實做完）
+    移出要真的移出。當成不存在回 404 的話，前端會說它已經不在這個分類，復原之後卻又回到這個分類。
     """
     category = _get_category_or_404(category_id, db)
-    repo = get_repo_or_404(repo_id, db)
+    repo = get_repo_or_404(repo_id, db, allow_archived=True)
 
     repo_category = _find_repo_category(category_id, repo_id, db)
     if not repo_category:

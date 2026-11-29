@@ -121,8 +121,8 @@ export function Watchlist() {
   // 分類樹：提升到頁面層，讓 CategorySidebar 和 BatchActionBar 共用
   const categoryTree = useCategoryTree();
 
-  // 把 repo 移出分類，成功後刷新資料
-  const categoryOps = useCategoryOperations(actions.invalidateRepos, actions.error);
+  // 把 repo 移出分類：成功與失敗都重讀追蹤清單，失敗的說明（逾時用警告、已經不在用 info）走 toast
+  const categoryOps = useCategoryOperations(actions.invalidateRepos, actions.showToast);
 
   // Memoize handlers 以避免不必要的 re-render
   const handleRemove = useCallback(

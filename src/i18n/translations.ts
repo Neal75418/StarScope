@@ -1125,9 +1125,18 @@ export const translations = {
       addToCategoryButton: "+ Category",
       noCategories: "No categories",
       removedFromCategory: "Removed from category",
-      removeFailed: "Failed to remove repo from category",
+      removeFailed: {
+        notDone: "Not removed from the category.",
+        timedOut:
+          "No response yet, so it's unclear whether it was removed from the category. The watchlist will update on its own over the next few minutes.",
+        alreadyOut: "It's no longer in this category.",
+      },
       dragToReorder: "Drag to reorder",
-      reorderFailed: "Reorder not saved: {reason}",
+      reorderFailed: {
+        notDone: "The new order was not fully saved.",
+        timedOut:
+          "No response yet, so it's unclear whether the new order was saved. The category list will update on its own over the next few minutes.",
+      },
       form: {
         name: "Name",
         description: "Description",
@@ -2298,9 +2307,16 @@ export const translations = {
       addToCategoryButton: "+ 分類",
       noCategories: "沒有分類",
       removedFromCategory: "已從分類中移除",
-      removeFailed: "移出分類失敗",
+      removeFailed: {
+        notDone: "沒有移出分類。",
+        timedOut: "還沒有回應，不確定有沒有移出分類。追蹤清單接下來幾分鐘會自己更新。",
+        alreadyOut: "它已經不在這個分類裡了。",
+      },
       dragToReorder: "拖曳以排序",
-      reorderFailed: "排序未儲存：{reason}",
+      reorderFailed: {
+        notDone: "排序沒有全部儲存。",
+        timedOut: "還沒有回應，不確定排序有沒有儲存。分類清單接下來幾分鐘會自己更新。",
+      },
       form: {
         name: "名稱",
         description: "說明",
