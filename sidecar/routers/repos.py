@@ -692,7 +692,8 @@ async def sync_stars(request: Request, db: Annotated[Session, Depends(get_db)]) 
     卡在並行鎖上。
     """
     _ = request  # 由 @limiter.limit decorator 隱式使用
-    result = await sync_starred_repos(db, get_github_service())
+    # 設定頁的手動同步：回應帶著首次同步待決定的清單，首次同步到這裡才算完成（見 sync_starred_repos）
+    result = await sync_starred_repos(db, get_github_service(), interactive=True)
     return success_response(SyncResultOut(**asdict(result)))
 
 

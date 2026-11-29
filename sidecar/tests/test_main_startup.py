@@ -231,3 +231,16 @@ async def test_release_mode_startup_failure_reaches_the_app_log(
         r.name == "uvicorn.error" and "schema needs migration (test)" in r.getMessage()
         for r in caplog.records
     ), "啟動失敗的 traceback 沒有傳到 root 的 handler"
+
+
+def test_the_startup_star_sync_runs_as_a_background_sync(client, inert_lifespan):
+    """啟動時的同步沒有畫面列出首次同步待決定的：要告訴同步這是背景（理由同 run_jobs）"""
+    import time
+
+    deadline = time.monotonic() + 5
+    while inert_lifespan.sync_starred_repos.await_count == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    assert inert_lifespan.sync_starred_repos.await_count == 1
+    assert inert_lifespan.sync_starred_repos.call_args.kwargs["interactive"] is False
+

@@ -15,7 +15,10 @@ from services.star_sync import RemoteStar, StarredFetch, sync_starred_repos
 class FakeGitHub:
     def __init__(self, stars: list[RemoteStar] | None = None,
                  error: Exception | None = None, truncated: bool = False,
-                 current_names: dict[int, str | BaseException] | None = None):
+                 current_names: dict[int, str | BaseException] | None = None,
+                 can_write: bool = True):
+        # 有沒有 token 看 service 本身（同 GitHubService.can_write），預設有
+        self.can_write = can_write
         self.stars = stars or []
         self.error = error
         self.truncated = truncated
@@ -64,9 +67,9 @@ def _tracked(db, github_id: int, full_name: str) -> Repo:
 
 @pytest.fixture(autouse=True)
 def _has_token_and_not_first_sync(test_db, monkeypatch):
-    """預設情境：已設定 token、且不是首次同步（首次同步的規則見 Task 5）。"""
+    """預設情境：不是首次同步（首次同步的規則見 Task 5）。token 看傳進去的 service（FakeGitHub 預設有），
+    設定裡刻意不放：同步改回只看 keyring／資料庫的話，依賴有 token 的測試都會紅"""
     monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({
-        AppSettingKey.GITHUB_TOKEN: "gho_fake",
         AppSettingKey.LAST_STAR_SYNC_AT: "2026-08-01T00:00:00Z",
     }))
 
@@ -103,14 +106,32 @@ async def test_fetch_failure_never_archives_anything(test_db):
 
 
 async def test_missing_token_makes_no_request_at_all(test_db, monkeypatch):
-    """不依賴「回傳 0 筆」那道閘兜底——根本不該送出請求。"""
-    monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({}))
-
-    gh = FakeGitHub(stars=[_star(1, "a/one")])
+    """不依賴「回傳 0 筆」那道閘兜底——根本不該送出請求。設定裡有 token 也一樣：看的是 service 能不能寫
+    （改連假 GitHub 時 service 不帶 token、加入時也不寫 GitHub）"""
+    monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({
+        AppSettingKey.GITHUB_TOKEN: "gho_fake",
+        AppSettingKey.LAST_STAR_SYNC_AT: "2026-08-01T00:00:00Z",
+    }))
+    gh = FakeGitHub(stars=[_star(1, "a/one")], can_write=False)
     result = await sync_starred_repos(test_db, gh)
 
     assert gh.calls == 0
     assert result.skipped_reason == "no_token"
+
+
+async def test_the_services_token_counts_even_when_settings_have_none(test_db, monkeypatch):
+    """設定（keyring／資料庫）裡沒有 token、service 有（例如來自環境變數）：照常同步。
+    加星與同步要看同一個條件，否則加了星卻不同步（star-sync 設計：沒有 token 時兩者都不做，所以不會漂移）"""
+    monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({
+        AppSettingKey.LAST_STAR_SYNC_AT: "2026-08-01T00:00:00Z",
+    }))
+    gh = FakeGitHub(stars=[_star(1, "a/one")], can_write=True)
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert gh.calls == 1
+    assert result.skipped_reason is None
+    assert result.added == 1
 
 
 async def test_a_normal_sync_adds_and_archives(test_db):
@@ -137,7 +158,6 @@ async def test_a_second_sync_is_refused_while_one_is_running(test_db, monkeypatc
     from utils.time import utc_now
 
     monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({
-        AppSettingKey.GITHUB_TOKEN: "gho_fake",
         AppSettingKey.LAST_STAR_SYNC_AT: "2026-08-01T00:00:00Z",
         # 鎖記的是開始時間；剛開始的鎖才算有效（陳舊的鎖見下一條測試）
         AppSettingKey.STAR_SYNC_RUNNING: utc_now().isoformat(),
@@ -191,7 +211,6 @@ async def test_a_killed_sync_does_not_wedge_every_future_sync(test_db, monkeypat
     from datetime import timedelta
 
     store = {
-        AppSettingKey.GITHUB_TOKEN: "gho_fake",
         AppSettingKey.LAST_STAR_SYNC_AT: "2026-08-01T00:00:00Z",
         # 上一輪在一小時前開始，之後行程被殺，finally 從未執行
         AppSettingKey.STAR_SYNC_RUNNING: (utc_now() - timedelta(hours=1)).isoformat(),
@@ -689,10 +708,43 @@ def test_the_sync_endpoint_returns_every_field_of_the_result(client):
 
     result = SyncResult(added=1, restored=2, renamed=3, archived=4,
                         pending_local_only=["a/one"], name_held=["a/new"], name_held_by_deleted=["b/gone"])
-    with patch("routers.repos.sync_starred_repos", new=AsyncMock(return_value=result)):
+    sync = AsyncMock(return_value=result)
+    with patch("routers.repos.sync_starred_repos", new=sync):
         response = client.post("/api/repos/sync")
 
     assert response.status_code == 200
+    # 設定頁的手動同步：回應帶著首次同步待決定的清單，首次同步到這裡才算完成
+    assert sync.call_args.kwargs["interactive"] is True
     data = response.json()["data"]
     assert {f.name for f in fields(SyncResult)} <= set(data)
     assert data == asdict(result)
+
+
+async def test_a_token_only_in_the_environment_syncs_end_to_end(test_db, monkeypatch):
+    """真的走 get_github_service：GITHUB_TOKEN 環境變數 → resolve_github_token → service 帶 Bearer 去拿 starred"""
+    import httpx
+    from services.github import get_github_service, reset_github_service
+
+    monkeypatch.setenv("GITHUB_TOKEN", "env_tok")
+    reset_github_service()
+    auth: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        auth.append(request.headers.get("Authorization"))
+        if request.url.path == "/user/starred":
+            return httpx.Response(200, json=[{"starred_at": "2026-08-10T00:00:00Z", "repo": {
+                "id": 1, "full_name": "a/one", "name": "one", "owner": {"login": "a"},
+                "html_url": "https://github.com/a/one"}}])
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    try:
+        service = get_github_service()
+        service._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        result = await sync_starred_repos(test_db, service)
+    finally:
+        reset_github_service()
+
+    assert result.skipped_reason is None
+    assert result.added == 1
+    assert auth == ["Bearer env_tok"]
+

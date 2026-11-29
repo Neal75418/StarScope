@@ -209,13 +209,19 @@ def _lock_is_held(raw: str | None) -> bool:
     return (utc_now() - started) < timedelta(minutes=STALE_LOCK_MINUTES)
 
 
-async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
+async def sync_starred_repos(db: Session, github: Any, *, interactive: bool = False) -> SyncResult:
     """把本機追蹤清單對齊 GitHub 的 star。
 
     三道守則保護的都是同一件事：資訊不足時不執行移除。封存雖可復原，但一次誤封存
     整份清單仍是這個功能最貴的誤動作。
+
+    interactive：設定頁的手動同步傳 True（回應帶著首次同步待決定的清單）；啟動時與收集器在背景跑，沒有畫面列出清單
+    （見下面 first_sync_done）。預設是背景：新的呼叫端忘了傳時，壞的方向是首次同步不算完成，不是沒給使用者看就封存。
     """
-    if not get_setting(AppSettingKey.GITHUB_TOKEN, db):
+    # 有沒有 token 看傳進來的 service（GitHubService 用 resolve_github_token，連環境變數也算）：加入與取消追蹤寫不寫
+    # GitHub 看的是同一個 can_write。只看 keyring／資料庫的話，用環境變數 token 的人加入時有在 GitHub 加星、
+    # 同步卻說要先連結——「沒有 token 時寫入與同步都不做，所以不會漂移」就不成立
+    if not github.can_write:
         return SyncResult(skipped_reason="no_token")
 
     if _lock_is_held(get_setting(AppSettingKey.STAR_SYNC_RUNNING, db)):
@@ -313,7 +319,14 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
                 raise
             logger.warning(f"[Star 同步] 與另一行程的同步撞鍵，本輪放棄（對方已完成）：{e.orig}")
             return SyncResult(skipped_reason="race_lost")
-        set_setting(AppSettingKey.LAST_STAR_SYNC_AT, utc_now().isoformat() + "Z", db)
+        # 首次同步列出「app 有、GitHub 沒有」的讓使用者決定，之後的同步才自動封存。背景跑的沒有畫面列出清單：
+        # 記成完成的話下一輪就把它們封存，使用者從頭到尾沒機會決定。加入照做，設定頁手動同步（回應帶著清單）才算完成
+        first_sync_done = not (is_first_sync and pending and not interactive)
+        if first_sync_done:
+            set_setting(AppSettingKey.LAST_STAR_SYNC_AT, utc_now().isoformat() + "Z", db)
+        else:
+            logger.info(f"[Star 同步] 首次同步有 {len(pending)} 個 app 有、GitHub 沒有 star 的待決定，"
+                        "到設定頁按同步查看；在那之前不自動封存")
         logger.info(
             f"[Star 同步] 新增 {len(added)}、復原 {len(diff.restored)}、"
             f"改名 {len(renames)}、"

@@ -13,9 +13,9 @@ from tests.test_star_sync_service import FakeGitHub, _star, _tracked
 
 @pytest.fixture(autouse=True)
 def _has_token_but_never_synced(monkeypatch):
-    """有 token，但 LAST_STAR_SYNC_AT 從未寫入——即首次同步。"""
+    """有 token（看 service，FakeGitHub 預設有），但 LAST_STAR_SYNC_AT 從未寫入——即首次同步。"""
 
-    store: dict[str, str] = {AppSettingKey.GITHUB_TOKEN: "gho_fake"}
+    store: dict[str, str] = {}
 
     def _get(key, _db=None):
         return store.get(key)
@@ -49,9 +49,9 @@ async def test_first_sync_still_adds_what_is_new(test_db):
 
 
 async def test_second_sync_does_archive(test_db):
-    """第二次之後，差異就代表使用者的決定了。"""
+    """第二次之後，差異就代表使用者的決定了（第一次是設定頁的手動同步，清單在回應裡給使用者看過）。"""
     _tracked(test_db, 1, "a/local-only")
-    await sync_starred_repos(test_db, FakeGitHub(stars=[_star(2, "a/remote")]))
+    await sync_starred_repos(test_db, FakeGitHub(stars=[_star(2, "a/remote")]), interactive=True)
 
     result = await sync_starred_repos(test_db, FakeGitHub(stars=[_star(2, "a/remote")]))
 
@@ -98,3 +98,35 @@ def test_resolve_star_pushes_to_github_and_keeps_the_repo(client, test_db, monke
     assert resp.status_code == 200
     assert gh.starred == [("a", "local-only")]
     assert test_db.query(Repo).filter(Repo.full_name == "a/local-only").first() is not None
+
+
+async def test_a_background_first_sync_with_repos_to_decide_is_not_done_yet(test_db, _has_token_but_never_synced):
+    """啟動時或收集器在背景跑的首次同步，沒有畫面列出「app 有、GitHub 沒有」的：記成完成的話下一輪就把它們封存，
+    使用者從頭到尾沒機會決定。加入照做；等設定頁手動同步、清單出現在回應裡，才算首次同步完成"""
+    store = _has_token_but_never_synced
+    _tracked(test_db, 1, "a/local-only")
+    gh = FakeGitHub(stars=[_star(2, "a/remote")])
+
+    first = await sync_starred_repos(test_db, gh, interactive=False)
+    assert first.added == 1
+    assert first.pending_local_only == ["a/local-only"]
+    assert AppSettingKey.LAST_STAR_SYNC_AT not in store
+
+    again = await sync_starred_repos(test_db, gh, interactive=False)
+    assert again.archived == 0
+    row = test_db.query(Repo).filter(Repo.full_name == "a/local-only").one()
+    assert row.unstarred_at is None
+
+    shown = await sync_starred_repos(test_db, gh, interactive=True)
+    assert shown.pending_local_only == ["a/local-only"]
+    assert AppSettingKey.LAST_STAR_SYNC_AT in store
+
+
+async def test_a_background_first_sync_with_nothing_to_decide_is_done(test_db, _has_token_but_never_synced):
+    store = _has_token_but_never_synced
+    _tracked(test_db, 1, "a/one")
+
+    await sync_starred_repos(test_db, FakeGitHub(stars=[_star(1, "a/one"), _star(2, "a/new")]), interactive=False)
+
+    assert AppSettingKey.LAST_STAR_SYNC_AT in store
+
