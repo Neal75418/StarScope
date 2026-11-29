@@ -45,6 +45,28 @@ function renderMenu() {
 }
 
 describe("DropdownMenu", () => {
+  it("stays closed when it comes back after being disabled while open", async () => {
+    // 開著時變成停用（例如趨勢頁換篩選、結果還沒讀到）：之後重新可用時不能自己彈出來
+    const user = userEvent.setup();
+    const menu = (disabled: boolean) => (
+      <DropdownMenu label="Export" buttonTestId="trigger" menuTestId="menu" disabled={disabled}>
+        {() => <span role="menuitem">JSON</span>}
+      </DropdownMenu>
+    );
+    const { rerender } = render(menu(false));
+    await user.click(screen.getByTestId("trigger"));
+    expect(screen.getByTestId("menu")).toBeInTheDocument();
+
+    rerender(menu(true));
+    expect(screen.queryByTestId("menu")).not.toBeInTheDocument();
+    // 停用的當下就收起來：只藏起來的話停用的按鈕上還掛著 aria-expanded=true
+    expect(screen.getByTestId("trigger")).toHaveAttribute("aria-expanded", "false");
+    rerender(menu(false));
+
+    expect(screen.queryByTestId("menu")).not.toBeInTheDocument();
+    expect(screen.getByTestId("trigger")).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("opens on trigger click and closes on second click", async () => {
     renderMenu();
     const trigger = screen.getByTestId("trigger");

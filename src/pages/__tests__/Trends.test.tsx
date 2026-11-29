@@ -14,15 +14,14 @@ const mockRetry = vi.fn();
 const mockSetViewMode = vi.fn();
 let mockViewMode = "list";
 let mockWatchlistRepos: Array<{ full_name: string }> = [];
-// mock 必須帶 loadingState：Trends 用它區分「還在載入」與「真的沒追蹤任何東西」，
-// 少了這塊的 mock 會讓元件在測試裡看到 undefined
-let mockWatchlistLoading: { type: string } = { type: "idle" };
+// 追蹤清單讀到了沒（reposLoad.ready）：Trends 用它區分「還在讀或讀不到」與「真的沒追蹤任何東西」
+let mockWatchlistReady = true;
+let mockWatchlistFailed = false;
 
 let mockTrendsReturn: {
   trends: TrendingRepo[];
   emptySorts: string[];
-  loading: boolean;
-  error: string | null;
+  load: { ready: boolean; failed: boolean; inProgress: boolean; retry: () => void };
   sortBy: string;
   setSortBy: (s: string) => void;
   languageFilter: string;
@@ -30,7 +29,6 @@ let mockTrendsReturn: {
   minStarsFilter: number | null;
   setMinStarsFilter: (n: number | null) => void;
   availableLanguages: string[];
-  retry: () => void;
   dataUpdatedAt: number;
 };
 
@@ -60,7 +58,15 @@ vi.mock("../../api/client", () => ({
 }));
 
 vi.mock("../../contexts/WatchlistContext", () => ({
-  useWatchlistState: () => ({ repos: mockWatchlistRepos, loadingState: mockWatchlistLoading }),
+  useWatchlistState: () => ({
+    repos: mockWatchlistRepos,
+    reposLoad: {
+      ready: mockWatchlistReady,
+      failed: mockWatchlistFailed,
+      inProgress: false,
+      retry: vi.fn(),
+    },
+  }),
 }));
 
 vi.mock("@tauri-apps/plugin-opener", () => ({
@@ -161,7 +167,8 @@ describe("Trends", () => {
     vi.clearAllMocks();
     mockViewMode = "list";
     mockWatchlistRepos = [];
-    mockWatchlistLoading = { type: "idle" };
+    mockWatchlistReady = true;
+    mockWatchlistFailed = false;
     mockUseTrendEarlySignals.mockReturnValue({
       signalsByRepoId: {},
       loading: false,
@@ -170,8 +177,7 @@ describe("Trends", () => {
     mockTrendsReturn = {
       trends: [],
       emptySorts: [],
-      loading: false,
-      error: null,
+      load: { ready: true, failed: false, inProgress: false, retry: mockRetry },
       sortBy: "velocity",
       setSortBy: mockSetSortBy,
       languageFilter: "",
@@ -179,44 +185,60 @@ describe("Trends", () => {
       minStarsFilter: null,
       setMinStarsFilter: mockSetMinStarsFilter,
       availableLanguages: ["JavaScript", "Python"],
-      retry: mockRetry,
       dataUpdatedAt: Date.now(),
     };
   });
 
-  it("shows loading skeletons", () => {
-    mockTrendsReturn.loading = true;
+  const FAILED = { ready: false, failed: true, inProgress: false, retry: mockRetry };
+
+  it("shows table skeletons below the real toolbar while loading", () => {
+    mockTrendsReturn.load = { ready: false, failed: false, inProgress: true, retry: mockRetry };
     renderTrends();
     expect(screen.getByText("Trends")).toBeInTheDocument();
+    expect(screen.getByTestId("trends-table-skeleton")).toBeInTheDocument();
     expect(screen.getAllByTestId("skeleton").length).toBeGreaterThanOrEqual(4);
+    expect(screen.getByTestId("sort-tabs")).toBeInTheDocument();
+    expect(screen.queryByTestId("empty-state")).not.toBeInTheDocument();
   });
 
   it("shows error state with retry, without the server's own words", async () => {
     const user = userEvent.setup();
-    mockTrendsReturn.error = "Server error";
+    mockTrendsReturn.load = FAILED;
     renderTrends();
-    expect(screen.getByText("Error loading trends")).toBeInTheDocument();
-    expect(screen.getByText("Try again.")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't load the trends. Try again.")).toBeInTheDocument();
     expect(screen.queryByText("Server error")).not.toBeInTheDocument();
-    await user.click(screen.getByText("Retry"));
+    expect(screen.queryByTestId("empty-state")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(mockRetry).toHaveBeenCalled();
   });
 
   it("does not say it is showing cached data when trends could not be loaded while offline", () => {
     // 離線＝外網斷了、本機的資料引擎還在：讀不到的原因不是斷網，畫面上也沒有任何快取資料
     mockLevel = "offline";
-    mockTrendsReturn.error = "Server error";
+    mockTrendsReturn.load = FAILED;
     renderTrends();
-    expect(screen.getByText("Try again.")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't load the trends. Try again.")).toBeInTheDocument();
     expect(screen.queryByText(/Showing cached data/)).not.toBeInTheDocument();
   });
 
   it("says the data engine is not responding when trends could not be loaded because of it", () => {
     mockLevel = "sidecar-down";
-    mockTrendsReturn.error = "Server error";
+    mockTrendsReturn.load = FAILED;
     renderTrends();
     expect(
-      screen.getByText("The data engine is not responding. Retrying automatically…")
+      screen.getByText(
+        "Couldn't load the trends. The data engine is not responding. Retrying automatically…"
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the table and says it was not updated when a reload failed", () => {
+    mockTrendsReturn.trends = [makeTrending()];
+    mockTrendsReturn.load = { ready: true, failed: true, inProgress: false, retry: mockRetry };
+    renderTrends();
+    expect(screen.getByText("facebook/react")).toBeInTheDocument();
+    expect(
+      screen.getByText("Couldn't update the trends. Showing what was loaded earlier.")
     ).toBeInTheDocument();
   });
 
@@ -249,13 +271,21 @@ describe("Trends", () => {
     expect(mockNavigateTo).toHaveBeenCalledWith("discovery");
   });
 
-  it("does not claim 'nothing tracked' while the watchlist is still initializing", () => {
-    // repos 尚未載入完成時 repos 也是 []，若不看 loadingState 就會先閃一則
-    // 「你還沒追蹤任何儲存庫」，等 repos 落地後才翻回正確的空狀態。
+  it("does not claim 'nothing tracked' before the watchlist has been read", () => {
+    // 追蹤清單還在讀或讀不到時 repos 也是 []：不看 reposLoad.ready 的話會先說「你還沒追蹤任何儲存庫」
     mockWatchlistRepos = [];
-    mockWatchlistLoading = { type: "initializing" };
+    mockWatchlistReady = false;
     renderTrends();
     expect(screen.queryByTestId("trends-go-discover")).not.toBeInTheDocument();
+  });
+
+  it("does not claim 'nothing tracked' when the watchlist could not be read again", () => {
+    // 例如剛從探索頁加入第一個、追蹤清單重讀失敗：手上還是空的那份，但不能說沒追蹤
+    mockWatchlistRepos = [];
+    mockWatchlistFailed = true;
+    renderTrends();
+    expect(screen.queryByTestId("trends-go-discover")).not.toBeInTheDocument();
+    expect(screen.getByText(/No results under the current filters/)).toBeInTheDocument();
   });
 
   it("empty state explains filters when repos are tracked but excluded", () => {

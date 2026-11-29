@@ -28,6 +28,13 @@ export function DropdownMenu({
   disabled,
 }: DropdownMenuProps) {
   const [open, setOpen] = useState(false);
+  // 開著時變成停用就收起來：只在畫面上藏起來的話，重新可用時會自己彈出來
+  // （記住上一次 render 的 disabled：在 render 中比對、setState，不放 effect）
+  const [wasDisabled, setWasDisabled] = useState(disabled);
+  if (disabled !== wasDisabled) {
+    setWasDisabled(disabled);
+    if (disabled) setOpen(false);
+  }
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);

@@ -66,7 +66,7 @@ async function renderAndWaitForLoad(
   mockGetTrends.mockResolvedValue(mockResponse);
   const utils = renderHook(() => useTrends(options), { wrapper: createWrapper() });
   await waitFor(() => {
-    expect(utils.result.current.loading).toBe(false);
+    expect(utils.result.current.load.ready).toBe(true);
   });
   return utils;
 }
@@ -76,7 +76,7 @@ async function renderAndWaitForError(error: Error) {
   mockGetTrends.mockRejectedValue(error);
   const utils = renderHook(() => useTrends(), { wrapper: createWrapper() });
   await waitFor(() => {
-    expect(utils.result.current.loading).toBe(false);
+    expect(utils.result.current.load.failed).toBe(true);
   });
   return utils;
 }
@@ -98,14 +98,14 @@ describe("useTrends", () => {
     const { result } = renderHook(() => useTrends(), { wrapper: createWrapper() });
 
     // Should start loading
-    expect(result.current.loading).toBe(true);
+    expect(result.current.load).toMatchObject({ ready: false, failed: false, inProgress: true });
 
     await waitFor(() => {
-      expect(result.current.loading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     expect(result.current.trends).toHaveLength(1);
-    expect(result.current.error).toBeNull();
+    expect(result.current.load.failed).toBe(false);
   });
 
   it("fetches with correct default params", async () => {
@@ -125,17 +125,12 @@ describe("useTrends", () => {
     );
   });
 
-  it("sets error on API error", async () => {
+  it("reports a failed load without data", async () => {
+    // 後端的原字不往外給：頁面照 load 說明讀不到，不顯示 error.message
     const { result } = await renderAndWaitForError(new Error("HTTP 500"));
 
-    expect(result.current.error).toBe("HTTP 500");
+    expect(result.current.load).toMatchObject({ ready: false, failed: true, inProgress: false });
     expect(result.current.trends).toHaveLength(0);
-  });
-
-  it("sets error on network error", async () => {
-    const { result } = await renderAndWaitForError(new Error("Network failure"));
-
-    expect(result.current.error).toBe("Network failure");
   });
 
   it("re-fetches when setSortBy is called", async () => {
@@ -210,18 +205,17 @@ describe("useTrends", () => {
   it("retry triggers a new fetch", async () => {
     const { result } = await renderAndWaitForError(new Error("Network failure"));
 
-    expect(result.current.error).toBe("Network failure");
-
     resetMockResponse();
 
     act(() => {
-      result.current.retry();
+      result.current.load.retry();
     });
 
     await waitFor(() => {
-      expect(result.current.error).toBeNull();
+      expect(result.current.load.ready).toBe(true);
     });
 
+    expect(result.current.load.failed).toBe(false);
     expect(result.current.trends).toHaveLength(1);
   });
 
@@ -238,7 +232,7 @@ describe("useTrends", () => {
     });
 
     await waitFor(() => {
-      expect(result.current.loading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     const callsBefore = mockGetTrends.mock.calls.length;

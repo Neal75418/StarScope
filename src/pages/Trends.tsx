@@ -7,7 +7,7 @@ import { useVisibleInterval } from "../hooks/useSmartInterval";
 import { Skeleton } from "../components/Skeleton";
 import { AnimatedPage } from "../components/motion";
 import { formatNumber } from "../utils/format";
-import { useI18n } from "../i18n";
+import { interpolate, useI18n } from "../i18n";
 import { useTrends, SortOption } from "../hooks/useTrends";
 import { useWatchlistState } from "../contexts/WatchlistContext";
 import { useNavigation } from "../contexts/NavigationContext";
@@ -19,6 +19,7 @@ import { TrendExpandedRow } from "./trends/TrendExpandedRow";
 import { TrendGrid } from "./trends/TrendGrid";
 import { TrendsExportDropdown } from "./trends/TrendsExportDropdown";
 import { useToast } from "../components/Toast";
+import { LoadError } from "../components/LoadError";
 import { useTrendEarlySignals } from "../hooks/useTrendEarlySignals";
 
 const SORT_KEYS: SortOption[] = [
@@ -91,6 +92,62 @@ function LastUpdatedIndicator({
   );
 }
 
+/** 還沒讀到這個排序與篩選的結果時，表格區的骨架（工具列照常顯示） */
+function TrendsTableSkeleton({ t }: { t: ReturnType<typeof useI18n>["t"] }) {
+  return (
+    <div className="trends-table" data-testid="trends-table-skeleton">
+      <table>
+        <thead>
+          <tr>
+            <th className="rank-col">{t.trends.columns.rank}</th>
+            <th className="repo-col">{t.trends.columns.repo}</th>
+            <th className="stars-col">{t.trends.columns.stars}</th>
+            <th className="delta-col">{t.trends.columns.delta7d}</th>
+            <th className="delta-col">{t.trends.columns.delta30d}</th>
+            <th className="velocity-col">{t.trends.columns.velocity}</th>
+            <th className="trend-col">{t.repo.trend}</th>
+            <th className="delta-col">{t.trends.columns.forksDelta7d}</th>
+            <th className="delta-col">{t.trends.columns.issuesDelta7d}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: 10 }).map((_, i) => (
+            <tr key={i}>
+              <td className="rank-col">
+                <Skeleton width={24} height={24} variant="circular" />
+              </td>
+              <td className="repo-col">
+                <Skeleton width="70%" height={16} />
+              </td>
+              <td className="stars-col">
+                <Skeleton width={40} height={16} />
+              </td>
+              <td className="delta-col">
+                <Skeleton width={40} height={16} />
+              </td>
+              <td className="delta-col">
+                <Skeleton width={40} height={16} />
+              </td>
+              <td className="velocity-col">
+                <Skeleton width={30} height={16} />
+              </td>
+              <td className="trend-col">
+                <Skeleton width={20} height={16} />
+              </td>
+              <td className="delta-col">
+                <Skeleton width={40} height={16} />
+              </td>
+              <td className="delta-col">
+                <Skeleton width={40} height={16} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function Trends() {
   const { t } = useI18n();
   const toast = useToast();
@@ -101,8 +158,7 @@ export function Trends() {
   const {
     trends,
     emptySorts,
-    loading,
-    error,
+    load,
     sortBy,
     setSortBy,
     languageFilter,
@@ -110,7 +166,6 @@ export function Trends() {
     minStarsFilter,
     setMinStarsFilter,
     availableLanguages,
-    retry,
     dataUpdatedAt,
   } = useTrends({ refetchInterval: refreshInterval });
 
@@ -157,92 +212,6 @@ export function Trends() {
   const handleCloseExpand = useCallback(() => {
     setExpandedRepoId(null);
   }, []);
-
-  if (loading) {
-    return (
-      <AnimatedPage className="page">
-        <header className="page-header">
-          <h1 data-testid="page-title">{t.trends.title}</h1>
-          <p className="subtitle">{t.trends.subtitle}</p>
-        </header>
-
-        <div className="toolbar">
-          <div className="sort-tabs">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <Skeleton key={i} width={80} height={32} variant="rounded" />
-            ))}
-          </div>
-        </div>
-
-        <div className="trends-table">
-          <table>
-            <thead>
-              <tr>
-                <th className="rank-col">{t.trends.columns.rank}</th>
-                <th className="repo-col">{t.trends.columns.repo}</th>
-                <th className="stars-col">{t.trends.columns.stars}</th>
-                <th className="delta-col">{t.trends.columns.delta7d}</th>
-                <th className="delta-col">{t.trends.columns.delta30d}</th>
-                <th className="velocity-col">{t.trends.columns.velocity}</th>
-                <th className="trend-col">{t.repo.trend}</th>
-                <th className="delta-col">{t.trends.columns.forksDelta7d}</th>
-                <th className="delta-col">{t.trends.columns.issuesDelta7d}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Array.from({ length: 10 }).map((_, i) => (
-                <tr key={i}>
-                  <td className="rank-col">
-                    <Skeleton width={24} height={24} variant="circular" />
-                  </td>
-                  <td className="repo-col">
-                    <Skeleton width="70%" height={16} />
-                  </td>
-                  <td className="stars-col">
-                    <Skeleton width={40} height={16} />
-                  </td>
-                  <td className="delta-col">
-                    <Skeleton width={40} height={16} />
-                  </td>
-                  <td className="delta-col">
-                    <Skeleton width={40} height={16} />
-                  </td>
-                  <td className="velocity-col">
-                    <Skeleton width={30} height={16} />
-                  </td>
-                  <td className="trend-col">
-                    <Skeleton width={20} height={16} />
-                  </td>
-                  <td className="delta-col">
-                    <Skeleton width={40} height={16} />
-                  </td>
-                  <td className="delta-col">
-                    <Skeleton width={40} height={16} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </AnimatedPage>
-    );
-  }
-
-  if (error) {
-    // 後端的原字不上畫面；離線不是讀不到的原因（資料引擎在本機，斷網時照樣給得出資料）
-    const message = level === "sidecar-down" ? t.status.sidecarDown : t.failure.retry;
-    return (
-      <AnimatedPage className="page">
-        <div className="error-container">
-          <h2>{t.trends.loadingError}</h2>
-          <p>{message}</p>
-          <button className="btn btn-primary" onClick={retry}>
-            {t.trends.retry}
-          </button>
-        </div>
-      </AnimatedPage>
-    );
-  }
 
   const sortLabels: Record<SortOption, string> = {
     velocity: t.trends.sortOptions.velocity,
@@ -387,61 +356,94 @@ export function Trends() {
         </div>
       </div>
 
-      {displayedTrends.length === 0 ? (
-        <div className="empty-state" data-testid="empty-state">
-          {watchlistState.repos.length === 0 &&
-          watchlistState.loadingState.type !== "initializing" ? (
-            // 沒追蹤任何東西：這頁排的是 watchlist，導向取得 repo 的主線（與儀表板/追蹤清單同一敘事）
-            <>
-              <p>{t.trends.emptyNoRepos}</p>
-              <button
-                className="btn btn-primary empty-state-cta"
-                data-testid="trends-go-discover"
-                onClick={() => navigateTo("discovery")}
-              >
-                {t.common.goDiscover}
-              </button>
-            </>
-          ) : (
-            // 有追蹤但被條件排除：原因與解法都不同，不能與上面共用同一句話
-            <p>{t.trends.emptyFiltered}</p>
-          )}
-        </div>
-      ) : viewMode === "grid" ? (
-        <TrendGrid trends={displayedTrends} t={t} signalsByRepoId={signalsByRepoId} />
+      {!load.ready ? (
+        load.failed ? (
+          <LoadError
+            message={interpolate(t.failure.withCause, {
+              outcome: t.trends.loadFailed,
+              // 後端的原字不上畫面；離線不是讀不到的原因（資料引擎在本機，斷網時照樣給得出資料）
+              cause: level === "sidecar-down" ? t.status.sidecarDown : t.failure.retry,
+            })}
+            onRetry={load.retry}
+            isRetrying={load.inProgress}
+          />
+        ) : (
+          <TrendsTableSkeleton t={t} />
+        )
       ) : (
-        <div className="trends-table" data-testid="trends-table">
-          <table>
-            <thead>
-              <tr>
-                <th className="rank-col">{t.trends.columns.rank}</th>
-                <th className="repo-col">{t.trends.columns.repo}</th>
-                <th className="stars-col">{t.trends.columns.stars}</th>
-                <th className="delta-col">{t.trends.columns.delta7d}</th>
-                <th className="delta-col">{t.trends.columns.delta30d}</th>
-                <th className="velocity-col">{t.trends.columns.velocity}</th>
-                <th className="trend-col">{t.repo.trend}</th>
-                <th className="delta-col">{t.trends.columns.forksDelta7d}</th>
-                <th className="delta-col">{t.trends.columns.issuesDelta7d}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {displayedTrends.map((repo) => (
-                <Fragment key={repo.id}>
-                  <TrendRow
-                    repo={repo}
-                    isExpanded={expandedRepoId === repo.id}
-                    onToggleExpand={handleToggleExpand}
-                    signals={signalsByRepoId[repo.id]}
-                  />
-                  {expandedRepoId === repo.id && (
-                    <TrendExpandedRow repo={repo} onClose={handleCloseExpand} />
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {/* 有資料之後重讀失敗（自動更新、重新連線、追蹤清單一變）：保留表格，另外說沒有更新成功 */}
+          {load.failed && (
+            <LoadError
+              message={t.trends.refreshFailed}
+              onRetry={load.retry}
+              isRetrying={load.inProgress}
+            />
+          )}
+          {displayedTrends.length === 0 ? (
+            <div className="empty-state" data-testid="empty-state">
+              {/* 追蹤清單讀到了、最近一次也沒失敗、而且真的是空的才說沒追蹤（同 Watchlist）：
+                  還在讀、讀不到或重讀失敗時手上那份可能是舊的空清單 */}
+              {watchlistState.reposLoad.ready &&
+              !watchlistState.reposLoad.failed &&
+              watchlistState.repos.length === 0 ? (
+                // 沒追蹤任何東西：這頁排的是 watchlist，導向取得 repo 的主線（與儀表板/追蹤清單同一敘事）
+                <>
+                  <p>{t.trends.emptyNoRepos}</p>
+                  <button
+                    className="btn btn-primary empty-state-cta"
+                    data-testid="trends-go-discover"
+                    onClick={() => navigateTo("discovery")}
+                  >
+                    {t.common.goDiscover}
+                  </button>
+                </>
+              ) : emptySorts.includes(sortBy) ? (
+                // 整份資料都沒有這個指標（歷史還不夠）：叫人放寬語言或最低星數是錯的建議。
+                // 還沒讀到過任何回應時排序鍵都可按，按到這種鍵時靠這次回應說對原因
+                <p>{t.trends.filters.notEnoughData}</p>
+              ) : (
+                // 有追蹤但被條件排除：原因與解法都不同，不能與上面共用同一句話
+                <p>{t.trends.emptyFiltered}</p>
+              )}
+            </div>
+          ) : viewMode === "grid" ? (
+            <TrendGrid trends={displayedTrends} t={t} signalsByRepoId={signalsByRepoId} />
+          ) : (
+            <div className="trends-table" data-testid="trends-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th className="rank-col">{t.trends.columns.rank}</th>
+                    <th className="repo-col">{t.trends.columns.repo}</th>
+                    <th className="stars-col">{t.trends.columns.stars}</th>
+                    <th className="delta-col">{t.trends.columns.delta7d}</th>
+                    <th className="delta-col">{t.trends.columns.delta30d}</th>
+                    <th className="velocity-col">{t.trends.columns.velocity}</th>
+                    <th className="trend-col">{t.repo.trend}</th>
+                    <th className="delta-col">{t.trends.columns.forksDelta7d}</th>
+                    <th className="delta-col">{t.trends.columns.issuesDelta7d}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayedTrends.map((repo) => (
+                    <Fragment key={repo.id}>
+                      <TrendRow
+                        repo={repo}
+                        isExpanded={expandedRepoId === repo.id}
+                        onToggleExpand={handleToggleExpand}
+                        signals={signalsByRepoId[repo.id]}
+                      />
+                      {expandedRepoId === repo.id && (
+                        <TrendExpandedRow repo={repo} onClose={handleCloseExpand} />
+                      )}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
     </AnimatedPage>
   );

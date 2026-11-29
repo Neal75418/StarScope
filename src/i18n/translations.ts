@@ -414,9 +414,8 @@ export const translations = {
         forks_delta_7d: "Fork 7d Delta",
         issues_delta_7d: "Issue 7d Delta",
       },
-      loading: "Loading trends...",
-      loadingError: "Error loading trends",
-      retry: "Retry",
+      loadFailed: "Couldn't load the trends.",
+      refreshFailed: "Couldn't update the trends. Showing what was loaded earlier.",
       emptyNoRepos:
         "You aren't tracking anything yet — trends rank the repositories in your watchlist.",
       emptyFiltered:
@@ -1626,9 +1625,8 @@ export const translations = {
         forks_delta_7d: "Fork 7 天變化",
         issues_delta_7d: "Issue 7 天變化",
       },
-      loading: "載入趨勢中...",
-      loadingError: "載入趨勢失敗",
-      retry: "重試",
+      loadFailed: "讀不到趨勢。",
+      refreshFailed: "趨勢沒有更新成功，顯示的是之前讀到的內容。",
       emptyNoRepos: "你還沒有追蹤任何儲存庫——趨勢排行的對象是你追蹤清單中的專案。",
       emptyFiltered:
         "目前的篩選條件下沒有結果。剛加入的儲存庫要等第一次資料更新後才會出現；也可以放寬語言或最低星數。",
