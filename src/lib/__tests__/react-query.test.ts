@@ -295,6 +295,91 @@ describe("invalidateTrackedRepos", () => {
     unsubscribe();
   });
 
+  // 從快照算的：抓取、全部重新整理寫了快照（背景偵測發現別處寫了）之後，5 分鐘內還是寫入前的資料
+  const snapshotDerived = [
+    ["stars chart", queryKeys.starsChart.data(1, "30d")],
+    ["comparison chart", queryKeys.comparison.chart([1, 2], "30d", false)],
+    ["trends list", queryKeys.trends.list({ sortBy: "velocity", language: "", minStars: null })],
+    ["backfill status", queryKeys.backfill.status(1)],
+    ["recommendations list", queryKeys.recommendations.personalized(10)],
+  ] as const;
+
+  it("marks what is computed from snapshots stale too: charts, the trends list, the backfill status, recommendations", () => {
+    const client = new QueryClient();
+    const keys = [...snapshotDerived.map(([, key]) => key), queryKeys.starsChart.data(2, "all")];
+    for (const key of keys) client.setQueryData(key, []);
+
+    invalidateTrackedRepos(client);
+
+    expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it.each(snapshotDerived)(
+    "does not let a %s read that was still out without anyone showing it count as fresh",
+    async (_what, key) => {
+      // 比較圖表、趨勢列表、回填狀態的請求不帶 signal：離開頁面之後照跑，晚到的是寫入前讀的
+      const client = new QueryClient();
+      let answer: (v: number[]) => void = () => {};
+      client.setQueryData(key, [1]);
+      const stillOut = client
+        .fetchQuery({
+          queryKey: key,
+          queryFn: () =>
+            new Promise<number[]>((r) => {
+              answer = r;
+            }),
+          staleTime: 0,
+        })
+        .catch(() => undefined);
+      expect(client.isFetching({ queryKey: key, exact: true })).toBe(1);
+
+      invalidateTrackedRepos(client);
+      answer([2]);
+      await stillOut;
+
+      expect(
+        client
+          .getQueryCache()
+          .find({ queryKey: key, exact: true })
+          ?.isStaleByTime(5 * 60 * 1000)
+      ).toBe(true);
+    }
+  );
+
+  it.each(snapshotDerived)(
+    "restarts a %s load that is still on its first request",
+    async (_what, key) => {
+      // 同分類：那個請求是寫入前讀的，併進它的話第一次載入帶回舊資料，還把這次重讀的標記清掉
+      const client = new QueryClient();
+      let resolveFirst: (v: number[]) => void = () => {};
+      const queryFn = vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<number[]>((r) => {
+              resolveFirst = r;
+            })
+        )
+        .mockResolvedValueOnce([3, 7]);
+      const observer = new QueryObserver(client, { queryKey: key, queryFn });
+      const unsubscribe = observer.subscribe(() => {});
+      await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+
+      invalidateTrackedRepos(client);
+      resolveFirst([3]);
+
+      await vi.waitFor(() => expect(client.getQueryData(key)).toEqual([3, 7]));
+      unsubscribe();
+    }
+  );
+
   it("refetches the category tree even when nothing shows it right now", async () => {
     // 側欄只在 Watchlist 頁掛著：在設定頁或探索頁改了名單，回到 Watchlist 時第一眼不該先看到舊數字
     const client = new QueryClient();

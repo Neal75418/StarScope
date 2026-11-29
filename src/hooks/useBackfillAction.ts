@@ -4,6 +4,7 @@
 
 import { useState, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { backfillStarHistory } from "../api/client";
 import type { BackfillResult } from "../api/client";
 import { interpolate, useI18n } from "../i18n";
@@ -13,6 +14,24 @@ import { getBackfillErrorMessage } from "../utils/backfillErrorHelper";
 import { MAX_STARS_FOR_BACKFILL } from "../utils/backfillHelpers";
 import { logger } from "../utils/logger";
 import { isRequestTimeout } from "../utils/writeFailure";
+
+/**
+ * 回填的累計數比某天抓到的大時會調高那天的觀測列，但不動寫入時間（portfolio 靠它分辨觀測列與回填列），背景偵測看不到。
+ * 被調高的是最新那一列時，追蹤清單、趨勢列表、推薦卡片的星數會變；儀表板的週報與每日新增星數也從觀測列算，
+ * 窗口內任何一天被調高都會變。這些由這裡重讀；名單沒變，不必走 invalidateTrackedRepos。理由同 invalidateTrackedRepos，
+ * 先中止再失效：第一次讀取還在途中時只失效會併進寫入前送出的請求，這裡也沒有背景偵測兜底
+ */
+function invalidateLatestStars(queryClient: QueryClient): void {
+  for (const queryKey of [
+    queryKeys.repos.lists(),
+    queryKeys.trends.all,
+    queryKeys.recommendations.all,
+    queryKeys.dashboard.all,
+  ]) {
+    void queryClient.cancelQueries({ queryKey });
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
 
 /** 後端拒絕回填（success=false）時的說明：只認得的 code 有自己的說法，其餘說沒有回填、請再試一次 */
 function describeRefusal(result: BackfillResult, t: TranslationKeys): string {
@@ -66,8 +85,10 @@ export function useBackfillAction({ repoId, isOffline, onSuccess }: UseBackfillA
           logger.warn("[BackfillAction] 回填成功但刷新失敗:", refreshErr);
         }
         // 這個 repo 每個範圍的圖表都重讀（同失敗那條路）：只重讀目前這個範圍的話，
-        // 切到之前看過的其他範圍（例如「全部」），5 分鐘內還是回填前的資料
+        // 切到之前看過的其他範圍（例如「全部」），5 分鐘內還是回填前的資料。比較頁的圖表也是從快照算的
         void queryClient.invalidateQueries({ queryKey: queryKeys.starsChart.repo(repoId) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.comparison.all });
+        invalidateLatestStars(queryClient);
       } else {
         // 後端確定沒有寫入（拒絕回填），不用重讀；message 是英文內部用語，不上畫面
         setErrorMessage(describeRefusal(result, t));
@@ -77,11 +98,13 @@ export function useBackfillAction({ repoId, isOffline, onSuccess }: UseBackfillA
       const message = getBackfillErrorMessage(err, t);
       if (isRequestTimeout(err)) setWarningMessage(message);
       else setErrorMessage(message);
-      // 失敗也可能已經寫了：重讀這個 repo 的圖表與回填狀態（徽章的「已有 N 天資料」），逾時時伺服器多半還在做，
+      // 失敗也可能已經寫了：重讀這個 repo 的圖表、比較頁的圖表與回填狀態（徽章的「已有 N 天資料」），逾時時伺服器多半還在做，
       // 接下來一陣子定期重讀。走 queryClient（元件卸載後仍有效）；這裡的說明是自己的 state，狀態讀回來不會清掉它
       const reload = () => {
         void queryClient.invalidateQueries({ queryKey: queryKeys.starsChart.repo(repoId) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.comparison.all });
         void queryClient.invalidateQueries({ queryKey: queryKeys.backfill.status(repoId) });
+        invalidateLatestStars(queryClient);
       };
       reload();
       if (isRequestTimeout(err)) keepRefetchingAfterTimeout(reload);

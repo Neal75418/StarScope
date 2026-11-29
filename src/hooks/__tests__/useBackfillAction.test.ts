@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderHook, act, waitFor } from "@testing-library/react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { useBackfillAction } from "../useBackfillAction";
 import * as apiClient from "../../api/client";
 import { API_ERROR_MESSAGES } from "../../constants/api";
@@ -121,6 +121,114 @@ describe("useBackfillAction", () => {
     expect(client.getQueryState(queryKeys.starsChart.data(1, "all"))?.isInvalidated).toBe(true);
     expect(client.getQueryState(queryKeys.starsChart.data(2, "all"))?.isInvalidated).toBe(false);
   });
+
+  it.each([
+    [
+      "succeeds",
+      () =>
+        vi
+          .mocked(apiClient.backfillStarHistory)
+          .mockResolvedValue({ ...refused(null), success: true, snapshots_created: 5 }),
+    ],
+    [
+      "fails, which may already have written some",
+      () =>
+        vi
+          .mocked(apiClient.backfillStarHistory)
+          .mockRejectedValue(new apiClient.ApiError(500, "Server error")),
+    ],
+  ])("marks the comparison chart to be re-read when backfill %s", async (_how, arrange) => {
+    // 比較頁的圖表也是從快照算的（含回填的歷史）：5 分鐘內看過比較頁的話，回去還是回填前的線
+    arrange();
+    client.setQueryData(queryKeys.comparison.chart([1, 2], "all", false), []);
+
+    const { result } = renderHook(() => useBackfillAction(defaultProps), { wrapper });
+    await act(async () => {
+      await result.current.handleBackfill();
+    });
+
+    expect(
+      client.getQueryState(queryKeys.comparison.chart([1, 2], "all", false))?.isInvalidated
+    ).toBe(true);
+  });
+
+  // 星數讀最新那一列快照：回填調高它時不動寫入時間，背景偵測看不到，只能由回填這裡重讀
+  const latestStarsLists = [
+    queryKeys.repos.lists(),
+    queryKeys.trends.list({ sortBy: "velocity", language: undefined, minStars: null }),
+    queryKeys.recommendations.personalized(10),
+    // 儀表板的週報與每日新增星數也從觀測列算（回填調高的可能是窗口內任何一天）：總星數（repos 清單）變了、
+    // 這兩樣不變的話同一頁對不起來
+    queryKeys.dashboard.weeklySummary(),
+    queryKeys.dashboard.portfolioHistory(),
+  ];
+
+  it.each([
+    [
+      "succeeds",
+      () =>
+        vi
+          .mocked(apiClient.backfillStarHistory)
+          .mockResolvedValue({ ...refused(null), success: true, snapshots_created: 1 }),
+    ],
+    [
+      "fails, which may already have written some",
+      () =>
+        vi
+          .mocked(apiClient.backfillStarHistory)
+          .mockRejectedValue(new apiClient.ApiError(500, "Server error")),
+    ],
+  ])("marks the star counts on the lists to be re-read when backfill %s", async (_how, arrange) => {
+    arrange();
+    for (const key of latestStarsLists) client.setQueryData(key, []);
+
+    const { result } = renderHook(() => useBackfillAction(defaultProps), { wrapper });
+    await act(async () => {
+      await result.current.handleBackfill();
+    });
+
+    expect(latestStarsLists.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it.each(latestStarsLists.map((key) => [key[0], key] as const))(
+    "restarts a %s load that is still on its first request when backfill comes back",
+    async (_prefix, key) => {
+      // 第一次讀取在回填寫入前送出、回填回來時還在途中：只失效的話會併進它、帶回寫入前的星數，這裡也沒有背景偵測補
+      vi.mocked(apiClient.backfillStarHistory).mockResolvedValue({
+        ...refused(null),
+        success: true,
+        snapshots_created: 1,
+      });
+      let answerFirst: (v: string) => void = () => {};
+      const queryFn = vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<string>((r) => {
+              answerFirst = r;
+            })
+        )
+        .mockResolvedValueOnce("after-write");
+      const observer = new QueryObserver(client, { queryKey: key, queryFn });
+      const unsubscribe = observer.subscribe(() => {});
+      await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+
+      const { result } = renderHook(() => useBackfillAction(defaultProps), { wrapper });
+      await act(async () => {
+        await result.current.handleBackfill();
+      });
+      answerFirst("before-write");
+
+      await waitFor(() => expect(client.getQueryData(key)).toBe("after-write"));
+      unsubscribe();
+    }
+  );
 
   const refused = (code: string | null) => ({
     repo_id: 1,
@@ -258,9 +366,16 @@ describe("useBackfillAction", () => {
     client.setQueryData(queryKeys.starsChart.data(1, "30d"), []);
     client.setQueryData(queryKeys.starsChart.data(2, "30d"), []);
     client.setQueryData(queryKeys.backfill.status(1), null);
+    client.setQueryData(queryKeys.comparison.chart([1, 2], "all", false), []);
+    client.setQueryData(queryKeys.repos.lists(), []);
     expect(client.getQueryState(queryKeys.starsChart.data(1, "30d"))?.isInvalidated).toBe(false);
     // 交給它的重讀碰的是這個 repo 的圖表（元件卸載之後也有效：走 queryClient），不是別的 repo
     keepRefetchingMock.mock.calls[0][0]();
+    // 比較頁的圖表也是：伺服器晚一點才寫完的話，失敗當下那次重讀還是寫入前的
+    expect(
+      client.getQueryState(queryKeys.comparison.chart([1, 2], "all", false))?.isInvalidated
+    ).toBe(true);
+    expect(client.getQueryState(queryKeys.repos.lists())?.isInvalidated).toBe(true);
     expect(client.getQueryState(queryKeys.starsChart.data(1, "30d"))?.isInvalidated).toBe(true);
     expect(client.getQueryState(queryKeys.starsChart.data(2, "30d"))?.isInvalidated).toBe(false);
     // 回填狀態（徽章「已有 N 天資料」）也一起：回填動作的說明是 hook 自己的 state，狀態讀回來不會清掉它
@@ -281,6 +396,8 @@ describe("useBackfillAction", () => {
     });
     mockOnSuccess.mockRejectedValue(new Error("Refresh failed"));
     client.setQueryData(queryKeys.starsChart.data(1, "30d"), []);
+    client.setQueryData(queryKeys.comparison.chart([1, 2], "all", false), []);
+    client.setQueryData(queryKeys.repos.lists(), []);
 
     const { result } = renderHook(() => useBackfillAction(defaultProps), { wrapper });
 
@@ -294,6 +411,10 @@ describe("useBackfillAction", () => {
     expect(result.current.successMessage).toBe("Backfill complete! Created 5 data points.");
     // 圖表照樣重讀：回填本身成功了
     expect(client.getQueryState(queryKeys.starsChart.data(1, "30d"))?.isInvalidated).toBe(true);
+    expect(
+      client.getQueryState(queryKeys.comparison.chart([1, 2], "all", false))?.isInvalidated
+    ).toBe(true);
+    expect(client.getQueryState(queryKeys.repos.lists())?.isInvalidated).toBe(true);
   });
 
   it("sets backfilling state during operation", async () => {

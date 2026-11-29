@@ -228,6 +228,8 @@ export function repoCardsInvalidatedAt(client: QueryClient): number {
  * 取消追蹤或復原之後「有訊號」要跟著變。已觸發警報也是（封存的不列、永久刪除連帶刪掉），見 invalidateTriggeredAlerts。
  * 卡片的徽章與訊號（repoCard）平常由追蹤清單的批次帶著重抓（見 useWindowedBatchRepoData 的 dataVersion），
  * 批次失敗、卡片改走自己抓時用的是卡片自己的查詢，所以也要一起失效；卡片上展開的 HN 討論列表也在 repoCard 底下。
+ * 從快照算的星數圖表、比較圖表、趨勢列表、回填狀態與探索頁的推薦也一起：抓取、全部重新整理（寫快照）與背景偵測（發現別處寫了快照）
+ * 都經過這裡。
  * 同步狀態（repos.syncStatus）也在 repos 底下、預設一起重讀；exceptSyncStatus 給偵測背景變化的那支（useBackgroundStarSync）用：
  * 它靠同步狀態發現變化，跟著重讀的話，抓取逐筆寫快照的那幾秒裡會讀到新的值、又觸發一次
  */
@@ -256,6 +258,20 @@ export function invalidateTrackedRepos(
   repoCardInvalidations.set(client, nextRequestSeq());
   void client.cancelQueries({ queryKey: queryKeys.repoCard.all });
   void client.invalidateQueries({ queryKey: queryKeys.repoCard.all });
+  // 從快照算的：展開的星數圖表、比較頁的圖表、趨勢頁的列表、回填區塊的「已有 N 天資料」、探索頁的「為你推薦」
+  // （星數與速度；也不列封存的）。抓取與全部重新整理會寫快照，背景偵測是發現別處寫了快照。畫面上的各重讀一次，
+  // 其他的只標過期；理由同分類查詢，先中止再失效（不在畫面上、還在途中的請求也要中止：比較圖表、趨勢列表、
+  // 回填狀態的請求不帶 signal，離開頁面之後照跑，晚到的是寫入前讀的）
+  for (const queryKey of [
+    queryKeys.starsChart.all,
+    queryKeys.comparison.all,
+    queryKeys.trends.all,
+    queryKeys.backfill.all,
+    queryKeys.recommendations.all,
+  ]) {
+    void client.cancelQueries({ queryKey });
+    void client.invalidateQueries({ queryKey });
+  }
   void client.invalidateQueries({ queryKey: queryKeys.alertRuleData.rules() });
   void client.invalidateQueries({ queryKey: queryKeys.alerts.rules() });
   void invalidateTriggeredAlerts(client);

@@ -24,6 +24,15 @@ function renderWatcher(enabled = true) {
   client.setQueryData([...queryKeys.connection.all, "diagnostics"], {});
   // 儀表板的週摘要：也是從快照算的
   client.setQueryData(queryKeys.dashboard.weeklySummary(), {});
+  // 也從快照算：展開的星數圖表、比較頁的圖表、趨勢列表、回填狀態、探索頁的推薦
+  const snapshotDerived = [
+    queryKeys.starsChart.data(1, "30d"),
+    queryKeys.comparison.chart([1, 2], "30d", true),
+    queryKeys.trends.list({ sortBy: "velocity", language: "", minStars: null }),
+    queryKeys.backfill.status(1),
+    queryKeys.recommendations.personalized(10),
+  ];
+  for (const key of snapshotDerived) client.setQueryData(key, []);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
@@ -33,7 +42,16 @@ function renderWatcher(enabled = true) {
     client.getQueryState([...queryKeys.connection.all, "diagnostics"])?.isInvalidated;
   const dashboardInvalidated = () =>
     client.getQueryState(queryKeys.dashboard.weeklySummary())?.isInvalidated;
-  return { client, hook, reposInvalidated, diagnosticsInvalidated, dashboardInvalidated };
+  const snapshotDerivedInvalidated = () =>
+    snapshotDerived.map((key) => client.getQueryState(key)?.isInvalidated);
+  return {
+    client,
+    hook,
+    reposInvalidated,
+    diagnosticsInvalidated,
+    dashboardInvalidated,
+    snapshotDerivedInvalidated,
+  };
 }
 
 const status = (
@@ -85,13 +103,19 @@ describe("useBackgroundStarSync", () => {
     vi.mocked(getSyncStatus)
       .mockResolvedValueOnce(status("2026-09-29T10:00:00Z", "2026-11-26T03:00:00+00:00"))
       .mockResolvedValueOnce(status("2026-09-29T10:00:00Z", "2026-11-26T03:30:00+00:00"));
-    const { client, reposInvalidated, diagnosticsInvalidated, dashboardInvalidated } =
-      renderWatcher();
+    const {
+      client,
+      reposInvalidated,
+      diagnosticsInvalidated,
+      dashboardInvalidated,
+      snapshotDerivedInvalidated,
+    } = renderWatcher();
     await waitFor(() => expect(getSyncStatus).toHaveBeenCalledTimes(1));
     await settle();
     expect(reposInvalidated()).toBe(false);
     expect(diagnosticsInvalidated()).toBe(false);
     expect(dashboardInvalidated()).toBe(false);
+    expect(snapshotDerivedInvalidated()).toEqual([false, false, false, false, false]);
 
     await act(() => client.refetchQueries({ queryKey: queryKeys.repos.syncStatus() }));
 
@@ -99,6 +123,8 @@ describe("useBackgroundStarSync", () => {
     expect(diagnosticsInvalidated()).toBe(true);
     // 週摘要與每日 star 也從快照算（dashboard 底下）
     expect(dashboardInvalidated()).toBe(true);
+    // 從快照算的這幾種也都標過期（含推薦）；畫面上的會重讀，見 react-query.test 的 restarts … first request
+    expect(snapshotDerivedInvalidated()).toEqual([true, true, true, true, true]);
   });
 
   it("reloads the weekly summary and the tracked repos when only HN or releases were written", async () => {
