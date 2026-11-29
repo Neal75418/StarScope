@@ -26,17 +26,7 @@ vi.mock("../../api/client", () => {
 
 // Import after mock setup
 import { searchRepos, ApiError } from "../../api/client";
-import type { TranslationKeys } from "../../i18n";
 const mockSearchRepos = vi.mocked(searchRepos);
-
-const mockT = {
-  discovery: {
-    error: {
-      generic: "Something went wrong",
-      rateLimit: "Rate limit exceeded",
-    },
-  },
-} as unknown as TranslationKeys;
 
 describe("searchHelpers", () => {
   describe("buildCombinedQuery", () => {
@@ -173,11 +163,10 @@ describe("searchHelpers", () => {
         has_more: false,
       });
 
-      const result = await fetchSearchResults("react", {}, 1, mockT);
+      const result = await fetchSearchResults("react", {}, 1);
       expect(result.repos).toHaveLength(1);
       expect(result.totalCount).toBe(1);
       expect(result.hasMore).toBe(false);
-      expect(result.error).toBeUndefined();
     });
 
     it("re-throws AbortError", async () => {
@@ -185,30 +174,21 @@ describe("searchHelpers", () => {
       mockSearchRepos.mockRejectedValueOnce(abortError);
 
       try {
-        await fetchSearchResults("react", {}, 1, mockT);
+        await fetchSearchResults("react", {}, 1);
         expect.unreachable("Should have thrown");
       } catch (err) {
         expect((err as Error).message).toBe("Aborted");
       }
     });
 
-    it("returns rate limit error for 429 ApiError", async () => {
-      const apiError = new ApiError(429, "Too many requests");
-      mockSearchRepos.mockRejectedValueOnce(apiError);
+    it.each([
+      ["a rate limit", new ApiError(429, "Too many requests")],
+      ["any other error", new Error("Server error")],
+    ])("passes %s on as a failure instead of an empty page", async (_what, error) => {
+      // 包成一頁空的結果的話，React Query 當成成功的一頁快取起來：同樣條件再搜也不再讀、沒有重試
+      mockSearchRepos.mockRejectedValueOnce(error);
 
-      const result = await fetchSearchResults("react", {}, 1, mockT);
-      expect(result.error).toBe("Rate limit exceeded");
-      expect(result.repos).toHaveLength(0);
-      expect(result.totalCount).toBe(0);
-      expect(result.hasMore).toBe(false);
-    });
-
-    it("returns generic error for non-429 errors", async () => {
-      mockSearchRepos.mockRejectedValueOnce(new Error("Server error"));
-
-      const result = await fetchSearchResults("react", {}, 1, mockT);
-      expect(result.error).toBe("Something went wrong");
-      expect(result.repos).toHaveLength(0);
+      await expect(fetchSearchResults("react", {}, 1)).rejects.toBe(error);
     });
 
     it("passes abort signal to searchRepos", async () => {
@@ -221,17 +201,15 @@ describe("searchHelpers", () => {
       });
 
       const controller = new AbortController();
-      await fetchSearchResults("react", {}, 1, mockT, controller.signal);
+      await fetchSearchResults("react", {}, 1, controller.signal);
       expect(mockSearchRepos).toHaveBeenCalledWith("react", {}, 1, controller.signal);
     });
 
-    it("handles pre-aborted signal gracefully", async () => {
+    it("does not send a search whose signal is already aborted", async () => {
       const controller = new AbortController();
       controller.abort();
 
-      const result = await fetchSearchResults("react", {}, 1, mockT, controller.signal);
-      // Should return an error result, not throw
-      expect(result.error).toBeDefined();
+      await expect(fetchSearchResults("react", {}, 1, controller.signal)).rejects.toBeDefined();
       expect(mockSearchRepos).not.toHaveBeenCalled();
     });
 
@@ -244,7 +222,7 @@ describe("searchHelpers", () => {
         has_more: false,
       });
 
-      await fetchSearchResults("test", { language: "Python" }, 3, mockT);
+      await fetchSearchResults("test", { language: "Python" }, 3);
       expect(mockSearchRepos).toHaveBeenCalledWith("test", { language: "Python" }, 3, undefined);
     });
   });

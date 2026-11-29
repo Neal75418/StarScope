@@ -383,7 +383,7 @@ export function Discovery() {
           totalCount={discovery.totalCount}
           hasMore={discovery.hasMore}
           loading={discovery.loading}
-          error={discovery.error}
+          status={discovery.status}
           watchlistFullNames={watchlistFullNames}
           watchlistGithubIds={watchlistGithubIds}
           watchlistSignalMap={watchlistSignalMap}

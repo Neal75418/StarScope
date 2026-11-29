@@ -10,6 +10,8 @@ import { useI18n } from "../../i18n";
 import { normalizeRepoName } from "../../utils/format";
 import { useIntersectionObserver } from "../../hooks/useIntersectionObserver";
 import type { ViewMode } from "../../hooks/useViewMode";
+import type { SearchStatus } from "../../hooks/useDiscoverySearch";
+import { LoadError } from "../LoadError";
 import styles from "./Discovery.module.css";
 
 export interface WatchlistSignal {
@@ -22,7 +24,8 @@ interface DiscoveryResultsProps {
   totalCount: number;
   hasMore: boolean;
   loading: boolean;
-  error: string | null;
+  /** 搜尋的讀取狀態（見 useDiscoverySearch 的 SearchStatus） */
+  status: SearchStatus;
   watchlistFullNames: Set<string>;
   /** 追蹤清單的 GitHub id：本機那一列可能還是改名前的名稱，只比名稱會把它當成沒追蹤 */
   watchlistGithubIds?: Set<number>;
@@ -48,7 +51,7 @@ export const DiscoveryResults = memo(function DiscoveryResults({
   totalCount,
   hasMore,
   loading,
-  error,
+  status,
   watchlistFullNames,
   watchlistGithubIds,
   watchlistSignalMap,
@@ -68,17 +71,24 @@ export const DiscoveryResults = memo(function DiscoveryResults({
 }: DiscoveryResultsProps) {
   const { t } = useI18n();
 
-  // Infinite scroll：sentinel 進入視窗時自動載入下一頁
+  // Infinite scroll：sentinel 進入視窗時自動載入下一頁。載入更多失敗之後停下來，由重試鈕接手：
+  // sentinel 還在畫面上的話會一直重送、一直失敗
   const { sentinelRef, isSupported: isIntersectionSupported } = useIntersectionObserver({
     onIntersect: onLoadMore,
-    enabled: hasMore && !loading,
+    enabled: hasMore && !loading && !status.nextPageFailed,
   });
 
-  // 錯誤狀態
-  if (error) {
+  // 第一頁就讀不到：說原因並給重試，重試中說明、原因與按鈕都留著（useDiscoverySearch 記住最後一次讀完時的原因）；
+  // 後端的原字不上畫面
+  if (hasSearched && !status.load.ready && status.load.failed) {
     return (
       <div className={styles.emptyState}>
-        <p className={styles.errorText}>{error}</p>
+        <LoadError
+          testId="discovery-search-failed"
+          message={status.failureMessage ?? ""}
+          onRetry={status.load.retry}
+          isRetrying={status.load.inProgress}
+        />
       </div>
     );
   }
@@ -92,8 +102,9 @@ export const DiscoveryResults = memo(function DiscoveryResults({
     );
   }
 
-  // 初次搜尋的載入狀態
-  if (loading && repos.length === 0) {
+  // 初次搜尋的載入狀態。看讀取狀態不看 isFetching：斷線時讀取是暫停的（isFetching 為 false），
+  // 只看它的話會掉到「沒有結果」
+  if (!status.load.ready && !status.load.failed && status.load.inProgress) {
     return (
       <div className={styles.emptyState}>
         <p>{t.discovery.searching}</p>
@@ -101,10 +112,21 @@ export const DiscoveryResults = memo(function DiscoveryResults({
     );
   }
 
+  // 有結果之後重讀失敗（重新連線、從別的條件換回來而已過期、同樣條件再搜一次而上次是重讀失敗）：保留結果，另外說沒有更新成功
+  const refreshFailed = status.refreshFailed && (
+    <LoadError
+      testId="discovery-search-refresh-failed"
+      message={status.failureMessage ?? ""}
+      onRetry={status.load.retry}
+      isRetrying={status.load.inProgress}
+    />
+  );
+
   // 搜尋後無結果
   if (hasSearched && repos.length === 0) {
     return (
       <div className={styles.emptyState}>
+        {refreshFailed}
         <p>{t.discovery.empty.noResults}</p>
         <p className={styles.emptyHint}>{t.discovery.empty.tryDifferent}</p>
       </div>
@@ -113,6 +135,7 @@ export const DiscoveryResults = memo(function DiscoveryResults({
 
   return (
     <div className={styles.results}>
+      {refreshFailed}
       <div className={styles.resultsHeader}>
         <span className={styles.resultsCount} role="status" aria-live="polite">
           {t.discovery.results.replace("{count}", totalCount.toLocaleString())}
@@ -178,7 +201,18 @@ export const DiscoveryResults = memo(function DiscoveryResults({
         ))}
       </div>
 
-      {hasMore &&
+      {/* 載入更多失敗：已載入的留著，說明並給重試（「載入更多」不能直接消失，那樣看起來像已經列完） */}
+      {status.nextPageFailed ? (
+        <div className={styles.loadMoreWrapper}>
+          <LoadError
+            testId="discovery-load-more-failed"
+            message={status.failureMessage ?? ""}
+            onRetry={status.retryNextPage}
+            isRetrying={status.nextPageInProgress}
+          />
+        </div>
+      ) : (
+        hasMore &&
         (isIntersectionSupported ? (
           <div ref={sentinelRef} className={styles.infiniteScrollSentinel}>
             {loading && <div className={styles.spinner} />}
@@ -189,7 +223,8 @@ export const DiscoveryResults = memo(function DiscoveryResults({
               {loading ? t.discovery.searching : t.discovery.loadMore}
             </button>
           </div>
-        ))}
+        ))
+      )}
     </div>
   );
 });

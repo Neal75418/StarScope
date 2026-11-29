@@ -32,6 +32,10 @@ class OrderDirection(str, Enum):
     DESC = "desc"
 
 
+# GitHub search API 只給起點在前 1000 筆以內的頁（再往後回 422），那一頁照樣整頁給（per_page 30 的第 34 頁是
+# 第 991–1020 筆）。所以下一頁的起點 page × per_page（從 0 算）到了 1000 就沒有下一頁
+GITHUB_SEARCH_RESULT_LIMIT = 1000
+
 router = APIRouter(prefix="/api/discovery", tags=["discovery"])
 
 
@@ -120,7 +124,9 @@ async def search_repos(
         total_count=total_count,
         page=page,
         per_page=per_page,
-        has_more=page * per_page < total_count,
+        # 起點在前 1000 筆以外的頁 GitHub 不給（見 GITHUB_SEARCH_RESULT_LIMIT）：超過時 total_count 仍是全部的數量，
+        # 照它算的話前端會去要那一頁：GitHub 回 422、這裡轉成 502，一個永遠重試不好的錯誤
+        has_more=page * per_page < min(total_count, GITHUB_SEARCH_RESULT_LIMIT),
     )
 
     return success_response(

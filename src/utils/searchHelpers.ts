@@ -4,49 +4,33 @@
 
 import type { TrendingPeriod } from "../components/discovery";
 import type { SearchFilters, DiscoveryRepo } from "../api/client";
-import { searchRepos, ApiError } from "../api/client";
-import type { TranslationKeys } from "../i18n";
+import { searchRepos } from "../api/client";
 import { DISCOVERY_PERIOD_DAYS, DISCOVERY_PERIOD_MIN_STARS } from "../constants/api";
 
 export interface SearchResult {
   repos: DiscoveryRepo[];
   totalCount: number;
   hasMore: boolean;
-  error?: string;
 }
 
+/**
+ * 讀一頁搜尋結果。失敗時照常丟出（不包成一頁空的結果）：React Query 才知道這次是失敗，
+ * 不會當成成功的一頁快取起來，畫面也才能說讀不到並給重試
+ */
 export async function fetchSearchResults(
   query: string,
   filters: SearchFilters,
   page: number,
-  t: TranslationKeys,
   signal?: AbortSignal
 ): Promise<SearchResult> {
-  try {
-    signal?.throwIfAborted();
-    const result = await searchRepos(query, filters, page, signal);
-    signal?.throwIfAborted();
-    return {
-      repos: result.repos,
-      totalCount: result.total_count,
-      hasMore: result.has_more,
-    };
-  } catch (err) {
-    // 重新拋出 abort 錯誤，讓呼叫端能區分取消操作
-    if (err instanceof DOMException && err.name === "AbortError") {
-      throw err;
-    }
-    let errorMessage = t.discovery.error.generic;
-    if (err instanceof ApiError && err.status === 429) {
-      errorMessage = t.discovery.error.rateLimit;
-    }
-    return {
-      repos: [],
-      totalCount: 0,
-      hasMore: false,
-      error: errorMessage,
-    };
-  }
+  signal?.throwIfAborted();
+  const result = await searchRepos(query, filters, page, signal);
+  signal?.throwIfAborted();
+  return {
+    repos: result.repos,
+    totalCount: result.total_count,
+    hasMore: result.has_more,
+  };
 }
 
 // 起始日期工具

@@ -6,6 +6,8 @@ from typing import Any
 
 from unittest.mock import patch, AsyncMock
 
+import pytest
+
 from services.github import GitHubRateLimitError, GitHubAPIError
 
 
@@ -138,6 +140,32 @@ class TestDiscoverySearch:
         assert data["page"] == 3
         assert data["per_page"] == 5
         assert data["has_more"] is True
+
+    @pytest.mark.parametrize(
+        ("per_page", "last_page"),
+        [
+            # 1000 不能整除：第 34 頁起點是第 991 筆，GitHub 照樣給；第 35 頁起點是第 1021 筆，回 422
+            (30, 34),
+            # 剛好整除：第 50 頁是第 981–1000 筆；第 51 頁回 422
+            (20, 50),
+        ],
+    )
+    def test_search_has_no_more_past_the_first_1000_results(self, client, per_page, last_page):
+        """GitHub 搜尋只給起點在前 1000 筆以內的頁：超過時 total_count 仍是全部的數量，再往後的頁回 422。
+
+        照 total_count 算 has_more 的話，前端會去要那一頁、拿到一個永遠重試不好的錯誤。
+        """
+        mock_result = _make_github_search_result(count=per_page, total_count=250000)
+        mock_service = AsyncMock()
+        mock_service.search_repos = AsyncMock(return_value=mock_result)
+
+        def has_more(page: int) -> object:
+            url = f"/api/discovery/search?q=react&page={page}&per_page={per_page}"
+            return client.get(url).json()["data"]["has_more"]
+
+        with patch("routers.discovery.get_github_service", return_value=mock_service):
+            assert has_more(last_page) is False
+            assert has_more(last_page - 1) is True
 
     def test_search_rate_limit_returns_429(self, client):
         """Test that GitHub rate limit error returns 429."""

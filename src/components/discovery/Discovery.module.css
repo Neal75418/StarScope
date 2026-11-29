@@ -598,10 +598,6 @@
   margin-top: 0.5rem;
 }
 
-.errorText {
-  color: var(--danger-fg);
-}
-
 /* Infinite Scroll Sentinel */
 .infiniteScrollSentinel {
   display: flex;

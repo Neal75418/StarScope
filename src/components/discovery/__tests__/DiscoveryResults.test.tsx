@@ -1,10 +1,29 @@
 /**
- * DiscoveryResults：搜尋結果裡哪些已經在追蹤清單。
+ * DiscoveryResults：搜尋結果裡哪些已經在追蹤清單，以及搜尋失敗時怎麼說。
  */
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { DiscoveryResults } from "../DiscoveryResults";
 import type { DiscoveryRepo } from "../../../api/client";
+import type { SearchStatus } from "../../../hooks/useDiscoverySearch";
+
+// 自動捲動的 sentinel：jsdom 沒有 IntersectionObserver 會改走按鈕，這裡直接看它被要求開著還是關著
+const intersection = vi.hoisted(() => ({ enabled: undefined as boolean | undefined }));
+vi.mock("../../../hooks/useIntersectionObserver", () => ({
+  useIntersectionObserver: ({ enabled }: { enabled: boolean }) => {
+    intersection.enabled = enabled;
+    return { sentinelRef: { current: null }, isSupported: false };
+  },
+}));
+
+const READ: SearchStatus = {
+  load: { ready: true, failed: false, inProgress: false, retry: vi.fn() },
+  refreshFailed: false,
+  nextPageFailed: false,
+  nextPageInProgress: false,
+  retryNextPage: vi.fn(),
+  failureMessage: null,
+};
 
 const REPO: DiscoveryRepo = {
   id: 77,
@@ -29,19 +48,23 @@ const REPO: DiscoveryRepo = {
 function renderResults(props: {
   watchlistFullNames: Set<string>;
   watchlistGithubIds?: Set<number>;
+  repos?: DiscoveryRepo[];
+  hasMore?: boolean;
+  status?: SearchStatus;
 }) {
+  const { repos = [REPO], hasMore = false, status = READ, ...rest } = props;
   render(
     <DiscoveryResults
-      repos={[REPO]}
-      totalCount={1}
-      hasMore={false}
+      repos={repos}
+      totalCount={repos.length}
+      hasMore={hasMore}
       loading={false}
-      error={null}
+      status={status}
       onAddToWatchlist={vi.fn()}
       onLoadMore={vi.fn()}
       addingRepoIds={new Set()}
       hasSearched
-      {...props}
+      {...rest}
     />
   );
 }
@@ -58,5 +81,163 @@ describe("DiscoveryResults", () => {
     renderResults({ watchlistFullNames: new Set(["a/old"]), watchlistGithubIds: new Set([5]) });
 
     expect(screen.getByRole("button", { name: "+ Watchlist" })).toBeEnabled();
+  });
+
+  it("shows the failure message it is given, with a retry, when the first page could not be read", () => {
+    const retry = vi.fn();
+    renderResults({
+      watchlistFullNames: new Set(),
+      repos: [],
+      status: {
+        ...READ,
+        load: { ready: false, failed: true, inProgress: false, retry },
+        failureMessage: "The search didn't go through. Try again.",
+      },
+    });
+
+    const error = screen.getByTestId("discovery-search-failed");
+    expect(error).toHaveTextContent("The search didn't go through. Try again.");
+    fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it("keeps the message and shows retrying the first page as in progress", () => {
+    renderResults({
+      watchlistFullNames: new Set(),
+      repos: [],
+      status: {
+        ...READ,
+        load: { ready: false, failed: true, inProgress: true, retry: vi.fn() },
+        failureMessage: "The search didn't go through. Try again.",
+      },
+    });
+
+    const error = screen.getByTestId("discovery-search-failed");
+    expect(error).toHaveTextContent("The search didn't go through. Try again.");
+    expect(within(error).getByRole("button", { name: "Retrying…" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    expect(screen.queryByText("Searching...")).toBeNull();
+  });
+
+  it("keeps the results and says they were not updated when a re-read failed, with a retry", () => {
+    const retry = vi.fn();
+    renderResults({
+      watchlistFullNames: new Set(),
+      status: {
+        ...READ,
+        load: { ...READ.load, failed: true, inProgress: false, retry },
+        refreshFailed: true,
+        failureMessage: "Couldn't update the search results. Showing what was loaded earlier.",
+      },
+    });
+
+    expect(screen.getByText("a/new")).toBeInTheDocument();
+    const notice = screen.getByTestId("discovery-search-refresh-failed");
+    fireEvent.click(within(notice).getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it("shows retrying an update as in progress", () => {
+    renderResults({
+      watchlistFullNames: new Set(),
+      status: {
+        ...READ,
+        load: { ...READ.load, failed: true, inProgress: true },
+        refreshFailed: true,
+        failureMessage: "Couldn't update the search results. Showing what was loaded earlier.",
+      },
+    });
+
+    expect(
+      within(screen.getByTestId("discovery-search-refresh-failed")).getByRole("button", {
+        name: "Retrying…",
+      })
+    ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("says the results were not updated also when the last read had no results", () => {
+    renderResults({
+      watchlistFullNames: new Set(),
+      repos: [],
+      status: {
+        ...READ,
+        load: { ...READ.load, failed: true },
+        refreshFailed: true,
+        failureMessage: "Couldn't update the search results. Showing what was loaded earlier.",
+      },
+    });
+
+    expect(screen.getByTestId("discovery-search-refresh-failed")).toBeInTheDocument();
+  });
+
+  it("says it is searching, not that nothing was found, while the first page waits for the connection", () => {
+    // 斷線時讀取是暫停的（isFetching 為 false）：只看 loading 的話會掉到「沒有結果」
+    renderResults({
+      watchlistFullNames: new Set(),
+      repos: [],
+      status: { ...READ, load: { ready: false, failed: false, inProgress: true, retry: vi.fn() } },
+    });
+
+    expect(screen.getByText("Searching...")).toBeInTheDocument();
+    expect(screen.queryByText(/No repositories found/)).toBeNull();
+  });
+
+  it("keeps the results and offers a retry when loading more failed, instead of dropping load more", () => {
+    // 「載入更多」不能消失（看起來像已經列完）；自動捲動的 sentinel 也不能再一直重送
+    const retryNextPage = vi.fn();
+    renderResults({
+      watchlistFullNames: new Set(),
+      hasMore: true,
+      status: {
+        ...READ,
+        load: { ...READ.load, failed: true },
+        nextPageFailed: true,
+        retryNextPage,
+        failureMessage: "Couldn't load more results. Try again.",
+      },
+    });
+
+    expect(screen.getByText("a/new")).toBeInTheDocument();
+    const error = screen.getByTestId("discovery-load-more-failed");
+    expect(error).toHaveTextContent("Couldn't load more results. Try again.");
+    expect(screen.queryByTestId("discovery-search-refresh-failed")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Load More" })).toBeNull();
+    fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
+    expect(retryNextPage).toHaveBeenCalled();
+  });
+
+  it("stops loading more by scrolling once loading more failed", () => {
+    // sentinel 還開著的話，捲到底就一直重送、一直失敗
+    renderResults({ watchlistFullNames: new Set(), hasMore: true });
+    expect(intersection.enabled).toBe(true);
+
+    renderResults({
+      watchlistFullNames: new Set(),
+      hasMore: true,
+      status: { ...READ, load: { ...READ.load, failed: true }, nextPageFailed: true },
+    });
+    expect(intersection.enabled).toBe(false);
+  });
+
+  it("shows retrying more as in progress", () => {
+    renderResults({
+      watchlistFullNames: new Set(),
+      hasMore: true,
+      status: {
+        ...READ,
+        load: { ...READ.load, failed: true },
+        nextPageFailed: true,
+        nextPageInProgress: true,
+        failureMessage: "Couldn't load more results. Try again.",
+      },
+    });
+
+    expect(
+      within(screen.getByTestId("discovery-load-more-failed")).getByRole("button", {
+        name: "Retrying…",
+      })
+    ).toHaveAttribute("aria-disabled", "true");
   });
 });
