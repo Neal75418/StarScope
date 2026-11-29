@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { StrictMode, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useDigest } from "../useDigest";
 import { readDigest } from "../../lib/digestBaseline";
 import { getDigest, markDigestSeen } from "../../api/client";
@@ -37,12 +37,11 @@ function batch(key: string, cursorId: number): DigestResponse {
   };
 }
 
-function wrapper({ strict = false }: { strict?: boolean } = {}) {
+function wrapper() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return ({ children }: { children: ReactNode }) => {
-    const tree = <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
-    return strict ? <StrictMode>{tree}</StrictMode> : tree;
-  };
+  return ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+  );
 }
 
 describe("useDigest", () => {
@@ -55,11 +54,10 @@ describe("useDigest", () => {
   it("marks the batch it received as seen, exactly once", async () => {
     vi.mocked(getDigest).mockResolvedValue(batch("release:1", 1));
 
-    // StrictMode 會把 effect 跑兩次：開發模式下沒有去重就會送兩次
     const { result, rerender } = renderHook(
       () => useDigest({ isFetchInProgress: false, canMarkSeen: true }),
       {
-        wrapper: wrapper({ strict: true }),
+        wrapper: wrapper(),
       }
     );
 
@@ -73,6 +71,26 @@ describe("useDigest", () => {
       early_signal_id: 0,
       triggered_alert_id: 0,
     });
+  });
+
+  it("in StrictMode, mounting with a batch already in the cache sends seen once", async () => {
+    // StrictMode 只在掛上的那一刻把 effect 跑兩次：要掛上時快取裡就有這一批（從別頁回到儀表板），才測得到去重。
+    // 用 reactStrictMode 選項（StrictMode 放在 wrapper 外、在 root）：<StrictMode> 寫在 wrapper 裡、跟 hook 同一次 commit
+    // 掛上時，React 19 看不到它、effect 不會重跑（React 19.3＋RTL 16 實測）
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(queryKeys.digest.session(), batch("release:1", 1));
+
+    renderHook(() => useDigest({ isFetchInProgress: false, canMarkSeen: true }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+      ),
+      reactStrictMode: true,
+    });
+
+    await waitFor(() => expect(markDigestSeen).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(markDigestSeen).toHaveBeenCalledTimes(1);
+    expect(getDigest).not.toHaveBeenCalled();
   });
 
   it("does not mark anything seen until the panel is actually on screen", async () => {
