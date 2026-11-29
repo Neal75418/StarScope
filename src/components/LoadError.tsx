@@ -1,5 +1,8 @@
 /**
  * 讀不到資料時的一行說明與重試鈕。
+ *
+ * 按鈕裡另一種狀態的文字也在（看不見、aria-hidden，用來保留寬度）：測試找按鈕用 getByRole 帶 name，
+ * 不要用 getByText("Retrying…")——平常狀態也找得到那個看不見的文字。
  */
 
 import { useI18n } from "../i18n";
@@ -30,11 +33,17 @@ export function LoadError({
           離開它（掉到 body）的話，鍵盤與螢幕閱讀器的使用者就失去位置 */}
       <button
         type="button"
-        className="btn btn-sm"
+        className="btn btn-sm load-error-retry"
         aria-disabled={isRetrying}
         onClick={isRetrying ? undefined : onRetry}
       >
-        {isRetrying ? t.common.retrying : t.common.retry}
+        <span className="load-error-retry-label">
+          {isRetrying ? t.common.retrying : t.common.retry}
+        </span>
+        {/* 另一個狀態的文字疊在同一格、看不見：按鈕寬度取兩者較寬的那個，按下重試時不會變寬、擠到下一行 */}
+        <span className="load-error-retry-label load-error-retry-reserve" aria-hidden="true">
+          {isRetrying ? t.common.retry : t.common.retrying}
+        </span>
       </button>
     </div>
   );

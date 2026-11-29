@@ -47,6 +47,21 @@ describe("LoadError", () => {
     expect(screen.getByTestId("probe")).toHaveClass("notification-load-error");
   });
 
+  it("keeps the other label in the button, hidden, so the button keeps its width", () => {
+    // 「Retrying…」比「Retry」寬：只放一種文字的話按下重試時按鈕變寬，窄的地方擠到下一行
+    const { rerenderWith } = renderLoadError();
+    const button = screen.getByRole("button", { name: "Retry" });
+    const reserve = button.querySelector(".load-error-retry-reserve");
+
+    expect(reserve).toHaveTextContent(/^Retrying…$/);
+    expect(reserve).toHaveAttribute("aria-hidden", "true");
+
+    rerenderWith({ isRetrying: true });
+    expect(screen.getByRole("button", { name: "Retrying…" })).toBe(button);
+    // 精確比對：「Retrying…」本身就含「Retry」
+    expect(button.querySelector(".load-error-retry-reserve")).toHaveTextContent(/^Retry$/);
+  });
+
   it("says a retry is running and ignores further presses until it settles", () => {
     const { onRetry } = renderLoadError({ isRetrying: true });
     const button = screen.getByRole("button", { name: "Retrying…" });

@@ -575,6 +575,21 @@ body {
   border-bottom: none;
 }
 
+/* 重試鈕：兩種文字疊在同一格（見 LoadError），寬度取較寬的那個。要蓋過 .btn 的 inline-flex */
+.btn.load-error-retry {
+  display: inline-grid;
+  justify-items: center;
+  align-items: center;
+}
+
+.load-error-retry-label {
+  grid-area: 1 / 1;
+}
+
+.load-error-retry-reserve {
+  visibility: hidden;
+}
+
 .notification-item {
   display: flex;
   align-items: flex-start;
