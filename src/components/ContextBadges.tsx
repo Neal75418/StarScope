@@ -60,7 +60,7 @@ function HnDiscussionPanel({
             isRetrying={load.inProgress}
           />
         ) : (
-          <div className="hn-panel-loading">{t.repo.loadingBadges}</div>
+          <div className="hn-panel-loading">{t.contextBadges.loading}</div>
         )}
       </div>
     );

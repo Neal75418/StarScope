@@ -1175,6 +1175,7 @@ export const translations = {
     },
     // HN 討論面板
     contextBadges: {
+      loading: "Loading discussions…",
       noDiscussions: "No discussions found",
       loadFailed: "Couldn't load discussions",
       refreshFailed: "Couldn't update the discussions. Showing what was loaded earlier.",
@@ -2343,6 +2344,7 @@ export const translations = {
     },
     // HN 討論面板
     contextBadges: {
+      loading: "討論載入中…",
       noDiscussions: "找不到相關討論",
       loadFailed: "討論載入失敗",
       refreshFailed: "討論沒有更新成功，顯示的是之前讀到的內容。",

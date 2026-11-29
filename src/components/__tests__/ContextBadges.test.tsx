@@ -213,6 +213,18 @@ describe("ContextBadges", () => {
     });
   });
 
+  it("says it is loading the discussions while they load", async () => {
+    // 面板讀的是 HN 討論，不是徽章（原本借用卡片徽章的「載入徽章中」）
+    const user = userEvent.setup();
+    mockGetContextSignals.mockReturnValueOnce(new Promise(() => {}));
+
+    renderWithClient(<ContextBadges badges={[mockHnBadge]} repoId={1} />);
+    await user.click(screen.getByRole("button"));
+
+    expect(await screen.findByText("Loading discussions…")).toBeInTheDocument();
+    expect(screen.queryByText(/badges/i)).not.toBeInTheDocument();
+  });
+
   it("shows empty panel when no signals returned", async () => {
     const user = userEvent.setup();
     mockGetContextSignals.mockResolvedValueOnce({ signals: [], total: 0, repo_id: 1 });
