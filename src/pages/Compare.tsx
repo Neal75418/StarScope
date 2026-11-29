@@ -33,6 +33,7 @@ import { CompareTooltip } from "./compare/CompareTooltip";
 import { ChartDownloadButton } from "./compare/ChartDownloadButton";
 import { DiffSummaryPanel } from "./compare/DiffSummaryPanel";
 import { useNavigation } from "../contexts/NavigationContext";
+import { useAppStatus } from "../contexts/AppStatusContext";
 
 export type CompareMetric = "stars" | "forks" | "issues";
 export type CompareChartType = "line" | "area";
@@ -85,12 +86,8 @@ export function Compare() {
     });
   }, [availableRepoIds, reposQuery.data]);
 
-  const {
-    data,
-    isLoading: chartLoading,
-    error: chartError,
-    refetch,
-  } = useComparison(selectedIds, timeRange, normalize);
+  const { data, load: chartLoad } = useComparison(selectedIds, timeRange, normalize);
+  const { level } = useAppStatus();
 
   // ?? 0：這只是一行提示，不值得為它讓整頁掛掉——開發時前端可能比 sidecar 新，
   // 那時回應裡沒有這個欄位
@@ -312,19 +309,34 @@ export function Compare() {
         </FadeIn>
       )}
 
-      {canCompare && chartLoading && (
+      {canCompare && !chartLoad.ready && !chartLoad.failed && (
         <div className="dashboard-section">
           <Skeleton width="100%" height={300} />
         </div>
       )}
 
-      {canCompare && chartError && (
-        <div className="compare-error" role="alert">
-          <p>{chartError.message}</p>
-          <button className="btn btn-sm" onClick={() => refetch()} data-testid="compare-retry-btn">
-            {t.compare.retry}
-          </button>
-        </div>
+      {/* 第一次就讀不到：說讀不到並給重試，重試中說明與按鈕留著；後端的原字不上畫面 */}
+      {canCompare && !chartLoad.ready && chartLoad.failed && (
+        <LoadError
+          testId="compare-chart-load-error"
+          message={interpolate(t.failure.withCause, {
+            outcome: t.compare.chartLoadFailed,
+            // 同趨勢頁：連不上資料引擎時重試在等它恢復（顯示重試中），叫人再試一次跟畫面對不上
+            cause: level === "sidecar-down" ? t.status.sidecarDown : t.failure.retry,
+          })}
+          onRetry={chartLoad.retry}
+          isRetrying={chartLoad.inProgress}
+        />
+      )}
+
+      {/* 有圖之後重讀失敗（換範圍後回來、背景偵測、回填）：保留原圖與下面的指標，另外說它們是之前讀到的 */}
+      {canCompare && chartLoad.ready && chartLoad.failed && (
+        <LoadError
+          testId="compare-chart-refresh-failed"
+          message={t.compare.chartRefreshFailed}
+          onRetry={chartLoad.retry}
+          isRetrying={chartLoad.inProgress}
+        />
       )}
 
       {canCompare && data && (

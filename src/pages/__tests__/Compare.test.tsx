@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { Compare } from "../Compare";
 import type { ReactNode } from "react";
@@ -13,11 +13,11 @@ import type {
 // ==================== Mocks ====================
 
 const mockRefetch = vi.fn();
+type MockLoad = { ready: boolean; failed: boolean; inProgress: boolean; retry: () => void };
 let mockComparisonReturn: {
   data: ComparisonChartResponse | undefined;
-  isLoading: boolean;
-  error: Error | null;
-  refetch: () => void;
+  /** 沒給的話由 data 推：有資料＝讀到了、沒有＝還沒讀（或查詢沒開） */
+  load?: MockLoad;
 };
 
 // spy 捕捉 useComparison 收到的參數：正規化是否預設開啟，只有從這裡看得出來
@@ -25,7 +25,16 @@ const useComparisonSpy = vi.hoisted(() => vi.fn());
 vi.mock("../../hooks/useComparison", () => ({
   useComparison: (...args: unknown[]) => {
     useComparisonSpy(...args);
-    return mockComparisonReturn;
+    const { data, load } = mockComparisonReturn;
+    return {
+      data,
+      load: load ?? {
+        ready: data !== undefined,
+        failed: false,
+        inProgress: false,
+        retry: mockRefetch,
+      },
+    };
   },
 }));
 
@@ -76,6 +85,7 @@ vi.mock("../../i18n", () => ({
   useI18n: () => ({
     t: {
       common: { goDiscover: "Go to Discover", retry: "Retry", retrying: "Retrying…" },
+      failure: { withCause: "{outcome} {cause}", retry: "Try again." },
       watchlist: { loadError: "Couldn't load your watchlist." },
       compare: {
         needMoreRepos:
@@ -99,7 +109,8 @@ vi.mock("../../i18n", () => ({
         shareCopied: "Copied!",
         metrics: "Metrics",
         noData: "No data available for selected time range",
-        retry: "Retry",
+        chartLoadFailed: "Couldn't load the comparison chart.",
+        chartRefreshFailed: "Couldn't update the comparison. Showing what was loaded earlier.",
         download: "Download PNG",
         timeRangeLabels: {
           "7d": "7 days",
@@ -164,6 +175,10 @@ vi.mock("../../i18n", () => ({
   }),
 }));
 
+// 圖表讀不到時的原因看 level；這裡的測試都在連得上的狀態
+vi.mock("../../contexts/AppStatusContext", () => ({
+  useAppStatus: () => ({ isOnline: true, level: "online", showBanner: false, bannerMessage: null }),
+}));
 vi.mock("../../components/motion", () => ({
   AnimatedPage: ({ children, className }: { children: ReactNode; className?: string }) => (
     <div className={className}>{children}</div>
@@ -257,12 +272,7 @@ describe("Compare", () => {
       makeRepo({ id: 2, full_name: "vuejs/vue" }),
       makeRepo({ id: 3, full_name: "angular/angular" }),
     ];
-    mockComparisonReturn = {
-      data: undefined,
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
-    };
+    mockComparisonReturn = { data: undefined };
     useComparisonSpy.mockClear();
     // Reset localStorage
     localStorage.removeItem("starscope-compare-repos");
@@ -296,9 +306,7 @@ describe("Compare", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
     mockComparisonReturn = {
       data: undefined,
-      isLoading: true,
-      error: null,
-      refetch: mockRefetch,
+      load: { ready: false, failed: false, inProgress: true, retry: mockRefetch },
     };
     render(<Compare />);
     expect(screen.getByTestId("skeleton")).toBeInTheDocument();
@@ -315,9 +323,6 @@ describe("Compare", () => {
         time_range: "30d",
         skipped_archived: [],
       },
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
     };
     render(<Compare />);
     expect(screen.getByTestId("line-chart")).toBeInTheDocument();
@@ -332,9 +337,6 @@ describe("Compare", () => {
         time_range: "30d",
         skipped_archived: [3],
       },
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
     };
     render(<Compare />);
     expect(screen.getByTestId("compare-skipped-archived")).toBeInTheDocument();
@@ -351,40 +353,51 @@ describe("Compare", () => {
         time_range: "30d",
         skipped_archived: [],
       },
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
     };
     render(<Compare />);
     expect(screen.getByText("Metrics")).toBeInTheDocument();
   });
 
-  it("shows error message with retry button on API error", async () => {
+  it("says the chart could not be loaded, with a retry button, on API error", async () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
     mockComparisonReturn = {
       data: undefined,
-      isLoading: false,
-      error: new Error("Network failure"),
-      refetch: mockRefetch,
+      load: { ready: false, failed: true, inProgress: false, retry: mockRefetch },
     };
     render(<Compare />);
 
-    expect(screen.getByText("Network failure")).toBeInTheDocument();
-    const retryBtn = screen.getByTestId("compare-retry-btn");
-    expect(retryBtn).toHaveTextContent("Retry");
+    const error = screen.getByTestId("compare-chart-load-error");
+    expect(error).toHaveTextContent("Couldn't load the comparison chart. Try again.");
+    expect(screen.queryByTestId("skeleton")).toBeNull();
 
-    await userEvent.click(retryBtn);
+    await userEvent.click(within(error).getByRole("button", { name: "Retry" }));
     expect(mockRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the chart and says it was not updated when a reload failed", () => {
+    localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
+    mockComparisonReturn = {
+      data: {
+        repos: [
+          makeComparisonRepo({ repo_id: 1, repo_name: "facebook/react" }),
+          makeComparisonRepo({ repo_id: 2, repo_name: "vuejs/vue" }),
+        ],
+        time_range: "30d",
+        skipped_archived: [],
+      },
+      load: { ready: true, failed: true, inProgress: false, retry: mockRefetch },
+    };
+    render(<Compare />);
+
+    expect(screen.getByTestId("line-chart")).toBeInTheDocument();
+    expect(screen.getByTestId("compare-chart-refresh-failed")).toHaveTextContent(
+      "Couldn't update the comparison. Showing what was loaded earlier."
+    );
   });
 
   it("shows time range buttons when >= 2 repos selected", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
-    mockComparisonReturn = {
-      data: undefined,
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
-    };
+    mockComparisonReturn = { data: undefined };
     render(<Compare />);
     expect(screen.getByText("7 days")).toBeInTheDocument();
     expect(screen.getByText("30 days")).toBeInTheDocument();
@@ -394,12 +407,7 @@ describe("Compare", () => {
 
   it("shows normalize checkbox when >= 2 repos selected", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
-    mockComparisonReturn = {
-      data: undefined,
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
-    };
+    mockComparisonReturn = { data: undefined };
     render(<Compare />);
     expect(screen.getByText("Normalize (%)")).toBeInTheDocument();
   });
@@ -417,9 +425,6 @@ describe("Compare", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
     mockComparisonReturn = {
       data: { repos: [], time_range: "30d", skipped_archived: [] },
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
     };
     render(<Compare />);
     expect(screen.getByText("No data available for selected time range")).toBeInTheDocument();
@@ -429,12 +434,7 @@ describe("Compare", () => {
 
   it("shows metric toggle (Stars/Forks) when >= 2 repos selected", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
-    mockComparisonReturn = {
-      data: undefined,
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
-    };
+    mockComparisonReturn = { data: undefined };
     render(<Compare />);
     expect(screen.getByTestId("compare-metric-toggle")).toBeInTheDocument();
     expect(screen.getByText("Stars")).toBeInTheDocument();
@@ -443,12 +443,7 @@ describe("Compare", () => {
 
   it("shows chart type toggle (Line/Area) when >= 2 repos selected", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
-    mockComparisonReturn = {
-      data: undefined,
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
-    };
+    mockComparisonReturn = { data: undefined };
     render(<Compare />);
     expect(screen.getByTestId("compare-chart-type-toggle")).toBeInTheDocument();
     expect(screen.getByText("Line")).toBeInTheDocument();
@@ -466,9 +461,6 @@ describe("Compare", () => {
         time_range: "30d",
         skipped_archived: [],
       },
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
     };
     render(<Compare />);
     expect(screen.getByTestId("line-chart")).toBeInTheDocument();
@@ -480,12 +472,7 @@ describe("Compare", () => {
 
   it("shows download button when >= 2 repos selected", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
-    mockComparisonReturn = {
-      data: undefined,
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
-    };
+    mockComparisonReturn = { data: undefined };
     render(<Compare />);
     expect(screen.getByTestId("compare-download-btn")).toBeInTheDocument();
   });
@@ -505,9 +492,6 @@ describe("Compare", () => {
         time_range: "30d",
         skipped_archived: [],
       },
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
     };
     render(<Compare />);
     expect(screen.getByTestId("diff-summary-panel")).toBeInTheDocument();
@@ -613,9 +597,6 @@ describe("Compare", () => {
         time_range: "30d",
         skipped_archived: [],
       },
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
     };
     render(<Compare />);
     const issuesButton = screen.getByText("Issues");
@@ -642,9 +623,6 @@ describe("Compare — 正規化與涵蓋天數", () => {
         skipped_archived: [],
         time_range: "30d" as const,
       },
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
     };
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
     render(<Compare />);
@@ -661,9 +639,6 @@ describe("Compare — 正規化與涵蓋天數", () => {
         skipped_archived: [],
         time_range: "30d" as const,
       },
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
     };
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
     render(<Compare />);
@@ -691,9 +666,6 @@ describe("Compare — 涵蓋天數提示只在需要時出現", () => {
         skipped_archived: [],
         time_range: "30d" as const,
       },
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
     };
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
   };
@@ -746,9 +718,6 @@ describe("Compare — 算不出百分比時說明原因", () => {
         skipped_archived: [],
         time_range: "30d" as const,
       },
-      isLoading: false,
-      error: null,
-      refetch: mockRefetch,
     };
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
   };
@@ -788,6 +757,9 @@ describe("Compare when the watchlist cannot be read", () => {
     vi.clearAllMocks();
     mockRepos = [];
     mockReposQueryState = null;
+    // 不吃上一個 describe 留下的圖與選取：這裡的斷言要在沒有圖的畫面上成立
+    mockComparisonReturn = { data: undefined };
+    localStorage.removeItem("starscope-compare-repos");
   });
 
   it("says the watchlist failed to load instead of saying 0 repositories are tracked", () => {
