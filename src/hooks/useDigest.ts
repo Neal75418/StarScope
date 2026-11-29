@@ -56,6 +56,22 @@ export function useDigest({ isFetchInProgress, canMarkSeen }: UseDigestOptions) 
   }, [query.data, canMarkSeen]);
 
   const appendNew = useCallback(async () => {
+    // 快取裡還沒有摘要時先讀到它，再讀新的合併：
+    // - 第一次讀還在跑（儀表板的 ↻ 比它先完成）：fetchQuery 併進進行中的那次。直接寫進快取的話，第一次讀的結果
+    //   回來會蓋掉這一批，而這一批的 seen 已經把伺服器游標推過去，那些項目從此看不到
+    // - 第一次讀已經失敗：fetchQuery 再讀一次
+    // 已經有摘要就不重讀（被標成過期也一樣）：重讀只會回新項目，畫面上這批會被換掉
+    if (qc.getQueryData<DigestResponse>(DIGEST_KEY) === undefined) {
+      try {
+        await qc.fetchQuery({
+          queryKey: DIGEST_KEY,
+          queryFn: ({ signal }) => readDigest(qc, signal),
+        });
+      } catch {
+        // 讀不到（或 Dashboard 卸載、讀取被取消）：面板自己顯示讀不到與重試，這裡不另外說附加失敗
+        return;
+      }
+    }
     try {
       const next = await readDigest(qc);
       qc.setQueryData<DigestResponse>(DIGEST_KEY, (prev) =>

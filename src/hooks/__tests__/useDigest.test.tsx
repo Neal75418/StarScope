@@ -154,6 +154,97 @@ describe("useDigest", () => {
     );
   });
 
+  // 儀表板的 ↻ 比第一次讀摘要先完成時：附加的那批先寫進快取、送出 seen，第一次讀的結果回來把它蓋掉——
+  // 伺服器游標已經推過那批，那些項目從此看不到
+  it("an append that starts before the first read finishes keeps both batches", async () => {
+    let answerFirst: (digest: DigestResponse) => void = () => {};
+    vi.mocked(getDigest)
+      .mockReturnValueOnce(
+        new Promise<DigestResponse>((resolve) => {
+          answerFirst = resolve;
+        })
+      )
+      .mockResolvedValueOnce(batch("release:2", 2));
+
+    const { result } = renderHook(
+      () => useDigest({ isFetchInProgress: false, canMarkSeen: true }),
+      {
+        wrapper: wrapper(),
+      }
+    );
+    await waitFor(() => expect(getDigest).toHaveBeenCalledTimes(1));
+
+    let appended: Promise<void> = Promise.resolve();
+    act(() => {
+      appended = result.current.appendNew();
+    });
+    await act(async () => {
+      answerFirst(batch("release:1", 1));
+    });
+    await act(() => appended);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(result.current.digest?.items.map((i) => i.key).sort()).toEqual([
+      "release:1",
+      "release:2",
+    ]);
+    expect(result.current.appendFailed).toBe(false);
+  });
+
+  it("an append whose first read fails leaves the error to the panel", async () => {
+    // 第一次就讀不到：面板自己顯示讀不到與重試，不另外說附加失敗
+    vi.mocked(getDigest).mockRejectedValue(new Error("offline"));
+
+    const { result } = renderHook(
+      () => useDigest({ isFetchInProgress: false, canMarkSeen: true }),
+      {
+        wrapper: wrapper(),
+      }
+    );
+    await waitFor(() => expect(result.current.isError).toBe(true));
+
+    await act(() => result.current.appendNew());
+    // React Query 以 setTimeout 通知畫面：等一拍，快取若被寫進東西才看得到
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(result.current.appendFailed).toBe(false);
+    expect(result.current.digest).toBeUndefined();
+    expect(result.current.isError).toBe(true);
+  });
+
+  it("an append does not re-read a batch that is already on screen, even once it is marked stale", async () => {
+    // 設定頁「清除快取」會把所有查詢標成過期：按 ↻ 時重讀摘要的話，只會回新項目，畫面上那批（已經送過 seen）被換掉
+    vi.mocked(getDigest)
+      .mockResolvedValueOnce(batch("release:1", 1))
+      .mockResolvedValueOnce(batch("release:2", 2));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(
+      () => useDigest({ isFetchInProgress: false, canMarkSeen: true }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    await waitFor(() => expect(result.current.digest).toBeDefined());
+    await act(() => qc.invalidateQueries({ queryKey: ["digest"], refetchType: "none" }));
+
+    await act(() => result.current.appendNew());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(getDigest).toHaveBeenCalledTimes(2);
+    expect(result.current.digest?.items.map((i) => i.key).sort()).toEqual([
+      "release:1",
+      "release:2",
+    ]);
+  });
+
   it("a failed append keeps the batch and says so", async () => {
     vi.mocked(getDigest)
       .mockResolvedValueOnce(batch("release:1", 1))
