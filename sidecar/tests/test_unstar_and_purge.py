@@ -41,6 +41,70 @@ def test_unstar_archives_and_keeps_snapshots(client, test_db, fake_github):
     assert test_db.query(Repo).count() == 0, "封存後不該出現在一般清單"
 
 
+
+def test_unstar_uses_the_name_the_repo_has_on_github_now(client, test_db, monkeypatch):
+    """本機名稱可能過期（改名被本機另一列擋著時先保留舊名），舊名又可能已經是別人的：用舊名取消 star，
+    取消到的是現在叫那個名稱的別人的 repo（例如使用者剛在 GitHub 加星、被這一列擋著加不進來的那個）"""
+    repo = _tracked(test_db)
+    gh = FakeGitHub()
+    gh.ids = {"a/renamed": 1}  # GitHub 上 id 1 現在叫 a/renamed；a/one 是別人的
+    monkeypatch.setattr("routers.repos.get_github_service", lambda: gh)
+
+    resp = client.post(f"/api/repos/{repo.id}/unstar")
+
+    assert resp.status_code == 200
+    assert gh.unstarred == [("a", "renamed")]
+    # 本機名稱也改成現在的（名稱沒被別列佔著時）
+    assert include_archived(test_db.query(Repo)).one().full_name == "a/renamed"
+
+
+def test_unstar_when_asking_github_is_rate_limited_changes_nothing(client, test_db, monkeypatch):
+    """問現在的名稱被限流不是「GitHub 上沒有」：只封存本機的話 GitHub 上的 star 還在、下一次同步把它復原，
+    使用者的取消追蹤無聲地被撤銷；批次取消追蹤也要看得到 429 才會停"""
+    from services.github import GitHubRateLimitError
+
+    repo = _tracked(test_db)
+
+    class Limited(FakeGitHub):
+        async def get_repo_by_id(self, github_id: int) -> dict:
+            raise GitHubRateLimitError("limited", status_code=429)
+
+    gh = Limited()
+    monkeypatch.setattr("routers.repos.get_github_service", lambda: gh)
+
+    resp = client.post(f"/api/repos/{repo.id}/unstar")
+
+    assert resp.status_code == 429
+    assert resp.json()["code"] == "GITHUB_RATE_LIMIT"
+    assert gh.unstarred == []
+    assert include_archived(test_db.query(Repo)).one().unstarred_at is None
+
+
+def test_unstar_of_a_repo_gone_from_github_only_archives_it(client, test_db, monkeypatch):
+    """GitHub 上已經沒有這個 repo：沒有 star 可取消，用本機的舊名取消只會碰到別人的。只封存本機"""
+    repo = _tracked(test_db)
+    gh = FakeGitHub()
+    gh.ids = {}
+    monkeypatch.setattr("routers.repos.get_github_service", lambda: gh)
+
+    resp = client.post(f"/api/repos/{repo.id}/unstar")
+
+    assert resp.status_code == 200
+    assert gh.unstarred == []
+    assert include_archived(test_db.query(Repo)).one().unstarred_at is not None
+
+
+def test_unstar_of_a_row_without_a_github_id_uses_its_stored_name(client, test_db, fake_github):
+    """沒有 github_id 的舊資料問不了，照舊用本機的名稱"""
+    repo = Repo(owner="a", name="legacy", full_name="a/legacy", url="https://github.com/a/legacy")
+    test_db.add(repo)
+    test_db.commit()
+
+    resp = client.post(f"/api/repos/{repo.id}/unstar")
+
+    assert resp.status_code == 200
+    assert fake_github.unstarred == [("a", "legacy")]
+
 def test_unstar_leaves_local_untouched_when_github_fails(client, test_db, monkeypatch):
     """與新增同一個原則：先寫 GitHub，成功才改本機。"""
     from services.github import GitHubAPIError

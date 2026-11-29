@@ -15,7 +15,9 @@ from sqlalchemy.orm import Session
 
 from db.models import AppSettingKey, Repo
 from db.soft_delete import include_archived
+from services.github import GitHubNotFoundError, GitHubRateLimitError
 from services.settings import get_setting, set_setting
+from services.snapshot import rename_to_github
 from utils.time import utc_now
 
 logger = logging.getLogger(__name__)
@@ -48,6 +50,11 @@ class SyncResult:
     # 首次同步時「本機有、GitHub 沒有」的 repo。不自動封存，交由使用者決定
     # 要推上去還是封存；其餘時候恆為空。
     pending_local_only: list[str] = field(default_factory=list)
+    # GitHub 上新加星、但名稱被本機另一列佔著（讓不開）而這一輪沒有加入的。分兩種，畫面給的處理方式不同：
+    # 佔名的列用 github_id 問是 404（GitHub 上已經刪掉）→ 使用者要把它永久刪除；其他（暫時問不到、沒有 github_id、
+    # 它自己的改名也被擋著）→ 下次同步會再試
+    name_held: list[str] = field(default_factory=list)
+    name_held_by_deleted: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -148,6 +155,48 @@ def _renames_that_fit(local: list[Repo], renamed: list[tuple[Repo, RemoteStar]])
             fitting.remove((repo, star))
 
 
+async def _move_stale_holders_aside(local: list[Repo], remote: list[RemoteStar], github: Any, db: Session) -> set[int]:
+    """沒有加星、卻佔著這次某個加星 repo 名稱的列（名稱過期的舊列，多半已封存）：用 github_id 問 GitHub
+    它現在叫什麼，名稱空著就改過去讓位，改名與新增才不會撞 full_name 唯一鍵。
+
+    不讓的話新的 star 每一輪都撞鍵（race_lost、同步時間永遠不更新），改名也一直被擋。
+    問不到（GitHub 上已經不在、沒有 github_id、其他錯誤）就不動；被限流就不再問下一個（限流時繼續送可能被封鎖）。
+    名稱不分大小寫比（同 rename_to_github）。回傳用 github_id 問是 404 的列（GitHub 上已經刪掉）的 id。
+    """
+    starred_ids = {star.github_id for star in remote}
+    wanted = {star.full_name.lower() for star in remote}
+    holders = [r for r in local
+               if r.github_id is not None and r.github_id not in starred_ids and r.full_name.lower() in wanted]
+    # 先全部問完再改：問到一半被取消（關 App）時，改過的 ORM 物件會被解鎖的 commit 一起寫進去
+    answers: list[tuple[Repo, dict]] = []
+    deleted: set[int] = set()
+    for holder in holders:
+        try:
+            answers.append((holder, await github.get_repo_by_id(int(holder.github_id))))
+        except GitHubNotFoundError:
+            deleted.add(int(holder.id))
+            continue
+        except GitHubRateLimitError:
+            logger.warning("[Star 同步] 問名稱過期的列現在叫什麼時被限流，這一輪不再問")
+            break
+        except Exception as e:  # 問不到這一個（GitHub 錯誤、斷網、回應形狀不對）不能讓整輪同步失敗
+            logger.warning(f"[Star 同步] 問 {holder.full_name} 現在叫什麼失敗，先不動它: {e}")
+            continue
+    moved = False
+    for holder, current in answers:
+        name = current.get("full_name") or ""
+        # 新名稱是這次另一個加星 repo 的：照理不會（GitHub 上兩個 repo 不會同名），資料對不起來就不動
+        if not name or name.lower() in wanted:
+            continue
+        previous = holder.full_name
+        if rename_to_github(holder, current, db):
+            logger.info(f"[Star 同步] {previous} 在 GitHub 上已改名為 {holder.full_name}，讓出名稱")
+            moved = True
+    if moved:
+        db.flush()
+    return deleted
+
+
 def _lock_is_held(raw: str | None) -> bool:
     """鎖是否仍然有效。無法解析的值視為未上鎖——寧可多跑一輪，也不要永久卡死。"""
     if not raw:
@@ -187,6 +236,7 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
 
         # 必須含封存的：否則重新 star 會被判成新增而撞 full_name 唯一鍵
         local = include_archived(db.query(Repo)).all()
+        deleted_holders = await _move_stale_holders_aside(local, remote, github, db)
         diff = diff_starred(local, remote)
 
         # 改名先於新增，且中間 flush 一次：repo 改名後，它原本的名字可能被另一個
@@ -206,7 +256,26 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
         if renames:
             db.flush()
 
+        # 名稱還被本機另一列佔著的（改名之後的名稱、不分大小寫）這一輪先不加：同名的 INSERT 會撞唯一鍵、整輪失敗；
+        # 只差大小寫的不會撞（唯一鍵分大小寫），但 GitHub 的名稱不分大小寫，兩列會被當成同一個名稱（同 rename_to_github）
+        holders_by_name: dict[str, list[Repo]] = {}
+        for r in local:
+            holders_by_name.setdefault(r.full_name.lower(), []).append(r)
+        added = [star for star in diff.added if star.full_name.lower() not in holders_by_name]
+        name_held: list[str] = []
+        name_held_by_deleted: list[str] = []
         for star in diff.added:
+            holding = holders_by_name.get(star.full_name.lower())
+            if holding is None:
+                continue
+            if all(int(r.id) in deleted_holders for r in holding):
+                name_held_by_deleted.append(star.full_name)
+            else:
+                name_held.append(star.full_name)
+        if name_held or name_held_by_deleted:
+            logger.warning(
+                f"[Star 同步] 名稱被本機另一列佔著，這一輪沒有加入：{', '.join(name_held + name_held_by_deleted)}")
+        for star in added:
             db.add(_repo_from_star(star))
         for repo, star in diff.restored:
             repo.unstarred_at = None
@@ -237,7 +306,7 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
             # 兩個行程（App 啟動＋launchd RunAtLoad）同時通過鎖檢查、同時新增
             # 同一個 repo 時撞唯一鍵。輸的一方放棄這輪即可——贏的那輪已寫入。
             db.rollback()
-            if not diff.added:
+            if not added:
                 # commit 階段唯一會撞唯一鍵的是 added 的 INSERT。沒有新增卻出現
                 # IntegrityError＝這批資料本身違反約束，吞成 race 會讓同步從此
                 # 每輪都謊報「對方已完成」且 LAST_STAR_SYNC_AT 永不更新
@@ -246,14 +315,15 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
             return SyncResult(skipped_reason="race_lost")
         set_setting(AppSettingKey.LAST_STAR_SYNC_AT, utc_now().isoformat() + "Z", db)
         logger.info(
-            f"[Star 同步] 新增 {len(diff.added)}、復原 {len(diff.restored)}、"
+            f"[Star 同步] 新增 {len(added)}、復原 {len(diff.restored)}、"
             f"改名 {len(renames)}、"
             f"封存 {0 if skip_removals else len(diff.archived)}"
             + (f"、待決定 {len(pending)}" if pending else ""))
-        return SyncResult(added=len(diff.added), restored=len(diff.restored),
+        return SyncResult(added=len(added), restored=len(diff.restored),
                           renamed=len(renames),
                           archived=0 if skip_removals else len(diff.archived),
-                          pending_local_only=pending)
+                          pending_local_only=pending, name_held=name_held,
+                          name_held_by_deleted=name_held_by_deleted)
     except Exception:
         # flush 或 commit 失敗（例如另一個行程正在寫、SQLite 回 database is locked）時 session 卡在失敗的交易裡：
         # 不先 rollback，下面解鎖就撞上 PendingRollbackError，蓋掉這個錯誤、鎖也留在資料庫（之後 10 分鐘都說已經在同步）。

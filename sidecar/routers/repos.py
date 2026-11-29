@@ -43,6 +43,7 @@ from services.github import (
     GitHubRateLimitError,
     GitHubService,
     get_github_service,
+    get_repo_by_name_or_id,
 )
 from services.queries import build_category_map, build_signal_map, build_snapshot_map
 from services.settings import get_setting
@@ -577,7 +578,17 @@ async def unstar_repo_endpoint(repo_id: int, db: Annotated[Session, Depends(get_
     # 無 token 時只改本機，理由同 add_repo：寫入需要認證，而同步在無 token 時
     # 同樣不執行，所以不會產生漂移
     if github.can_write:
-        await github.unstar_repo(repo.owner, repo.name)
+        # 本機名稱可能過期（改名被本機另一列擋著時先保留舊名），舊名又可能已經是別人的 repo：用舊名取消 star
+        # 會取消到別人的（例如使用者剛加星、被這一列擋著加不進來的那個）。用 github_id 問現在的名稱（同 restar）；
+        # GitHub 上已經沒有這個 repo 就沒有 star 可取消，只封存本機
+        try:
+            star_owner, star_name, current = await _current_name_on_github(repo, github)
+        except GitHubNotFoundError:
+            current = None
+        else:
+            await github.unstar_repo(star_owner, star_name)
+            if current:
+                rename_to_github(repo, current, db)
     repo.unstarred_at = utc_now()
     db.commit()
     return success_response({"archived": repo_id})
@@ -630,9 +641,9 @@ async def fetch_repo(repo_id: int, db: Annotated[Session, Depends(get_db)]) -> d
     """
     repo = get_repo_or_404(repo_id, db)
 
-    # 從 GitHub 抓取（例外由 main.py 全域處理器處理）
+    # 從 GitHub 抓取（例外由 main.py 全域處理器處理）。名稱查到別人或查不到時用 github_id 再查
     github = get_github_service()
-    github_data = await github.get_repo(repo.owner, repo.name)
+    github_data = await get_repo_by_name_or_id(github, repo.owner, repo.name, repo.github_id)
 
     # 原子性更新中繼資料 + 快照 + 訊號
     update_repo_from_github(repo, github_data, db)
@@ -652,6 +663,9 @@ class SyncResultOut(BaseModel):
     skipped_reason: str | None
     # 首次同步時「本機有、GitHub 沒有」的清單，由使用者決定去留
     pending_local_only: list[str] = []
+    # GitHub 上新加星、但名稱被本機另一列佔著而這一輪沒有加入的（下次同步會再試／佔名的舊專案 GitHub 上已經刪掉）
+    name_held: list[str] = []
+    name_held_by_deleted: list[str] = []
 
 
 class ResolvePayload(BaseModel):

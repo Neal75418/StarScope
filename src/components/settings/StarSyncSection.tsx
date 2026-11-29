@@ -113,6 +113,35 @@ export function StarSyncSection() {
           </div>
         </div>
       )}
+
+      {/* 計數只算加入了的：沒列出來的話，看起來像 GitHub 上的都加進來了。兩種的處理方式不同：
+          佔名的舊專案 GitHub 上已經刪掉（後端用 id 問過）才叫人永久刪除；其他的下次同步會再試 */}
+      {lastResult != null &&
+        (lastResult.name_held_by_deleted.length > 0 || lastResult.name_held.length > 0) && (
+          <div className="settings-subsection" data-testid="star-sync-name-held">
+            <h3>{copy.nameHeldTitle}</h3>
+            {lastResult.name_held_by_deleted.length > 0 && (
+              <div data-testid="star-sync-name-held-deleted">
+                <p className="settings-description">{copy.nameHeldByDeletedHint}</p>
+                <ul className="settings-plain-list">
+                  {lastResult.name_held_by_deleted.map((fullName) => (
+                    <li key={fullName}>{fullName}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {lastResult.name_held.length > 0 && (
+              <div data-testid="star-sync-name-held-retry">
+                <p className="settings-description">{copy.nameHeldHint}</p>
+                <ul className="settings-plain-list">
+                  {lastResult.name_held.map((fullName) => (
+                    <li key={fullName}>{fullName}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
     </div>
   );
 }

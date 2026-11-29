@@ -728,6 +728,11 @@ export const translations = {
           "The first sync leaves these alone. Star them on GitHub, or archive them here.",
         pendingStar: "Star all on GitHub",
         pendingArchive: "Archive all",
+        nameHeldTitle: "Starred on GitHub but not added",
+        nameHeldHint:
+          "Another project in the app still uses the same name, so these weren't added this time. The next sync tries again.",
+        nameHeldByDeletedHint:
+          "An old project in the app with the same name (the capitalisation may differ) can no longer be found on GitHub — it was deleted or made private — but still holds the name. Permanently delete it in Settings → Archived (stop tracking it first if it's in your watchlist); the next sync adds these.",
         skipped: {
           no_token: "Connect a GitHub account to sync.",
           already_running: "A sync is already running.",
@@ -1909,6 +1914,10 @@ export const translations = {
         pendingHint: "首次同步不會動它們。你可以到 GitHub 加 star，或在這裡封存。",
         pendingStar: "全部加到 GitHub",
         pendingArchive: "全部封存",
+        nameHeldTitle: "GitHub 上有加星、但沒有加入",
+        nameHeldHint: "app 裡另一個專案還用著同樣的名稱，這次沒有加入，下次同步會再試。",
+        nameHeldByDeletedHint:
+          "app 裡同名的舊專案（名稱的大小寫可能不同）在 GitHub 上已經找不到（刪除，或設為私人），還佔著這個名稱。到設定的「已封存」永久刪除它（還在追蹤清單的話先取消追蹤），下次同步就會加入。",
         skipped: {
           no_token: "請先連結 GitHub 帳號才能同步。",
           already_running: "已有一輪同步在進行中。",

@@ -28,6 +28,8 @@ const NOTHING: client.SyncResult = {
   archived: 0,
   skipped_reason: null,
   pending_local_only: [],
+  name_held: [],
+  name_held_by_deleted: [],
 };
 
 beforeEach(() => {
@@ -100,6 +102,48 @@ describe("StarSyncSection", () => {
     const pending = await screen.findByTestId("star-sync-pending");
     expect(pending).toHaveTextContent("a/one");
     expect(pending).toHaveTextContent("b/two");
+  });
+
+  // GitHub 上新加星、但名稱被本機另一個專案佔著：這一輪沒加入，只看計數會以為都加了
+  it("tells the user to delete the old project when GitHub can no longer find it", async () => {
+    vi.mocked(client.syncStars).mockResolvedValue({
+      ...NOTHING,
+      added: 2,
+      name_held_by_deleted: ["a/new"],
+    });
+    renderWithClient(<StarSyncSection />);
+
+    fireEvent.click(await screen.findByTestId("star-sync-btn"));
+
+    const deleted = await screen.findByTestId("star-sync-name-held-deleted");
+    expect(deleted).toHaveTextContent("a/new");
+    expect(deleted).toHaveTextContent("Permanently delete it in Settings → Archived");
+    expect(screen.queryByTestId("star-sync-name-held-retry")).not.toBeInTheDocument();
+    expect(screen.getByTestId("star-sync-result")).toHaveTextContent("2");
+  });
+
+  it("says the next sync tries again when the name is held for another reason", async () => {
+    // 佔名的那一列可能是活著、只是改名也被擋著的 repo：不能叫人刪掉它
+    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, name_held: ["o/x"] });
+    renderWithClient(<StarSyncSection />);
+
+    fireEvent.click(await screen.findByTestId("star-sync-btn"));
+
+    const retry = await screen.findByTestId("star-sync-name-held-retry");
+    expect(retry).toHaveTextContent("o/x");
+    expect(retry).toHaveTextContent("The next sync tries again");
+    expect(retry).not.toHaveTextContent("delete");
+    expect(screen.queryByTestId("star-sync-name-held-deleted")).not.toBeInTheDocument();
+  });
+
+  it("shows no held-name list when every starred repo was added", async () => {
+    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, added: 2 });
+    renderWithClient(<StarSyncSection />);
+
+    fireEvent.click(await screen.findByTestId("star-sync-btn"));
+
+    await screen.findByTestId("star-sync-result");
+    expect(screen.queryByTestId("star-sync-name-held")).not.toBeInTheDocument();
   });
 
   it("offers a way out of the first sync's pending list", async () => {

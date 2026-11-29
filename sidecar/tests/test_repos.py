@@ -195,8 +195,9 @@ class TestReposEndpoints:
     def test_fetch_repo_success(self, client, mock_repo):
         """Test manually fetching latest data for a repo."""
         with patch("routers.repos.get_github_service") as mock_gh:
+            # id 要跟 mock_repo 的 github_id 一樣：不一樣就是別人的 repo，會改用 id 再問
             mock_gh.return_value = _mock_github_service(
-                full_name="testowner/testrepo", name="testrepo"
+                full_name="testowner/testrepo", name="testrepo", id=mock_repo.github_id
             )
 
             response = client.post(f"/api/repos/{mock_repo.id}/fetch")
@@ -226,7 +227,7 @@ class TestReposEndpoints:
     def test_fetch_all_repos_partial_failure(self, client, mock_multiple_repos):
         """Test batch refresh with some repos failing (GitHubNotFoundError)."""
         # 抓取是併發的，依名字決定哪個失敗，不依呼叫順序
-        async def mock_fetch(owner, name):
+        async def mock_fetch(owner, name, github_id=None):
             if name == "vue":
                 raise GitHubNotFoundError(f"{owner}/{name}", 404)
             return _github_payload(owner, name)
@@ -305,7 +306,7 @@ class TestFetchAllSurvivesGitHubFailures:
     """手動「全部重新整理」與排程走同一份實作：一個 repo 失敗只算它失敗，其他照常更新。"""
 
     def test_a_github_5xx_counts_as_failed_and_the_rest_still_refresh(self, client, mock_multiple_repos):
-        async def fetch(owner, name):
+        async def fetch(owner, name, github_id=None):
             if name == "vue":
                 raise GitHubAPIError("GitHub API error (HTTP 502)", 502)
             return _github_payload(owner, name)
@@ -318,7 +319,7 @@ class TestFetchAllSurvivesGitHubFailures:
         assert (data["success_count"], data["failed_count"]) == (2, 1)
 
     def test_github_unreachable_counts_as_failed_instead_of_aborting(self, client, mock_multiple_repos):
-        async def fetch(owner, name):
+        async def fetch(owner, name, github_id=None):
             if name == "vue":
                 raise httpx.ConnectError("connection refused")
             return _github_payload(owner, name)

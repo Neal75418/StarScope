@@ -20,6 +20,7 @@ from services.github import (
     handle_github_response,
     fetch_repo_data,
     get_github_service,
+    get_repo_by_name_or_id,
     reset_github_service,
 )
 
@@ -830,6 +831,129 @@ class TestStarWritePacing:
         clock.advance(1)
         await service.star_repo("b", "two")
         assert len(sent) == 2
+
+
+class TestGetRepoByNameOrId:
+    """抓取用名稱查，但名稱不是穩定的識別碼：本機的名稱可能過期（改名被本機另一列擋著時先保留舊名），
+    舊名又被別人拿去用，用名稱查到的就是別人的 repo，身分檢查擋下、這一列從此停止更新。有 github_id 時用 id 再問一次"""
+
+    @staticmethod
+    def _service(routes: dict[str, httpx.Response], seen: list[str]) -> GitHubService:
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request.url.path)
+            return routes.get(request.url.path, httpx.Response(404, json={"message": "Not Found"}))
+
+        service = GitHubService(token="gho_test")
+        service._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        return service
+
+    async def test_a_name_that_now_belongs_to_another_repo_is_asked_by_id(self):
+        seen: list[str] = []
+        service = self._service({
+            "/repos/a/old": httpx.Response(200, json={"id": 999, "full_name": "a/old"}),
+            "/repositories/111": httpx.Response(200, json={"id": 111, "full_name": "a/renamed"}),
+        }, seen)
+
+        data = await get_repo_by_name_or_id(service, "a", "old", 111)
+
+        assert data == {"id": 111, "full_name": "a/renamed"}
+        assert seen == ["/repos/a/old", "/repositories/111"]
+
+    async def test_a_name_that_no_longer_exists_is_asked_by_id(self):
+        seen: list[str] = []
+        service = self._service({
+            "/repositories/111": httpx.Response(200, json={"id": 111, "full_name": "a/renamed"}),
+        }, seen)
+
+        data = await get_repo_by_name_or_id(service, "a", "old", 111)
+
+        assert data["id"] == 111
+        assert seen == ["/repos/a/old", "/repositories/111"]
+
+    async def test_the_same_repo_under_its_name_is_asked_once(self):
+        seen: list[str] = []
+        service = self._service({
+            "/repos/a/old": httpx.Response(200, json={"id": 111, "full_name": "a/old"}),
+        }, seen)
+
+        await get_repo_by_name_or_id(service, "a", "old", 111)
+
+        assert seen == ["/repos/a/old"]
+
+    async def test_without_a_github_id_only_the_name_is_asked(self):
+        seen: list[str] = []
+        service = self._service({}, seen)
+
+        with pytest.raises(GitHubNotFoundError):
+            await get_repo_by_name_or_id(service, "a", "old", None)
+
+        assert seen == ["/repos/a/old"]
+
+    async def test_a_repo_gone_under_its_id_too_is_not_found(self):
+        seen: list[str] = []
+        service = self._service({}, seen)
+
+        with pytest.raises(GitHubNotFoundError):
+            await get_repo_by_name_or_id(service, "a", "old", 111)
+
+        assert seen == ["/repos/a/old", "/repositories/111"]
+
+    async def test_a_repo_gone_under_its_id_too_says_its_name(self):
+        """畫面與排程記下的原因要看得出是哪一個 repo，不是 repositories/111"""
+        service = self._service({}, [])
+
+        with pytest.raises(GitHubNotFoundError) as gone:
+            await get_repo_by_name_or_id(service, "a", "old", 111)
+
+        assert "a/old" in str(gone.value)
+
+    async def test_a_repo_gone_under_its_id_after_its_name_went_to_someone_else_says_its_name(self):
+        service = self._service({
+            "/repos/a/old": httpx.Response(200, json={"id": 999, "full_name": "a/old"}),
+        }, [])
+
+        with pytest.raises(GitHubNotFoundError) as gone:
+            await get_repo_by_name_or_id(service, "a", "old", 111)
+
+        assert "a/old" in str(gone.value)
+
+    async def test_the_background_fetch_asks_by_id_too(self):
+        """排程的抓取經過 fetch_repo_data：github_id 要一路傳到 get_repo_by_name_or_id"""
+        seen: list[str] = []
+        service = self._service({
+            "/repos/a/old": httpx.Response(200, json={"id": 999, "full_name": "a/old"}),
+            "/repositories/111": httpx.Response(200, json={"id": 111, "full_name": "a/renamed"}),
+        }, seen)
+
+        with patch("services.github.get_github_service", return_value=service):
+            data = await fetch_repo_data("a", "old", github_id=111)
+
+        assert data["id"] == 111
+        assert seen == ["/repos/a/old", "/repositories/111"]
+
+    @pytest.mark.parametrize("name_answer", [
+        httpx.Response(404, json={"message": "Not Found"}),
+        httpx.Response(200, json={"id": 999, "full_name": "a/old"}),
+    ], ids=["name-gone", "name-taken"])
+    async def test_a_rate_limit_when_asking_by_id_stays_a_rate_limit(self, name_answer):
+        """用 id 問被限流不能說成「找不到」：排程要靠限流的例外停下這一輪"""
+        service = self._service({
+            "/repos/a/old": name_answer,
+            "/repositories/111": httpx.Response(429),
+        }, [])
+
+        with pytest.raises(GitHubRateLimitError):
+            await get_repo_by_name_or_id(service, "a", "old", 111)
+
+    async def test_other_failures_under_the_name_are_not_retried_by_id(self):
+        """限流、5xx 不是名稱的問題：用 id 再問只會多送一次"""
+        seen: list[str] = []
+        service = self._service({"/repos/a/old": httpx.Response(429)}, seen)
+
+        with pytest.raises(GitHubRateLimitError):
+            await get_repo_by_name_or_id(service, "a", "old", 111)
+
+        assert seen == ["/repos/a/old"]
 
 
 class TestRedirects:

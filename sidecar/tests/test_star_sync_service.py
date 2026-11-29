@@ -14,17 +14,34 @@ from services.star_sync import RemoteStar, StarredFetch, sync_starred_repos
 
 class FakeGitHub:
     def __init__(self, stars: list[RemoteStar] | None = None,
-                 error: Exception | None = None, truncated: bool = False):
+                 error: Exception | None = None, truncated: bool = False,
+                 current_names: dict[int, str | BaseException] | None = None):
         self.stars = stars or []
         self.error = error
         self.truncated = truncated
         self.calls = 0
+        # 用 id 問「現在叫什麼」的答案；沒列到的 id 當成 GitHub 上已經不在（404）
+        self.current_names = current_names or {}
+        self.asked_by_id: list[int] = []
 
     async def get_user_starred_with_dates(self) -> "StarredFetch":
         self.calls += 1
         if self.error:
             raise self.error
         return StarredFetch(stars=self.stars, truncated=self.truncated)
+
+    async def get_repo_by_id(self, github_id: int) -> dict:
+        from services.github import GitHubNotFoundError
+
+        self.asked_by_id.append(github_id)
+        answer = self.current_names.get(github_id)
+        if answer is None:
+            raise GitHubNotFoundError(f"repositories/{github_id}", status_code=404)
+        if isinstance(answer, BaseException):
+            raise answer
+        owner, name = answer.split("/")
+        return {"id": github_id, "full_name": answer, "name": name, "owner": {"login": owner},
+                "html_url": f"https://github.com/{answer}"}
 
 
 def _star(github_id: int, full_name: str) -> RemoteStar:
@@ -437,3 +454,245 @@ async def test_a_failure_after_the_rename_is_flushed_writes_nothing(test_db, mon
     test_db.rollback()
     assert test_db.query(Repo).one().full_name == "a/old"
     assert not stored_setting(AppSettingKey.STAR_SYNC_RUNNING, test_db)
+
+
+def _all_names(db) -> set[str]:
+    """含封存的全部名稱（Repo 的預設查詢不含封存的列）"""
+    from db.soft_delete import include_archived
+
+    return {r.full_name for r in include_archived(db.query(Repo)).all()}
+
+
+def _archived(db, github_id: int, full_name: str) -> Repo:
+    from utils.time import utc_now
+
+    owner, name = full_name.split("/")
+    repo = Repo(owner=owner, name=name, full_name=full_name, url=f"https://github.com/{full_name}",
+                github_id=github_id, unstarred_at=utc_now())
+    db.add(repo)
+    db.commit()
+    return repo
+
+
+async def test_a_stale_row_holding_a_new_stars_name_moves_aside(test_db):
+    """封存的列名稱過期、佔著一個新加星的 repo 的名稱：問 GitHub 它現在叫什麼、改過去讓位，新的照常加入。
+
+    沒有讓位的話 INSERT 撞 full_name 唯一鍵，每一輪都回 race_lost、同步時間永遠不更新"""
+    holder = _archived(test_db, 5, "a/new")
+    gh = FakeGitHub(stars=[_star(2, "a/new")], current_names={5: "a/renamed"})
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert result.skipped_reason is None
+    assert result.added == 1
+    assert result.name_held == []
+    test_db.expire_all()
+    assert holder.full_name == "a/renamed"
+    assert _all_names(test_db) == {"a/renamed", "a/new"}
+
+
+async def test_a_new_star_whose_name_stays_held_is_reported_and_the_rest_still_syncs(test_db):
+    """佔名的列讓不開（GitHub 上已經不在）：這一筆先不加、說出來，其他照常寫入、同步時間照常更新"""
+    from services.settings import get_setting as stored_setting
+
+    _archived(test_db, 5, "a/new")
+    gh = FakeGitHub(stars=[_star(2, "a/new"), _star(3, "b/other")])
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert result.skipped_reason is None
+    # 佔名的列用 id 問是 404：GitHub 上已經刪掉，畫面叫使用者把它永久刪除（不是「下次再試」）
+    assert result.name_held_by_deleted == ["a/new"]
+    assert result.name_held == []
+    assert result.added == 1
+    assert gh.asked_by_id == [5]
+    assert _all_names(test_db) == {"a/new", "b/other"}
+    assert stored_setting(AppSettingKey.LAST_STAR_SYNC_AT, test_db)
+
+
+async def test_a_name_held_case_insensitively_is_also_held(test_db):
+    """GitHub 的名稱不分大小寫：a/new 佔著 A/New 也算佔著（唯一鍵分大小寫，不先擋的話兩列會同時存在）"""
+    _archived(test_db, 5, "a/new")
+
+    result = await sync_starred_repos(test_db, FakeGitHub(stars=[_star(2, "A/New")]))
+
+    assert result.name_held_by_deleted == ["A/New"]
+    assert _all_names(test_db) == {"a/new"}
+
+
+
+async def test_a_name_also_held_by_a_live_row_is_not_reported_as_deleted(test_db):
+    """只差大小寫的兩列都佔著這個名稱：一列 GitHub 上找不到、另一列活著（只是讓不開）。叫人永久刪除的話，
+    使用者可能連活著的那列一起刪掉——同名的每一列都找不到才算「已刪除」"""
+    _archived(test_db, 5, "a/new")
+    _archived(test_db, 6, "A/New")
+    _archived(test_db, 7, "a/other")  # 活著的那列在 GitHub 上現在叫 a/other，但這個名稱也被佔著，讓不開
+    gh = FakeGitHub(stars=[_star(2, "a/new")], current_names={6: "a/other"})
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert result.name_held == ["a/new"]
+    assert result.name_held_by_deleted == []
+
+async def test_a_held_rename_goes_through_once_the_holder_moves_aside(test_db):
+    """改名的目標被名稱過期的封存列佔著：那一列讓位之後，改名照做。
+
+    要改名的那列主鍵比較小：讓位與改名在同一次 flush 的話 UPDATE 照主鍵順序送，改名先送就撞上還沒讓出的名稱"""
+    kept = _tracked(test_db, 1, "a/old")
+    holder = _archived(test_db, 5, "a/new")
+    gh = FakeGitHub(stars=[_star(1, "a/new")], current_names={5: "a/elsewhere"})
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert result.skipped_reason is None
+    test_db.expire_all()
+    assert (kept.full_name, holder.full_name) == ("a/new", "a/elsewhere")
+    assert result.renamed == 1
+
+
+async def test_a_rate_limit_while_asking_stops_asking(test_db):
+    """問「現在叫什麼」被限流：不再問下一個（GitHub 文件：限流時繼續送可能被封鎖），讓不開的照樣回報"""
+    from services.github import GitHubRateLimitError
+
+    _archived(test_db, 5, "a/one")
+    _archived(test_db, 6, "a/two")
+    gh = FakeGitHub(stars=[_star(2, "a/one"), _star(3, "a/two")],
+                    current_names={5: GitHubRateLimitError("limited", status_code=429), 6: "a/moved"})
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert result.skipped_reason is None
+    assert gh.asked_by_id == [5]
+    # 沒問到不代表已經刪掉：下次再試
+    assert sorted(result.name_held) == ["a/one", "a/two"]
+    assert result.name_held_by_deleted == []
+
+
+
+async def test_another_error_while_asking_moves_on_to_the_next(test_db):
+    """GitHub 回錯誤（不是限流）只代表問不到這一個：下一個照樣問"""
+    from services.github import GitHubAPIError
+
+    _archived(test_db, 5, "a/one")
+    _archived(test_db, 6, "a/two")
+    gh = FakeGitHub(stars=[_star(2, "a/one"), _star(3, "a/two")],
+                    current_names={5: GitHubAPIError("HTTP 502", status_code=502), 6: "a/moved"})
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert gh.asked_by_id == [5, 6]
+    assert result.name_held == ["a/one"]
+    assert result.name_held_by_deleted == []
+    names = _all_names(test_db)
+    assert "a/two" in names
+    assert "a/moved" in names
+
+
+async def test_a_holder_is_not_moved_onto_a_name_another_star_wants(test_db):
+    """GitHub 說佔名的列現在叫的名稱，剛好是這次另一個加星 repo 的（資料對不起來）：不動它，免得換成擋住另一個"""
+    holder = _archived(test_db, 5, "a/new")
+    gh = FakeGitHub(stars=[_star(2, "a/new"), _star(3, "a/other")], current_names={5: "a/other"})
+
+    result = await sync_starred_repos(test_db, gh)
+
+    test_db.expire_all()
+    assert holder.full_name == "a/new"
+    assert result.name_held == ["a/new"]
+    assert result.name_held_by_deleted == []
+
+
+
+@pytest.mark.parametrize("error", [
+    pytest.param("network", id="network"),
+    pytest.param("unexpected", id="unexpected"),
+])
+async def test_any_failure_while_asking_one_holder_moves_on_to_the_next(test_db, error):
+    """斷網、或回應不是預期的形狀：只代表問不到這一個，不能讓整輪同步失敗"""
+    import httpx
+
+    failure = httpx.ConnectError("connection refused") if error == "network" else ValueError("not JSON")
+    _archived(test_db, 5, "a/one")
+    _archived(test_db, 6, "a/two")
+    gh = FakeGitHub(stars=[_star(2, "a/one"), _star(3, "a/two")],
+                    current_names={5: failure, 6: "a/moved"})
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert result.skipped_reason is None
+    assert gh.asked_by_id == [5, 6]
+    assert result.name_held == ["a/one"]
+    assert result.name_held_by_deleted == []
+
+
+async def test_being_cancelled_while_asking_writes_nothing(test_db):
+    """問到一半被取消（關 App）：前面問到的也不能改，解鎖的 commit 會把改到一半的一起寫進去"""
+    import asyncio
+    from services.settings import get_setting as stored_setting
+
+    first = _archived(test_db, 5, "a/one")
+    _archived(test_db, 6, "a/two")
+    gh = FakeGitHub(stars=[_star(2, "a/one"), _star(3, "a/two")],
+                    current_names={5: "a/moved", 6: asyncio.CancelledError()})
+
+    with pytest.raises(asyncio.CancelledError):
+        await sync_starred_repos(test_db, gh)
+
+    test_db.rollback()
+    test_db.expire_all()
+    assert first.full_name == "a/one"
+    assert not stored_setting(AppSettingKey.STAR_SYNC_RUNNING, test_db)
+
+
+async def test_an_integrity_error_when_every_new_star_was_held_is_not_a_lost_race(test_db, monkeypatch):
+    """被擋的都沒加、實際沒有新增時撞唯一鍵：不是兩個行程同時新增，不能吞成 race_lost（同 integrity_error_without_added）"""
+    from sqlalchemy.exc import IntegrityError
+
+    _archived(test_db, 5, "a/new")
+    gh = FakeGitHub(stars=[_star(2, "a/new")])
+    _commit_raises_after_fetch(test_db, gh, monkeypatch)
+
+    with pytest.raises(IntegrityError):
+        await sync_starred_repos(test_db, gh)
+
+async def test_a_holder_without_a_github_id_is_not_asked(test_db):
+    """沒有 github_id 的舊列問不了：不動它、這一筆先不加"""
+    test_db.add(Repo(owner="a", name="new", full_name="a/new", url="https://github.com/a/new"))
+    test_db.commit()
+    gh = FakeGitHub(stars=[_star(2, "a/new")])
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert gh.asked_by_id == []
+    assert result.name_held == ["a/new"]
+    assert result.name_held_by_deleted == []
+
+
+async def test_a_starred_repo_is_never_asked_to_move_aside(test_db):
+    """佔名的列自己也有加星（這一輪會照 GitHub 改名）：不是名稱過期的舊列，不用另外問"""
+    first = _tracked(test_db, 1, "a/old")
+    gh = FakeGitHub(stars=[_star(1, "a/new"), _star(2, "a/old")])
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert gh.asked_by_id == []
+    assert result.name_held == []
+    test_db.expire_all()
+    assert first.full_name == "a/new"
+
+
+
+def test_the_sync_endpoint_returns_every_field_of_the_result(client):
+    """回應的 model 漏宣告一個欄位時 pydantic 不報錯、直接丟掉：畫面就永遠看不到它"""
+    from dataclasses import asdict, fields
+    from unittest.mock import AsyncMock, patch
+    from services.star_sync import SyncResult
+
+    result = SyncResult(added=1, restored=2, renamed=3, archived=4,
+                        pending_local_only=["a/one"], name_held=["a/new"], name_held_by_deleted=["b/gone"])
+    with patch("routers.repos.sync_starred_repos", new=AsyncMock(return_value=result)):
+        response = client.post("/api/repos/sync")
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert {f.name for f in fields(SyncResult)} <= set(data)
+    assert data == asdict(result)

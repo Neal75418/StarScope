@@ -128,7 +128,8 @@ class TestFetchAllReposJob:
 
             await fetch_all_repos_job()
 
-            mock_fetch.assert_called_once_with(mock_repo.owner, mock_repo.name)
+            # 帶 github_id：名稱查到別人或查不到時才能用 id 再問（名稱會過期，id 不會）
+            mock_fetch.assert_called_once_with(mock_repo.owner, mock_repo.name, github_id=mock_repo.github_id)
             mock_update.assert_called_once()
             # Verify update was called with the correct repo, github data, and db session
             call_args = mock_update.call_args
@@ -153,7 +154,7 @@ class TestFetchAllReposJob:
 
         failing_repo = mock_multiple_repos[1]
 
-        async def fetch_side_effect(owner, name):
+        async def fetch_side_effect(owner, name, github_id=None):
             if owner == failing_repo.owner and name == failing_repo.name:
                 raise GitHubAPIError("boom")
             return {"stargazers_count": 1, "forks_count": 1, "open_issues_count": 0}
@@ -187,7 +188,7 @@ class TestFetchAllReposJob:
         in_flight = 0
         max_in_flight = 0
 
-        async def tracked_fetch(_owner, _name):
+        async def tracked_fetch(_owner, _name, github_id=None):
             nonlocal in_flight, max_in_flight
             in_flight += 1
             max_in_flight = max(max_in_flight, in_flight)

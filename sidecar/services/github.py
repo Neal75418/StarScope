@@ -766,11 +766,36 @@ def reset_github_service() -> None:
         _default_service = None
 
 
-async def fetch_repo_data(owner: str, repo: str) -> dict:
+async def get_repo_by_name_or_id(
+    github: GitHubService, owner: str, repo: str, github_id: int | None
+) -> dict:
+    """用名稱查 repo；名稱查到的是別的 repo、或查不到時，有 github_id 就用 id 再查一次。
+
+    名稱不是穩定的識別碼：本機這一列的名稱可能過期（改名被本機另一列擋著時先保留舊名），舊名之後又被別人拿去用，
+    用名稱查到的就是別人的 repo，update_repo_from_github 的身分檢查擋下，這一列從此停止更新、畫面也看不出來。
+    限流、5xx 等其他失敗不是名稱的問題，照樣拋出、不再用 id 問。
     """
-    從 GitHub 取得 repo 資料。
+    try:
+        data = await github.get_repo(owner, repo)
+    except GitHubNotFoundError:
+        if github_id is None:
+            raise
+        data = None
+    if data is not None and (github_id is None or data.get("id") is None or data.get("id") == github_id):
+        return data
+    assert github_id is not None
+    try:
+        return await github.get_repo_by_id(github_id)
+    except GitHubNotFoundError:
+        # 用 id 也找不到＝這個 repo 已經不在。原因寫名稱：畫面與排程記下的是哪一個 repo，不是 repositories/<id>
+        raise GitHubNotFoundError(f"Resource not found: {owner}/{repo}", status_code=404) from None
+
+
+async def fetch_repo_data(owner: str, repo: str, github_id: int | None = None) -> dict:
+    """
+    從 GitHub 取得 repo 資料（名稱查不到或查到別人時用 github_id 再查，見 get_repo_by_name_or_id）。
 
     失敗時原樣拋出（GitHubAPIError 一族或 httpx 的傳輸錯誤），不折成 None：排程要靠例外型別
     記下失敗原因（被刪、被限流、token 失效、GitHub 出錯），並在限流時停下這一輪。
     """
-    return await get_github_service().get_repo(owner, repo)
+    return await get_repo_by_name_or_id(get_github_service(), owner, repo, github_id)

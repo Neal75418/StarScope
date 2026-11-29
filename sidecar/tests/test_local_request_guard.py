@@ -95,6 +95,11 @@ class _RecordingGitHub:
     async def unstar_repo(self, owner: str, name: str) -> None:
         self.calls.append(("unstar", owner, name))
 
+    async def get_repo_by_id(self, github_id: int) -> dict:
+        # 取消追蹤先用 github_id 問現在的名稱（本機名稱可能過期）；這裡就是 mock_repo 的名稱
+        return {"id": github_id, "full_name": "testowner/testrepo", "name": "testrepo",
+                "owner": {"login": "testowner"}}
+
 
 class TestMountedOnMainApp:
     """守衛要真的掛在 main.app 上，而且在沒有 session secret 的開發模式下也要生效。"""

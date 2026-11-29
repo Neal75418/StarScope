@@ -318,7 +318,7 @@ async def fetch_all_repos_holding_lock(skip_recent_minutes: int = 30) -> dict[st
                     if rate_limited.is_set():
                         return r, None, _SkippedAfterRateLimit()
                     try:
-                        return r, await fetch_repo_data(r.owner, r.name), None
+                        return r, await fetch_repo_data(r.owner, r.name, github_id=r.github_id), None
                     except GitHubRateLimitError as exc:
                         rate_limited.set()
                         return r, None, exc

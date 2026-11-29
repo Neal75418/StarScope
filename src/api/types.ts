@@ -727,6 +727,10 @@ export interface SyncResult {
   skipped_reason: string | null;
   /** 首次同步時「本機有、GitHub 沒有」的 repo，交由使用者決定去留 */
   pending_local_only: string[];
+  /** GitHub 上新加星、但名稱被本機另一個專案佔著而這一輪沒有加入的：下次同步會再試 */
+  name_held: string[];
+  /** 同上，但佔著名稱的舊專案已經從 GitHub 刪掉：要使用者把它永久刪除才加得進來 */
+  name_held_by_deleted: string[];
 }
 
 export interface SyncStatus {

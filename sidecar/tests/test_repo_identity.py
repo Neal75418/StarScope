@@ -142,3 +142,24 @@ def test_a_manual_fetch_does_not_fail_on_a_held_name(client, test_db):
 
     assert response.status_code == 200
 
+
+def test_a_manual_fetch_whose_name_now_belongs_to_another_repo_updates_from_the_id(client, test_db):
+    """名稱過期、舊名被別人拿去用：用名稱查到別人的 repo，改用 id 查到自己的資料照常更新（不再無聲地停在舊資料）"""
+    from unittest.mock import AsyncMock, patch
+    from utils.time import utc_today
+
+    repo = _tracked(test_db)
+    github = AsyncMock()
+    github.get_repo.return_value = {"id": 999, "full_name": "a/old", "description": "an impostor",
+                                    "stargazers_count": 3, "forks_count": 0, "open_issues_count": 0}
+    github.get_repo_by_id.return_value = {**_renamed_to("a/old"), "stargazers_count": 555,
+                                          "forks_count": 0, "open_issues_count": 0}
+    with patch("routers.repos.get_github_service", return_value=github):
+        response = client.post(f"/api/repos/{repo.id}/fetch")
+
+    assert response.status_code == 200
+    github.get_repo_by_id.assert_awaited_once_with(111)
+    today = test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == repo.id,
+                                               RepoSnapshot.snapshot_date == utc_today()).one()
+    assert today.stars == 555
+
