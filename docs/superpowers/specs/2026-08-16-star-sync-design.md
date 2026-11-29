@@ -162,6 +162,12 @@ star 的 repo，是性質上的排除，而不是逐條堵。
 `Retry-After`，直接照它說的等——那是當下真正的答案，而任何量好的常數都只是某一刻
 的快照。量測腳本留在 `sidecar/scripts/measure_star_write_limit.py`，功能不依賴它。
 
+> 2026-11-29 改：寫入改成循序、每筆至少隔 1 秒，被限流時不在請求裡等、不重試。1 秒不是量出來的門檻，是
+> GitHub REST best practices 的明文建議（大量 POST／PATCH／PUT／DELETE 時每筆至少隔 1 秒）。被限流之後照
+> GitHub 給的時間暫停寫入（Retry-After；配額用完時到 reset；都沒有時一分鐘），期間的寫入直接回限流、不送出。
+> 改的原因：在請求裡等 Retry-After 會比前端的逾時久，前端只看到等不到回應，逐筆的批次就接著送下一筆；
+> GitHub 文件說限流時繼續送可能讓整合被封鎖。
+
 ### star 寫入不回 JSON
 
 `PUT`/`DELETE /user/starred` 成功時回 **204 No Content**，body 是空的。走

@@ -2,6 +2,8 @@
 Tests for GitHub service.
 """
 
+import asyncio
+import math
 import os
 from contextlib import contextmanager
 
@@ -529,6 +531,305 @@ class TestStarWrites:
         service = self._service_with(httpx.MockTransport(handler))
         with pytest.raises(GitHubNotFoundError):
             await service.get_repo_by_id(7)
+
+
+class _FakeClock:
+    """寫入節奏用的假時鐘：monotonic 與牆上時間各一個，sleep 兩個一起往前推，不真的等。"""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.wall = 1_800_000_000.0
+        self.slept: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def time(self) -> float:
+        return self.wall
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+        self.wall += seconds
+
+    async def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.advance(seconds)
+
+
+def _limited_once(sent: list[str], status: int, headers: dict[str, str] | None = None):
+    """第一筆回限流，之後都成功"""
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.path)
+        if len(sent) == 1:
+            return httpx.Response(status, headers=headers or {})
+        return httpx.Response(204)
+    return handler
+
+
+class TestStarWritePacing:
+    """一次加入、取消很多個時，對 GitHub 的寫入要循序、每筆至少隔 1 秒，被限流之後先停下。
+
+    GitHub 的 REST best practices：大量 POST／PATCH／PUT／DELETE 時每筆之間至少等 1 秒；
+    限流時繼續送可能讓整合被封鎖。所有 star 寫入都經過 _write_star，所以守在這裡。
+    """
+
+    @staticmethod
+    def _service_with(handler, clock: _FakeClock) -> GitHubService:
+        service = GitHubService(token="gho_test")
+        service._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        service._monotonic = clock.monotonic
+        service._wall = clock.time
+        service._sleep = clock.sleep
+        return service
+
+    async def _assert_paused(self, service: GitHubService, sent: list[str]) -> GitHubRateLimitError:
+        before = len(sent)
+        with pytest.raises(GitHubRateLimitError) as paused:
+            await service.star_repo("b", "two")
+        assert len(sent) == before, "暫停期間不能送出"
+        return paused.value
+
+    async def test_back_to_back_writes_are_a_second_apart(self):
+        """從上一筆的回應回來才開始算：請求本身花多久都不算在那 1 秒裡"""
+        clock = _FakeClock()
+        sent: list[float] = []
+
+        def handler(_request: httpx.Request) -> httpx.Response:
+            sent.append(clock.now)
+            clock.advance(0.5)  # 這一筆花了半秒才回來
+            return httpx.Response(204)
+
+        service = self._service_with(handler, clock)
+        await service.star_repo("a", "one")
+        await service.unstar_repo("b", "two")
+
+        assert len(sent) == 2
+        assert sent[1] - (sent[0] + 0.5) >= 1.0
+
+    async def test_a_write_after_a_quiet_second_does_not_wait(self):
+        clock = _FakeClock()
+        service = self._service_with(lambda _r: httpx.Response(204), clock)
+
+        await service.star_repo("a", "one")
+        clock.advance(5)
+        await service.star_repo("b", "two")
+
+        assert clock.slept == []
+
+    async def test_a_failed_write_still_counts_for_the_interval(self):
+        """送出去被拒的也是一次請求：下一筆照樣要隔 1 秒"""
+        clock = _FakeClock()
+        sent: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            sent.append(request.url.path)
+            if len(sent) == 1:
+                return httpx.Response(404, json={"message": "Not Found"})
+            return httpx.Response(204)
+
+        service = self._service_with(handler, clock)
+        with pytest.raises(GitHubNotFoundError):
+            await service.star_repo("a", "gone")
+        await service.star_repo("b", "two")
+
+        assert clock.slept == [1.0]
+
+    async def test_concurrent_writes_go_out_one_at_a_time(self):
+        clock = _FakeClock()
+        in_flight = 0
+        most_in_flight = 0
+        sent: list[float] = []
+
+        async def handler(_request: httpx.Request) -> httpx.Response:
+            nonlocal in_flight, most_in_flight
+            in_flight += 1
+            most_in_flight = max(most_in_flight, in_flight)
+            sent.append(clock.now)
+            await asyncio.sleep(0)  # 讓出執行權：沒排隊的話另一筆會在這時送出
+            in_flight -= 1
+            return httpx.Response(204)
+
+        service = self._service_with(handler, clock)
+        await asyncio.gather(service.star_repo("a", "one"), service.star_repo("b", "two"))
+
+        assert most_in_flight == 1
+        assert sent[1] - sent[0] >= 1.0
+
+    async def test_a_rate_limited_write_is_not_retried(self):
+        """在請求裡等 Retry-After 再重試，等得比前端的逾時久：前端只看到等不到回應、接著送下一筆"""
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(_limited_once(sent, 429, {"Retry-After": "1"}), clock)
+
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+
+        assert sent == ["/user/starred/a/one"]
+
+    async def test_writes_stay_paused_until_retry_after_passes(self):
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(_limited_once(sent, 429, {"Retry-After": "2"}), clock)
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+
+        clock.advance(1.5)
+        paused = await self._assert_paused(service, sent)
+        # 回給前端的 Retry-After 要算得出來（main.py 的 handler 用 reset_at）：還要等 0.5 秒，進位成 1
+        assert paused.reset_at == math.ceil(clock.wall + 0.5)
+
+        clock.advance(1)
+        await service.star_repo("b", "two")
+        assert sent == ["/user/starred/a/one", "/user/starred/b/two"]
+
+    async def test_retry_after_wins_over_the_quota_reset(self):
+        """次級限制的真實回應也帶主要配額的標頭（還剩很多、一小時後重置）：照 Retry-After，不等到 reset"""
+        clock = _FakeClock()
+        sent: list[str] = []
+        # 20 秒：跟沒說要等多久時的 60 秒分得開
+        service = self._service_with(_limited_once(sent, 403, {
+            "Retry-After": "20",
+            "X-RateLimit-Remaining": "4990",
+            "X-RateLimit-Reset": str(int(clock.wall) + 3000),
+        }), clock)
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+
+        clock.advance(19)
+        await self._assert_paused(service, sent)
+        clock.advance(2)
+        await service.star_repo("b", "two")
+        assert len(sent) == 2
+
+    async def test_retry_after_wins_even_when_the_quota_is_used_up(self):
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(_limited_once(sent, 403, {
+            "Retry-After": "30",
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": str(int(clock.wall) + 600),
+        }), clock)
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+
+        clock.advance(29)
+        await self._assert_paused(service, sent)
+        clock.advance(2)
+        await service.star_repo("b", "two")
+        assert len(sent) == 2
+
+    async def test_a_limit_without_a_wait_time_pauses_writes_for_a_minute(self):
+        """GitHub 文件：沒給 retry-after、配額也沒用完時，至少等一分鐘"""
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(_limited_once(sent, 429), clock)
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+
+        clock.advance(59)
+        await self._assert_paused(service, sent)
+        clock.advance(2)
+        await service.star_repo("b", "two")
+        assert len(sent) == 2
+
+    async def test_a_used_up_quota_pauses_writes_until_it_resets(self):
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(_limited_once(sent, 403, {
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": str(int(clock.wall) + 120),
+        }), clock)
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+
+        clock.advance(100)
+        await self._assert_paused(service, sent)
+        clock.advance(30)
+        await service.star_repo("b", "two")
+        assert len(sent) == 2
+
+    async def test_a_reset_already_past_on_a_fast_local_clock_still_pauses_a_minute(self):
+        """本機時鐘比 GitHub 快：換算出來的 reset 已經過了，但配額確實用完，照「沒說要等多久」停一分鐘"""
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(_limited_once(sent, 403, {
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": str(int(clock.wall) - 60),
+        }), clock)
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+
+        clock.advance(59)
+        await self._assert_paused(service, sent)
+        clock.advance(2)
+        await service.star_repo("b", "two")
+        assert len(sent) == 2
+
+    async def test_a_far_reset_time_pauses_writes_for_at_most_an_hour(self):
+        """reset 是 GitHub 的時間換成本機時間算的，系統時間偏差很大時不能因此停好幾個小時"""
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(_limited_once(sent, 403, {
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": str(int(clock.wall) + 10 * 3600),
+        }), clock)
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+
+        clock.advance(3599)
+        await self._assert_paused(service, sent)
+        clock.advance(2)
+        await service.star_repo("b", "two")
+        assert len(sent) == 2
+
+    async def test_a_pause_ends_when_the_machine_slept_through_it(self):
+        """macOS 的 monotonic 在睡眠時不走：闔上螢幕一晚，醒來時牆上時間已經過了期限，不能再擋"""
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(_limited_once(sent, 429, {"Retry-After": "600"}), clock)
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+
+        clock.wall += 8 * 3600  # 睡了一晚：只有牆上時間往前
+        await service.star_repo("b", "two")
+        assert len(sent) == 2
+
+    async def test_a_pause_ends_on_time_when_the_system_clock_was_set_back(self):
+        """系統時間往回調一小時：牆上時間還沒到期限，但實際已經過了"""
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(_limited_once(sent, 429, {"Retry-After": "60"}), clock)
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+
+        clock.wall -= 3600
+        clock.advance(30)
+        paused = await self._assert_paused(service, sent)
+        # 回給前端的等待時間照實際剩下的 30 秒算，不是牆上時間那份還差一個多小時
+        assert paused.reset_at == math.ceil(clock.wall + 30)
+        clock.advance(31)
+        await service.star_repo("b", "two")
+        assert len(sent) == 2
+
+    async def test_a_plain_forbidden_write_does_not_pause_writes(self):
+        """不是限流的 403（權限不足等）不擋之後的寫入"""
+        clock = _FakeClock()
+        sent: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            sent.append(request.url.path)
+            if len(sent) == 1:
+                return httpx.Response(403, json={"message": "Forbidden"})
+            return httpx.Response(204)
+
+        service = self._service_with(handler, clock)
+        with pytest.raises(GitHubAPIError) as first:
+            await service.star_repo("a", "one")
+        assert not isinstance(first.value, GitHubRateLimitError)
+
+        clock.advance(1)
+        await service.star_repo("b", "two")
+        assert len(sent) == 2
 
 
 class TestRedirects:

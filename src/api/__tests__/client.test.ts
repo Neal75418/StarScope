@@ -65,6 +65,7 @@ import {
   BATCH_ADD_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
   RESOLVE_LOCAL_ONLY_TIMEOUT_MS,
+  STAR_WRITE_INTERVAL_MS,
 } from "../../constants/api";
 
 // Mock fetch globally
@@ -1386,6 +1387,40 @@ describe("retry policy: writes are sent once, reads retry", () => {
     await vi.advanceTimersByTimeAsync(4 * BATCH_ADD_TIMEOUT_MS);
     await outcome;
   });
+
+  // 後端的加星每筆至少隔 1 秒：逐筆加星的請求每筆多等這麼久，逾時跟著加，沒有間隔時做得完的照樣做得完
+  it.each([
+    [
+      "batchAddRepos",
+      () =>
+        batchAddRepos([
+          { owner: "a", name: "b" },
+          { owner: "c", name: "d" },
+          { owner: "e", name: "f" },
+        ]),
+      BATCH_ADD_TIMEOUT_MS + 3 * STAR_WRITE_INTERVAL_MS,
+    ],
+    [
+      "resolveLocalOnly",
+      () => resolveLocalOnly("star", ["a/b", "c/d"]),
+      RESOLVE_LOCAL_ONLY_TIMEOUT_MS + 2 * STAR_WRITE_INTERVAL_MS,
+    ],
+  ])(
+    "%s gives each repo the backend's write interval on top of its timeout",
+    async (_name, call, limit) => {
+      hangUntilAborted();
+      let settled: unknown = "pending";
+      void call().then(
+        () => (settled = "resolved"),
+        (e: unknown) => (settled = e)
+      );
+
+      await vi.advanceTimersByTimeAsync(limit - 1);
+      expect(settled).toBe("pending");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toMatchObject({ status: 0 });
+    }
+  );
 
   it("resolveLocalOnly keeps waiting for the server past the default 30-second timeout", async () => {
     // 清單沒有筆數上限，每筆先用 github_id 問 GitHub 現在的名稱再加星：30 秒內做不完是常態

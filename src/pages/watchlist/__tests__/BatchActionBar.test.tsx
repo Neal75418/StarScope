@@ -213,4 +213,67 @@ describe("BatchActionBar", () => {
     expect(props.onDone).not.toHaveBeenCalled();
     expect(props.onError).toHaveBeenCalled();
   });
+
+  // GitHub 限流時後面的沒有送出：說配額用完、稍後再試，不說「部分項目失敗」讓人馬上重按
+  it("says GitHub's quota stopped the batch (remove)", async () => {
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      onBatchRemove: vi.fn().mockResolvedValue({
+        success: 1,
+        failed: 2,
+        total: 3,
+        failedIds: [2, 3],
+        rateLimited: true,
+      }),
+    };
+    render(<BatchActionBar {...props} />);
+
+    await user.click(screen.getByTestId("batch-remove"));
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(props.onPruneSelection).toHaveBeenCalledWith([2, 3]);
+    expect(props.onError).toHaveBeenCalledWith(
+      "Completed 1 of 3 — GitHub's API quota is used up, so the rest weren't done. Try again later."
+    );
+  });
+
+  it("says GitHub's quota stopped the batch (remove, nothing done)", async () => {
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      onBatchRemove: vi.fn().mockResolvedValue({
+        success: 0,
+        failed: 3,
+        total: 3,
+        failedIds: [1, 2, 3],
+        rateLimited: true,
+      }),
+    };
+    render(<BatchActionBar {...props} />);
+
+    await user.click(screen.getByTestId("batch-remove"));
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(props.onError).toHaveBeenCalledWith(
+      "Completed 0 of 3 — GitHub's API quota is used up, so the rest weren't done. Try again later."
+    );
+  });
+
+  it("says GitHub's quota stopped the batch (refresh)", async () => {
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      onBatchRefresh: vi
+        .fn()
+        .mockResolvedValue({ success: 2, failed: 1, total: 3, rateLimited: true }),
+    };
+    render(<BatchActionBar {...props} />);
+
+    await user.click(screen.getByTestId("batch-refresh"));
+
+    expect(props.onError).toHaveBeenCalledWith(
+      "Completed 2 of 3 — GitHub's API quota is used up, so the rest weren't done. Try again later."
+    );
+  });
 });

@@ -28,8 +28,17 @@ function batchResult(counts: {
   skipped?: number;
   failed?: number;
   total?: number;
+  rate_limited?: boolean;
 }) {
-  return { total: repos.length, success: 0, skipped: 0, failed: 0, errors: [], ...counts };
+  return {
+    total: repos.length,
+    success: 0,
+    skipped: 0,
+    failed: 0,
+    errors: [],
+    rate_limited: false,
+    ...counts,
+  };
 }
 
 function renderBar(
@@ -161,6 +170,51 @@ describe("BatchAddBar", () => {
         "Added: 1. Already on your watchlist: 1. Not added: 1. Press the button again to retry.",
       ])
     );
+  });
+
+  // GitHub 限流時後端停止送出：叫人「再按一次重試」會馬上又撞上，要說是配額用完、稍後再試
+  it("stopped by GitHub's limit: says the quota is used up instead of suggesting to press again", async () => {
+    const onDone = vi.fn();
+    mockBatchAddRepos.mockResolvedValue(batchResult({ success: 1, failed: 1, rate_limited: true }));
+    renderBar({ onDone });
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+    await waitFor(() =>
+      expect(shownToasts("warning")).toEqual([
+        "Added 1; 1 not added because GitHub's API quota is used up. Try again later.",
+      ])
+    );
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("stopped by GitHub's limit with some already tracked: says all three counts and why", async () => {
+    mockBatchAddRepos.mockResolvedValue(
+      batchResult({ success: 1, skipped: 1, failed: 1, total: 3, rate_limited: true })
+    );
+    renderBar();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+    await waitFor(() =>
+      expect(shownToasts("warning")).toEqual([
+        "Added: 1. Already on your watchlist: 1. Not added: 1 — GitHub's API quota is used up. Try again later.",
+      ])
+    );
+  });
+
+  it("stopped by GitHub's limit before anything was added: an error toast that says why", async () => {
+    mockBatchAddRepos.mockResolvedValue(batchResult({ failed: 2, rate_limited: true }));
+    renderBar();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+    await waitFor(() =>
+      expect(shownToasts("error")).toEqual([
+        "Added 0; 2 not added because GitHub's API quota is used up. Try again later.",
+      ])
+    );
+    expect(shownToasts("warning")).toEqual([]);
   });
 
   it("all fail: error toast, stays in selection mode", async () => {

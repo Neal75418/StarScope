@@ -13,6 +13,8 @@ interface BatchResult {
   success: number;
   failed: number;
   total: number;
+  /** GitHub 說限流之後就停止送出（刷新與移除會打 GitHub） */
+  rateLimited?: boolean;
 }
 
 interface DetailedBatchResult extends BatchResult {
@@ -52,22 +54,26 @@ export const BatchActionBar = memo(function BatchActionBar({
   useClickOutside(pickerRef, closePicker, showCategoryPicker);
   useEscapeKey(closePicker, showCategoryPicker);
 
+  // 被 GitHub 限流停下時說配額用完、稍後再試：「部分項目失敗」會讓人馬上再按，又撞上同一個限制
+  const failureMessage = useCallback(
+    (result: BatchResult) => {
+      const counts = { success: result.success, total: result.total };
+      if (result.rateLimited) return interpolate(t.watchlist.batch.rateLimited, counts);
+      if (result.success > 0) return interpolate(t.watchlist.batch.partial, counts);
+      return t.watchlist.batch.error;
+    },
+    [t]
+  );
+
   const handleResult = useCallback(
     (result: BatchResult) => {
       if (result.success === result.total) {
         onDone();
-      } else if (result.success > 0) {
-        onError(
-          interpolate(t.watchlist.batch.partial, {
-            success: result.success,
-            total: result.total,
-          })
-        );
       } else {
-        onError(t.watchlist.batch.error);
+        onError(failureMessage(result));
       }
     },
-    [onDone, onError, t]
+    [onDone, onError, failureMessage]
   );
 
   const handleAddToCategory = useCallback(
@@ -110,15 +116,10 @@ export const BatchActionBar = memo(function BatchActionBar({
         // 部分成功 — 關閉對話框，選取只留下失敗的 IDs 供重試
         setShowRemoveConfirm(false);
         onPruneSelection(result.failedIds);
-        onError(
-          interpolate(t.watchlist.batch.partial, {
-            success: result.success,
-            total: result.total,
-          })
-        );
+        onError(failureMessage(result));
       } else {
         // 全部失敗 — 保持對話框開啟供重試
-        onError(t.watchlist.batch.error);
+        onError(failureMessage(result));
       }
     } catch {
       // 非預期錯誤 — 保持對話框開啟供重試
@@ -126,7 +127,7 @@ export const BatchActionBar = memo(function BatchActionBar({
     } finally {
       setIsRemoving(false);
     }
-  }, [onBatchRemove, onPruneSelection, onDone, onError, t]);
+  }, [onBatchRemove, onPruneSelection, onDone, onError, failureMessage, t]);
 
   // 攤平所有分類（包含子分類），memoize 避免每次 render 重建
   const flatCategories = useMemo(() => {

@@ -10,6 +10,7 @@ import {
   BACKFILL_TIMEOUT_MS,
   BATCH_ADD_TIMEOUT_MS,
   RESOLVE_LOCAL_ONLY_TIMEOUT_MS,
+  STAR_WRITE_INTERVAL_MS,
   MAX_RETRIES,
   RETRY_DELAY_MS,
   API_ERROR_MESSAGES,
@@ -289,7 +290,11 @@ export async function resolveLocalOnly(
   return apiCall<{ handled: number }>(
     "/repos/sync/resolve",
     { method: "POST", body: JSON.stringify({ action, full_names: fullNames }) },
-    { retries: 0, timeoutMs: RESOLVE_LOCAL_ONLY_TIMEOUT_MS }
+    // 後端的加星每筆至少隔 STAR_WRITE_INTERVAL_MS：每筆多給這麼多
+    {
+      retries: 0,
+      timeoutMs: RESOLVE_LOCAL_ONLY_TIMEOUT_MS + fullNames.length * STAR_WRITE_INTERVAL_MS,
+    }
   );
 }
 
@@ -335,7 +340,8 @@ export async function batchAddRepos(repos: RepoCreate[]): Promise<BatchImportRes
       method: "POST",
       body: JSON.stringify({ repos }),
     },
-    { timeoutMs: BATCH_ADD_TIMEOUT_MS }
+    // 後端的加星每筆至少隔 STAR_WRITE_INTERVAL_MS：每筆多給這麼多
+    { timeoutMs: BATCH_ADD_TIMEOUT_MS + repos.length * STAR_WRITE_INTERVAL_MS }
   );
 }
 

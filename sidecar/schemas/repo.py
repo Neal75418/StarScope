@@ -155,3 +155,5 @@ class BatchImportResult(BaseModel):
     skipped: int
     failed: int
     errors: list[str] = []
+    # GitHub 說限流之後就停止送出：後面沒有送出的也算在 failed 裡
+    rate_limited: bool = False

@@ -16,6 +16,14 @@ interface WriteFailureCopy {
   goneFromGitHub?: string;
 }
 
+/**
+ * GitHub 那一端限流（配額用完或短時間太多請求）。本機節流（LOCAL_RATE_LIMIT）不算：那是點太快，等一分鐘就好。
+ * 逐筆送出的批次碰到它就要停：GitHub 文件說限流時繼續送可能讓整合被封鎖
+ */
+export function isGitHubQuotaExhausted(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 429 && err.code === "GITHUB_RATE_LIMIT";
+}
+
 /** 前端自己等到逾時（不是伺服器回的錯誤）：請求可能還在伺服器上跑 */
 export function isRequestTimeout(error: unknown): boolean {
   return (

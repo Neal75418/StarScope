@@ -8,7 +8,7 @@ import type { TranslationKeys } from "../i18n/translations";
 import type { ParsedRepo } from "./importHelpers";
 import { normalizeRepoName } from "./format";
 import { logger } from "./logger";
-import { describeWriteFailure, isRequestTimeout } from "./writeFailure";
+import { describeWriteFailure, isGitHubQuotaExhausted, isRequestTimeout } from "./writeFailure";
 
 /** 匯入逐筆之間的延遲（毫秒），避免 API 過載。 */
 const IMPORT_ITEM_DELAY_MS = 500;
@@ -143,11 +143,6 @@ function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
 
 type RepoOutcome = "success" | "skipped" | "failed" | "uncertain";
 
-/** GitHub 的配額用完（本機節流不算：那是你點太快，等一分鐘就好） */
-function isGitHubQuotaExhausted(err: unknown): err is ApiError {
-  return err instanceof ApiError && err.status === 429 && err.code === "GITHUB_RATE_LIMIT";
-}
-
 /** 配額用完之後的列：不送出。已經在追蹤清單的照樣算略過，其餘說沒有加入、配額用完了 */
 function markNotSent(
   repo: ParsedRepo,
@@ -192,8 +187,8 @@ async function processSingleRepo(
   updateRepo(repo.fullName, { status: "importing", error: undefined });
 
   try {
-    // 不重試：主要配額要等到 GitHub 的重置時間（可能一小時）。次級限制：讀取被擋時後端不等；加星被擋且有
-    // Retry-After 時後端最多等兩次、每次至多 60 秒；沒給時要至少等一分鐘。幾秒的退避都等不到
+    // 不重試：主要配額要等到 GitHub 的重置時間（可能一小時）；次級限制被擋時後端不等，照 GitHub 給的時間
+    // （沒給時一分鐘）暫停加星、期間直接回限流。幾秒的退避都等不到
     await addRepo({ owner: repo.owner, name: repo.name });
 
     updateRepo(repo.fullName, { status: "success" });

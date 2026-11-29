@@ -58,6 +58,8 @@ export interface BatchImportResult {
   skipped: number;
   failed: number;
   errors: string[];
+  /** GitHub 說限流之後就停止送出：後面沒有送出的也算在 failed 裡 */
+  rate_limited: boolean;
 }
 
 // Context Signal 型別

@@ -40,6 +40,7 @@ from schemas.response import ApiResponse, success_response
 from services.github import (
     GitHubAPIError,
     GitHubNotFoundError,
+    GitHubRateLimitError,
     GitHubService,
     get_github_service,
 )
@@ -453,6 +454,8 @@ async def batch_add_repos(
     """
     批次將多個 repo 加入追蹤清單。
     已在追蹤的 repo 會被跳過、封存的會復原（同單筆加入），失敗的不會中斷整個批次。
+    GitHub 說限流之後，後面的不再送出（GitHub 文件：限流時繼續送可能讓整合被封鎖），
+    只看本機：已在追蹤清單的照樣算略過，其餘算沒有加入，回應的 rate_limited 說明是限流停下的。
     """
     _ = request  # 由 @limiter.limit decorator 隱式使用
     github = get_github_service()
@@ -461,6 +464,7 @@ async def batch_add_repos(
     skipped = 0
     failed = 0
     errors: list[str] = []
+    rate_limited = False
 
     for repo_input in batch.repos:
         try:
@@ -479,6 +483,15 @@ async def batch_add_repos(
             errors.append(f"{full_name}: {e.detail}")
             continue
 
+        if rate_limited:
+            existing = _find_tracked_or_archived(db, full_name)
+            if existing is not None and existing.unstarred_at is None:
+                skipped += 1
+            else:
+                failed += 1
+                errors.append(f"{full_name}: GitHub 限流，沒有送出")
+            continue
+
         try:
             _, outcome = await _add_or_restore_repo(owner, name, github, db)
         except RepoNameHeldError:
@@ -489,6 +502,12 @@ async def batch_add_repos(
         except GitHubNotFoundError:
             failed += 1
             errors.append(f"{full_name}: 在 GitHub 上找不到")
+            db.rollback()
+            continue
+        except GitHubRateLimitError:
+            rate_limited = True
+            failed += 1
+            errors.append(f"{full_name}: GitHub 限流")
             db.rollback()
             continue
         except GitHubAPIError as e:
@@ -514,6 +533,7 @@ async def batch_add_repos(
             skipped=skipped,
             failed=failed,
             errors=errors,
+            rate_limited=rate_limited,
         ),
     )
 

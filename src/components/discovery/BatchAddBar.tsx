@@ -39,8 +39,27 @@ export const BatchAddBar = memo(function BatchAddBar({
     if (isAdding || selectedRepos.length === 0) return;
     setIsAdding(true);
     try {
-      const { success: added, skipped, failed, total } = await batchAddRepos(selectedRepos);
-      if (failed === 0) {
+      const {
+        success: added,
+        skipped,
+        failed,
+        total,
+        rate_limited: rateLimited,
+      } = await batchAddRepos(selectedRepos);
+      if (rateLimited) {
+        // GitHub 說限流之後後端停止送出：「再按一次重試」會馬上又撞上，要說配額用完、稍後再試。選取留著
+        const message =
+          skipped > 0
+            ? interpolate(t.discovery.batchAdd.rateLimitedSomeTracked, {
+                count: added,
+                skipped,
+                failed,
+              })
+            : interpolate(t.discovery.batchAdd.rateLimited, { count: added, failed });
+        if (failed < total) toast.warning(message);
+        else toast.error(message);
+        invalidateTrackedRepos(queryClient);
+      } else if (failed === 0) {
         // 沒有失敗的就算完成、退出 selection mode：本來就在追蹤清單的（skipped）不是失敗
         if (added === 0) {
           toast.info(t.discovery.batchAdd.allTracked);

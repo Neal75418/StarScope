@@ -242,6 +242,10 @@ export const translations = {
         partialSomeTracked:
           "Added: {count}. Already on your watchlist: {skipped}. Not added: {failed}. Press the button again to retry.",
         allFailed: "Nothing was added ({count} selected). Try again later.",
+        rateLimited:
+          "Added {count}; {failed} not added because GitHub's API quota is used up. Try again later.",
+        rateLimitedSomeTracked:
+          "Added: {count}. Already on your watchlist: {skipped}. Not added: {failed} — GitHub's API quota is used up. Try again later.",
         interrupted: "The batch didn't complete, so it's unclear how many were added.",
         stillProcessing: "Still adding — your watchlist will update over the next few minutes",
       },
@@ -360,6 +364,8 @@ export const translations = {
         processing: "Processing...",
         done: "Batch operation completed",
         partial: "Completed {success} of {total} — some items failed",
+        rateLimited:
+          "Completed {success} of {total} — GitHub's API quota is used up, so the rest weren't done. Try again later.",
         error: "Batch operation failed",
       },
       connection: {
@@ -1437,6 +1443,9 @@ export const translations = {
         partialSomeTracked:
           "新加入 {count} 個，本來就在追蹤清單 {skipped} 個，沒有加入 {failed} 個。再按一次可以重試。",
         allFailed: "選取的 {count} 個都沒有加入，稍後再試",
+        rateLimited: "已加入 {count} 個，{failed} 個沒有加入：GitHub API 配額用完了，稍後再試。",
+        rateLimitedSomeTracked:
+          "新加入 {count} 個，本來就在追蹤清單 {skipped} 個，沒有加入 {failed} 個：GitHub API 配額用完了，稍後再試。",
         interrupted: "批次加入沒有完成，不確定加入了幾個。",
         stillProcessing: "仍在新增中，追蹤清單接下來幾分鐘會陸續更新",
       },
@@ -1552,6 +1561,7 @@ export const translations = {
         processing: "處理中...",
         done: "批次操作完成",
         partial: "完成 {success}/{total} — 部分項目失敗",
+        rateLimited: "完成 {success}/{total} — GitHub API 配額用完了，其餘沒有完成，稍後再試。",
         error: "批次操作失敗",
       },
       connection: {

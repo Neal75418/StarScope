@@ -1,8 +1,8 @@
 """量測 GitHub 對 star 寫入的次級速率限制門檻。
 
 ⚠️ 這支腳本會對你的真實 GitHub 帳號連續發出寫入請求。它不是執行同步功能的必要
-條件——`GitHubService._write_star` 會讀取回應中的 `Retry-After` 來退避，
-不依賴任何預先量好的常數。
+條件——`GitHubService._write_star` 每筆寫入至少隔 1 秒（GitHub 的建議），被限流時照
+GitHub 給的時間暫停寫入（`Retry-After`；配額用完時到 reset；都沒有時一分鐘），不依賴任何量好的常數。
 
 那為什麼還留著它：`Retry-After` 只在真的被限流時才會出現。如果想知道「幾次之後
 會被擋」以便調整批次大小，跑這支就會知道。純屬選用。

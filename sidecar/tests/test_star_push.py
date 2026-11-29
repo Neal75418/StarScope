@@ -3,10 +3,12 @@
 為什麼每一條都要：鏡像模型下，任何一條建立出未 star 的列，下一次同步都會把它
 判成「使用者取消了 star」而封存——加進去的東西自己消失。
 """
+from datetime import datetime
+
 import pytest
 
 from db.models import AlertRule, Category, Repo, RepoCategory, RepoSnapshot
-from services.github import GitHubAPIError, GitHubNotFoundError
+from services.github import GitHubAPIError, GitHubNotFoundError, GitHubRateLimitError
 
 
 class FakeGitHub:
@@ -91,6 +93,7 @@ def test_batch_add_stars_every_repo(client, test_db, fake_github):
 
     assert resp.status_code == 200
     assert fake_github.starred == [("a", "one"), ("b", "two")]
+    assert resp.json()["data"]["rate_limited"] is False
 
 
 def test_local_row_is_not_created_when_the_star_fails(client, test_db, monkeypatch):
@@ -287,6 +290,53 @@ def test_batch_skips_a_repo_already_tracked_without_touching_github(client, test
     data = resp.json()["data"]
     assert (data["success"], data["skipped"], data["failed"]) == (0, 1, 0)
     assert fake_github.starred == []
+
+
+@pytest.mark.parametrize("limited_call", ["get_repo", "star_repo"])
+def test_batch_stops_sending_to_github_after_a_rate_limit(client, test_db, monkeypatch, limited_call):
+    """GitHub 說限流之後，同一批後面的不再送出：GitHub 文件說限流時繼續送可能讓整合被封鎖。
+
+    後面的列只看本機：已在追蹤清單的照樣算略過，其餘算沒有加入（封存的要復原得先寫 GitHub，也算沒有加入）；
+    回應說是被限流停下的。
+    """
+    class LimitedAtTwo(FakeGitHub):
+        def __init__(self):
+            super().__init__()
+            self.asked: list[str] = []
+
+        async def get_repo(self, owner: str, name: str) -> dict:
+            self.asked.append(f"{owner}/{name}")
+            if limited_call == "get_repo" and owner == "b":
+                raise GitHubRateLimitError("limited", status_code=429)
+            return await super().get_repo(owner, name)
+
+        async def star_repo(self, owner: str, name: str) -> None:
+            if limited_call == "star_repo" and owner == "b":
+                raise GitHubRateLimitError("limited", status_code=429)
+            await super().star_repo(owner, name)
+
+    gh = LimitedAtTwo()
+    monkeypatch.setattr("routers.repos.get_github_service", lambda: gh)
+    test_db.add(Repo(owner="c", name="three", full_name="c/three",
+                     url="https://github.com/c/three", github_id=3))
+    test_db.add(Repo(owner="e", name="five", full_name="e/five",
+                     url="https://github.com/e/five", github_id=5, unstarred_at=datetime(2026, 8, 1)))
+    test_db.commit()
+
+    resp = client.post("/api/repos/batch",
+                       json={"repos": [{"owner": "a", "name": "one"}, {"owner": "b", "name": "two"},
+                                       {"owner": "c", "name": "three"}, {"owner": "e", "name": "five"},
+                                       {"owner": "d", "name": "four"}]})
+
+    data = resp.json()["data"]
+    assert gh.asked == ["a/one", "b/two"], "限流之後不能再問 GitHub"
+    assert gh.starred == [("a", "one")]
+    assert (data["success"], data["skipped"], data["failed"]) == (1, 1, 3)
+    assert data["rate_limited"] is True
+    assert len(data["errors"]) == 3
+    assert _rows(test_db, "b/two") == []
+    assert _rows(test_db, "d/four") == []
+    assert _rows(test_db, "e/five")[0].unstarred_at is not None, "封存的沒有復原"
 
 
 @pytest.mark.parametrize("endpoint", ["single", "batch"])

@@ -32,15 +32,24 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 export const FETCH_ALL_TIMEOUT_MS = 300_000;
 
 /**
- * 批次加入的逾時。最多 100 筆，有 token 時每筆先在 GitHub 加星再讀回 repo；加星遇到次級限流時依
- * Retry-After 退避，每次最多一分鐘。批次加入是逐筆做的；逐一抓取的全量抓取每筆也是一兩次 GitHub 請求，
+ * 後端每筆加星／取消加星之間至少隔這麼久（GitHub 的建議；sidecar/services/github.py 的
+ * STAR_WRITE_MIN_INTERVAL_SECONDS，test_star_write_interval_single_source 守兩邊一致）。
+ * 逐筆加星的長請求，逾時每筆多給這麼多：只有這一條在寫時，每筆最多因此多等這麼久，沒有間隔時做得完的就照樣做得完。
+ * 同時有別的寫入流程（匯入、批次取消追蹤）時大家排同一條隊、每筆等得更久，前端會先逾時，伺服器照樣做完。
+ */
+export const STAR_WRITE_INTERVAL_MS = 1_000;
+
+/**
+ * 批次加入的逾時（每筆另加 STAR_WRITE_INTERVAL_MS，見 batchAddRepos）。最多 100 筆，有 token 時每筆先讀 GitHub
+ * 再加星；被 GitHub 限流時後端不等、後面的不送出。批次加入是逐筆做的；逐一抓取的全量抓取每筆也是一兩次 GitHub 請求，
  * 94 筆實測 43.3 秒，所以筆數多時 30 秒做不完。理由同 FETCH_ALL_TIMEOUT_MS：提早放棄只會讓前端顯示失敗，伺服器照樣把它做完。
+ * 也是逾時之後繼續重讀追蹤清單的時間長度（keepRefetchingAfterTimeout）。
  */
 export const BATCH_ADD_TIMEOUT_MS = 300_000;
 
 /**
- * 首次同步把「app 裡有、GitHub 上沒有 star」的推上 GitHub 的逾時。清單沒有筆數上限，每筆先用 github_id 問 GitHub
- * 現在的名稱、再加星（兩次 GitHub 請求；加星遇到次級限流時依 Retry-After 退避），筆數多時 30 秒做不完。
+ * 首次同步把「app 裡有、GitHub 上沒有 star」的推上 GitHub 的逾時（每筆另加 STAR_WRITE_INTERVAL_MS，見 resolveLocalOnly）。
+ * 清單沒有筆數上限，每筆先用 github_id 問 GitHub 現在的名稱、再加星（兩次 GitHub 請求），筆數多時 30 秒做不完。
  * 理由同 FETCH_ALL_TIMEOUT_MS：提早放棄只會讓前端顯示失敗，伺服器照樣把它做完。
  */
 export const RESOLVE_LOCAL_ONLY_TIMEOUT_MS = 300_000;
@@ -53,7 +62,7 @@ export const RESOLVE_LOCAL_ONLY_TIMEOUT_MS = 300_000;
 export const BACKFILL_TIMEOUT_MS = 120_000;
 
 /**
- * 寫入逾時後，每隔多久重抓一次追蹤清單；持續 BATCH_ADD_TIMEOUT_MS（給伺服器的時間和批次請求本身一樣長）。
+ * 寫入逾時後，每隔多久重抓一次追蹤清單；持續 BATCH_ADD_TIMEOUT_MS（批次加入的逾時另加每筆的寫入間隔，見 batchAddRepos）。
  * 用法與理由見 keepRefetchingAfterTimeout。
  */
 export const BATCH_ADD_FOLLOWUP_INTERVAL_MS = 30_000;

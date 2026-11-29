@@ -5,10 +5,12 @@ GitHub API 服務。
 
 import asyncio
 import logging
+import math
 import os
 import sys
 import threading
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal, overload
@@ -288,10 +290,32 @@ def handle_github_list_response(
 
 
 
-# star 寫入被次級限制擋下時的重試上限。retry 本身是安全的——PUT/DELETE 都是冪等的。
-STAR_WRITE_MAX_RETRIES = 2
-# Retry-After 若異常地大就不照單全收，寧可讓這一筆失敗、由下次同步補上
-STAR_WRITE_MAX_BACKOFF_SECONDS = 60.0
+# star 寫入之間至少隔這麼久。GitHub 的 REST best practices：大量 POST／PATCH／PUT／DELETE 時
+# 每筆之間至少等 1 秒，避開次級限制（次級限制的門檻不公開、也查不到目前的狀態）
+STAR_WRITE_MIN_INTERVAL_SECONDS = 1.0
+# 被限流卻沒說要等多久時停多久：GitHub 文件說沒有 retry-after、配額也沒用完時至少等一分鐘
+STAR_WRITE_DEFAULT_PAUSE_SECONDS = 60.0
+# reset 是 GitHub 的時間換成本機時間算的，系統時間偏差很大時不能因此停好幾個小時；主要配額一小時重置一次
+STAR_WRITE_MAX_PAUSE_SECONDS = 3600.0
+
+
+def _write_pause_seconds(response: "httpx.Response", wall_now: float) -> float:
+    """寫入被限流之後多久不再送，照 GitHub 文件的順序：有 retry-after 照它；配額用完等到 reset；否則一分鐘。
+
+    reset 是 GitHub 時鐘的時間點，用本機時間換算：本機時鐘偏快、算出來已經過了的時候，照「沒說要等多久」處理
+    """
+    retry_after = response.headers.get("retry-after")
+    if retry_after is not None:
+        try:
+            return min(max(float(retry_after), 0.0), STAR_WRITE_MAX_PAUSE_SECONDS)
+        except ValueError:
+            pass
+    reset = response.headers.get("x-ratelimit-reset")
+    if response.headers.get("x-ratelimit-remaining") == "0" and reset and reset.isdigit():
+        until_reset = int(reset) - wall_now
+        if until_reset > 0:
+            return min(until_reset, STAR_WRITE_MAX_PAUSE_SECONDS)
+    return STAR_WRITE_DEFAULT_PAUSE_SECONDS
 
 
 def _parse_star_datetime(value: str | None) -> "datetime | None":
@@ -318,6 +342,16 @@ class GitHubService:
         self.timeout = timeout
         self.headers = build_github_headers(token)
         self._client: httpx.AsyncClient | None = None
+        # star 寫入的排隊與節奏（見 _write_star）。間隔用 monotonic：系統時間往回調不能讓寫入擠在一起
+        self._write_lock = asyncio.Lock()
+        self._last_write_at: float | None = None
+        # 暫停的期限兩個時鐘各記一份，兩個都還沒到才算暫停中：macOS 的 monotonic 在睡眠時不走（闔上螢幕一晚，
+        # 醒來還會擋到原本的時間），牆上時間會被往回調。牆上時間往前跳（手動調、NTP 校正）時會提早結束，
+        # 最多多送一筆，被 GitHub 拒絕後重新暫停
+        self._writes_paused_until: tuple[float, float] | None = None
+        self._monotonic: Callable[[], float] = time.monotonic
+        self._wall: Callable[[], float] = time.time
+        self._sleep: Callable[[float], Awaitable[object]] = asyncio.sleep
 
     @property
     def client(self) -> httpx.AsyncClient:
@@ -601,36 +635,46 @@ class GitHubService:
 
 
     async def _write_star(self, method: str, owner: str, name: str) -> None:
-        """對 /user/starred 發出寫入請求，遇到次級速率限制時照 Retry-After 退避。
+        """對 /user/starred 發出寫入請求：一次一筆、每筆至少隔 STAR_WRITE_MIN_INTERVAL_SECONDS。
 
-        GitHub 對會改變資料的請求另有一套次級限制，門檻未公開且會變動。與其猜一個
-        固定間隔，不如直接讀它在 429/403 回應裡給的 Retry-After——那是當下真正的
-        答案，而任何預先量好的常數都只是某一刻的快照。
+        被限流時不在請求裡等、不重試：照 GitHub 說的時間（_write_pause_seconds）暫停寫入，期間的寫入直接拋
+        GitHubRateLimitError、不送出。在請求裡等 Retry-After 會等得比前端的逾時久，前端只看到等不到回應，
+        批次與匯入就接著送下一筆；GitHub 文件說限流時繼續送可能讓整合被封鎖。
         """
         url = f"{GITHUB_API_BASE}/user/starred/{owner}/{name}"
-        for attempt in range(STAR_WRITE_MAX_RETRIES + 1):
-            response = await self.client.request(method, url, headers=self.headers)
-            if response.status_code not in (403, 429):
-                break
-            retry_after = response.headers.get("retry-after")
-            if retry_after is None or attempt == STAR_WRITE_MAX_RETRIES:
-                break
+        async with self._write_lock:
+            now, wall_now = self._monotonic(), self._wall()
+            if self._writes_paused_until is not None:
+                mono_until, wall_until = self._writes_paused_until
+                remaining = min(mono_until - now, wall_until - wall_now)
+                if remaining > 0:
+                    raise GitHubRateLimitError(
+                        "GitHub API rate limit exceeded (star writes paused)",
+                        status_code=429,
+                        # 進位：回給前端的 Retry-After 寧可多一秒，不能比 GitHub 要的短
+                        reset_at=math.ceil(wall_now + remaining),
+                    )
+            if self._last_write_at is not None:
+                wait = self._last_write_at + STAR_WRITE_MIN_INTERVAL_SECONDS - now
+                if wait > 0:
+                    await self._sleep(wait)
             try:
-                delay = float(retry_after)
-            except ValueError:
-                break
-            logger.warning(
-                f"[GitHub API] star 寫入被限流，依 Retry-After 等待 {delay}s "
-                f"({owner}/{name})")
-            await asyncio.sleep(min(delay, STAR_WRITE_MAX_BACKOFF_SECONDS))
-
-        # 只檢查錯誤，不解析 body：star 端點成功時回 204 No Content，body 是空的，
-        # 走 handle_github_response 會在 response.json() 拋 JSONDecodeError——
-        # 那時 star 其實已經送達 GitHub，端點卻回 500 且本機沒建列。
-        # noinspection PyUnboundLocalVariable
-        # （迴圈至少跑一次：STAR_WRITE_MAX_RETRIES ≥ 0）
-        _check_github_errors(
-            response, raise_on_error=True, context=f"{method} star {owner}/{name}")
+                response = await self.client.request(method, url, headers=self.headers)
+            finally:
+                self._last_write_at = self._monotonic()
+            # 只檢查錯誤，不解析 body：star 端點成功時回 204 No Content，body 是空的，
+            # 走 handle_github_response 會在 response.json() 拋 JSONDecodeError——
+            # 那時 star 其實已經送達 GitHub，端點卻回 500 且本機沒建列。
+            try:
+                _check_github_errors(
+                    response, raise_on_error=True, context=f"{method} star {owner}/{name}")
+            except GitHubRateLimitError:
+                wall_now = self._wall()
+                pause = _write_pause_seconds(response, wall_now)
+                self._writes_paused_until = (self._monotonic() + pause, wall_now + pause)
+                logger.warning(
+                    f"[GitHub API] star 寫入被限流，{pause:.0f} 秒內不再送出寫入 ({owner}/{name})")
+                raise
 
     @property
     def can_write(self) -> bool:
