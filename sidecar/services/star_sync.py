@@ -254,6 +254,13 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
                           renamed=len(renames),
                           archived=0 if skip_removals else len(diff.archived),
                           pending_local_only=pending)
+    except Exception:
+        # flush 或 commit 失敗（例如另一個行程正在寫、SQLite 回 database is locked）時 session 卡在失敗的交易裡：
+        # 不先 rollback，下面解鎖就撞上 PendingRollbackError，蓋掉這個錯誤、鎖也留在資料庫（之後 10 分鐘都說已經在同步）。
+        # 不是資料庫的錯誤也要 rollback：改名已經 flush 了，解鎖的 commit 會把做到一半的這一輪一起寫進去。
+        # IntegrityError 那條已經自己 rollback，再一次無害
+        db.rollback()
+        raise
     finally:
         set_setting(AppSettingKey.STAR_SYNC_RUNNING, "", db)
 

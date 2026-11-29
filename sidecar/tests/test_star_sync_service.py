@@ -376,3 +376,64 @@ async def test_integrity_error_without_added_propagates(test_db, monkeypatch):
 
     with pytest.raises(IntegrityError):
         await sync_starred_repos(test_db, gh)
+
+
+@pytest.mark.parametrize(("local_name", "remote", "failing"), [
+    # 沒有改名：第一次寫入發生在 commit 裡（新增、復原、封存都是），平常碰到 database is locked 的是這裡
+    ("a/one", [(1, "a/one"), (2, "b/added")], "INSERT INTO repos"),
+    # 改名：commit 之前先 flush 一次
+    ("a/old", [(1, "a/new")], "UPDATE repos"),
+])
+async def test_a_failed_write_releases_the_lock_and_keeps_the_error(test_db, local_name, remote, failing):
+    """flush 或 commit 失敗（例如另一個行程正在寫，SQLite 回 database is locked）：原本的錯誤要冒出來，鎖要放掉。
+
+    失敗之後 session 要先 rollback 才能再用；沒有的話 finally 解鎖時撞上 PendingRollbackError，
+    蓋掉真正的錯誤，鎖也留在資料庫：手動同步回 500，之後 10 分鐘內每次都說已經在同步。
+    用 engine 的事件讓真的 SQL 失敗（不是 mock 掉 flush），session 才會跟真實情況一樣卡在失敗的交易裡。
+    """
+    from sqlalchemy import event
+    from sqlalchemy.exc import OperationalError
+    from services.settings import get_setting as stored_setting
+
+    _tracked(test_db, 1, local_name)
+    gh = FakeGitHub(stars=[_star(gid, name) for gid, name in remote])
+    engine = test_db.get_bind()
+
+    def database_is_locked(_conn, _cursor, statement, params, _context, _executemany):
+        if statement.startswith(failing):
+            raise OperationalError(statement, params, Exception("database is locked"))
+
+    event.listen(engine, "before_cursor_execute", database_is_locked)
+    try:
+        with pytest.raises(OperationalError):
+            await sync_starred_repos(test_db, gh)
+    finally:
+        event.remove(engine, "before_cursor_execute", database_is_locked)
+
+    test_db.rollback()
+    assert not stored_setting(AppSettingKey.STAR_SYNC_RUNNING, test_db), "鎖要放掉"
+
+
+async def test_a_failure_after_the_rename_is_flushed_writes_nothing(test_db, monkeypatch):
+    """改名先 flush 了、後面才出錯：這一輪的改動都不能留下（rollback 之後才解鎖，解鎖的 commit 不會把它帶進去）"""
+    from services.settings import get_setting as stored_setting
+
+    from sqlalchemy import text
+
+    repo_id = _tracked(test_db, 1, "a/old").id
+    gh = FakeGitHub(stars=[_star(1, "a/new"), _star(2, "b/added")])
+
+    def broken(_star):
+        # 前提：出錯的時候改名已經 flush（同一個交易裡讀得到）；順序換了的話這條測試就測不到寫一半
+        flushed = test_db.execute(text("SELECT full_name FROM repos WHERE id = :id"), {"id": repo_id})
+        assert flushed.scalar_one() == "a/new", "前提：改名已經 flush"
+        raise KeyError("html_url")
+
+    monkeypatch.setattr("services.star_sync._repo_from_star", broken)
+
+    with pytest.raises(KeyError):
+        await sync_starred_repos(test_db, gh)
+
+    test_db.rollback()
+    assert test_db.query(Repo).one().full_name == "a/old"
+    assert not stored_setting(AppSettingKey.STAR_SYNC_RUNNING, test_db)
