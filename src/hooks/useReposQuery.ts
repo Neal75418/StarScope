@@ -18,25 +18,12 @@ interface UseReposQueryOptions {
 /**
  * 使用 React Query 取得 repos 列表
  *
+ * 讀取狀態用 `loadStatus(query)`（見 .claude/rules/frontend.md），不要直接看 isLoading／error：還沒有資料時一重試，
+ * React Query 就把 error 清掉；sidecar 斷線時查詢暫停，isLoading 也是 false。三種狀態分開說：沒讀到也沒失敗是載入中，
+ * 沒讀到就失敗說讀不到，讀到過之後重讀失敗留著舊內容、另外說沒有更新成功；寫法見 `DailyStarsChart.tsx`
+ *
  * @param options - 查詢選項
  * @returns React Query 結果物件
- *
- * @example
- * ```tsx
- * function WatchlistPage() {
- *   const { data: repos, isLoading, error, refetch } = useReposQuery();
- *
- *   if (isLoading) return <Spinner />;
- *   if (error) return <ErrorMessage error={error} />;
- *
- *   return (
- *     <div>
- *       <button onClick={() => refetch()}>重新整理</button>
- *       {repos.map(repo => <RepoCard key={repo.id} repo={repo} />)}
- *     </div>
- *   );
- * }
- * ```
  */
 export function useReposQuery(options: UseReposQueryOptions = {}) {
   return useQuery<RepoWithSignals[], Error>({

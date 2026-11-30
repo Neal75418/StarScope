@@ -122,11 +122,9 @@ let mockDashboard: {
   movers: MoversResult;
   hasAlertRules: boolean;
   acknowledgeSignal: (id: number) => void;
-  isLoading: boolean;
   lastFetchAt: string | null;
   isFetchInProgress: boolean;
   fetchStatusLoad: LoadStatus;
-  error: string | null;
   load: LoadStatus;
   reposLoad: LoadStatus;
   refresh: () => void;
@@ -281,13 +279,11 @@ describe("Dashboard", () => {
       movers: EMPTY_MOVERS,
       hasAlertRules: true,
       acknowledgeSignal: mockAcknowledgeSignal,
-      isLoading: false,
       // 固定在遙遠的過去：formatCompactRelativeTime 對它的輸出（locale 日期字串）
       // 不會跟任何一條既有測試斷言的相對時間文字（"Just now"／"2h"／"3d"……）撞在一起
       lastFetchAt: "2024-01-20T12:00:00Z",
       isFetchInProgress: false,
       fetchStatusLoad: loaded,
-      error: null,
       load: loaded,
       reposLoad: loaded,
       refresh: mockRefresh,
@@ -341,7 +337,6 @@ describe("Dashboard", () => {
   });
 
   it("shows loading skeletons when loading", () => {
-    mockDashboard.isLoading = true;
     mockDashboard.load = loading;
     render(<Dashboard />);
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
@@ -350,12 +345,9 @@ describe("Dashboard", () => {
 
   it("shows error state with retry button when nothing could be loaded", async () => {
     const user = userEvent.setup();
-    mockDashboard.error = "HTTP 500; Network error";
     mockDashboard.load = neverLoaded;
     render(<Dashboard />);
-    // 後端的原字不上畫面
     expect(screen.getByText("Couldn't load the dashboard.")).toBeInTheDocument();
-    expect(screen.queryByText(/HTTP 500/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toHaveAttribute("aria-disabled", "false");
     await user.click(screen.getByText("Retry"));
     expect(mockRefresh).toHaveBeenCalled();
@@ -364,7 +356,6 @@ describe("Dashboard", () => {
   it("does not say it is showing cached data when nothing could be loaded while offline", () => {
     // 離線＝外網斷了、本機的資料引擎還在：讀不到的原因不是斷網，畫面上也沒有任何快取資料
     mockLevel = "offline";
-    mockDashboard.error = "HTTP 500";
     mockDashboard.load = neverLoaded;
     render(<Dashboard />);
 
@@ -376,8 +367,6 @@ describe("Dashboard", () => {
     const user = userEvent.setup();
     // 還沒有資料時一重試，React Query 就把 error 清掉；斷線時查詢暫停，isLoading 也是 false。只看這兩個的話會往下掉到引導卡
     mockLevel = "sidecar-down";
-    mockDashboard.error = null;
-    mockDashboard.isLoading = false;
     mockDashboard.load = { ...neverLoaded, inProgress: true };
     mockDashboard.stats = { ...mockDashboard.stats, totalRepos: 0 };
     render(<Dashboard />);
@@ -397,7 +386,6 @@ describe("Dashboard", () => {
 
   it("shows loading skeletons, not an empty page, while the first load is paused", () => {
     // sidecar 斷線時查詢暫停：isLoading 是 false，還沒讀到的資料不能畫成「沒有」
-    mockDashboard.isLoading = false;
     mockDashboard.load = loading;
     mockDashboard.stats = { ...mockDashboard.stats, totalRepos: 0 };
     render(<Dashboard />);
@@ -410,7 +398,6 @@ describe("Dashboard", () => {
   it("keeps what was loaded on screen when reading it again fails, and says it did not update", async () => {
     // 重讀失敗時舊資料還在：整頁換成錯誤畫面的話，畫面上看得到的東西全部不見
     const user = userEvent.setup();
-    mockDashboard.error = "HTTP 500";
     mockDashboard.load = reloadFailed;
     render(<Dashboard />);
 
@@ -419,7 +406,6 @@ describe("Dashboard", () => {
     expect(screen.getByTestId("dashboard-refresh-error")).toHaveTextContent(
       "Couldn't update the dashboard. Showing what was loaded earlier."
     );
-    expect(screen.queryByText("HTTP 500")).not.toBeInTheDocument();
     // 面板在畫面上：可以標成看過
     expect(mockUseDigestOptions.mock.lastCall?.[0].canMarkSeen).toBe(true);
     await user.click(
@@ -430,7 +416,6 @@ describe("Dashboard", () => {
   });
 
   it("says it did not update above the digest panel", () => {
-    mockDashboard.error = "HTTP 500";
     mockDashboard.load = reloadFailed;
     render(<Dashboard />);
 
@@ -443,7 +428,6 @@ describe("Dashboard", () => {
 
   it("says it did not update on the onboarding card too, when the empty watchlist could not be read again", () => {
     // 上次讀到的清單是空的、這次重讀失敗：只顯示引導卡的話，看起來像真的沒追蹤任何專案
-    mockDashboard.error = "HTTP 500";
     mockDashboard.load = reloadFailed;
     mockDashboard.reposLoad = reloadFailed;
     mockDashboard.stats = { ...mockDashboard.stats, totalRepos: 0 };
@@ -457,7 +441,6 @@ describe("Dashboard", () => {
 
   it("does not say it did not update on the onboarding card when only something else failed", () => {
     // 引導卡只靠追蹤清單：清單剛讀成功、是空的，警報或規則重讀失敗時，說沒有更新成功是錯的
-    mockDashboard.error = "HTTP 500";
     mockDashboard.load = reloadFailed;
     mockDashboard.reposLoad = loaded;
     mockDashboard.stats = { ...mockDashboard.stats, totalRepos: 0 };
@@ -468,7 +451,6 @@ describe("Dashboard", () => {
   });
 
   it("says it is retrying while the failed reads are read again", () => {
-    mockDashboard.error = "HTTP 500";
     mockDashboard.load = { ...reloadFailed, inProgress: true };
     render(<Dashboard />);
 
@@ -512,10 +494,9 @@ describe("Dashboard", () => {
     const isErrorPage = () => screen.queryByText("Couldn't load the dashboard.") !== null;
     const isOnboarding = () => screen.queryByTestId("dashboard-onboard") !== null;
     for (const [override, landedOn] of [
-      [{ isLoading: true, load: loading }, isSkeleton],
-      [{ isLoading: false, load: loading }, isSkeleton],
-      [{ error: "boom", load: neverLoaded }, isErrorPage],
-      [{ error: null, load: { ...neverLoaded, inProgress: true } }, isErrorPage],
+      [{ load: loading }, isSkeleton],
+      [{ load: neverLoaded }, isErrorPage],
+      [{ load: { ...neverLoaded, inProgress: true } }, isErrorPage],
       [{ stats: { ...base.stats, totalRepos: 0 }, load: loaded, reposLoad: loaded }, isOnboarding],
     ] as const) {
       mockDashboard = { ...base, ...override };

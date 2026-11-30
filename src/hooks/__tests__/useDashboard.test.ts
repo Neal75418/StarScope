@@ -180,16 +180,16 @@ describe("useDashboard", () => {
     setupDefaultMocks();
   });
 
-  it("starts in loading state", () => {
+  it("starts not loaded and not failed", () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
-    expect(result.current.isLoading).toBe(true);
+    expect(result.current.load).toMatchObject({ ready: false, failed: false });
   });
 
   it("loads all APIs in parallel and sets data", async () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     expect(apiClient.getRepos).toHaveBeenCalled();
@@ -198,21 +198,9 @@ describe("useDashboard", () => {
     expect(apiClient.getSignalSummary).toHaveBeenCalled();
     expect(apiClient.listAlertRules).toHaveBeenCalled();
 
-    expect(result.current.error).toBeNull();
+    expect(result.current.load.failed).toBe(false);
     expect(result.current.earlySignals).toHaveLength(1);
     expect(result.current.signalSummary).toEqual(defaultSummary);
-  });
-
-  it("sets error when API fails", async () => {
-    vi.mocked(apiClient.getRepos).mockRejectedValue(new Error("Network error"));
-
-    const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.error).toBe("Network error");
   });
 
   it("is not loaded when the first read fails", async () => {
@@ -264,7 +252,11 @@ describe("useDashboard", () => {
   it("still says the first read failed while it is retried with the data engine unreachable", async () => {
     // 頁面的閘門靠這個：這時 React Query 已經清掉 error、isLoading 也是 false（查詢暫停）
     vi.mocked(apiClient.getRepos).mockRejectedValueOnce(new Error("HTTP 500"));
-    const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
+    const client = createTestQueryClient();
+    const { result } = renderHook(() => useDashboard(), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children),
+    });
     await waitFor(() => {
       expect(result.current.load.failed).toBe(true);
     });
@@ -278,8 +270,12 @@ describe("useDashboard", () => {
         expect(result.current.load.inProgress).toBe(true);
       });
 
-      expect(result.current.error).toBeNull();
-      expect(result.current.isLoading).toBe(false);
+      // 前提真的成立：重讀暫停著、React Query 已經把 error 清掉（只看 isError／isLoading 的話會以為沒事）
+      expect(client.getQueryState(queryKeys.repos.lists())).toMatchObject({
+        status: "pending",
+        error: null,
+        fetchStatus: "paused",
+      });
       expect(result.current.load).toMatchObject({ ready: false, failed: true });
     } finally {
       onlineManager.setOnline(true);
@@ -323,7 +319,7 @@ describe("useDashboard", () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     expect(result.current.stats.totalRepos).toBe(2);
@@ -344,7 +340,7 @@ describe("useDashboard", () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     expect(result.current.stats.totalStars).toBe(0);
@@ -365,7 +361,7 @@ describe("useDashboard", () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     expect(result.current.stats.weeklyStars).toBe(25);
@@ -395,7 +391,7 @@ describe("useDashboard", () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     expect(result.current.recentActivity).toHaveLength(10);
@@ -411,7 +407,7 @@ describe("useDashboard", () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     // 預設 mock 有 1 筆 early signal（earlySignals 專區看得到），活動清單不得再列一次
@@ -441,7 +437,7 @@ describe("useDashboard", () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     // 原本 low 是 3：velocity 為 null 的那個被 ?? 0 併進了 0-10 桶。
@@ -467,7 +463,7 @@ describe("useDashboard", () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     expect(result.current.velocityDistribution).toHaveLength(5);
@@ -483,7 +479,7 @@ describe("useDashboard", () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     expect(result.current.earlySignals).toHaveLength(1);
@@ -516,7 +512,7 @@ describe("useDashboard", () => {
       wrapper: ({ children }: { children: ReactNode }) =>
         createElement(QueryClientProvider, { client }, children),
     });
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
 
     await act(async () => {
       await result.current.acknowledgeSignal(1);
@@ -565,7 +561,7 @@ describe("useDashboard", () => {
         wrapper: ({ children }: { children: ReactNode }) =>
           createElement(QueryClientProvider, { client }, children),
       });
-      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      await waitFor(() => expect(result.current.load.ready).toBe(true));
 
       await act(async () => {
         await result.current.acknowledgeSignal(1);
@@ -587,7 +583,7 @@ describe("useDashboard", () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     await act(async () => {
@@ -628,7 +624,7 @@ describe("useDashboard", () => {
         wrapper: ({ children }: { children: ReactNode }) =>
           createElement(QueryClientProvider, { client }, children),
       });
-      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      await waitFor(() => expect(result.current.load.ready).toBe(true));
 
       await act(async () => {
         await result.current.acknowledgeSignal(1);
@@ -671,7 +667,7 @@ describe("useDashboard", () => {
         wrapper: ({ children }: { children: ReactNode }) =>
           createElement(QueryClientProvider, { client }, children),
       });
-      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      await waitFor(() => expect(result.current.load.ready).toBe(true));
       await act(async () => {
         await result.current.acknowledgeSignal(1);
       });
@@ -692,7 +688,7 @@ describe("useDashboard", () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+      expect(result.current.load.ready).toBe(true);
     });
 
     vi.clearAllMocks();
@@ -733,7 +729,7 @@ describe("useDashboard", () => {
 
       const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
       await waitFor(() => {
-        expect(result.current.isLoading).toBe(false);
+        expect(result.current.load.ready).toBe(true);
       });
 
       expect(result.current.movers).toEqual(computeMovers(repos));
@@ -746,14 +742,14 @@ describe("useDashboard", () => {
       vi.mocked(apiClient.listAlertRules).mockResolvedValue([]);
       const none = renderHook(() => useDashboard(), { wrapper: createWrapper() });
       await waitFor(() => {
-        expect(none.result.current.isLoading).toBe(false);
+        expect(none.result.current.load.ready).toBe(true);
       });
       expect(none.result.current.hasAlertRules).toBe(false);
 
       vi.mocked(apiClient.listAlertRules).mockResolvedValue([makeAlertRule()]);
       const some = renderHook(() => useDashboard(), { wrapper: createWrapper() });
       await waitFor(() => {
-        expect(some.result.current.isLoading).toBe(false);
+        expect(some.result.current.load.ready).toBe(true);
       });
       expect(some.result.current.hasAlertRules).toBe(true);
     });
@@ -789,18 +785,6 @@ describe("useDashboard", () => {
         expect(result.current.load.ready).toBe(true);
       });
       expect(result.current.hasAlertRules).toBe(false);
-    });
-
-    it("alertRulesQuery 失敗時也會併入整體 error，跟其餘 4 個 query 走同一條聚合邏輯", async () => {
-      vi.mocked(apiClient.listAlertRules).mockRejectedValue(new Error("rules down"));
-
-      const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
-
-      await waitFor(() => {
-        expect(result.current.isLoading).toBe(false);
-      });
-
-      expect(result.current.error).toBe("rules down");
     });
   });
 

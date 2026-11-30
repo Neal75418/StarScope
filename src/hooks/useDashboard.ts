@@ -107,13 +107,6 @@ export function useDashboard() {
   const earlySignals = signalsQuery.data ?? EMPTY_SIGNALS;
   const signalSummary = summaryQuery.data ?? null;
   const alertRules = alertRulesQuery.data ?? EMPTY_ALERT_RULES;
-  const isLoading =
-    reposQuery.isLoading ||
-    alertsQuery.isLoading ||
-    signalsQuery.isLoading ||
-    summaryQuery.isLoading ||
-    alertRulesQuery.isLoading;
-
   // 頁面靠的五份資料合起來看：都讀到過才算 ready；之後重讀失敗時 React Query 留著上一次讀到的，ready 照樣是 true
   const reposLoad = loadStatus(reposQuery);
   const load = combineLoadStatus([
@@ -122,26 +115,6 @@ export function useDashboard() {
     loadStatus(signalsQuery),
     loadStatus(summaryQuery),
     loadStatus(alertRulesQuery),
-  ]);
-
-  // 合併錯誤訊息
-  const error = useMemo(() => {
-    const errors = [
-      reposQuery.error,
-      alertsQuery.error,
-      signalsQuery.error,
-      summaryQuery.error,
-      alertRulesQuery.error,
-    ]
-      .filter((e): e is Error => e instanceof Error)
-      .map((e) => e.message);
-    return errors.length > 0 ? errors.join("; ") : null;
-  }, [
-    reposQuery.error,
-    alertsQuery.error,
-    signalsQuery.error,
-    summaryQuery.error,
-    alertRulesQuery.error,
   ]);
 
   const { showToast } = useWatchlistActions();
@@ -330,8 +303,6 @@ export function useDashboard() {
     movers,
     hasAlertRules,
     acknowledgeSignal: handleAcknowledgeSignal,
-    isLoading,
-    isFetching: reposQuery.isFetching || alertsQuery.isFetching,
     /** 後端最後一次成功從 GitHub 抓取的時間；從未抓過時為 null */
     lastFetchAt: diagnosticsQuery.data?.last_fetch_success ?? null,
     /** 後端此刻正在跑全量抓取（含排程觸發的，不只使用者按的那次） */
@@ -341,7 +312,6 @@ export function useDashboard() {
      * 與讀不到——lastFetchAt 在還沒讀到時也是 null，跟「從未抓過」是兩回事
      */
     fetchStatusLoad: loadStatus(diagnosticsQuery),
-    error,
     /** 五份資料的讀取狀態：還沒全部讀到過就失敗時整頁說讀不到，讀到過之後重讀失敗時畫面照常、另外說沒有更新成功 */
     load,
     /** 追蹤清單那份的讀取狀態：引導卡只靠它（清單是空的時候其他四份不顯示） */
