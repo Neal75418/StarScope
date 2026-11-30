@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createElement } from "react";
 import type { ReactNode } from "react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "../../lib/react-query";
 import { useTrendEarlySignals } from "../useTrendEarlySignals";
@@ -91,7 +91,39 @@ describe("useTrendEarlySignals", () => {
     });
     expect(result.current.signalsByRepoId).toEqual({});
     expect(result.current.reposWithBreakouts.size).toBe(0);
-    expect(result.current.loading).toBe(false);
+    expect(result.current.load).toMatchObject({ ready: false, failed: false });
+  });
+
+  it("reports that the signals could not be read instead of returning no breakouts", async () => {
+    // 讀不到時 reposWithBreakouts 是空的，跟「沒有突破」一樣：呼叫端要靠 load 分得出來
+    const { getRepoSignalsBatch } = await import("../../api/client");
+    vi.mocked(getRepoSignalsBatch).mockRejectedValueOnce(new Error("boom"));
+    const { result } = renderHook(() => useTrendEarlySignals([1, 2, 3]), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.load.failed).toBe(true));
+    expect(result.current.load.ready).toBe(false);
+    expect(result.current.reposWithBreakouts.size).toBe(0);
+  });
+
+  it("keeps reporting the failure while a retry of that first read is under way", async () => {
+    // 還沒有資料時一重試，React Query 就把 isError 清掉：failed 要照樣是 true、inProgress 是 true
+    const { getRepoSignalsBatch } = await import("../../api/client");
+    vi.mocked(getRepoSignalsBatch)
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockReturnValueOnce(new Promise(() => {}));
+    const { result } = renderHook(() => useTrendEarlySignals([1, 2, 3]), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.load.failed).toBe(true));
+    expect(result.current.load.inProgress).toBe(false);
+
+    act(() => result.current.load.retry());
+
+    await waitFor(() => expect(result.current.load.inProgress).toBe(true));
+    expect(result.current.load.failed).toBe(true);
+    expect(getRepoSignalsBatch).toHaveBeenCalledTimes(2);
   });
 
   it("fetches signals and groups by repo ID", async () => {
@@ -99,7 +131,7 @@ describe("useTrendEarlySignals", () => {
       wrapper: createWrapper(),
     });
 
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
 
     // Repo 1 has signals, repo 2 has signals, repo 3 has none
     expect(Object.keys(result.current.signalsByRepoId)).toHaveLength(2);
@@ -113,7 +145,7 @@ describe("useTrendEarlySignals", () => {
       wrapper: createWrapper(),
     });
 
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
 
     // Repo 1 has unacknowledged signal → breakout
     expect(result.current.reposWithBreakouts.has(1)).toBe(true);

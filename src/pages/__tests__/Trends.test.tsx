@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Trends } from "../Trends";
@@ -112,9 +112,10 @@ vi.mock("../../contexts/NavigationContext", () => ({
   }),
 }));
 
+const signalsLoaded = { ready: true, failed: false, inProgress: false, retry: vi.fn() };
 const mockUseTrendEarlySignals = vi.fn().mockReturnValue({
   signalsByRepoId: {},
-  loading: false,
+  load: signalsLoaded,
   reposWithBreakouts: new Set(),
 });
 
@@ -171,7 +172,7 @@ describe("Trends", () => {
     mockWatchlistFailed = false;
     mockUseTrendEarlySignals.mockReturnValue({
       signalsByRepoId: {},
-      loading: false,
+      load: signalsLoaded,
       reposWithBreakouts: new Set(),
     });
     mockTrendsReturn = {
@@ -520,7 +521,7 @@ describe("Trends", () => {
     mockTrendsReturn.trends = [makeTrending()];
     mockUseTrendEarlySignals.mockReturnValue({
       signalsByRepoId: { 1: [{ id: 1, signal_type: "breakout", acknowledged: false }] },
-      loading: false,
+      load: signalsLoaded,
       reposWithBreakouts: new Set([1]),
     });
     renderTrends();
@@ -542,7 +543,7 @@ describe("Trends", () => {
     ];
     mockUseTrendEarlySignals.mockReturnValue({
       signalsByRepoId: { 1: [{ id: 1, signal_type: "breakout", acknowledged: false }] },
-      loading: false,
+      load: signalsLoaded,
       reposWithBreakouts: new Set([1]),
     });
     renderTrends();
@@ -554,6 +555,251 @@ describe("Trends", () => {
     // Only repo with breakout shown
     expect(screen.getByText("facebook/react")).toBeInTheDocument();
     expect(screen.queryByText("vuejs/vue")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "could not be read",
+      { ready: false, failed: true },
+      "Couldn't load breakout signals, so it isn't known which repositories are breaking out.",
+    ],
+    [
+      "were not updated",
+      { ready: true, failed: true },
+      "Couldn't update breakout signals. Showing what was loaded earlier.",
+    ],
+  ] as const)(
+    "says the breakout signals %s instead of silently dropping the badges and the filter",
+    async (_what, state, message) => {
+      // 讀不到時徽章與「僅顯示突破」直接不出現，跟「沒有突破」分不出來
+      const user = userEvent.setup();
+      const retry = vi.fn();
+      mockTrendsReturn.trends = [makeTrending()];
+      mockUseTrendEarlySignals.mockReturnValue({
+        signalsByRepoId: {},
+        load: { ...state, inProgress: false, retry },
+        reposWithBreakouts: new Set(),
+      });
+      renderTrends();
+
+      const notice = screen.getByTestId("trends-breakouts-load-error");
+      expect(notice).toHaveTextContent(message);
+      await user.click(within(notice).getByRole("button", { name: "Retry" }));
+      expect(retry).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("does not say anything about breakout signals when they were read", () => {
+    mockTrendsReturn.trends = [makeTrending()];
+    renderTrends();
+    expect(screen.queryByTestId("trends-breakouts-load-error")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "are still loading",
+      { ready: false, failed: false, inProgress: true },
+      // 還不知道哪些在突破：畫骨架、不寫數量，不說「沒有結果」
+      () => {
+        expect(screen.getByTestId("trends-table-skeleton")).toBeInTheDocument();
+        expect(screen.queryByTestId("empty-state")).not.toBeInTheDocument();
+      },
+      "Breakouts Only",
+    ],
+    [
+      "cannot be read",
+      { ready: false, failed: true, inProgress: false },
+      // 整句比對：這句是「沒有突破」那句的後半，用子字串比對的話說成沒有突破也會過
+      () =>
+        expect(screen.getByTestId("trends-breakouts-empty").textContent).toBe(
+          "Turn off Breakouts Only to see the whole ranking."
+        ),
+      "Breakouts Only",
+    ],
+    [
+      "were read and none is breaking out",
+      { ready: true, failed: false, inProgress: false },
+      // 沒設語言或最低星數：出口是關掉篩選，不建議放寬
+      () => {
+        expect(screen.getByTestId("trends-breakouts-empty")).toHaveTextContent(
+          "None of the repositories in this ranking are breaking out. Turn off Breakouts Only to see the whole ranking."
+        );
+        expect(screen.queryByText(/loosen/i)).not.toBeInTheDocument();
+      },
+      "Breakouts Only (0)",
+    ],
+  ] as const)(
+    "keeps Breakouts Only on screen and says what it shows when the signals for a new list %s",
+    async (_state, load, checkTable, label) => {
+      // 開著篩選、換了語言或最低星數之後換成另一批：篩選鈕若跟著消失，表格停在空的、也關不掉
+      const user = userEvent.setup();
+      // 有追蹤（排行榜上的就是追蹤清單裡的）：不然空狀態先說「還沒追蹤任何儲存庫」
+      mockWatchlistRepos = [{ full_name: "facebook/react" }, { full_name: "vuejs/vue" }];
+      mockTrendsReturn.trends = [
+        makeTrending({ id: 1, rank: 1, full_name: "facebook/react" }),
+        makeTrending({ id: 2, rank: 2, full_name: "vuejs/vue" }),
+      ];
+      mockUseTrendEarlySignals.mockReturnValue({
+        signalsByRepoId: { 1: [{ id: 1, signal_type: "breakout", acknowledged: false }] },
+        load: signalsLoaded,
+        reposWithBreakouts: new Set([1]),
+      });
+      const { rerender } = renderTrends();
+      await user.click(screen.getByTestId("trends-breakouts-filter"));
+      expect(screen.queryByText("vuejs/vue")).not.toBeInTheDocument();
+
+      mockUseTrendEarlySignals.mockReturnValue({
+        signalsByRepoId: {},
+        load: { ...load, retry: vi.fn() },
+        reposWithBreakouts: new Set(),
+      });
+      rerender(
+        <QueryClientProvider client={testQueryClient}>
+          <ToastProvider>
+            <Trends />
+          </ToastProvider>
+        </QueryClientProvider>
+      );
+
+      checkTable();
+      expect(screen.getByTestId("trends-breakouts-filter").textContent).toBe(label);
+      await user.click(screen.getByTestId("trends-breakouts-filter"));
+      expect(screen.getByText("vuejs/vue")).toBeInTheDocument();
+    }
+  );
+
+  it.each([
+    ["a language", "Go", null],
+    ["a minimum star count", "", 1000],
+  ] as const)(
+    "also suggests loosening the filters when Breakouts Only finds nothing in a ranking narrowed by %s",
+    async (_what, language, minStars) => {
+      // 被語言或最低星數篩掉的那些可能有突破：只說「這份排行上」沒有，並提放寬
+      const user = userEvent.setup();
+      mockWatchlistRepos = [{ full_name: "facebook/react" }];
+      mockTrendsReturn.trends = [makeTrending({ id: 1, full_name: "facebook/react" })];
+      mockTrendsReturn.languageFilter = language;
+      mockTrendsReturn.minStarsFilter = minStars;
+      mockUseTrendEarlySignals.mockReturnValue({
+        signalsByRepoId: { 1: [{ id: 1, signal_type: "breakout", acknowledged: false }] },
+        load: signalsLoaded,
+        reposWithBreakouts: new Set([1]),
+      });
+      const { rerender } = renderTrends();
+      await user.click(screen.getByTestId("trends-breakouts-filter"));
+
+      mockUseTrendEarlySignals.mockReturnValue({
+        signalsByRepoId: {},
+        load: signalsLoaded,
+        reposWithBreakouts: new Set(),
+      });
+      rerender(
+        <QueryClientProvider client={testQueryClient}>
+          <ToastProvider>
+            <Trends />
+          </ToastProvider>
+        </QueryClientProvider>
+      );
+
+      expect(screen.getByTestId("trends-breakouts-empty")).toHaveTextContent(
+        "None of the repositories in this ranking are breaking out. Turn off Breakouts Only to see the whole ranking, or loosen language or minimum stars."
+      );
+    }
+  );
+
+  it("does not suggest loosening the minimum stars when it is set to 0, which filters nothing", async () => {
+    const user = userEvent.setup();
+    mockWatchlistRepos = [{ full_name: "facebook/react" }];
+    mockTrendsReturn.trends = [makeTrending({ id: 1, full_name: "facebook/react" })];
+    mockTrendsReturn.minStarsFilter = 0;
+    mockUseTrendEarlySignals.mockReturnValue({
+      signalsByRepoId: { 1: [{ id: 1, signal_type: "breakout", acknowledged: false }] },
+      load: signalsLoaded,
+      reposWithBreakouts: new Set([1]),
+    });
+    const { rerender } = renderTrends();
+    await user.click(screen.getByTestId("trends-breakouts-filter"));
+
+    mockUseTrendEarlySignals.mockReturnValue({
+      signalsByRepoId: {},
+      load: signalsLoaded,
+      reposWithBreakouts: new Set(),
+    });
+    rerender(
+      <QueryClientProvider client={testQueryClient}>
+        <ToastProvider>
+          <Trends />
+        </ToastProvider>
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByTestId("trends-breakouts-empty").textContent).toBe(
+      "None of the repositories in this ranking are breaking out. Turn off Breakouts Only to see the whole ranking."
+    );
+  });
+
+  it("shows Retrying… on the breakout notice while the signals are read again", () => {
+    mockTrendsReturn.trends = [makeTrending()];
+    mockUseTrendEarlySignals.mockReturnValue({
+      signalsByRepoId: {},
+      load: { ready: false, failed: true, inProgress: true, retry: vi.fn() },
+      reposWithBreakouts: new Set(),
+    });
+    renderTrends();
+    expect(
+      within(screen.getByTestId("trends-breakouts-load-error")).getByRole("button", {
+        name: "Retrying…",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("does not say anything about breakout signals while they are first being read, and shows the table", () => {
+    mockTrendsReturn.trends = [makeTrending({ full_name: "facebook/react" })];
+    mockUseTrendEarlySignals.mockReturnValue({
+      signalsByRepoId: {},
+      load: { ready: false, failed: false, inProgress: true, retry: vi.fn() },
+      reposWithBreakouts: new Set(),
+    });
+    renderTrends();
+    expect(screen.queryByTestId("trends-breakouts-load-error")).not.toBeInTheDocument();
+    // 沒開「僅顯示突破」：訊號還在讀不影響排行，表格照常畫
+    expect(screen.getByText("facebook/react")).toBeInTheDocument();
+    expect(screen.queryByTestId("trends-table-skeleton")).not.toBeInTheDocument();
+  });
+
+  it("suggests loosening the filters when Breakouts Only is on and no repository matches the language at all", async () => {
+    // 開著篩選、換到沒有任何儲存庫的語言：排行是空的，訊號查詢不會發（不會讀到、也不會失敗）。
+    // 這時不是「還不知道哪些在突破」，畫骨架會一直轉；原因是語言篩選，照常建議放寬
+    const user = userEvent.setup();
+    mockWatchlistRepos = [{ full_name: "facebook/react" }];
+    mockTrendsReturn.trends = [makeTrending({ id: 1, full_name: "facebook/react" })];
+    mockUseTrendEarlySignals.mockReturnValue({
+      signalsByRepoId: { 1: [{ id: 1, signal_type: "breakout", acknowledged: false }] },
+      load: signalsLoaded,
+      reposWithBreakouts: new Set([1]),
+    });
+    const { rerender } = renderTrends();
+    await user.click(screen.getByTestId("trends-breakouts-filter"));
+
+    mockTrendsReturn.trends = [];
+    mockUseTrendEarlySignals.mockReturnValue({
+      signalsByRepoId: {},
+      load: { ready: false, failed: false, inProgress: false, retry: vi.fn() },
+      reposWithBreakouts: new Set(),
+    });
+    rerender(
+      <QueryClientProvider client={testQueryClient}>
+        <ToastProvider>
+          <Trends />
+        </ToastProvider>
+      </QueryClientProvider>
+    );
+
+    expect(screen.queryByTestId("trends-table-skeleton")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("trends-breakouts-empty")).not.toBeInTheDocument();
+    expect(screen.getByTestId("empty-state")).toHaveTextContent(
+      /loosening language or minimum stars/
+    );
   });
 
   // Phase 6: Auto-refresh

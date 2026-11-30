@@ -57,10 +57,18 @@ vi.mock("../../hooks/useReposQuery", () => ({
   }),
 }));
 
+const mockSignalsLoad = vi.hoisted(() => ({
+  value: { ready: true, failed: false, inProgress: false, retry: () => undefined } as {
+    ready: boolean;
+    failed: boolean;
+    inProgress: boolean;
+    retry: () => void;
+  },
+}));
 vi.mock("../../hooks/useTrendEarlySignals", () => ({
   useTrendEarlySignals: () => ({
     signalsByRepoId: {},
-    loading: false,
+    load: mockSignalsLoad.value,
     reposWithBreakouts: new Set<number>(),
   }),
 }));
@@ -79,104 +87,112 @@ vi.mock("../../contexts/NavigationContext", () => ({
   }),
 }));
 
-vi.mock("../../i18n", () => ({
-  interpolate: (str: string, vars: Record<string, string | number>) =>
-    str.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? "")),
-  useI18n: () => ({
-    t: {
-      common: { goDiscover: "Go to Discover", retry: "Retry", retrying: "Retrying…" },
-      failure: { withCause: "{outcome} {cause}", retry: "Try again." },
-      watchlist: {
-        loadError: "Couldn't load your watchlist.",
-        refreshFailed: "Couldn't update your watchlist. Showing what was loaded earlier.",
+vi.mock("../../i18n", async () => {
+  // 這次加的突破訊號說明直接取真的 en 文案：手抄一份的話，改了真的文案這裡不會跟著紅
+  const real = (
+    await vi.importActual<typeof import("../../i18n/translations")>("../../i18n/translations")
+  ).translations.en.compare;
+  return {
+    interpolate: (str: string, vars: Record<string, string | number>) =>
+      str.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? "")),
+    useI18n: () => ({
+      t: {
+        common: { goDiscover: "Go to Discover", retry: "Retry", retrying: "Retrying…" },
+        failure: { withCause: "{outcome} {cause}", retry: "Try again." },
+        watchlist: {
+          loadError: "Couldn't load your watchlist.",
+          refreshFailed: "Couldn't update your watchlist. Showing what was loaded earlier.",
+        },
+        compare: {
+          signalsLoadFailed: real.signalsLoadFailed,
+          signalsRefreshFailed: real.signalsRefreshFailed,
+          needMoreRepos:
+            "Comparing needs at least 2 tracked repositories (you have {count}). Head to Discover to start tracking.",
+          noMatch: "No repositories match your search.",
+          skippedArchived:
+            "{count} of the selected repositories are archived and were left out of this comparison.",
+          title: "Compare",
+          subtitle: "Compare star trends across repositories",
+          selectRepos: "Select repositories to compare",
+          searchPlaceholder: "Search watchlist...",
+          minRepos: "Select at least 2 repos",
+          maxRepos: "Maximum 5 repos",
+          normalize: "Normalize (%)",
+          coverageNote: "Only {days} days of snapshots so far — longer ranges show the same chart",
+          zeroBaseNote:
+            "{repos} started at 0, so a percentage change cannot be computed — no line is drawn",
+          logScale: "Log Scale",
+          growthRate: "Growth Rate",
+          share: "Share",
+          shareCopied: "Copied!",
+          metrics: "Metrics",
+          noData: "No data available for selected time range",
+          chartLoadFailed: "Couldn't load the comparison chart.",
+          chartRefreshFailed: "Couldn't update the comparison. Showing what was loaded earlier.",
+          download: "Download PNG",
+          timeRangeLabels: {
+            "7d": "7 days",
+            "30d": "30 days",
+            "90d": "90 days",
+            all: "All time",
+          },
+          metric: {
+            stars: "Stars",
+            forks: "Forks",
+            issues: "Issues",
+          },
+          chartType: {
+            line: "Line",
+            area: "Area",
+          },
+          export: {
+            button: "Export",
+            json: "Download JSON",
+            csv: "Download CSV",
+          },
+          columns: {
+            repo: "Repository",
+            stars: "Stars",
+            delta7d: "7d Delta",
+            delta30d: "30d Delta",
+            velocity: "Velocity",
+            acceleration: "Accel",
+            trend: "Trend",
+          },
+          perDay: "/day",
+          diff: {
+            title: "Summary",
+            leader: "Leader",
+            fastest: "Fastest Growing",
+            mostGained: "Most Gained (7d)",
+            gap: "Gap",
+            versus: "vs",
+            closing: "Closing",
+            widening: "Widening",
+          },
+          trendLabels: { up: "Up", stable: "Stable", down: "Down" },
+          correlation: {
+            title: "Correlation Matrix",
+          },
+          presets: {
+            title: "Presets",
+            saveCurrent: "Save Current",
+            namePlaceholder: "Preset name...",
+            empty: "No saved presets",
+            delete: "Delete",
+          },
+        },
+        trends: {
+          breakouts: {
+            filter: "Breakouts Only",
+            more: "+{count} more",
+            types: {},
+          },
+        },
       },
-      compare: {
-        needMoreRepos:
-          "Comparing needs at least 2 tracked repositories (you have {count}). Head to Discover to start tracking.",
-        noMatch: "No repositories match your search.",
-        skippedArchived:
-          "{count} of the selected repositories are archived and were left out of this comparison.",
-        title: "Compare",
-        subtitle: "Compare star trends across repositories",
-        selectRepos: "Select repositories to compare",
-        searchPlaceholder: "Search watchlist...",
-        minRepos: "Select at least 2 repos",
-        maxRepos: "Maximum 5 repos",
-        normalize: "Normalize (%)",
-        coverageNote: "Only {days} days of snapshots so far — longer ranges show the same chart",
-        zeroBaseNote:
-          "{repos} started at 0, so a percentage change cannot be computed — no line is drawn",
-        logScale: "Log Scale",
-        growthRate: "Growth Rate",
-        share: "Share",
-        shareCopied: "Copied!",
-        metrics: "Metrics",
-        noData: "No data available for selected time range",
-        chartLoadFailed: "Couldn't load the comparison chart.",
-        chartRefreshFailed: "Couldn't update the comparison. Showing what was loaded earlier.",
-        download: "Download PNG",
-        timeRangeLabels: {
-          "7d": "7 days",
-          "30d": "30 days",
-          "90d": "90 days",
-          all: "All time",
-        },
-        metric: {
-          stars: "Stars",
-          forks: "Forks",
-          issues: "Issues",
-        },
-        chartType: {
-          line: "Line",
-          area: "Area",
-        },
-        export: {
-          button: "Export",
-          json: "Download JSON",
-          csv: "Download CSV",
-        },
-        columns: {
-          repo: "Repository",
-          stars: "Stars",
-          delta7d: "7d Delta",
-          delta30d: "30d Delta",
-          velocity: "Velocity",
-          acceleration: "Accel",
-          trend: "Trend",
-        },
-        perDay: "/day",
-        diff: {
-          title: "Summary",
-          leader: "Leader",
-          fastest: "Fastest Growing",
-          mostGained: "Most Gained (7d)",
-          gap: "Gap",
-          versus: "vs",
-          closing: "Closing",
-          widening: "Widening",
-        },
-        trendLabels: { up: "Up", stable: "Stable", down: "Down" },
-        correlation: {
-          title: "Correlation Matrix",
-        },
-        presets: {
-          title: "Presets",
-          saveCurrent: "Save Current",
-          namePlaceholder: "Preset name...",
-          empty: "No saved presets",
-          delete: "Delete",
-        },
-      },
-      trends: {
-        breakouts: {
-          filter: "Breakouts Only",
-          more: "+{count} more",
-          types: {},
-        },
-      },
-    },
-  }),
-}));
+    }),
+  };
+});
 
 // 圖表讀不到時的原因看 level；這裡的測試都在連得上的狀態
 vi.mock("../../contexts/AppStatusContext", () => ({
@@ -483,6 +499,87 @@ describe("Compare", () => {
   // ==================== Phase 3 Tests ====================
 
   // ==================== Phase 4 Tests ====================
+
+  function renderWithComparison(selected: number[], signals: typeof mockSignalsLoad.value) {
+    localStorage.setItem("starscope-compare-repos", JSON.stringify(selected));
+    mockComparisonReturn = {
+      data: {
+        repos: [
+          makeComparisonRepo({ repo_id: 1, repo_name: "facebook/react" }),
+          makeComparisonRepo({ repo_id: 2, repo_name: "vuejs/vue", color: "#dc2626" }),
+        ].filter((r) => selected.includes(r.repo_id)),
+        time_range: "30d",
+        skipped_archived: [],
+      },
+    };
+    mockSignalsLoad.value = signals;
+    return render(<Compare />);
+  }
+  const signalsLoaded = { ready: true, failed: false, inProgress: false, retry: () => undefined };
+
+  it.each([
+    [
+      "could not be read",
+      { ready: false, failed: true },
+      "Couldn't load breakout signals, so the signal labels next to repository names may be missing.",
+    ],
+    [
+      "were not updated",
+      { ready: true, failed: true },
+      "Couldn't update breakout signals. Showing what was loaded earlier.",
+    ],
+  ] as const)(
+    "says the breakout signals %s above the metrics, and retries them, instead of silently dropping the badges",
+    async (_what, state, message) => {
+      const user = userEvent.setup();
+      const retry = vi.fn();
+      try {
+        renderWithComparison([1, 2], { ...state, inProgress: false, retry });
+        const notice = screen.getByTestId("compare-signals-load-error");
+        expect(notice).toHaveTextContent(message);
+        // 重試的是突破訊號，不是圖表
+        await user.click(within(notice).getByRole("button", { name: "Retry" }));
+        expect(retry).toHaveBeenCalledTimes(1);
+      } finally {
+        mockSignalsLoad.value = signalsLoaded;
+      }
+    }
+  );
+
+  it("shows Retrying… on the breakout notice while the signals are read again", () => {
+    try {
+      renderWithComparison([1, 2], {
+        ready: false,
+        failed: true,
+        inProgress: true,
+        retry: vi.fn(),
+      });
+      expect(
+        within(screen.getByTestId("compare-signals-load-error")).getByRole("button", {
+          name: "Retrying…",
+        })
+      ).toBeInTheDocument();
+    } finally {
+      mockSignalsLoad.value = signalsLoaded;
+    }
+  });
+
+  it.each([
+    [
+      "while the signals are first being read",
+      [1, 2],
+      { ready: false, failed: false, inProgress: true },
+    ],
+    // 只選一個時沒有指標表、也沒有徽章可缺
+    ["when only one repository is picked", [1], { ready: false, failed: true, inProgress: false }],
+  ] as const)("does not say anything about breakout signals %s", (_when, selected, state) => {
+    try {
+      renderWithComparison([...selected], { ...state, retry: vi.fn() });
+      expect(screen.queryByTestId("compare-signals-load-error")).not.toBeInTheDocument();
+    } finally {
+      mockSignalsLoad.value = signalsLoaded;
+    }
+  });
 
   it("renders DiffSummaryPanel when data is available", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));

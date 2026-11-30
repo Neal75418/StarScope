@@ -384,6 +384,9 @@ export const translations = {
         topVelocity: "Top Velocity (/day)",
         hotRepos: "Hot Repos",
         signalRepos: "With Signals",
+        signalLoadFailed: "Couldn't load how many repos have signals.",
+        signalRefreshFailed:
+          "Couldn't update how many repos have signals. Showing what was loaded earlier.",
         staleRepos: "Stale data",
       },
       batch: {
@@ -496,6 +499,14 @@ export const translations = {
       },
       breakouts: {
         filter: "Breakouts Only",
+        loadFailed:
+          "Couldn't load breakout signals, so it isn't known which repositories are breaking out.",
+        empty:
+          "None of the repositories in this ranking are breaking out. Turn off Breakouts Only to see the whole ranking.",
+        emptyWithFilters:
+          "None of the repositories in this ranking are breaking out. Turn off Breakouts Only to see the whole ranking, or loosen language or minimum stars.",
+        emptyUnknown: "Turn off Breakouts Only to see the whole ranking.",
+        refreshFailed: "Couldn't update breakout signals. Showing what was loaded earlier.",
         more: "+{count} more",
         types: {
           breakout: "Breakout",
@@ -535,6 +546,9 @@ export const translations = {
       noData: "No data available for selected time range",
       chartLoadFailed: "Couldn't load the comparison chart.",
       chartRefreshFailed: "Couldn't update the comparison. Showing what was loaded earlier.",
+      signalsLoadFailed:
+        "Couldn't load breakout signals, so the signal labels next to repository names may be missing.",
+      signalsRefreshFailed: "Couldn't update breakout signals. Showing what was loaded earlier.",
       download: "Download PNG",
       downloadFailed: "Download failed",
       timeRange: "Time range",
@@ -1697,6 +1711,8 @@ export const translations = {
         topVelocity: "最高成長速度（/day）",
         hotRepos: "熱門儲存庫",
         signalRepos: "有訊號",
+        signalLoadFailed: "讀不到有訊號的儲存庫數。",
+        signalRefreshFailed: "有訊號的儲存庫數沒有更新成功，顯示的是之前讀到的內容。",
         staleRepos: "資料過期",
       },
       batch: {
@@ -1807,6 +1823,12 @@ export const translations = {
       },
       breakouts: {
         filter: "僅顯示突破",
+        loadFailed: "讀不到突破訊號，還看不出哪些儲存庫在突破。",
+        empty: "這份排行上沒有在突破的儲存庫。關掉「僅顯示突破」可以看到整份排行。",
+        emptyWithFilters:
+          "這份排行上沒有在突破的儲存庫。關掉「僅顯示突破」可以看到整份排行，也可以放寬語言或最低星數。",
+        emptyUnknown: "關掉「僅顯示突破」可以看到整份排行。",
+        refreshFailed: "突破訊號沒有更新成功，顯示的是之前讀到的內容。",
         more: "+{count} 個更多",
         types: {
           breakout: "爆發",
@@ -1845,6 +1867,8 @@ export const translations = {
       noData: "所選時間範圍內無資料",
       chartLoadFailed: "讀不到比較圖表。",
       chartRefreshFailed: "比較結果沒有更新成功，顯示的是之前讀到的內容。",
+      signalsLoadFailed: "讀不到突破訊號，儲存庫名稱旁的訊號標記可能不會出現。",
+      signalsRefreshFailed: "突破訊號沒有更新成功，顯示的是之前讀到的內容。",
       download: "下載 PNG",
       downloadFailed: "下載失敗",
       timeRange: "時間範圍",

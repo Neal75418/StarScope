@@ -36,7 +36,6 @@ import { EmptyStateView } from "./watchlist/EmptyStateView";
 import { RepoList } from "./watchlist/RepoList";
 import { RepoGrid } from "./watchlist/RepoGrid";
 import { SummaryPanel } from "./watchlist/SummaryPanel";
-import { useSignalSummary } from "../hooks/useSignalSummary";
 import { BatchActionBar } from "./watchlist/BatchActionBar";
 
 // Watchlist 主元件
@@ -75,8 +74,6 @@ export function Watchlist() {
     bufferSize: 10,
     dataVersion: reposVersion,
   });
-
-  const signalSummary = useSignalSummary();
 
   // 批次操作
   const selection = useSelectionMode();
@@ -219,12 +216,7 @@ export function Watchlist() {
             />
           )}
 
-          {state.repos.length > 0 && (
-            <SummaryPanel
-              repos={state.repos}
-              signalRepoCount={signalSummary.data?.repos_with_signals ?? null}
-            />
-          )}
+          {state.repos.length > 0 && <SummaryPanel repos={state.repos} />}
 
           <div className="repo-list" data-testid="repo-list">
             {displayedRepos.length === 0 ? (

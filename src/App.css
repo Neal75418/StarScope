@@ -1429,6 +1429,11 @@ body {
   flex-wrap: wrap;
 }
 
+/* 「有訊號」數讀不到的說明接在數字下面：.load-error 本來只有下方 12px，在這裡會貼著數字、底部又疊上面板的 padding */
+.summary-panel .load-error {
+  margin: 12px 0 0;
+}
+
 .summary-stat {
   display: flex;
   flex-direction: column;

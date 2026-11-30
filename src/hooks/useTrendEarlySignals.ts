@@ -1,11 +1,13 @@
 /**
  * 批次取得趨勢 repo 的 Early Signal，並衍生出 breakout repo Set。
+ *
+ * 讀不到時 reposWithBreakouts 是空的，跟「沒有突破」一樣：呼叫端要看 load 說出來（徽章與篩選鈕不會出現）。
  */
 
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getRepoSignalsBatch } from "../api/client";
-import { queryKeys } from "../lib/react-query";
+import { loadStatus, queryKeys } from "../lib/react-query";
 import type { EarlySignal } from "../api/types";
 
 /**
@@ -15,13 +17,14 @@ import type { EarlySignal } from "../api/types";
 export function useTrendEarlySignals(repoIds: number[]) {
   const stableKey = useMemo(() => [...repoIds].sort((a, b) => a - b), [repoIds]);
 
-  const { data, isLoading } = useQuery({
+  const query = useQuery({
     queryKey: queryKeys.signals.batch(stableKey),
     queryFn: () => getRepoSignalsBatch(stableKey),
     enabled: stableKey.length > 0,
     staleTime: 2 * 60 * 1000, // 2 min — 訊號不常更新，避免過度 fetch
   });
 
+  const data = query.data;
   const { signalsByRepoId, reposWithBreakouts } = useMemo(() => {
     if (!data) {
       return {
@@ -42,5 +45,5 @@ export function useTrendEarlySignals(repoIds: number[]) {
     return { signalsByRepoId: byId, reposWithBreakouts: withBreakouts };
   }, [data]);
 
-  return { signalsByRepoId, loading: isLoading, reposWithBreakouts };
+  return { signalsByRepoId, load: loadStatus(query), reposWithBreakouts };
 }

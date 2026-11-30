@@ -1,8 +1,8 @@
 /**
  * Watchlist 摘要面板：Top Velocity、Signal 數、Stale 數。
  *
- * 「有訊號」由呼叫端從後端的訊號摘要帶進來，不從卡片的批次資料數：批次資料只載入
- * 可見範圍附近的卡，訊號落在畫面外的 repo 會被算成沒有。
+ * 「有訊號」讀後端的訊號摘要，不從卡片的批次資料數：批次資料只載入可見範圍附近的卡，
+ * 訊號落在畫面外的 repo 會被算成沒有。自己讀（查詢靠 key 共用），props 只有 repos，memo 才有用。
  */
 
 import { useMemo, memo } from "react";
@@ -11,18 +11,20 @@ import { useCollapsible } from "../../hooks/useCollapsible";
 import { isHotRepo, isStaleRepo } from "../../utils/repoStatus";
 import { STORAGE_KEYS } from "../../constants/storage";
 import { useI18n } from "../../i18n";
+import { useSignalSummary } from "../../hooks/useSignalSummary";
+import { loadStatus } from "../../lib/react-query";
+import { LoadError } from "../../components/LoadError";
 
 interface SummaryPanelProps {
   repos: RepoWithSignals[];
-  /** 有活躍訊號的 repo 數；null 表示還不知道（載入中或失敗），顯示成「—」而不是 0 */
-  signalRepoCount: number | null;
 }
 
-export const SummaryPanel = memo(function SummaryPanel({
-  repos,
-  signalRepoCount,
-}: SummaryPanelProps) {
+export const SummaryPanel = memo(function SummaryPanel({ repos }: SummaryPanelProps) {
   const { t } = useI18n();
+  const signalSummary = useSignalSummary();
+  const signalLoad = loadStatus(signalSummary);
+  // 有活躍訊號的 repo 數；null 表示還不知道（載入中或讀不到），顯示成「—」而不是 0
+  const signalRepoCount = signalSummary.data?.repos_with_signals ?? null;
   const { collapsed, toggle } = useCollapsible(STORAGE_KEYS.WATCHLIST_SUMMARY_COLLAPSED);
 
   const stats = useMemo(() => {
@@ -87,6 +89,20 @@ export const SummaryPanel = memo(function SummaryPanel({
             <span className="summary-stat-number">{stats.staleCount}</span>
           </div>
         </div>
+
+        {/* 「—」在載入中也是這樣：讀不到時另外說並給重試；讀到過之後重讀失敗，數字是之前讀到的 */}
+        {signalLoad.failed && (
+          <LoadError
+            testId="summary-signal-load-error"
+            message={
+              signalLoad.ready
+                ? t.watchlist.summary.signalRefreshFailed
+                : t.watchlist.summary.signalLoadFailed
+            }
+            onRetry={signalLoad.retry}
+            isRetrying={signalLoad.inProgress}
+          />
+        )}
       </div>
     </div>
   );

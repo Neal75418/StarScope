@@ -93,7 +93,7 @@ export function Compare() {
   // 那時回應裡沒有這個欄位
   const skippedArchivedCount = data?.skipped_archived?.length ?? 0;
 
-  const { signalsByRepoId } = useTrendEarlySignals(selectedIds);
+  const { signalsByRepoId, load: signalsLoad } = useTrendEarlySignals(selectedIds);
   const { navigateTo, navigationState, consumeNavigationState } = useNavigation();
 
   // mount 時消費 NavigationContext 的 preselectedIds
@@ -438,6 +438,17 @@ export function Compare() {
       {canCompare && data && data.repos.length > 0 && (
         <FadeIn delay={0.25}>
           <DiffSummaryPanel repos={data.repos} />
+          {/* 突破訊號讀不到時徽章直接不出現，跟「沒有突破」分不出來：另外說 */}
+          {signalsLoad.failed && (
+            <LoadError
+              testId="compare-signals-load-error"
+              message={
+                signalsLoad.ready ? t.compare.signalsRefreshFailed : t.compare.signalsLoadFailed
+              }
+              onRetry={signalsLoad.retry}
+              isRetrying={signalsLoad.inProgress}
+            />
+          )}
           <MetricsTable repos={data.repos} t={t} signalsByRepoId={signalsByRepoId} />
         </FadeIn>
       )}

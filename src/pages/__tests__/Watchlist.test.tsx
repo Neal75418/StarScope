@@ -153,8 +153,30 @@ vi.mock("../../hooks/useViewMode", () => ({
   }),
 }));
 
+/** 訊號摘要查詢的形狀：loadStatus 看得到的欄位都要有 */
+function signalSummaryQuery(
+  overrides: Partial<{
+    data: { repos_with_signals: number } | undefined;
+    isError: boolean;
+    isPending: boolean;
+    errorUpdateCount: number;
+    fetchStatus: "fetching" | "paused" | "idle";
+    refetch: () => unknown;
+  }> = {}
+) {
+  return {
+    data: undefined as { repos_with_signals: number } | undefined,
+    isError: false,
+    // 讀不到（status error）時不算 pending；還沒有資料、也還沒失敗才是
+    isPending: overrides.data === undefined && !overrides.isError,
+    errorUpdateCount: 0,
+    fetchStatus: "idle" as "fetching" | "paused" | "idle",
+    refetch: vi.fn(),
+    ...overrides,
+  };
+}
 const signalSummary = vi.hoisted(() => ({
-  value: { data: undefined as { repos_with_signals: number } | undefined, isError: false },
+  value: {} as ReturnType<typeof signalSummaryQuery>,
 }));
 vi.mock("../../hooks/useSignalSummary", () => ({
   useSignalSummary: () => signalSummary.value,
@@ -277,7 +299,7 @@ describe("Watchlist", () => {
   beforeEach(() => {
     categoryOpsArgs.removed = true;
     mockLevel = "online";
-    signalSummary.value = { data: { repos_with_signals: 0 }, isError: false };
+    signalSummary.value = signalSummaryQuery({ data: { repos_with_signals: 0 } });
     vi.clearAllMocks();
 
     mockState = {
@@ -375,7 +397,7 @@ describe("Watchlist", () => {
     // 批次資料只載入可見範圍 ±10 張卡（這裡 mock 成一張都沒載入）；
     // 舊做法從批次資料數，訊號落在畫面外的 repo 就被算成 0
     mockState.repos = [makeRepo()];
-    signalSummary.value = { data: { repos_with_signals: 2 }, isError: false };
+    signalSummary.value = signalSummaryQuery({ data: { repos_with_signals: 2 } });
 
     render(<Watchlist />);
 
@@ -384,11 +406,77 @@ describe("Watchlist", () => {
 
   it("訊號摘要還沒載到或載入失敗時顯示「—」，不是 0", () => {
     mockState.repos = [makeRepo()];
-    signalSummary.value = { data: undefined, isError: true };
+    signalSummary.value = signalSummaryQuery({ isError: true, errorUpdateCount: 1 });
 
     render(<Watchlist />);
 
     expect(screen.getByTestId("summary-signal-count")).toHaveTextContent("—");
+  });
+
+  it("says how many repos have signals could not be read, with a retry, instead of only a dash", async () => {
+    // 「—」在載入中也是這樣，讀不到時要另外說，不然看不出是還在讀還是讀不到
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    mockState.repos = [makeRepo()];
+    signalSummary.value = signalSummaryQuery({ isError: true, errorUpdateCount: 1, refetch });
+
+    render(<Watchlist />);
+
+    const notice = screen.getByTestId("summary-signal-load-error");
+    expect(notice).toHaveTextContent("Couldn't load how many repos have signals.");
+    await user.click(within(notice).getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the count of repos with signals and says it was not updated when reading it again fails", () => {
+    mockState.repos = [makeRepo()];
+    signalSummary.value = signalSummaryQuery({
+      data: { repos_with_signals: 2 },
+      isError: true,
+      errorUpdateCount: 1,
+    });
+
+    render(<Watchlist />);
+
+    expect(screen.getByTestId("summary-signal-count")).toHaveTextContent("2");
+    expect(screen.getByTestId("summary-signal-load-error")).toHaveTextContent(
+      "Couldn't update how many repos have signals. Showing what was loaded earlier."
+    );
+  });
+
+  it("keeps saying the count of repos with signals could not be read while that first read is retried", () => {
+    // 還沒有資料時一重試，React Query 就把 isError 清掉：只看 isError 的話說明與重試鈕會在重試期間消失
+    mockState.repos = [makeRepo()];
+    signalSummary.value = signalSummaryQuery({
+      isPending: true,
+      errorUpdateCount: 1,
+      fetchStatus: "fetching",
+    });
+
+    render(<Watchlist />);
+
+    const notice = screen.getByTestId("summary-signal-load-error");
+    expect(notice).toHaveTextContent("Couldn't load how many repos have signals.");
+    expect(within(notice).getByRole("button", { name: "Retrying…" })).toBeInTheDocument();
+  });
+
+  it("does not show the summary, nor read how many repos have signals, while nothing is tracked", () => {
+    // 摘要面板自己讀訊號摘要：清單是空的時候不掛上，也就不多打一次請求
+    mockState.repos = [];
+
+    render(<Watchlist />);
+
+    expect(screen.queryByTestId("summary-panel")).not.toBeInTheDocument();
+  });
+
+  it("does not say anything about the count of repos with signals while it is still loading", () => {
+    mockState.repos = [makeRepo()];
+    signalSummary.value = signalSummaryQuery({ fetchStatus: "fetching" });
+
+    render(<Watchlist />);
+
+    expect(screen.getByTestId("summary-signal-count")).toHaveTextContent("—");
+    expect(screen.queryByTestId("summary-signal-load-error")).not.toBeInTheDocument();
   });
 
   it("shows loading state", () => {

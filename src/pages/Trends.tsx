@@ -197,7 +197,7 @@ export function Trends() {
 
   // Breakout / Early Signal 偵測
   const repoIds = useMemo(() => trends.map((r) => r.id), [trends]);
-  const { signalsByRepoId, reposWithBreakouts } = useTrendEarlySignals(repoIds);
+  const { signalsByRepoId, reposWithBreakouts, load: signalsLoad } = useTrendEarlySignals(repoIds);
   const [showBreakoutsOnly, setShowBreakoutsOnly] = useState(false);
 
   const displayedTrends = useMemo(
@@ -287,14 +287,17 @@ export function Trends() {
             ))}
           </select>
 
-          {reposWithBreakouts.size > 0 && (
+          {/* 開著篩選時一直留著：換了清單之後那批訊號讀不到的話，突破清單是空的，鈕跟著消失就關不掉、表格停在空的 */}
+          {(reposWithBreakouts.size > 0 || showBreakoutsOnly) && (
             <button
               className={`btn btn-sm${showBreakoutsOnly ? " btn-primary" : ""}`}
               onClick={() => setShowBreakoutsOnly((prev) => !prev)}
               data-testid="trends-breakouts-filter"
               aria-pressed={showBreakoutsOnly}
             >
-              {t.trends.breakouts.filter} ({reposWithBreakouts.size})
+              {/* 數量只在讀到了才說：還在讀或讀不到時是「還不知道」，寫成 (0) 看起來像沒有突破 */}
+              {t.trends.breakouts.filter}
+              {signalsLoad.ready && ` (${reposWithBreakouts.size})`}
             </button>
           )}
 
@@ -380,7 +383,21 @@ export function Trends() {
               isRetrying={load.inProgress}
             />
           )}
-          {displayedTrends.length === 0 ? (
+          {/* 突破訊號讀不到時徽章與「僅顯示突破」直接不出現，跟「沒有突破」分不出來：另外說 */}
+          {signalsLoad.failed && (
+            <LoadError
+              testId="trends-breakouts-load-error"
+              message={
+                signalsLoad.ready ? t.trends.breakouts.refreshFailed : t.trends.breakouts.loadFailed
+              }
+              onRetry={signalsLoad.retry}
+              isRetrying={signalsLoad.inProgress}
+            />
+          )}
+          {/* 開著「僅顯示突破」、這批的訊號還在讀：還不知道哪些在突破，畫骨架，不說「沒有結果」 */}
+          {showBreakoutsOnly && trends.length > 0 && !signalsLoad.ready && !signalsLoad.failed ? (
+            <TrendsTableSkeleton t={t} />
+          ) : displayedTrends.length === 0 ? (
             <div className="empty-state" data-testid="empty-state">
               {/* 追蹤清單讀到了、最近一次也沒失敗、而且真的是空的才說沒追蹤（同 Watchlist）：
                   還在讀、讀不到或重讀失敗時手上那份可能是舊的空清單 */}
@@ -398,6 +415,19 @@ export function Trends() {
                     {t.common.goDiscover}
                   </button>
                 </>
+              ) : showBreakoutsOnly && trends.length > 0 ? (
+                // 是「僅顯示突破」篩掉的：出口是關掉這個篩選。只說「這份排行上」沒有：排行只取前 50 筆、
+                // 又可能被語言或最低星數篩過，篩掉的那些可能有突破，有篩選時也提放寬。
+                // 訊號讀不到時還不知道有沒有突破，只說怎麼看到整份排行（讀不到另外在上面說）
+                <p data-testid="trends-breakouts-empty">
+                  {!signalsLoad.ready
+                    ? t.trends.breakouts.emptyUnknown
+                    : // 最低星數選「≥ 0」等於沒篩：後端只要求有一筆 stars >= 0 的快照，排行上的 repo 都有
+                      // （排序用的訊號從快照算，清舊快照時每個 repo 至少留最新一筆），放寬也不會多出東西
+                      languageFilter !== "" || (minStarsFilter ?? 0) > 0
+                      ? t.trends.breakouts.emptyWithFilters
+                      : t.trends.breakouts.empty}
+                </p>
               ) : emptySorts.includes(sortBy) ? (
                 // 整份資料都沒有這個指標（歷史還不夠）：叫人放寬語言或最低星數是錯的建議。
                 // 還沒讀到過任何回應時排序鍵都可按，按到這種鍵時靠這次回應說對原因

@@ -38,7 +38,7 @@ vi.mock("../../contexts/NavigationContext", () => ({
 vi.mock("../../hooks/useTrendEarlySignals", () => ({
   useTrendEarlySignals: () => ({
     signalsByRepoId: {},
-    loading: false,
+    load: { ready: true, failed: false, inProgress: false, retry: () => undefined },
     reposWithBreakouts: new Set(),
   }),
 }));
