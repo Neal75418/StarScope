@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { BatchActionBar } from "../BatchActionBar";
 
@@ -50,6 +50,7 @@ describe("BatchActionBar", () => {
     onDone: vi.fn(),
     onError: vi.fn(),
     categoryTree: mockCategoryTree,
+    categoryLoad: { ready: true, failed: false, inProgress: false, retry: vi.fn() },
   };
 
   beforeEach(() => {
@@ -60,6 +61,136 @@ describe("BatchActionBar", () => {
     render(<BatchActionBar {...defaultProps} />);
     expect(screen.getByTestId("batch-action-bar")).toBeInTheDocument();
     expect(screen.getByText(/3 selected/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "cannot be read",
+      { ready: false, failed: true, inProgress: false },
+      "Couldn't load the categories.",
+    ],
+    ["are still loading", { ready: false, failed: false, inProgress: true }, "Loading..."],
+    [
+      "do not exist yet",
+      { ready: true, failed: false, inProgress: false },
+      "No categories yet. Click + next to Categories to create one.",
+    ],
+  ] as const)(
+    "lets Add to Category open and says why there is nothing to pick when the categories %s",
+    async (_why, state, message) => {
+      // 停用的話看不出原因：讀不到、還在讀、真的沒有分類看起來都一樣
+      const user = userEvent.setup();
+      render(
+        <BatchActionBar
+          {...defaultProps}
+          categoryTree={[]}
+          categoryLoad={{ ...state, retry: vi.fn() }}
+        />
+      );
+
+      const button = screen.getByTestId("batch-add-to-category");
+      expect(button).toBeEnabled();
+      await user.click(button);
+
+      expect(screen.getByTestId("batch-category-picker")).toHaveTextContent(message);
+      expect(screen.queryByRole("menuitem")).not.toBeInTheDocument();
+    }
+  );
+
+  it.each([
+    ["has categories to pick", mockCategoryTree, "menu", 1],
+    // 沒有分類時打開的只是一段說明：aria-haspopup 的 true 等於 menu，不能給
+    ["has nothing to pick", [], null, 0],
+  ] as const)("announces a menu only when it %s", async (_when, tree, haspopup, menus) => {
+    const user = userEvent.setup();
+    render(<BatchActionBar {...defaultProps} categoryTree={[...tree]} />);
+    const button = screen.getByTestId("batch-add-to-category");
+    expect(button.getAttribute("aria-haspopup")).toBe(haspopup);
+
+    await user.click(button);
+
+    expect(screen.queryAllByRole("menu")).toHaveLength(menus);
+    expect(button).toHaveAttribute("aria-controls", screen.getByTestId("batch-category-picker").id);
+  });
+
+  it("shows Retrying… in the picker while the categories are read again", async () => {
+    const user = userEvent.setup();
+    render(
+      <BatchActionBar
+        {...defaultProps}
+        categoryTree={[]}
+        categoryLoad={{ ready: false, failed: true, inProgress: true, retry: vi.fn() }}
+      />
+    );
+    await user.click(screen.getByTestId("batch-add-to-category"));
+    expect(
+      within(screen.getByTestId("batch-category-picker")).getByRole("button", {
+        name: "Retrying…",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("still says there are no categories while an empty category list is read again in the background", async () => {
+    const user = userEvent.setup();
+    render(
+      <BatchActionBar
+        {...defaultProps}
+        categoryTree={[]}
+        categoryLoad={{ ready: true, failed: false, inProgress: true, retry: vi.fn() }}
+      />
+    );
+    await user.click(screen.getByTestId("batch-add-to-category"));
+    expect(screen.getByTestId("batch-category-picker")).toHaveTextContent(
+      "No categories yet. Click + next to Categories to create one."
+    );
+  });
+
+  it("says the categories could not be read when there were none and reading them again fails", async () => {
+    // 選單裡沒有任何之前讀到的東西（空的說明收起來了）：說讀不到，不說「顯示的是之前讀到的內容」
+    const user = userEvent.setup();
+    render(
+      <BatchActionBar
+        {...defaultProps}
+        categoryTree={[]}
+        categoryLoad={{ ready: true, failed: true, inProgress: false, retry: vi.fn() }}
+      />
+    );
+    await user.click(screen.getByTestId("batch-add-to-category"));
+    expect(screen.getByTestId("batch-category-picker")).toHaveTextContent(
+      "Couldn't load the categories."
+    );
+  });
+
+  it("retries reading the categories from the picker", async () => {
+    const user = userEvent.setup();
+    const retry = vi.fn();
+    render(
+      <BatchActionBar
+        {...defaultProps}
+        categoryTree={[]}
+        categoryLoad={{ ready: false, failed: true, inProgress: false, retry }}
+      />
+    );
+    await user.click(screen.getByTestId("batch-add-to-category"));
+
+    await user.click(
+      within(screen.getByTestId("batch-category-picker")).getByRole("button", { name: "Retry" })
+    );
+
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("still lists the categories already on screen when reading them again fails", async () => {
+    // 重讀失敗時手上的分類樹還在：照樣能加（側欄另外說沒有更新成功）
+    const user = userEvent.setup();
+    render(
+      <BatchActionBar
+        {...defaultProps}
+        categoryLoad={{ ready: true, failed: true, inProgress: false, retry: vi.fn() }}
+      />
+    );
+    await user.click(screen.getByTestId("batch-add-to-category"));
+    expect(screen.getAllByRole("menuitem")).toHaveLength(3);
   });
 
   it("does not render when selectedCount is 0", () => {

@@ -1654,6 +1654,18 @@ body {
   background-color: var(--bg-subtle);
 }
 
+/* 沒有分類可選時的說明（讀不到、還在讀、真的沒有）：跟選項同樣的留白與字級 */
+.batch-category-empty,
+.batch-category-picker .load-error {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.batch-category-empty {
+  color: var(--fg-muted);
+}
+
 /* Selection mode styles */
 .selection-controls {
   display: flex;

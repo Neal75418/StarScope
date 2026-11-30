@@ -37,6 +37,7 @@ import { RepoList } from "./watchlist/RepoList";
 import { RepoGrid } from "./watchlist/RepoGrid";
 import { SummaryPanel } from "./watchlist/SummaryPanel";
 import { BatchActionBar } from "./watchlist/BatchActionBar";
+import { useRepoCardLoadProblems } from "../hooks/useRepoCardLoadProblems";
 
 // Watchlist 主元件
 export function Watchlist() {
@@ -70,6 +71,7 @@ export function Watchlist() {
     dataMap: batchData,
     setVisibleRange,
     batchOwnsData,
+    loading: batchLoading,
   } = useWindowedBatchRepoData(repoIds, {
     bufferSize: 10,
     dataVersion: reposVersion,
@@ -117,6 +119,7 @@ export function Watchlist() {
 
   // 分類樹：提升到頁面層，讓 CategorySidebar 和 BatchActionBar 共用
   const categoryTree = useCategoryTree();
+  const cardProblems = useRepoCardLoadProblems({ batchOwnsData, batchLoading });
 
   // 把 repo 移出分類：成功與失敗都重讀追蹤清單，失敗的說明（逾時用警告、已經不在用 info）走 toast
   const categoryOps = useCategoryOperations(actions.invalidateRepos, actions.showToast);
@@ -218,6 +221,20 @@ export function Watchlist() {
 
           {state.repos.length > 0 && <SummaryPanel repos={state.repos} />}
 
+          {/* 批次失敗後卡片自己讀的徽章與訊號數讀不到時，卡片上看起來就是「沒有」：在清單上方合起來說一次 */}
+          {cardProblems.failed && (
+            <LoadError
+              testId="watchlist-card-data-load-error"
+              message={
+                cardProblems.showingEarlier
+                  ? t.watchlist.cardDataRefreshFailed
+                  : t.watchlist.cardDataLoadFailed
+              }
+              isRetrying={cardProblems.inProgress}
+              onRetry={cardProblems.retry}
+            />
+          )}
+
           <div className="repo-list" data-testid="repo-list">
             {displayedRepos.length === 0 ? (
               // 讀到了追蹤清單才談空不空：還沒讀到（查詢暫停）或讀不到時說「還沒有儲存庫」，
@@ -276,6 +293,7 @@ export function Watchlist() {
               onDone={handleBatchDone}
               onError={handleBatchError}
               categoryTree={categoryTree.tree}
+              categoryLoad={categoryTree.load}
             />
           )}
         </div>

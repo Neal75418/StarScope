@@ -182,7 +182,25 @@ vi.mock("../../hooks/useSignalSummary", () => ({
   useSignalSummary: () => signalSummary.value,
 }));
 
+const cardProblems = vi.hoisted(() => ({
+  value: { failed: false, showingEarlier: false, inProgress: false, retry: () => undefined } as {
+    failed: boolean;
+    showingEarlier: boolean;
+    inProgress: boolean;
+    retry: () => void;
+  },
+}));
+const cardProblemsArgs = vi.hoisted(() => ({ batch: undefined as unknown }));
+vi.mock("../../hooks/useRepoCardLoadProblems", () => ({
+  useRepoCardLoadProblems: (batch: unknown) => {
+    cardProblemsArgs.batch = batch;
+    return cardProblems.value;
+  },
+}));
+
 const batchLoader = vi.hoisted(() => ({
+  loading: false,
+  batchOwnsData: true,
   reposVersion: 1,
   useReposQuery: vi.fn(),
   useWindowedBatchRepoData: vi.fn(),
@@ -200,9 +218,10 @@ vi.mock("../../hooks/useWindowedBatchRepoData", () => ({
     batchLoader.useWindowedBatchRepoData(ids, options);
     return {
       dataMap: {},
-      loading: false,
+      loading: batchLoader.loading,
       error: null,
       setVisibleRange: vi.fn(),
+      batchOwnsData: batchLoader.batchOwnsData,
     };
   },
 }));
@@ -467,6 +486,89 @@ describe("Watchlist", () => {
     render(<Watchlist />);
 
     expect(screen.queryByTestId("summary-panel")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "could not be read",
+      false,
+      "Some cards' badges and signal counts couldn't be loaded, so those cards may be missing their HN badge or ⚡ signal count.",
+    ],
+    [
+      "were not updated",
+      true,
+      "Some cards' badges and signal counts couldn't be updated. Showing what was loaded earlier.",
+    ],
+  ] as const)(
+    "says once above the list that some cards' badges and signal counts %s, with one retry",
+    async (_what, showingEarlier, message) => {
+      // 卡片自己讀的徽章與訊號數讀不到時，卡片上看起來就是「沒有」；每張卡各說一次會洗版，合起來說一次
+      const user = userEvent.setup();
+      const retry = vi.fn();
+      mockState.repos = [makeRepo()];
+      cardProblems.value = { failed: true, showingEarlier, inProgress: false, retry };
+      try {
+        render(<Watchlist />);
+        const notice = screen.getByTestId("watchlist-card-data-load-error");
+        expect(notice).toHaveTextContent(message);
+        await user.click(within(notice).getByRole("button", { name: "Retry" }));
+        expect(retry).toHaveBeenCalledTimes(1);
+      } finally {
+        cardProblems.value = {
+          failed: false,
+          showingEarlier: false,
+          inProgress: false,
+          retry: () => undefined,
+        };
+      }
+    }
+  );
+
+  it("shows Retrying… on the card notice while the failed cards are read again", () => {
+    mockState.repos = [makeRepo()];
+    cardProblems.value = { failed: true, showingEarlier: false, inProgress: true, retry: vi.fn() };
+    try {
+      render(<Watchlist />);
+      expect(
+        within(screen.getByTestId("watchlist-card-data-load-error")).getByRole("button", {
+          name: "Retrying…",
+        })
+      ).toBeInTheDocument();
+    } finally {
+      cardProblems.value = {
+        failed: false,
+        showingEarlier: false,
+        inProgress: false,
+        retry: () => undefined,
+      };
+    }
+  });
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+  ])(
+    "tells the card notice whether the batch owns the cards (%s) and whether one is on its way (%s)",
+    (batchOwnsData, loading) => {
+      // 接手的那批在途時要留著上一次的說明、批次放棄時改看卡片自己的（見 useRepoCardLoadProblems）
+      mockState.repos = [makeRepo()];
+      batchLoader.batchOwnsData = batchOwnsData;
+      batchLoader.loading = loading;
+      try {
+        render(<Watchlist />);
+        expect(cardProblemsArgs.batch).toEqual({ batchOwnsData, batchLoading: loading });
+      } finally {
+        batchLoader.batchOwnsData = true;
+        batchLoader.loading = false;
+      }
+    }
+  );
+
+  it("does not say anything about the cards when every card read went through", () => {
+    mockState.repos = [makeRepo()];
+    render(<Watchlist />);
+    expect(screen.queryByTestId("watchlist-card-data-load-error")).not.toBeInTheDocument();
   });
 
   it("does not say anything about the count of repos with signals while it is still loading", () => {

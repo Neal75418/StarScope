@@ -86,7 +86,7 @@ describe("StarHistoryBackfill", () => {
       "the data engine could not be reached on the first read",
       // 連不上引擎時 queryFn 回上一次的狀態；第一次讀就連不上的話沒有上一次，是 null。之後那次重讀要隔一個
       // macrotask 才回：同一輪 microtask 就 reject 的話，useBackfillStatus 看不到 isFetching 由 true 變 false，
-      // 離線狀態收不起來，提示不出來（W182）
+      // 離線狀態收不起來，提示不出來
       () => new apiClient.ApiError(0, "Network error: Load failed"),
       true,
     ],

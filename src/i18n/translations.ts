@@ -335,6 +335,10 @@ export const translations = {
       showing: "Showing {count} of {total} repos",
       searchPlaceholder: "Search watchlist...",
       loadError: "Couldn't load your watchlist.",
+      cardDataLoadFailed:
+        "Some cards' badges and signal counts couldn't be loaded, so those cards may be missing their HN badge or ⚡ signal count.",
+      cardDataRefreshFailed:
+        "Some cards' badges and signal counts couldn't be updated. Showing what was loaded earlier.",
       refreshFailed: "Couldn't update your watchlist. Showing what was loaded earlier.",
       empty: {
         noRepos: "No repositories in your watchlist yet.",
@@ -395,6 +399,8 @@ export const translations = {
         selectAll: "Select All",
         selected: "{count} selected",
         addToCategory: "Add to Category",
+        categoriesLoadFailed: "Couldn't load the categories.",
+        noCategories: "No categories yet. Click + next to Categories to create one.",
         refresh: "Refresh",
         remove: "Remove",
         confirmRemove:
@@ -1662,6 +1668,8 @@ export const translations = {
       showing: "顯示 {count} / {total} 個儲存庫",
       searchPlaceholder: "搜尋追蹤清單...",
       loadError: "追蹤清單載入失敗。",
+      cardDataLoadFailed: "有些卡片的徽章與訊號數讀不到，那幾張可能少了 HN 徽章或 ⚡ 訊號數。",
+      cardDataRefreshFailed: "有些卡片的徽章與訊號數沒有更新成功，顯示的是之前讀到的內容。",
       refreshFailed: "追蹤清單沒有更新成功，顯示的是之前讀到的內容。",
       empty: {
         noRepos: "追蹤清單中還沒有儲存庫。",
@@ -1721,6 +1729,8 @@ export const translations = {
         selectAll: "全選",
         selected: "已選 {count} 項",
         addToCategory: "加入分類",
+        categoriesLoadFailed: "讀不到分類。",
+        noCategories: "尚無分類。可以在「分類」點 + 建立一個。",
         refresh: "刷新",
         remove: "移除",
         confirmRemove:

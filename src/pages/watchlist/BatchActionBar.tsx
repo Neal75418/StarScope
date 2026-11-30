@@ -2,12 +2,14 @@
  * 批次操作列：固定底部，顯示批次加入分類、刷新、移除操作。
  */
 
-import { useState, useCallback, useMemo, useRef, memo } from "react";
+import { useState, useCallback, useId, useMemo, useRef, memo } from "react";
 import { useI18n, interpolate } from "../../i18n";
 import { useClickOutside } from "../../hooks/useClickOutside";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { CategoryTreeNode } from "../../api/client";
+import type { LoadStatus } from "../../lib/react-query";
+import { LoadError } from "../../components/LoadError";
 
 interface BatchResult {
   success: number;
@@ -31,6 +33,8 @@ interface BatchActionBarProps {
   onDone: () => void;
   onError: (msg: string) => void;
   categoryTree: CategoryTreeNode[];
+  /** 分類樹的讀取狀態：沒有分類可選時，選單裡說是讀不到、還在讀，還是真的沒有 */
+  categoryLoad: LoadStatus;
 }
 
 export const BatchActionBar = memo(function BatchActionBar({
@@ -43,6 +47,7 @@ export const BatchActionBar = memo(function BatchActionBar({
   onDone,
   onError,
   categoryTree,
+  categoryLoad,
 }: BatchActionBarProps) {
   const { t } = useI18n();
   const tree = categoryTree;
@@ -50,6 +55,7 @@ export const BatchActionBar = memo(function BatchActionBar({
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
+  const pickerId = useId();
   const closePicker = useCallback(() => setShowCategoryPicker(false), []);
   useClickOutside(pickerRef, closePicker, showCategoryPicker);
   useEscapeKey(closePicker, showCategoryPicker);
@@ -155,28 +161,56 @@ export const BatchActionBar = memo(function BatchActionBar({
           <button
             className="btn btn-sm"
             onClick={() => setShowCategoryPicker((prev) => !prev)}
-            disabled={isProcessing || flatCategories.length === 0}
+            // 沒有分類可選時也能打開：選單裡說是讀不到、還在讀，還是真的沒有（停用的話看不出原因）
+            disabled={isProcessing}
             data-testid="batch-add-to-category"
             aria-expanded={showCategoryPicker}
-            aria-haspopup="menu"
+            // 有分類可選時是選單；沒有時打開的只是一段說明（disclosure），aria-haspopup 的 true 等於 menu，不給
+            aria-haspopup={flatCategories.length > 0 ? "menu" : undefined}
+            aria-controls={showCategoryPicker ? pickerId : undefined}
           >
             {t.watchlist.batch.addToCategory}
           </button>
-          {showCategoryPicker && (
-            <div className="batch-category-picker" role="menu" data-testid="batch-category-picker">
-              {flatCategories.map((cat) => (
-                <button
-                  key={cat.id}
-                  role="menuitem"
-                  className="batch-category-option"
-                  style={{ paddingLeft: `${8 + cat.depth * 16}px` }}
-                  onClick={() => handleAddToCategory(cat.id)}
-                >
-                  {cat.name}
-                </button>
-              ))}
-            </div>
-          )}
+          {showCategoryPicker &&
+            (flatCategories.length === 0 ? (
+              // 沒有選項時不是選單：role=menu 裡只能放 menuitem
+              <div
+                className="batch-category-picker"
+                id={pickerId}
+                data-testid="batch-category-picker"
+              >
+                {categoryLoad.failed ? (
+                  <LoadError
+                    message={t.watchlist.batch.categoriesLoadFailed}
+                    onRetry={categoryLoad.retry}
+                    isRetrying={categoryLoad.inProgress}
+                  />
+                ) : (
+                  <p className="batch-category-empty" role="status">
+                    {categoryLoad.ready ? t.watchlist.batch.noCategories : t.common.loading}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div
+                className="batch-category-picker"
+                id={pickerId}
+                role="menu"
+                data-testid="batch-category-picker"
+              >
+                {flatCategories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    role="menuitem"
+                    className="batch-category-option"
+                    style={{ paddingLeft: `${8 + cat.depth * 16}px` }}
+                    onClick={() => handleAddToCategory(cat.id)}
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
+            ))}
         </div>
 
         <button
