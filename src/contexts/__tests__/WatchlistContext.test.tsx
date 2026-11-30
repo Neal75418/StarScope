@@ -30,8 +30,7 @@ const mockGetSyncStatus = vi.fn((..._args: unknown[]) =>
   })
 );
 
-// 只換掉會打網路的那幾支，其餘（尤其 ApiError——client 從 ./types 再匯出它，
-// 整包換掉會讓 getErrorMessage 的 instanceof 檢查拿到 undefined）保留真身
+// 只換掉會打網路的那幾支，其餘保留真身
 vi.mock("../../api/client", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   addRepo: (...a: unknown[]) => mockAddRepo(...a),

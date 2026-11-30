@@ -8,7 +8,7 @@ import { getExportTrendsJsonUrl, getExportTrendsCsvUrl } from "../../api/client"
 import { useI18n } from "../../i18n";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { saveExport } from "../../utils/saveFile";
-import { getErrorMessage } from "../../utils/error";
+import { describeExportFailure } from "../../utils/writeFailure";
 
 interface TrendsExportDropdownProps {
   sortBy: string;
@@ -37,7 +37,8 @@ export function TrendsExportDropdown({
     try {
       if ((await saveExport(url, fallbackName)) === "saved") onSaved(copy.saved);
     } catch (err) {
-      onFailed(copy.failed.replace("{error}", getErrorMessage(err, t.common.error)));
+      // 後端與檔案系統的原字不上畫面
+      onFailed(describeExportFailure(err, t, copy.failed));
     }
   };
 

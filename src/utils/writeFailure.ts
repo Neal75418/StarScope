@@ -90,6 +90,19 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
   return null;
 }
 
+/**
+ * 匯出失敗：取檔失敗（sidecar 回的 ApiError）照 describeWriteFailure；存檔失敗（Tauri 的檔案系統錯誤，
+ * 英文、帶完整路徑）說沒有存起來、請換個位置再試
+ */
+export function describeExportFailure(
+  error: unknown,
+  t: TranslationKeys,
+  copy: { notDone: string; timedOut: string; saveFailed: string }
+): string {
+  if (error instanceof ApiError) return describeWriteFailure(error, t, copy);
+  return copy.saveFailed;
+}
+
 export function describeWriteFailure(
   error: unknown,
   t: TranslationKeys,

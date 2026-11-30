@@ -85,6 +85,12 @@ export const translations = {
       signals: {
         title: "Signal Spotlight",
         acknowledge: "Acknowledge",
+        acknowledgeFailed: {
+          notDone: "Not acknowledged.",
+          timedOut:
+            "No response yet, so it's unclear whether it was acknowledged. The signals will update on their own over the next few minutes.",
+        },
+        alreadyGone: "This signal is no longer there.",
         emptyChecked: "Checked {count} tracked repos — nothing flagged right now.",
         emptyWarmingUp: "Breakout detection needs 30 days of snapshots; {days} so far.",
         types: {
@@ -357,7 +363,11 @@ export const translations = {
         json: "Export JSON",
         csv: "Export CSV",
         saved: "Exported",
-        failed: "Export failed: {error}",
+        failed: {
+          notDone: "Not exported.",
+          timedOut: "Exporting got no response. Try again.",
+          saveFailed: "The file wasn't saved. Try again, or pick another location.",
+        },
       },
       viewMode: {
         list: "List view",
@@ -477,7 +487,11 @@ export const translations = {
         json: "Export JSON",
         csv: "Export CSV",
         saved: "Exported",
-        failed: "Export failed: {error}",
+        failed: {
+          notDone: "Not exported.",
+          timedOut: "Exporting got no response. Try again.",
+          saveFailed: "The file wasn't saved. Try again, or pick another location.",
+        },
       },
       breakouts: {
         filter: "Breakouts Only",
@@ -1383,6 +1397,11 @@ export const translations = {
       signals: {
         title: "訊號焦點",
         acknowledge: "確認",
+        acknowledgeFailed: {
+          notDone: "沒有確認。",
+          timedOut: "還沒有回應，不確定有沒有確認。訊號接下來幾分鐘會自己更新。",
+        },
+        alreadyGone: "這個訊號已經不在了。",
         emptyChecked: "已檢查 {count} 個追蹤中的專案，目前沒有訊號。",
         emptyWarmingUp: "突破偵測需要 30 天快照，目前累積 {days} 天。",
         types: {
@@ -1646,7 +1665,11 @@ export const translations = {
         json: "匯出 JSON",
         csv: "匯出 CSV",
         saved: "已匯出",
-        failed: "匯出失敗：{error}",
+        failed: {
+          notDone: "沒有匯出。",
+          timedOut: "匯出等不到回應。請再試一次。",
+          saveFailed: "檔案沒有存起來。請再試一次，或換個位置。",
+        },
       },
       viewMode: {
         list: "列表檢視",
@@ -1764,7 +1787,11 @@ export const translations = {
         json: "匯出 JSON",
         csv: "匯出 CSV",
         saved: "已匯出",
-        failed: "匯出失敗：{error}",
+        failed: {
+          notDone: "沒有匯出。",
+          timedOut: "匯出等不到回應。請再試一次。",
+          saveFailed: "檔案沒有存起來。請再試一次，或換個位置。",
+        },
       },
       breakouts: {
         filter: "僅顯示突破",

@@ -9,7 +9,7 @@ import { getExportWatchlistJsonUrl, getExportWatchlistCsvUrl } from "../../api/c
 import { useI18n } from "../../i18n";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { saveExport } from "../../utils/saveFile";
-import { getErrorMessage } from "../../utils/error";
+import { describeExportFailure } from "../../utils/writeFailure";
 
 interface ExportDropdownProps {
   onSaved: (message: string) => void;
@@ -24,7 +24,8 @@ export function ExportDropdown({ onSaved, onFailed }: ExportDropdownProps) {
     try {
       if ((await saveExport(url, fallbackName)) === "saved") onSaved(copy.saved);
     } catch (err) {
-      onFailed(copy.failed.replace("{error}", getErrorMessage(err, t.common.error)));
+      // 後端與檔案系統的原字不上畫面
+      onFailed(describeExportFailure(err, t, copy.failed));
     }
   };
 

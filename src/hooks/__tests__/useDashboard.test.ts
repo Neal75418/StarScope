@@ -7,6 +7,11 @@ import { useDashboard } from "../useDashboard";
 import * as apiClient from "../../api/client";
 import { createTestQueryClient, queryKeys } from "../../lib/react-query";
 import { computeMovers } from "../../utils/movers";
+import { ApiError } from "../../api/types";
+import { API_ERROR_MESSAGES, BATCH_ADD_FOLLOWUP_INTERVAL_MS } from "../../constants/api";
+import { translations } from "../../i18n/translations";
+
+const en = translations.en;
 
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
@@ -592,6 +597,95 @@ describe("useDashboard", () => {
     // 失敗必須讓使用者知道（打勾看起來成功、下次整理又冒回來 = 說謊）
     expect(showToastMock).toHaveBeenCalledWith("error", expect.any(String));
     expect(result.current.earlySignals).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "says it was not acknowledged, in the user's words",
+      () => new ApiError(500, "Internal server error"),
+      "error",
+      () => `${en.dashboard.signals.acknowledgeFailed.notDone} ${en.failure.retry}`,
+    ],
+    [
+      "says it is unclear whether it was acknowledged when there was no response, as a warning",
+      () => new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT),
+      "warning",
+      () => en.dashboard.signals.acknowledgeFailed.timedOut,
+    ],
+    [
+      "says a signal that is no longer there is gone, as info",
+      () => new ApiError(404, "Signal not found"),
+      "info",
+      () => en.dashboard.signals.alreadyGone,
+    ],
+  ] as const)(
+    "acknowledgeSignal %s, and reads the signals again",
+    async (_what, error, type, message) => {
+      vi.mocked(apiClient.acknowledgeSignal).mockRejectedValue(error());
+      const client = createTestQueryClient();
+      const invalidate = vi.spyOn(client, "invalidateQueries");
+      const { result } = renderHook(() => useDashboard(), {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(QueryClientProvider, { client }, children),
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      await act(async () => {
+        await result.current.acknowledgeSignal(1);
+      });
+
+      expect(showToastMock).toHaveBeenCalledWith(type, message());
+      // 只說一句：404 說了「已經不在」又接著說「沒有確認」的話，兩句互相矛盾
+      expect(showToastMock).toHaveBeenCalledTimes(1);
+      expect(showToastMock).not.toHaveBeenCalledWith(expect.anything(), "Internal server error");
+      // 失敗也重讀：可能已經寫了（逾時）、或訊號已經不在（404）。追蹤清單卡片自己快取的那份也要標過期
+      const invalidated = (key: readonly unknown[]) =>
+        invalidate.mock.calls.some(
+          (call) => JSON.stringify(call[0]?.queryKey) === JSON.stringify(key)
+        );
+      expect(invalidated(queryKeys.signals.all)).toBe(true);
+      expect(invalidated(queryKeys.repoCard.allSignals())).toBe(true);
+    }
+  );
+
+  it.each([
+    ["keeps reading the signals for a while after acknowledging got no response", true],
+    ["does not keep reading the signals after acknowledging failed outright", false],
+  ] as const)("%s", async (_what, timedOut) => {
+    // 說明寫「訊號接下來幾分鐘會自己更新」：伺服器可能晚一點才做完，要真的定期重讀。
+    // 確定沒做成的失敗（伺服器錯誤）重讀一次就夠，不用每 30 秒再讀
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(apiClient.acknowledgeSignal).mockRejectedValue(
+        timedOut
+          ? new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
+          : new ApiError(500, "Internal server error")
+      );
+      const client = createTestQueryClient();
+      const invalidate = vi.spyOn(client, "invalidateQueries");
+      const signalRereads = () =>
+        invalidate.mock.calls.filter(
+          (call) => JSON.stringify(call[0]?.queryKey) === JSON.stringify(queryKeys.signals.all)
+        ).length;
+      const { result } = renderHook(() => useDashboard(), {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(QueryClientProvider, { client }, children),
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      await act(async () => {
+        await result.current.acknowledgeSignal(1);
+      });
+      const before = signalRereads();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(BATCH_ADD_FOLLOWUP_INTERVAL_MS);
+      });
+
+      if (timedOut) expect(signalRereads()).toBeGreaterThan(before);
+      else expect(signalRereads()).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refresh invalidates all queries", async () => {

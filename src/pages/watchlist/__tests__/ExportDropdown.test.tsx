@@ -2,11 +2,16 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ExportDropdown } from "../ExportDropdown";
 import { saveExport } from "../../../utils/saveFile";
+import { ApiError } from "../../../api/types";
+import { API_ERROR_MESSAGES } from "../../../constants/api";
+import { translations } from "../../../i18n/translations";
+
+const en = translations.en;
 
 vi.mock("../../../utils/saveFile", () => ({ saveExport: vi.fn() }));
 
 // Mock API client
-// 只換網址：ApiError 等其他 export 要是真的，getErrorMessage 會用到
+// 只換網址，其他 export 保留真身
 vi.mock("../../../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../api/client")>()),
   getExportWatchlistJsonUrl: () => "http://localhost:9966/api/repos/export?format=json",
@@ -14,22 +19,11 @@ vi.mock("../../../api/client", async (importOriginal) => ({
 }));
 
 // Mock i18n
-vi.mock("../../../i18n", () => ({
-  useI18n: () => ({
-    t: {
-      common: { error: "Error" },
-      watchlist: {
-        export: {
-          button: "Export",
-          json: "Export JSON",
-          csv: "Export CSV",
-          saved: "Exported",
-          failed: "Export failed: {error}",
-        },
-      },
-    },
-  }),
-}));
+vi.mock("../../../i18n", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../i18n")>();
+  const { translations } = await import("../../../i18n/translations");
+  return { ...actual, useI18n: () => ({ t: translations.en, language: "en" }) };
+});
 
 const onSaved = vi.fn();
 const onFailed = vi.fn();
@@ -95,13 +89,29 @@ describe("ExportDropdown", () => {
     expect(onFailed).not.toHaveBeenCalled();
   });
 
-  it("失敗時帶著原因回報，而不是無聲吞掉", async () => {
-    vi.mocked(saveExport).mockRejectedValue(new Error("Forbidden"));
+  it.each([
+    [
+      "取檔失敗：說沒有匯出、請再試一次，不顯示後端的原字",
+      () => new ApiError(500, "Internal server error"),
+      () => `${en.watchlist.export.failed.notDone} ${en.failure.retry}`,
+    ],
+    [
+      "取檔等不到回應：請再試一次（只是讀取，沒有不確定的問題）",
+      () => new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT),
+      () => en.watchlist.export.failed.timedOut,
+    ],
+    [
+      "存檔失敗（Tauri 的檔案系統錯誤，英文、帶路徑）：說沒有存起來，不顯示原字",
+      () => "/Users/someone/x.json: Permission denied (os error 13)",
+      () => en.watchlist.export.failed.saveFailed,
+    ],
+  ])("%s", async (_what, error, message) => {
+    vi.mocked(saveExport).mockRejectedValue(error());
     renderDropdown();
     fireEvent.click(screen.getByTestId("export-btn"));
     fireEvent.click(screen.getByText("Export JSON"));
 
-    await waitFor(() => expect(onFailed).toHaveBeenCalledWith("Export failed: Forbidden"));
+    await waitFor(() => expect(onFailed).toHaveBeenCalledWith(message()));
     expect(onSaved).not.toHaveBeenCalled();
   });
 

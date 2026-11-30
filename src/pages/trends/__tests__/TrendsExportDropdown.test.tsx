@@ -3,6 +3,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { TrendsExportDropdown } from "../TrendsExportDropdown";
 import { saveExport } from "../../../utils/saveFile";
+import { ApiError } from "../../../api/types";
+import { translations } from "../../../i18n/translations";
 
 vi.mock("../../../utils/saveFile", () => ({ saveExport: vi.fn() }));
 
@@ -13,7 +15,7 @@ vi.mock("../../../hooks/useClickOutside", () => ({
   useClickOutside: vi.fn(),
 }));
 
-// 只換網址：ApiError 等其他 export 要是真的，getErrorMessage 會用到
+// 只換網址，其他 export 保留真身
 vi.mock("../../../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../api/client")>()),
   getExportTrendsJsonUrl: (sortBy: string, lang?: string, stars?: number) => {
@@ -144,8 +146,11 @@ describe("TrendsExportDropdown", () => {
     expect(onFailed).not.toHaveBeenCalled();
   });
 
-  it("失敗時帶著原因回報", async () => {
-    vi.mocked(saveExport).mockRejectedValue(new Error("Forbidden"));
+  it("存檔失敗時說沒有存起來，不顯示系統的原字", async () => {
+    // Tauri 的 save_file 失敗時 reject 的是字串（Rust 的 Err(String)）：英文、帶完整路徑
+    vi.mocked(saveExport).mockRejectedValue(
+      "/Users/someone/trends.json: Permission denied (os error 13)"
+    );
     const user = userEvent.setup();
     render(
       <TrendsExportDropdown
@@ -160,7 +165,30 @@ describe("TrendsExportDropdown", () => {
     await user.click(screen.getByText("Export JSON"));
 
     await waitFor(() => expect(onFailed).toHaveBeenCalled());
-    expect(vi.mocked(onFailed).mock.calls[0][0]).toContain("Forbidden");
+    expect(onFailed).toHaveBeenCalledWith(translations.en.trends.export.failed.saveFailed);
+  });
+
+  it("says the export did not go through, in the user's words, when the sidecar fails", async () => {
+    vi.mocked(saveExport).mockRejectedValue(new ApiError(500, "Internal server error"));
+    const user = userEvent.setup();
+    render(
+      <TrendsExportDropdown
+        sortBy="velocity"
+        language=""
+        minStars={null}
+        onSaved={onSaved}
+        onFailed={onFailed}
+      />
+    );
+    await user.click(screen.getByTestId("trends-export-btn"));
+    await user.click(screen.getByText("Export JSON"));
+
+    const en = translations.en;
+    await waitFor(() =>
+      expect(onFailed).toHaveBeenCalledWith(
+        `${en.trends.export.failed.notDone} ${en.failure.retry}`
+      )
+    );
   });
 
   it("closes menu when JSON link is clicked", async () => {

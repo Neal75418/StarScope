@@ -6,7 +6,7 @@
 import { useCallback, useMemo } from "react";
 import { useI18n } from "../i18n";
 import { useWatchlistActions } from "../contexts/WatchlistContext";
-import { getErrorMessage } from "../utils/error";
+import { describeWriteFailure, failureTone, isRequestTimeout } from "../utils/writeFailure";
 import { getSignalDisplayName } from "../utils/signalTypeHelpers";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,9 +20,15 @@ import {
   TriggeredAlert,
   AlertRule,
 } from "../api/client";
+import { ApiError } from "../api/types";
 import type { EarlySignal, DiagnosticsResponse } from "../api/types";
 import { ALERT_FETCH_LIMIT } from "../constants/api";
-import { combineLoadStatus, loadStatus, queryKeys } from "../lib/react-query";
+import {
+  combineLoadStatus,
+  keepRefetchingAfterTimeout,
+  loadStatus,
+  queryKeys,
+} from "../lib/react-query";
 import { logger } from "../utils/logger";
 import { computeMovers, type MoversResult } from "../utils/movers";
 import type { LanguageSlice } from "../components/dashboard/LanguageDistribution";
@@ -141,8 +147,7 @@ export function useDashboard() {
   const { showToast } = useWatchlistActions();
   const handleAcknowledgeSignal = useCallback(
     async (signalId: number) => {
-      try {
-        await acknowledgeSignal(signalId);
+      const rereadSignals = () => {
         // 重新取得 signals 和 summary
         void qc.invalidateQueries({ queryKey: queryKeys.signals.all });
         // 追蹤清單卡片自己快取的訊號（批次失敗、卡片改走自己抓時用的就是它）裡還有剛確認的這筆：不標過期的話，
@@ -151,10 +156,25 @@ export function useDashboard() {
         // 順序對調的話失效標記會被它蓋掉
         void qc.cancelQueries({ queryKey: queryKeys.repoCard.allSignals() });
         void qc.invalidateQueries({ queryKey: queryKeys.repoCard.allSignals() });
+      };
+      try {
+        await acknowledgeSignal(signalId);
+        rereadSignals();
       } catch (err) {
         logger.warn("[useDashboard] 訊號確認失敗:", err);
-        // 沒有這個 toast，「按了沒反應、再按還是沒反應」跟按鈕壞掉無法區分
-        showToast("error", getErrorMessage(err, t.common.error));
+        // 失敗也重讀：404＝這個訊號已經不在（repo 已永久刪除、或資料已重設；重新偵測只把舊的標成過期、不刪）；
+        // 逾時時伺服器可能晚一點才做完
+        rereadSignals();
+        if (isRequestTimeout(err)) keepRefetchingAfterTimeout(rereadSignals);
+        if (err instanceof ApiError && err.status === 404) {
+          showToast("info", t.dashboard.signals.alreadyGone);
+          return;
+        }
+        // 沒有這個 toast，「按了沒反應、再按還是沒反應」跟按鈕壞掉無法區分；後端的原字不上畫面
+        showToast(
+          failureTone(err),
+          describeWriteFailure(err, t, t.dashboard.signals.acknowledgeFailed)
+        );
       }
     },
     [qc, showToast, t]
