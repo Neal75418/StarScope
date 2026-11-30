@@ -137,7 +137,55 @@ describe("InterestsSection", () => {
     vi.mocked(apiClient.getInterests).mockRejectedValue(new Error("boom"));
     void client.invalidateQueries({ queryKey: queryKeys.interests.list() });
 
-    expect(await screen.findByTestId("interests-load-error")).toBeInTheDocument();
+    // 畫面上沒有之前讀到的東西（空的說明也收起來了）：照樣說讀不到，不說「顯示的是之前讀到的內容」
+    expect(await screen.findByTestId("interests-load-error")).toHaveTextContent(
+      "Couldn't load your interests."
+    );
     expect(screen.queryByText(/No interests yet/)).not.toBeInTheDocument();
   });
+
+  it("still says the excluded terms failed to load when reloading an empty list fails", async () => {
+    // 黑名單是空的時候本來就什麼都不畫：重讀失敗時畫面上沒有之前讀到的東西，照樣說讀不到
+    vi.mocked(apiClient.getExclusions).mockResolvedValue({ exclusions: [] });
+    const { client } = renderSection();
+    expect(await screen.findByText("tauri")).toBeInTheDocument();
+
+    vi.mocked(apiClient.getExclusions).mockRejectedValue(new Error("boom"));
+    void client.invalidateQueries({ queryKey: queryKeys.interests.exclusions() });
+
+    expect(await screen.findByTestId("exclusions-load-error")).toHaveTextContent(
+      "Couldn't load the excluded terms."
+    );
+  });
+
+  it.each([
+    [
+      "the interests",
+      () => queryKeys.interests.list(),
+      () => vi.mocked(apiClient.getInterests),
+      "tauri",
+      "interests-load-error",
+      "Couldn't update your interests. Showing what was loaded earlier.",
+    ],
+    [
+      "the excluded terms",
+      () => queryKeys.interests.exclusions(),
+      () => vi.mocked(apiClient.getExclusions),
+      "awesome",
+      "exclusions-load-error",
+      "Couldn't update the excluded terms. Showing what was loaded earlier.",
+    ],
+  ] as const)(
+    "keeps %s on screen and says they were not updated when reading them again fails",
+    async (_what, key, fetcher, shown, testId, message) => {
+      const { client } = renderSection();
+      expect(await screen.findByText(shown)).toBeInTheDocument();
+
+      fetcher().mockRejectedValue(new Error("boom") as never);
+      void client.invalidateQueries({ queryKey: key() });
+
+      expect(await screen.findByTestId(testId)).toHaveTextContent(message);
+      expect(screen.getByText(shown)).toBeInTheDocument();
+    }
+  );
 });

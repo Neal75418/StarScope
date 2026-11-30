@@ -226,7 +226,13 @@ export function Settings() {
             {alerts.dataLoad.failed && (
               <LoadError
                 testId="alerts-load-error"
-                message={t.settings.alerts.loadError}
+                // 三份都讀到過、規則清單（或「尚未設定」）在畫面上才說沒有更新成功，條件跟下面清單的顯示一致；
+                // 有一份從沒讀到（表單的下拉是空的），或規則讀到的是空的、這次又讀不到（「尚未設定」收起來了），說讀不到
+                message={
+                  alerts.dataLoad.ready && (alerts.rules.length > 0 || !alerts.rulesLoad.failed)
+                    ? t.settings.alerts.refreshFailed
+                    : t.settings.alerts.loadError
+                }
                 isRetrying={alerts.dataLoad.inProgress}
                 onRetry={alerts.dataLoad.retry}
               />

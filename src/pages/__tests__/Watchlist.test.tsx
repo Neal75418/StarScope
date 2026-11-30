@@ -578,7 +578,9 @@ describe("Watchlist", () => {
     mockState.reposLoad = { ready: true, failed: true, inProgress: false, retry: vi.fn() };
     render(<Watchlist />);
 
-    expect(screen.getByTestId("watchlist-load-error")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-load-error")).toHaveTextContent(
+      "Couldn't update your watchlist. Showing what was loaded earlier."
+    );
     expect(screen.getByTestId("repo-card-1")).toBeInTheDocument();
   });
 
@@ -596,7 +598,10 @@ describe("Watchlist", () => {
     mockState.reposLoad = { ready: true, failed: true, inProgress: false, retry: vi.fn() };
     render(<Watchlist />);
 
-    expect(screen.getByTestId("watchlist-load-error")).toBeInTheDocument();
+    // 畫面上沒有之前讀到的東西（空的說明也收起來了）：照樣說讀不到，不說「顯示的是之前讀到的內容」
+    expect(screen.getByTestId("watchlist-load-error")).toHaveTextContent(
+      "Couldn't load your watchlist."
+    );
     expect(screen.queryByText("No repositories in your watchlist yet.")).not.toBeInTheDocument();
   });
 

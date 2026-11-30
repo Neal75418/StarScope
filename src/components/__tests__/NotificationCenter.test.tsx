@@ -145,14 +145,18 @@ describe("NotificationCenter", () => {
     expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
   });
 
-  it("keeps the notifications already loaded when a later fetch fails, with the error shown", () => {
+  it("keeps the notifications already loaded when a later fetch fails, and says they were not updated", () => {
+    // 畫面上的是之前讀到的通知：說「讀不到」的話像是什麼都沒有
     mockReturnValue.isOpen = true;
     mockReturnValue.loadFailed = true;
     mockReturnValue.notifications = [makeNotification()];
     mockReturnValue.unreadCount = 1;
     render(<NotificationCenter onNavigate={mockOnNavigate} />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load notifications");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't update notifications. Showing what was loaded earlier."
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent("Couldn't load notifications");
     expect(screen.getByText("Star spike")).toBeInTheDocument();
   });
 

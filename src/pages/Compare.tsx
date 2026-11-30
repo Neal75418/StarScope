@@ -205,7 +205,8 @@ export function Compare() {
       {reposLoad.failed && (
         <LoadError
           testId="compare-repos-load-error"
-          message={t.watchlist.loadError}
+          // 讀到過的話選擇器照之前讀到的清單畫著：說沒有更新成功，沒讀到過才說讀不到
+          message={reposLoad.ready ? t.watchlist.refreshFailed : t.watchlist.loadError}
           isRetrying={reposLoad.inProgress}
           onRetry={reposLoad.retry}
         />

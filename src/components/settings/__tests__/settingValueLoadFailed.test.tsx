@@ -18,7 +18,10 @@ vi.mock("../../../api/client");
 
 function renderWithClient(ui: ReactNode) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+  return {
+    queryClient,
+    ...render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>),
+  };
 }
 
 const sections = [
@@ -88,6 +91,27 @@ describe.each(sections)(
         firstControl() instanceof HTMLSelectElement ? storedValue : Number(storedValue)
       );
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("keeps the stored setting on screen and says it was not updated when reading it again fails", async () => {
+      // 讀到過之後重讀失敗：畫面上的是之前讀到的值，說「載入失敗」的話像是沒有東西可看
+      load().mockResolvedValueOnce(stored);
+      load().mockRejectedValue(new Error("boom"));
+      const { queryClient } = renderWithClient(ui);
+      await vi.waitFor(() => expect(firstControl()).not.toBeNull());
+
+      await act(async () => {
+        await queryClient.refetchQueries();
+      });
+
+      const notice = await screen.findByRole("alert");
+      expect(notice).toHaveTextContent(
+        "Couldn't update this setting. Showing what was loaded earlier."
+      );
+      expect(notice).not.toHaveTextContent("Couldn't load this setting.");
+      expect(firstControl()).toHaveValue(
+        firstControl() instanceof HTMLSelectElement ? storedValue : Number(storedValue)
+      );
     });
 
     it("does not show a default while the query is paused", async () => {

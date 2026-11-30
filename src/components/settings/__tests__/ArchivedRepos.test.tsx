@@ -731,7 +731,9 @@ describe("ArchivedRepos", () => {
     vi.mocked(client.getArchivedRepos).mockRejectedValue(new Error("boom"));
     void qc.invalidateQueries({ queryKey: queryKeys.repos.archived() });
 
-    expect(await screen.findByTestId("archived-load-error")).toBeInTheDocument();
+    expect(await screen.findByTestId("archived-load-error")).toHaveTextContent(
+      "Couldn't update the archived list. Showing what was loaded earlier."
+    );
     expect(screen.getByText("a/one")).toBeInTheDocument();
   });
 
@@ -744,7 +746,10 @@ describe("ArchivedRepos", () => {
     vi.mocked(client.getArchivedRepos).mockRejectedValue(new Error("boom"));
     void qc.invalidateQueries({ queryKey: queryKeys.repos.archived() });
 
-    expect(await screen.findByTestId("archived-load-error")).toBeInTheDocument();
+    // 畫面上沒有之前讀到的東西（空的說明也收起來了）：照樣說讀不到，不說「顯示的是之前讀到的內容」
+    expect(await screen.findByTestId("archived-load-error")).toHaveTextContent(
+      "Couldn't load the archived list."
+    );
     expect(screen.queryByTestId("archived-empty")).not.toBeInTheDocument();
   });
 

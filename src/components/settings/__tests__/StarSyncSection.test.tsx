@@ -421,6 +421,19 @@ describe("StarSyncSection", () => {
     expect(screen.queryByTestId("star-sync-status-error")).not.toBeInTheDocument();
   });
 
+  it("keeps when it last synced on screen and says the status was not updated when reading it again fails", async () => {
+    const { qc } = renderWithClient(<StarSyncSection />);
+    expect(await screen.findByTestId("star-sync-stamp")).toHaveTextContent("Last synced");
+
+    vi.mocked(client.getSyncStatus).mockRejectedValue(new Error("boom"));
+    void qc.invalidateQueries({ queryKey: queryKeys.repos.syncStatus() });
+
+    expect(await screen.findByTestId("star-sync-status-error")).toHaveTextContent(
+      "Couldn't update the sync status. Showing what was loaded earlier."
+    );
+    expect(screen.getByTestId("star-sync-stamp")).toHaveTextContent("Last synced");
+  });
+
   it("does not claim it never synced while the status query is paused", async () => {
     onlineManager.setOnline(false);
     try {

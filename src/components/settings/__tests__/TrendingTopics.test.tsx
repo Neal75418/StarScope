@@ -237,7 +237,45 @@ describe("TrendingTopics 進度回報", () => {
     vi.mocked(client.getTrendingTopics).mockRejectedValue(new Error("boom"));
     void qc.invalidateQueries({ queryKey: queryKeys.interests.trending() });
 
-    expect(await screen.findByTestId("trending-load-error")).toBeInTheDocument();
+    // 空的說明收起來了，但「尚未查詢過」那行是之前讀到的、還在畫面上：說沒有更新成功
+    expect(await screen.findByTestId("trending-load-error")).toHaveTextContent(
+      "Couldn't update the results. Showing what was loaded earlier."
+    );
+    expect(screen.getByText(/Not checked yet/)).toBeInTheDocument();
     expect(screen.queryByText(/Hit Refresh/)).not.toBeInTheDocument();
+  });
+
+  it("does not say the earlier results are shown while a refresh has replaced them with progress", async () => {
+    // 重讀失敗之後按「更新」：重算中清單與「上次查詢」都換成進度條，畫面上沒有之前讀到的；
+    // 這時說「顯示的是之前讀到的內容」，剛按完更新的人會讀成更新失敗了
+    vi.mocked(client.refreshTrendingTopics).mockReturnValue(new Promise(() => {}));
+    const { qc } = renderWith(<TrendingTopics onAdd={vi.fn()} />);
+    expect(await screen.findByText("local-first")).toBeInTheDocument();
+    vi.mocked(client.getTrendingTopics).mockRejectedValue(new Error("boom"));
+    void qc.invalidateQueries({ queryKey: queryKeys.interests.trending() });
+    await screen.findByText("Couldn't update the results. Showing what was loaded earlier.");
+
+    fireEvent.click(screen.getByTestId("trending-refresh-btn"));
+
+    await waitFor(() => expect(screen.queryByText("local-first")).not.toBeInTheDocument());
+    expect(screen.getByTestId("trending-load-error")).toHaveTextContent(
+      "Couldn't load the previous results."
+    );
+    expect(screen.getByTestId("trending-load-error")).not.toHaveTextContent(
+      "Showing what was loaded earlier"
+    );
+  });
+
+  it("keeps the topics on screen and says they were not updated when reading them again fails", async () => {
+    const { qc } = renderWith(<TrendingTopics onAdd={vi.fn()} />);
+    expect(await screen.findByText("local-first")).toBeInTheDocument();
+
+    vi.mocked(client.getTrendingTopics).mockRejectedValue(new Error("boom"));
+    void qc.invalidateQueries({ queryKey: queryKeys.interests.trending() });
+
+    expect(await screen.findByTestId("trending-load-error")).toHaveTextContent(
+      "Couldn't update the results. Showing what was loaded earlier."
+    );
+    expect(screen.getByText("local-first")).toBeInTheDocument();
   });
 });

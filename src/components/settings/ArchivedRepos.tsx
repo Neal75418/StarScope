@@ -148,11 +148,12 @@ export function ArchivedRepos() {
         </p>
       )}
 
-      {/* 重讀失敗時清單還留在畫面上（上一次讀到的），所以錯誤另外說，不取代清單 */}
+      {/* 重讀失敗時清單還留在畫面上（上一次讀到的），所以錯誤另外說，不取代清單。清單不是空的（只可能是讀到的）
+          才說沒有更新成功；上次是空的話空的說明也收起來了，畫面上什麼都沒有，照樣說讀不到 */}
       {load.failed && (
         <LoadError
           testId="archived-load-error"
-          message={copy.loadError}
+          message={repos.length > 0 ? copy.refreshFailed : copy.loadError}
           isRetrying={load.inProgress}
           onRetry={load.retry}
         />

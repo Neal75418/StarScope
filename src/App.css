@@ -4391,8 +4391,10 @@ button.stat-card {
 }
 
 /* Star History Backfill */
+/* 放不下一行時換行：「沒有更新成功」那句比較長，不換行的話旁邊的狀態徽章會被擠成一字一行 */
 .star-history-backfill {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -4401,6 +4403,11 @@ button.stat-card {
   background-color: var(--bg-subtle);
   border-radius: var(--radius-md);
   border: 1px solid var(--border-default);
+}
+
+/* 換行後回填鈕（與離線時跟在後面的 ↻）一律靠右：space-between 在只有一個項目的那一行會靠左，鈕的位置就跟著說明長短跳 */
+.star-history-backfill .backfill-btn {
+  margin-left: auto;
 }
 
 /* 回填列是一行 flex：讀不到回填狀態的 LoadError 帶著 .load-error 的 margin-bottom 12px，會比回填鈕高一截 */

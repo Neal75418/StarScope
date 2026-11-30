@@ -71,7 +71,10 @@ export function StarHistoryBackfill({ repoId, currentStars }: StarHistoryBackfil
       {/* 讀不到狀態（引擎連得到，只是伺服器錯誤或逾時）：說讀不到並給重試；回填鈕照常可以按 */}
       {statusLoad.failed && !isOffline && (
         <LoadError
-          message={t.starHistory.statusLoadFailed}
+          // 畫面上有之前讀到的狀態才說沒有更新成功。讀到過也可能是 null（404、第一次就連不上），那時沒有狀態可看，說讀不到
+          message={
+            status !== null ? t.starHistory.statusRefreshFailed : t.starHistory.statusLoadFailed
+          }
           onRetry={statusLoad.retry}
           isRetrying={statusLoad.inProgress}
         />

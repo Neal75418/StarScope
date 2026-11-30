@@ -58,7 +58,8 @@ export function SnapshotRetentionSection({ onToast }: SnapshotRetentionSectionPr
 
       {load.failed && (
         <LoadError
-          message={t.settings.loadError}
+          // 讀到過的值留在畫面上：重讀失敗時說沒有更新成功，沒讀到過才說讀不到
+          message={load.ready ? t.settings.refreshFailed : t.settings.loadError}
           isRetrying={load.inProgress}
           onRetry={load.retry}
         />

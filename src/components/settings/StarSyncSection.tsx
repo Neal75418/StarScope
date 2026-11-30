@@ -53,7 +53,8 @@ export function StarSyncSection() {
       {statusLoad.failed && (
         <LoadError
           testId="star-sync-status-error"
-          message={copy.statusLoadError}
+          // 讀到過的話「上次同步」那行留在畫面上：說沒有更新成功，沒讀到過才說讀不到
+          message={statusLoad.ready ? copy.statusRefreshFailed : copy.statusLoadError}
           isRetrying={statusLoad.inProgress}
           onRetry={statusLoad.retry}
         />

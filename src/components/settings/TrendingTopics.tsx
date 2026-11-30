@@ -91,7 +91,9 @@ export function TrendingTopics({ onAdd }: TrendingTopicsProps) {
       {load.failed && (
         <LoadError
           testId="trending-load-error"
-          message={copy.loadError}
+          // 讀到過的話「上次查詢」那行（含「尚未查詢過」）留在畫面上：說沒有更新成功，沒讀到過才說讀不到。
+          // 重算中那行與清單都換成進度條，畫面上沒有之前讀到的，也說讀不到（剛按的「更新」不要被讀成失敗了）
+          message={load.ready && !isRefreshing ? copy.reloadFailed : copy.loadError}
           isRetrying={load.inProgress}
           onRetry={load.retry}
         />

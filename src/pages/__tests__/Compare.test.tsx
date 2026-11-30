@@ -86,7 +86,10 @@ vi.mock("../../i18n", () => ({
     t: {
       common: { goDiscover: "Go to Discover", retry: "Retry", retrying: "Retrying…" },
       failure: { withCause: "{outcome} {cause}", retry: "Try again." },
-      watchlist: { loadError: "Couldn't load your watchlist." },
+      watchlist: {
+        loadError: "Couldn't load your watchlist.",
+        refreshFailed: "Couldn't update your watchlist. Showing what was loaded earlier.",
+      },
       compare: {
         needMoreRepos:
           "Comparing needs at least 2 tracked repositories (you have {count}). Head to Discover to start tracking.",
@@ -798,5 +801,19 @@ describe("Compare when the watchlist cannot be read", () => {
     render(<Compare />);
 
     expect(screen.getByTestId("compare-need-repos")).toBeInTheDocument();
+  });
+
+  it("keeps the repositories to pick from and says the watchlist was not updated when reading it again fails", () => {
+    mockRepos = [
+      makeRepo({ id: 1, full_name: "facebook/react" }),
+      makeRepo({ id: 2, full_name: "vuejs/vue" }),
+    ];
+    mockReposQueryState = { isError: true, errorUpdateCount: 1 };
+    render(<Compare />);
+
+    expect(screen.getByTestId("compare-repos-load-error")).toHaveTextContent(
+      "Couldn't update your watchlist. Showing what was loaded earlier."
+    );
+    expect(screen.getByText("facebook/react")).toBeInTheDocument();
   });
 });

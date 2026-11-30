@@ -189,7 +189,12 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
           {interestsLoad.failed && (
             <LoadError
               testId="interests-load-error"
-              message={t.settings.interests.loadError}
+              // 清單不是空的（只可能是讀到的）才說沒有更新成功；上次是空的話空的說明也收起來了，照樣說讀不到
+              message={
+                interests.length > 0
+                  ? t.settings.interests.refreshFailed
+                  : t.settings.interests.loadError
+              }
               isRetrying={interestsLoad.inProgress}
               onRetry={interestsLoad.retry}
             />
@@ -266,7 +271,11 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
             {exclusionsLoad.failed && (
               <LoadError
                 testId="exclusions-load-error"
-                message={t.settings.interests.exclusionsLoadError}
+                message={
+                  exclusions.length > 0
+                    ? t.settings.interests.exclusionsRefreshFailed
+                    : t.settings.interests.exclusionsLoadError
+                }
                 isRetrying={exclusionsLoad.inProgress}
                 onRetry={exclusionsLoad.retry}
               />

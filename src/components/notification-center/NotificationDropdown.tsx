@@ -66,7 +66,8 @@ export function NotificationDropdown({
         {loadFailed && (
           <LoadError
             className="notification-load-error"
-            message={t.notifications.fetchFailed}
+            // 之前讀到的通知留在清單裡：說沒有更新成功，畫面上沒有通知時才說讀不到
+            message={isEmpty ? t.notifications.fetchFailed : t.notifications.refreshFailed}
             isRetrying={isRetrying}
             onRetry={onRetry}
           />

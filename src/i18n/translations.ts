@@ -335,6 +335,7 @@ export const translations = {
       showing: "Showing {count} of {total} repos",
       searchPlaceholder: "Search watchlist...",
       loadError: "Couldn't load your watchlist.",
+      refreshFailed: "Couldn't update your watchlist. Showing what was loaded earlier.",
       empty: {
         noRepos: "No repositories in your watchlist yet.",
         addPrompt:
@@ -585,6 +586,7 @@ export const translations = {
       subtitle: "Manage connections, export data, and configure notifications",
       loading: "Loading...",
       loadError: "Couldn't load this setting.",
+      refreshFailed: "Couldn't update this setting. Showing what was loaded earlier.",
       appearance: {
         title: "Appearance",
         theme: "Theme",
@@ -612,6 +614,7 @@ export const translations = {
         create: "Create Alert",
         noAlerts: "No alert rules configured.",
         loadError: "Couldn't load your alert settings.",
+        refreshFailed: "Couldn't update your alert settings. Showing what was loaded earlier.",
         form: {
           name: "Alert Name",
           namePlaceholder: "e.g., Star Spike Alert",
@@ -727,6 +730,7 @@ export const translations = {
           "Repositories you unstarred. Their history is kept and comes back if you star them again.",
         empty: "Nothing archived.",
         loadError: "Couldn't load the archived list.",
+        refreshFailed: "Couldn't update the archived list. Showing what was loaded earlier.",
         restar: "Track again",
         delete: "Delete permanently",
         confirmTitle: "Delete permanently?",
@@ -755,6 +759,7 @@ export const translations = {
         syncing: "Syncing…",
         never: "Not synced yet",
         statusLoadError: "Couldn't load the sync status.",
+        statusRefreshFailed: "Couldn't update the sync status. Showing what was loaded earlier.",
         lastSynced: "Last synced",
         resultAdded: "added",
         resultRestored: "restored",
@@ -946,6 +951,9 @@ export const translations = {
         empty: "No interests yet. Add 3–5 terms to activate your feed.",
         loadError: "Couldn't load your interests.",
         exclusionsLoadError: "Couldn't load the excluded terms.",
+        refreshFailed: "Couldn't update your interests. Showing what was loaded earlier.",
+        exclusionsRefreshFailed:
+          "Couldn't update the excluded terms. Showing what was loaded earlier.",
         exclusionsTitle: "Excluded terms",
         exclusionsSubtitle: "Repos matching these terms never appear in your feed",
         toast: { added: "Interest added", removed: "Interest removed" },
@@ -988,6 +996,7 @@ export const translations = {
           phaseCounting: "Measuring how common each topic is",
           never: "Not checked yet",
           loadError: "Couldn't load the previous results.",
+          reloadFailed: "Couldn't update the results. Showing what was loaded earlier.",
           lastChecked: "Last checked",
           added: "Added",
           addThis: "Add to interests",
@@ -1011,6 +1020,7 @@ export const translations = {
       clear: "Clear",
       viewAll: "View all notifications",
       fetchFailed: "Couldn't load notifications",
+      refreshFailed: "Couldn't update notifications. Showing what was loaded earlier.",
       justNow: "Just now",
       minutesAgo: "{n} min ago",
       hoursAgo: "{n} hr ago",
@@ -1251,6 +1261,7 @@ export const translations = {
       backfilling: "Backfilling...",
       backfillComplete: "Backfill complete! Created {count} data points.",
       statusLoadFailed: "Couldn't load backfill status",
+      statusRefreshFailed: "Couldn't update the backfill status. Showing what was loaded earlier.",
       backfillTooManyStars:
         "Not backfilled: repositories with more than {count} stars can't be backfilled.",
       backfillNeedsGithub:
@@ -1637,6 +1648,7 @@ export const translations = {
       showing: "顯示 {count} / {total} 個儲存庫",
       searchPlaceholder: "搜尋追蹤清單...",
       loadError: "追蹤清單載入失敗。",
+      refreshFailed: "追蹤清單沒有更新成功，顯示的是之前讀到的內容。",
       empty: {
         noRepos: "追蹤清單中還沒有儲存庫。",
         addPrompt:
@@ -1883,6 +1895,7 @@ export const translations = {
       subtitle: "管理連線、匯出資料和設定通知",
       loading: "載入中...",
       loadError: "這項設定載入失敗。",
+      refreshFailed: "這項設定沒有更新成功，顯示的是之前讀到的內容。",
       appearance: {
         title: "外觀",
         theme: "主題",
@@ -1909,6 +1922,7 @@ export const translations = {
         create: "建立警報",
         noAlerts: "尚未設定警報規則。",
         loadError: "警報設定載入失敗。",
+        refreshFailed: "警報設定沒有更新成功，顯示的是之前讀到的內容。",
         form: {
           name: "警報名稱",
           namePlaceholder: "例：星星飆升警報",
@@ -2017,6 +2031,7 @@ export const translations = {
         description: "你取消追蹤的專案。歷史資料仍保留，重新追蹤就會整組回來。",
         empty: "目前沒有封存的專案。",
         loadError: "封存清單載入失敗。",
+        refreshFailed: "封存清單沒有更新成功，顯示的是之前讀到的內容。",
         restar: "重新追蹤",
         delete: "永久刪除",
         confirmTitle: "確定要永久刪除嗎？",
@@ -2042,6 +2057,7 @@ export const translations = {
         syncing: "同步中…",
         never: "尚未同步",
         statusLoadError: "同步狀態載入失敗。",
+        statusRefreshFailed: "同步狀態沒有更新成功，顯示的是之前讀到的內容。",
         lastSynced: "上次同步",
         resultAdded: "新增",
         resultRestored: "復原",
@@ -2226,6 +2242,8 @@ export const translations = {
         empty: "尚無興趣項目。新增 3–5 個以啟用你的 feed。",
         loadError: "興趣清單載入失敗。",
         exclusionsLoadError: "黑名單載入失敗。",
+        refreshFailed: "興趣清單沒有更新成功，顯示的是之前讀到的內容。",
+        exclusionsRefreshFailed: "黑名單沒有更新成功，顯示的是之前讀到的內容。",
         exclusionsTitle: "黑名單",
         exclusionsSubtitle: "命中這些關鍵字的 repo 永不出現在 feed",
         toast: { added: "已新增興趣", removed: "已移除興趣" },
@@ -2262,6 +2280,7 @@ export const translations = {
           phaseCounting: "比對各主題的全站用量",
           never: "尚未查詢過",
           loadError: "上次的查詢結果載入失敗。",
+          reloadFailed: "查詢結果沒有更新成功，顯示的是之前讀到的內容。",
           lastChecked: "上次查詢",
           added: "已加入",
           addThis: "加入興趣清單",
@@ -2284,6 +2303,7 @@ export const translations = {
       clear: "清除",
       viewAll: "查看所有通知",
       fetchFailed: "通知載入失敗",
+      refreshFailed: "通知沒有更新成功，顯示的是之前讀到的內容。",
       justNow: "剛剛",
       minutesAgo: "{n} 分鐘前",
       hoursAgo: "{n} 小時前",
@@ -2509,6 +2529,7 @@ export const translations = {
       backfilling: "回填中...",
       backfillComplete: "回填完成！建立了 {count} 個資料點。",
       statusLoadFailed: "讀不到回填狀態",
+      statusRefreshFailed: "回填狀態沒有更新成功，顯示的是之前讀到的內容。",
       backfillTooManyStars: "沒有回填：超過 {count} 顆星的儲存庫無法回填 star 歷史。",
       backfillNeedsGithub:
         "沒有回填：GitHub 只讓登入後的請求列出誰 star 過。到設定頁連結 GitHub 之後再試。",

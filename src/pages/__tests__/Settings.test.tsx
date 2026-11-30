@@ -338,8 +338,36 @@ describe("Settings", () => {
     mockAlertsReturn.dataLoad = { ready: true, failed: true, inProgress: false, retry: vi.fn() };
     renderWithClient(<Settings />);
 
-    expect(screen.getByTestId("alerts-load-error")).toBeInTheDocument();
+    expect(screen.getByTestId("alerts-load-error")).toHaveTextContent(
+      "Couldn't update your alert settings. Showing what was loaded earlier."
+    );
     expect(screen.getByTestId("alert-list")).toBeInTheDocument();
+  });
+
+  it("says the alert settings were not updated when no rules were set and only the rest fails to read again", () => {
+    // 規則讀到的是空的、這次也讀到了：「尚未設定警報規則」照樣在畫面上，是之前讀到的；
+    // 只有訊號類型或追蹤清單重讀失敗（追蹤清單常跟著別處重讀）
+    mockAlertsReturn.rules = [];
+    mockAlertsReturn.rulesLoad = { ready: true, failed: false, inProgress: false, retry: vi.fn() };
+    mockAlertsReturn.dataLoad = { ready: true, failed: true, inProgress: false, retry: vi.fn() };
+    renderWithClient(<Settings />);
+
+    expect(screen.getByTestId("alerts-load-error")).toHaveTextContent(
+      "Couldn't update your alert settings. Showing what was loaded earlier."
+    );
+    expect(screen.getByTestId("alert-list")).toBeInTheDocument();
+  });
+
+  it("says the alert data failed to load when the rules are on screen but the rest was never read", () => {
+    // 規則讀到了、訊號類型或追蹤清單從沒讀到：表單的下拉選單是空的，不是「之前讀到的內容」
+    mockAlertsReturn.rules = [{ id: 1 }];
+    mockAlertsReturn.rulesLoad = { ready: true, failed: false, inProgress: false, retry: vi.fn() };
+    mockAlertsReturn.dataLoad = { ready: false, failed: true, inProgress: false, retry: vi.fn() };
+    renderWithClient(<Settings />);
+
+    expect(screen.getByTestId("alerts-load-error")).toHaveTextContent(
+      "Couldn't load your alert settings."
+    );
   });
 
   it("does not claim no rules are configured before the rules are loaded", () => {
@@ -372,7 +400,10 @@ describe("Settings", () => {
     mockAlertsReturn.dataLoad = { ready: true, failed: true, inProgress: false, retry: vi.fn() };
     renderWithClient(<Settings />);
 
-    expect(screen.getByTestId("alerts-load-error")).toBeInTheDocument();
+    // 畫面上沒有之前讀到的規則（「尚未設定」也收起來了）：照樣說讀不到，不說「顯示的是之前讀到的內容」
+    expect(screen.getByTestId("alerts-load-error")).toHaveTextContent(
+      "Couldn't load your alert settings."
+    );
     expect(screen.queryByTestId("alert-list")).not.toBeInTheDocument();
   });
 

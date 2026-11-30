@@ -212,7 +212,8 @@ export function Watchlist() {
           {state.reposLoad.failed && (
             <LoadError
               testId="watchlist-load-error"
-              message={t.watchlist.loadError}
+              // 清單不是空的（只可能是讀到的）才說沒有更新成功；上次是空的話空的說明也收起來了，照樣說讀不到
+              message={state.repos.length > 0 ? t.watchlist.refreshFailed : t.watchlist.loadError}
               isRetrying={state.reposLoad.inProgress}
               onRetry={state.reposLoad.retry}
             />
