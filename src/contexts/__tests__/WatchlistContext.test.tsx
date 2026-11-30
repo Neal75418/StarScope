@@ -1,5 +1,5 @@
 /**
- * WatchlistContext 是所有寫入操作的必經之路（addRepo / removeRepo / fetchRepo /
+ * WatchlistContext 是所有寫入操作的必經之路（addRepo / confirmRemove / fetchRepo /
  * refreshAll / recalculateAll），先前覆蓋率 1.4%、沒有測試檔。
  *
  * 這裡守的是 reducer 測不到的那一層：呼叫哪支 API、失敗怎麼分類、成功後有沒有
@@ -19,6 +19,8 @@ import { API_ERROR_MESSAGES, BATCH_ADD_FOLLOWUP_INTERVAL_MS } from "../../consta
 const mockAddRepo = vi.fn();
 const mockUnstarRepo = vi.fn();
 const mockFetchAllRepos = vi.fn();
+const mockFetchRepo = vi.fn();
+const mockRecalculate = vi.fn();
 const mockGetSyncStatus = vi.fn((..._args: unknown[]) =>
   Promise.resolve({
     last_sync_at: null,
@@ -34,9 +36,9 @@ vi.mock("../../api/client", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   addRepo: (...a: unknown[]) => mockAddRepo(...a),
   unstarRepo: (...a: unknown[]) => mockUnstarRepo(...a),
-  fetchRepo: vi.fn(() => Promise.resolve()),
+  fetchRepo: (...a: unknown[]) => mockFetchRepo(...a),
   fetchAllRepos: (...a: unknown[]) => mockFetchAllRepos(...a),
-  recalculateAllSimilarities: vi.fn(() => Promise.resolve()),
+  recalculateAllSimilarities: (...a: unknown[]) => mockRecalculate(...a),
   // 背景同步的輪詢：不換掉的話會打到真的 sidecar
   getSyncStatus: (...a: unknown[]) => mockGetSyncStatus(...a),
 }));
@@ -90,6 +92,8 @@ describe("WatchlistContext actions", () => {
     mockAddRepo.mockResolvedValue(undefined);
     mockUnstarRepo.mockResolvedValue(undefined);
     mockFetchAllRepos.mockResolvedValue(undefined);
+    mockFetchRepo.mockResolvedValue(undefined);
+    mockRecalculate.mockResolvedValue(undefined);
   });
 
   describe("refreshAll", () => {
@@ -148,7 +152,32 @@ describe("WatchlistContext actions", () => {
         await result.current.actions.refreshAll();
       });
 
-      expect(await screen.findByText("Refresh failed")).toBeInTheDocument();
+      const en = translations.en;
+      expect(
+        await screen.findByText(`${en.watchlist.refreshAllFailed.notDone} ${en.failure.retry}`)
+      ).toBeInTheDocument();
+      // 後端的原字不上畫面
+      expect(screen.queryByText("Refresh failed")).not.toBeInTheDocument();
+    });
+
+    it("shows a refresh that got no response as a warning toast, not as a red alert", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mockFetchAllRepos.mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT));
+        const { result } = renderCtx();
+
+        await act(async () => {
+          await result.current.actions.refreshAll();
+        });
+
+        const toast = (
+          await screen.findByText(translations.en.watchlist.refreshAllFailed.timedOut)
+        ).closest(".toast") as HTMLElement;
+        expect(toast).toHaveClass("toast-warning");
+        expect(toast).not.toHaveAttribute("role", "alert");
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("calls the endpoint exactly once per invocation", async () => {
@@ -200,9 +229,10 @@ describe("WatchlistContext actions", () => {
 
       expect(ret?.success).toBe(false);
       expect(ret?.error).toBe(translations.en.discovery.addFailed.goneFromGitHub);
-      expect(result.current.state.ui.dialog.error).toBe(
-        translations.en.discovery.addFailed.goneFromGitHub
-      );
+      expect(result.current.state.ui.dialog.error).toEqual({
+        message: translations.en.discovery.addFailed.goneFromGitHub,
+        tone: "error",
+      });
     });
 
     it("treats a repo that is already tracked as done, not as a failure", async () => {
@@ -232,6 +262,11 @@ describe("WatchlistContext actions", () => {
       });
 
       expect(ret?.error).toBe(translations.en.discovery.addFailed.timedOut);
+      // 對話框裡的說明用 warning：不確定有沒有加入，不是確定沒有
+      expect(result.current.state.ui.dialog.error).toEqual({
+        message: translations.en.discovery.addFailed.timedOut,
+        tone: "warning",
+      });
     });
   });
 
@@ -267,18 +302,7 @@ describe("WatchlistContext actions", () => {
       };
     }
 
-    it("取消追蹤成功後", async () => {
-      const { actions, signalsInvalidated } = renderWithClient();
-
-      await act(async () => {
-        await actions().removeRepo(1);
-      });
-
-      expect(signalsInvalidated()).toBe(true);
-    });
-
     it("從確認對話框取消追蹤成功後", async () => {
-      // 追蹤清單的「移除」按鈕走的是這條，不是 removeRepo
       const { actions, signalsInvalidated } = renderWithClient();
 
       act(() => actions().openRemoveConfirm(1, "o/n"));
@@ -329,6 +353,62 @@ describe("WatchlistContext actions", () => {
       }
     });
 
+    it.each([
+      ["抓取", () => mockFetchRepo, (a: ReturnType<typeof useWatchlistActions>) => a.fetchRepo(1)],
+      [
+        "全部重新整理",
+        () => mockFetchAllRepos,
+        (a: ReturnType<typeof useWatchlistActions>) => a.refreshAll(),
+      ],
+    ] as const)("%s失敗後也重讀：可能已經寫了一部分", async (_what, mock, run) => {
+      mock().mockRejectedValue(new ApiError(500, "boom"));
+      const { actions, signalsInvalidated } = renderWithClient();
+
+      await act(async () => {
+        await run(actions());
+      });
+
+      expect(signalsInvalidated()).toBe(true);
+    });
+
+    it.each([
+      ["抓取", () => mockFetchRepo, (a: ReturnType<typeof useWatchlistActions>) => a.fetchRepo(1)],
+      [
+        "全部重新整理",
+        () => mockFetchAllRepos,
+        (a: ReturnType<typeof useWatchlistActions>) => a.refreshAll(),
+      ],
+    ] as const)("%s等不到回應之後，接下來幾分鐘定期重讀", async (_what, mock, run) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mock().mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT));
+        const { actions, signalsInvalidations } = renderWithClient();
+        await act(async () => {
+          await run(actions());
+        });
+        const before = signalsInvalidations();
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(BATCH_ADD_FOLLOWUP_INTERVAL_MS);
+        });
+
+        expect(signalsInvalidations()).toBeGreaterThan(before);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("重新整理時本機已經沒有那一列，也重讀：卡片要馬上消失", async () => {
+      mockFetchRepo.mockRejectedValue(new ApiError(404, "Repository not found"));
+      const { actions, signalsInvalidated } = renderWithClient();
+
+      await act(async () => {
+        await actions().fetchRepo(1);
+      });
+
+      expect(signalsInvalidated()).toBe(true);
+    });
+
     it("取消追蹤時本機已經沒有那一列，也重讀：卡片要馬上消失", async () => {
       mockUnstarRepo.mockRejectedValue(new ApiError(404, "Repository not found"));
       const { actions, signalsInvalidated } = renderWithClient();
@@ -362,6 +442,151 @@ describe("WatchlistContext actions", () => {
     });
   });
 
+  describe("fetchRepo, refreshAll and recalculateAll failures", () => {
+    const en = translations.en;
+
+    it("explains a failed fetch in the user's words", async () => {
+      mockFetchRepo.mockRejectedValue(new ApiError(502, "Upstream service unreachable"));
+      const { result } = renderCtx();
+
+      await act(async () => {
+        await result.current.actions.fetchRepo(1);
+      });
+
+      expect(result.current.state.error).toEqual({
+        message: `${en.watchlist.fetchFailed.notDone} ${en.failure.githubUnavailable}`,
+        tone: "error",
+      });
+    });
+
+    it("says GitHub cannot find the repo when fetching it", async () => {
+      mockFetchRepo.mockRejectedValue(
+        new ApiError(404, "Resource not found: a/gone", "GITHUB_NOT_FOUND")
+      );
+      const { result } = renderCtx();
+
+      await act(async () => {
+        await result.current.actions.fetchRepo(1);
+      });
+
+      expect(result.current.state.error).toEqual({
+        message: en.watchlist.fetchFailed.goneFromGitHub,
+        tone: "error",
+      });
+    });
+
+    it.each([
+      ["fetchRepo", () => mockFetchRepo, "fetchFailed"],
+      ["refreshAll", () => mockFetchAllRepos, "refreshAllFailed"],
+    ] as const)(
+      "says it is unclear whether %s finished when there was no response, as a warning",
+      async (action, mock, copy) => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+          mock().mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT));
+          const { result } = renderCtx();
+
+          await act(async () => {
+            if (action === "fetchRepo") await result.current.actions.fetchRepo(1);
+            else await result.current.actions.refreshAll();
+          });
+
+          expect(result.current.state.error).toEqual({
+            message: en.watchlist[copy].timedOut,
+            tone: "warning",
+          });
+        } finally {
+          vi.useRealTimers();
+        }
+      }
+    );
+
+    it("explains a failed recalculation in the user's words", async () => {
+      mockRecalculate.mockRejectedValue(new ApiError(500, "Internal server error"));
+      const { result } = renderCtx();
+
+      await act(async () => {
+        await result.current.actions.recalculateAll();
+      });
+
+      expect(result.current.state.error).toEqual({
+        message: `${en.watchlist.recalculateFailed.notDone} ${en.failure.retry}`,
+        tone: "error",
+      });
+    });
+
+    it("clears an earlier failure when adding starts", async () => {
+      // 先失敗、再加入一個已經在清單裡的：紅色橫幅不能跟「已經在追蹤清單」的提示同時掛著
+      mockFetchRepo.mockRejectedValueOnce(new ApiError(500, "boom"));
+      mockAddRepo.mockReturnValueOnce(new Promise(() => {}));
+      const { result } = renderCtx();
+      await act(async () => {
+        await result.current.actions.fetchRepo(1);
+      });
+      expect(result.current.state.error).not.toBeNull();
+
+      act(() => {
+        void result.current.actions.addRepo("o/n");
+      });
+
+      expect(result.current.state.error).toBeNull();
+    });
+
+    it("says the repo is already gone, without a banner, when fetching one that is no longer here", async () => {
+      // 不帶 code 的 404＝本機已經沒有這一列：沒有東西可以重新整理，不要叫使用者再試一次
+      mockFetchRepo.mockRejectedValue(new ApiError(404, "Repository not found"));
+      const { result } = renderCtx();
+
+      await act(async () => {
+        await result.current.actions.fetchRepo(1);
+      });
+
+      expect(result.current.state.error).toBeNull();
+      expect(result.current.state.loadingState.type).toBe("idle");
+      const toast = (
+        await screen.findByText(translations.en.watchlist.fetchFailed.alreadyGone)
+      ).closest(".toast");
+      expect(toast).toHaveClass("toast-info");
+    });
+
+    it("clears an earlier failure when untracking or recalculating starts", async () => {
+      // 先失敗、再碰到已經不在：紅色橫幅不能跟「已經不在」的提示同時掛著
+      mockRecalculate.mockRejectedValueOnce(new ApiError(500, "boom"));
+      mockUnstarRepo.mockRejectedValue(new ApiError(404, "Repository not found"));
+      const { result } = renderCtx();
+      await act(async () => {
+        await result.current.actions.recalculateAll();
+      });
+      expect(result.current.state.error).not.toBeNull();
+      act(() => result.current.actions.openRemoveConfirm(1, "o/n"));
+
+      await act(async () => {
+        await result.current.actions.confirmRemove();
+      });
+
+      expect(result.current.state.error).toBeNull();
+
+      mockFetchRepo.mockRejectedValueOnce(new ApiError(500, "boom"));
+      await act(async () => {
+        await result.current.actions.fetchRepo(1);
+      });
+      expect(result.current.state.error).not.toBeNull();
+      let finishRecalc: () => void = () => {};
+      mockRecalculate.mockReturnValueOnce(
+        new Promise<void>((r) => {
+          finishRecalc = r;
+        })
+      );
+      act(() => {
+        void result.current.actions.recalculateAll();
+      });
+      expect(result.current.state.error).toBeNull();
+      await act(async () => {
+        finishRecalc();
+      });
+    });
+  });
+
   describe("confirmRemove", () => {
     it("says the repo is already gone when it was removed elsewhere", async () => {
       // 不帶 GITHUB_NOT_FOUND 的 404＝本機已經沒有這一列（連按兩次、或背景同步先封存了）：結果就是使用者要的
@@ -392,9 +617,10 @@ describe("WatchlistContext actions", () => {
         await result.current.actions.confirmRemove();
       });
 
-      expect(result.current.state.error).toBe(
-        translations.en.discovery.unstarFailed.goneFromGitHub
-      );
+      expect(result.current.state.error).toEqual({
+        message: translations.en.discovery.unstarFailed.goneFromGitHub,
+        tone: "error",
+      });
       expect(
         screen.queryByText(translations.en.discovery.unstarFailed.alreadyRemoved)
       ).not.toBeInTheDocument();
@@ -409,7 +635,11 @@ describe("WatchlistContext actions", () => {
         await result.current.actions.confirmRemove();
       });
 
-      expect(result.current.state.error).toBe(translations.en.discovery.unstarFailed.timedOut);
+      // 逾時不確定有沒有做完：用 warning，不用紅色的 alert
+      expect(result.current.state.error).toEqual({
+        message: translations.en.discovery.unstarFailed.timedOut,
+        tone: "warning",
+      });
     });
 
     it("explains a failed untrack in the user's words, not the server's English", async () => {
@@ -422,24 +652,10 @@ describe("WatchlistContext actions", () => {
       });
 
       const en = translations.en;
-      expect(result.current.state.error).toBe(
-        `${en.discovery.unstarFailed.notDone} ${en.failure.githubUnavailable}`
-      );
-    });
-  });
-
-  describe("removeRepo", () => {
-    it("rethrows so the caller can keep the confirm dialog open", async () => {
-      // 這裡與 addRepo 刻意不同：addRepo 回傳 {success,error}，removeRepo 往外拋。
-      // 吞掉的話刪除失敗時對話框會關閉，使用者以為刪掉了。
-      mockUnstarRepo.mockRejectedValue(new ApiError(500, "boom"));
-      const { result } = renderCtx();
-
-      await expect(
-        act(async () => {
-          await result.current.actions.removeRepo(1);
-        })
-      ).rejects.toThrow();
+      expect(result.current.state.error).toEqual({
+        message: `${en.discovery.unstarFailed.notDone} ${en.failure.githubUnavailable}`,
+        tone: "error",
+      });
     });
   });
 });

@@ -35,9 +35,13 @@ import {
   loadStatus,
   type LoadStatus,
 } from "../lib/react-query";
-import { describeWriteFailure, isRequestTimeout } from "../utils/writeFailure";
+import {
+  describeWriteFailure,
+  failureTone,
+  isGoneLocally,
+  isRequestTimeout,
+} from "../utils/writeFailure";
 import { useToast, type ToastMessage } from "../components/Toast";
-import { getErrorMessage } from "../utils/error";
 import { parseRepoString } from "../utils/importHelpers";
 import { useI18n, interpolate } from "../i18n";
 import { DATA_RESET_EVENT } from "../constants/events";
@@ -46,6 +50,7 @@ import {
   initialState,
   type WatchlistReducerState,
   type WatchlistActions,
+  type WatchlistNotice,
 } from "./watchlistReducer";
 
 export type { LoadingState, WatchlistAction, WatchlistActions } from "./watchlistReducer";
@@ -154,6 +159,25 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
     invalidateTrackedRepos(qc);
   }, [qc]);
 
+  // 寫入失敗的說明：照 describeWriteFailure（後端的原字不上畫面）；逾時不確定有沒有做完，用 warning
+  const failureNotice = useCallback(
+    (err: unknown, copy: Parameters<typeof describeWriteFailure>[2]): WatchlistNotice => ({
+      message: describeWriteFailure(err, t, copy),
+      tone: failureTone(err),
+    }),
+    [t]
+  );
+
+  // 改動追蹤清單的寫入失敗之後一律重讀：可能已經寫了一部分、別處改過，或逾時後伺服器做完了；
+  // 逾時的說明是清單會自己更新，接下來一陣子定期重讀
+  const rereadAfterFailure = useCallback(
+    (err: unknown) => {
+      invalidateRepos();
+      if (isRequestTimeout(err)) keepRefetchingAfterTimeout(invalidateRepos);
+    },
+    [invalidateRepos]
+  );
+
   // Actions - 使用 ref 讀取 state，確保 actions 引用穩定
   const actions = useMemo<WatchlistActions>(
     () => ({
@@ -178,33 +202,15 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
           invalidateRepos();
           return { success: true };
         } catch (err) {
-          // 有些失敗代表清單其實已經變了（別處加過、逾時後伺服器做完了）：一律重讀
-          invalidateRepos();
+          rereadAfterFailure(err);
           // 已經在追蹤清單＝使用者要的結果已經成立：關掉對話框，由呼叫端說明，不說成沒有加入
           if (err instanceof ApiError && err.code === "ALREADY_TRACKED") {
             dispatch({ type: "ADD_REPO_SUCCESS" });
             return { success: true, alreadyTracked: true };
           }
-          // 逾時的說明是清單會自己更新：伺服器可能晚一點才做完，接下來一陣子定期重讀
-          if (isRequestTimeout(err)) keepRefetchingAfterTimeout(invalidateRepos);
-          // 後端的原始訊息是英文內部用語，不直接給使用者看
-          const error = describeWriteFailure(err, t, t.discovery.addFailed);
+          const error = failureNotice(err, t.discovery.addFailed);
           dispatch({ type: "ADD_REPO_FAILURE", payload: { error } });
-          return { success: false, error };
-        }
-      },
-
-      removeRepo: async (repoId: number) => {
-        dispatch({ type: "REMOVE_REPO_START", payload: { repoId } });
-
-        try {
-          await unstarRepo(repoId);
-          dispatch({ type: "REMOVE_REPO_SUCCESS" });
-          invalidateRepos();
-        } catch (err) {
-          const error = getErrorMessage(err, t.common.error);
-          dispatch({ type: "REMOVE_REPO_FAILURE", payload: { error } });
-          throw err;
+          return { success: false, error: error.message };
         }
       },
 
@@ -216,7 +222,15 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
           dispatch({ type: "FETCH_REPO_SUCCESS" });
           invalidateRepos();
         } catch (err) {
-          const error = getErrorMessage(err, t.common.error);
+          rereadAfterFailure(err);
+          // 本機已經沒有這一列（例如取消追蹤逾時之後、清單重讀之前按了它的重新整理）：沒有東西可以重新整理，
+          // 重讀會讓那張卡片消失；不要叫使用者再試一次
+          if (isGoneLocally(err)) {
+            dispatch({ type: "FETCH_REPO_SUCCESS" });
+            showToastFn("info", t.watchlist.fetchFailed.alreadyGone);
+            return;
+          }
+          const error = failureNotice(err, t.watchlist.fetchFailed);
           dispatch({
             type: "FETCH_REPO_FAILURE",
             payload: { repoId, error },
@@ -252,10 +266,12 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
             invalidateRepos();
             return;
           }
-          const error = getErrorMessage(err, t.common.error);
+          // 抓到一半失敗時，前面的 repo 已經寫了快照
+          rereadAfterFailure(err);
+          const error = failureNotice(err, t.watchlist.refreshAllFailed);
           dispatch({ type: "REFRESH_ALL_FAILURE", payload: { error } });
           // state.error 只有追蹤清單頁的 ErrorBanner 會顯示：從儀表板或系統匣觸發時，當下的頁面要靠 toast 才看得到
-          showToastFn("error", error);
+          showToastFn(error.tone, error.message);
         }
       },
 
@@ -266,7 +282,8 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
           await recalculateAllSimilarities();
           dispatch({ type: "RECALCULATE_SUCCESS" });
         } catch (err) {
-          const error = getErrorMessage(err, t.common.error);
+          // 相似度只在本機算、不改追蹤清單：不重讀
+          const error = failureNotice(err, t.watchlist.recalculateFailed);
           dispatch({ type: "RECALCULATE_FAILURE", payload: { error } });
         }
       },
@@ -295,16 +312,14 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
           invalidateRepos();
           showToastFn("success", t.toast.repoRemoved);
         } catch (err) {
-          invalidateRepos();
-          // 不帶 GITHUB_NOT_FOUND 的 404＝本機已經沒有這一列（連按兩次、或背景同步先封存了）：
+          rereadAfterFailure(err);
           // 它已經不在追蹤清單，結果就是使用者要的
-          if (err instanceof ApiError && err.status === 404 && err.code !== "GITHUB_NOT_FOUND") {
+          if (isGoneLocally(err)) {
             dispatch({ type: "REMOVE_REPO_SUCCESS" });
             showToastFn("info", t.discovery.unstarFailed.alreadyRemoved);
             return;
           }
-          if (isRequestTimeout(err)) keepRefetchingAfterTimeout(invalidateRepos);
-          const error = describeWriteFailure(err, t, t.discovery.unstarFailed);
+          const error = failureNotice(err, t.discovery.unstarFailed);
           dispatch({ type: "REMOVE_REPO_FAILURE", payload: { error } });
         }
       },
@@ -339,7 +354,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
         invalidateRepos();
       },
     }),
-    [t, showToastFn, invalidateRepos]
+    [t, showToastFn, invalidateRepos, failureNotice, rereadAfterFailure]
   );
 
   // 監聽 Tauri tray「Refresh All」事件

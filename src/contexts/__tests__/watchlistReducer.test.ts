@@ -75,10 +75,10 @@ describe("watchlistReducer", () => {
       };
       const next = watchlistReducer(state, {
         type: "ADD_REPO_FAILURE",
-        payload: { error: "Repo not found" },
+        payload: { error: { message: "Repo not found", tone: "error" } },
       });
       expect(next.ui.dialog.isOpen).toBe(true);
-      expect(next.ui.dialog.error).toBe("Repo not found");
+      expect(next.ui.dialog.error).toEqual({ message: "Repo not found", tone: "error" });
       expect(next.loadingState).toEqual({ type: "idle" });
     });
   });
@@ -105,9 +105,9 @@ describe("watchlistReducer", () => {
     it("REMOVE_REPO_FAILURE sets top-level error", () => {
       const next = watchlistReducer(initialState, {
         type: "REMOVE_REPO_FAILURE",
-        payload: { error: "Delete failed" },
+        payload: { error: { message: "Delete failed", tone: "error" } },
       });
-      expect(next.error).toBe("Delete failed");
+      expect(next.error).toEqual({ message: "Delete failed", tone: "error" });
     });
 
     it("REMOVE_REPO_FAILURE closes the dialog so the error is visible", () => {
@@ -124,11 +124,11 @@ describe("watchlistReducer", () => {
 
       const next = watchlistReducer(open, {
         type: "REMOVE_REPO_FAILURE",
-        payload: { error: "GitHub API error" },
+        payload: { error: { message: "GitHub API error", tone: "error" } },
       });
 
       expect(next.ui.removeConfirm.isOpen).toBe(false);
-      expect(next.error).toBe("GitHub API error");
+      expect(next.error).toEqual({ message: "GitHub API error", tone: "error" });
     });
   });
 
@@ -149,9 +149,9 @@ describe("watchlistReducer", () => {
     it("FETCH_REPO_FAILURE sets error", () => {
       const next = watchlistReducer(initialState, {
         type: "FETCH_REPO_FAILURE",
-        payload: { repoId: 1, error: "Fetch error" },
+        payload: { repoId: 1, error: { message: "Fetch error", tone: "error" } },
       });
-      expect(next.error).toBe("Fetch error");
+      expect(next.error).toEqual({ message: "Fetch error", tone: "error" });
     });
   });
 
@@ -191,9 +191,9 @@ describe("watchlistReducer", () => {
     it("RECALCULATE_FAILURE sets error", () => {
       const next = watchlistReducer(initialState, {
         type: "RECALCULATE_FAILURE",
-        payload: { error: "Calc failed" },
+        payload: { error: { message: "Calc failed", tone: "error" } },
       });
-      expect(next.error).toBe("Calc failed");
+      expect(next.error).toEqual({ message: "Calc failed", tone: "error" });
     });
   });
 
@@ -262,7 +262,10 @@ describe("watchlistReducer", () => {
 
   describe("error handling", () => {
     it("CLEAR_ERROR clears top-level error", () => {
-      const state = { ...initialState, error: "Something went wrong" };
+      const state = {
+        ...initialState,
+        error: { message: "Something went wrong", tone: "error" as const },
+      };
       const next = watchlistReducer(state, { type: "CLEAR_ERROR" });
       expect(next.error).toBeNull();
     });
@@ -295,7 +298,7 @@ describe("watchlistReducer", () => {
           selectedCategoryId: 5,
           searchQuery: "react",
         },
-        error: "some error",
+        error: { message: "some error", tone: "error" as const },
       };
       const result = watchlistReducer(stateWithFilters, { type: "RESET_FILTERS" });
       expect(result.filters).toEqual(initialState.filters);

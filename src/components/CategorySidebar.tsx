@@ -23,7 +23,7 @@ import { DraggableCategoryList } from "./category-sidebar/DraggableCategoryList"
 import { useCategoryReorder } from "../hooks/useCategoryReorder";
 import { useWatchlistActions } from "../contexts/WatchlistContext";
 import { logger } from "../utils/logger";
-import { describeWriteFailure, isRequestTimeout } from "../utils/writeFailure";
+import { describeWriteFailure, failureTone, isRequestTimeout } from "../utils/writeFailure";
 import { ApiError } from "../api/types";
 import type { CategoryWriteResult } from "../hooks/useCategoryTree";
 
@@ -52,13 +52,6 @@ function findCategoryName(nodes: CategoryTreeNode[], id: number): string | null 
  */
 function isCategoryGone(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
-}
-
-/**
- * 逾時只是不確定有沒有做成，用警告；其餘是這一次沒做成，用錯誤（5xx 也可能做了一部分，所以失敗後一律重讀）
- */
-function failureToastType(error: unknown): "warning" | "error" {
-  return isRequestTimeout(error) ? "warning" : "error";
 }
 
 interface CategorySidebarProps {
@@ -105,7 +98,7 @@ export const CategorySidebar = memo(function CategorySidebar({
   const handleReorderError = useCallback(
     (err: unknown) => {
       if (isRequestTimeout(err)) keepRefetchingAfterTimeout(() => void fetchCategories());
-      showToast(failureToastType(err), describeWriteFailure(err, t, t.categories.reorderFailed));
+      showToast(failureTone(err), describeWriteFailure(err, t, t.categories.reorderFailed));
     },
     [showToast, t, fetchCategories]
   );
@@ -168,7 +161,7 @@ export const CategorySidebar = memo(function CategorySidebar({
         }
         // 對話框留著讓人重試，但要說出這一下沒有成功與原因：否則按鈕只是從「儲存中」變回「儲存」
         showToast(
-          failureToastType(result.error),
+          failureTone(result.error),
           describeWriteFailure(result.error, t, {
             notDone: interpolate(t.categories.updateFailed.notDone, { name }),
             timedOut: interpolate(t.categories.updateFailed.timedOut, { name }),
@@ -210,7 +203,7 @@ export const CategorySidebar = memo(function CategorySidebar({
       } else {
         // 失敗時保留 dialog 開啟讓使用者可以重試，並說出這一下沒有成功與原因
         showToast(
-          failureToastType(result.error),
+          failureTone(result.error),
           describeWriteFailure(result.error, t, {
             notDone: interpolate(t.categories.deleteFailed.notDone, { name: deleteTargetName }),
             timedOut: interpolate(t.categories.deleteFailed.timedOut, { name: deleteTargetName }),

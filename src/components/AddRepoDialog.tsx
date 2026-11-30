@@ -9,13 +9,15 @@ import { useI18n } from "../i18n";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 import { useOverlayDismiss } from "../hooks/useOverlayDismiss";
+import type { WatchlistNotice } from "../contexts/watchlistReducer";
 
 interface AddRepoDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onAdd: (input: string) => Promise<void>;
   isLoading?: boolean;
-  error?: string | null;
+  /** 加入失敗的說明；逾時（不確定有沒有加入）是 warning */
+  error?: WatchlistNotice | null;
 }
 
 export function AddRepoDialog({ isOpen, onClose, onAdd, isLoading, error }: AddRepoDialogProps) {
@@ -94,8 +96,12 @@ export function AddRepoDialog({ isOpen, onClose, onAdd, isLoading, error }: AddR
             />
 
             {error && (
-              <p id="add-repo-error" className="error-message" role="alert">
-                {error}
+              <p
+                id="add-repo-error"
+                className={error.tone === "warning" ? "error-message warning" : "error-message"}
+                role={error.tone === "warning" ? "status" : "alert"}
+              >
+                {error.message}
               </p>
             )}
           </div>

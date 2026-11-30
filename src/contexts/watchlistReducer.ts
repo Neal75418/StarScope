@@ -4,8 +4,12 @@
 
 import type { RepoWithSignals } from "../api/client";
 import type { ToastMessage } from "../components/Toast";
+import type { FailureNotice } from "../utils/writeFailure";
 
 // 型別定義
+
+/** 寫入失敗的說明。逾時（不確定有沒有做完）用 warning，其他失敗是 error */
+export type WatchlistNotice = FailureNotice;
 
 /**
  * State Machine Pattern - 使用 Discriminated Unions 消除不可能狀態
@@ -27,14 +31,14 @@ export interface WatchlistReducerState {
   // 主要資料
   repos: RepoWithSignals[];
   loadingState: LoadingState;
-  error: string | null;
+  error: WatchlistNotice | null;
   isConnected: boolean;
 
   // UI 狀態
   ui: {
     dialog: {
       isOpen: boolean;
-      error: string | null;
+      error: WatchlistNotice | null;
     };
     removeConfirm: {
       isOpen: boolean;
@@ -57,21 +61,21 @@ export type WatchlistAction =
   // Repo 操作（repos 資料由 React Query 管理，reducer 只追蹤 loadingState/UI）
   | { type: "ADD_REPO_START"; payload: { fullName: string } }
   | { type: "ADD_REPO_SUCCESS" }
-  | { type: "ADD_REPO_FAILURE"; payload: { error: string } }
+  | { type: "ADD_REPO_FAILURE"; payload: { error: WatchlistNotice } }
   | { type: "REMOVE_REPO_START"; payload: { repoId: number } }
   | { type: "REMOVE_REPO_SUCCESS" }
-  | { type: "REMOVE_REPO_FAILURE"; payload: { error: string } }
+  | { type: "REMOVE_REPO_FAILURE"; payload: { error: WatchlistNotice } }
   | { type: "FETCH_REPO_START"; payload: { repoId: number } }
   | { type: "FETCH_REPO_SUCCESS" }
-  | { type: "FETCH_REPO_FAILURE"; payload: { repoId: number; error: string } }
+  | { type: "FETCH_REPO_FAILURE"; payload: { repoId: number; error: WatchlistNotice } }
 
   // 批次操作
   | { type: "REFRESH_ALL_START"; payload: { repoIds: number[] } }
   | { type: "REFRESH_ALL_SUCCESS" }
-  | { type: "REFRESH_ALL_FAILURE"; payload: { error: string } }
+  | { type: "REFRESH_ALL_FAILURE"; payload: { error: WatchlistNotice } }
   | { type: "RECALCULATE_START" }
   | { type: "RECALCULATE_SUCCESS" }
-  | { type: "RECALCULATE_FAILURE"; payload: { error: string } }
+  | { type: "RECALCULATE_FAILURE"; payload: { error: WatchlistNotice } }
 
   // UI 操作
   | { type: "OPEN_DIALOG" }
@@ -101,7 +105,6 @@ export interface WatchlistActions {
   addRepo: (
     input: string
   ) => Promise<{ success: boolean; error?: string; alreadyTracked?: boolean }>;
-  removeRepo: (repoId: number) => Promise<void>;
   fetchRepo: (repoId: number) => Promise<void>;
 
   // 批次操作
@@ -170,10 +173,12 @@ export function watchlistReducer(
 ): WatchlistReducerState {
   switch (action.type) {
     // 新增 Repo
+    // 每個寫入開始時清掉上一次的失敗：之後結果是「已經在」「已經不在」這類不算失敗的，紅色橫幅不能還掛著
     case "ADD_REPO_START":
       return {
         ...state,
         loadingState: { type: "adding", fullName: action.payload.fullName },
+        error: null,
         ui: {
           ...state.ui,
           dialog: {
@@ -214,6 +219,7 @@ export function watchlistReducer(
       return {
         ...state,
         loadingState: { type: "removing", repoId: action.payload.repoId },
+        error: null,
       };
 
     case "REMOVE_REPO_SUCCESS":
@@ -291,6 +297,7 @@ export function watchlistReducer(
       return {
         ...state,
         loadingState: { type: "recalculating" },
+        error: null,
       };
 
     case "RECALCULATE_SUCCESS":

@@ -31,6 +31,27 @@ export function isRequestTimeout(error: unknown): boolean {
   );
 }
 
+/** 寫入失敗的語氣：逾時只是不確定有沒有做完，用 warning；其餘是這一次沒做成，用 error */
+export type FailureTone = "error" | "warning";
+
+/** 寫入失敗的說明與語氣（畫面上的橫幅、對話框裡的說明） */
+export interface FailureNotice {
+  message: string;
+  tone: FailureTone;
+}
+
+export function failureTone(error: unknown): FailureTone {
+  return isRequestTimeout(error) ? "warning" : "error";
+}
+
+/**
+ * 本機已經沒有這一列：不帶 GITHUB_NOT_FOUND 的 404（連按兩次、別處刪掉、背景同步先封存了）。
+ * 對取消追蹤來說，結果就是使用者要的；帶 GITHUB_NOT_FOUND 的是 GitHub 那端找不到，本機那一列還在
+ */
+export function isGoneLocally(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404 && error.code !== "GITHUB_NOT_FOUND";
+}
+
 /**
  * 連不上資料引擎：請求根本沒送到（apiCall 把 fetch 失敗包成 status 0 的 Network error）。
  * 逾時（引擎慢）與伺服器回的錯誤都不算——引擎連得到，說成離線會叫使用者等網路，而問題不在網路

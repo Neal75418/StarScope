@@ -11,7 +11,7 @@ import { useWatchlistState, useWatchlistActions } from "../contexts/WatchlistCon
 import { useToast } from "../components/Toast";
 import { AnimatedPage } from "../components/motion";
 import { normalizeRepoName } from "../utils/format";
-import { describeWriteFailure, isRequestTimeout } from "../utils/writeFailure";
+import { describeWriteFailure, isGoneLocally, isRequestTimeout } from "../utils/writeFailure";
 import { keepRefetchingAfterTimeout } from "../lib/react-query";
 import { addRepo, unstarRepo, DiscoveryRepo } from "../api/client";
 import { ApiError } from "../api/types";
@@ -274,7 +274,7 @@ export function Discovery() {
         invalidateRepos();
         // 不帶 GITHUB_NOT_FOUND 的 404＝本機已經沒有這一列（連按兩次、或背景同步先封存了）：
         // 它已經不在追蹤清單，結果就是使用者要的
-        if (err instanceof ApiError && err.status === 404 && err.code !== "GITHUB_NOT_FOUND") {
+        if (isGoneLocally(err)) {
           toast.info(t.discovery.unstarFailed.alreadyRemoved);
           return true;
         }

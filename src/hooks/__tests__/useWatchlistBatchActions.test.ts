@@ -121,6 +121,22 @@ describe("useWatchlistBatchActions", () => {
     expect(client.unstarRepo).not.toHaveBeenCalled();
   });
 
+  it("batchRemove counts a repo that is already off the watchlist as removed", async () => {
+    // 不帶 GITHUB_NOT_FOUND 的 404＝本機已經沒有這一列（同確認對話框的取消追蹤）：結果就是使用者要的
+    vi.mocked(client.unstarRepo)
+      .mockRejectedValueOnce(new ApiError(404, "Repository not found"))
+      .mockRejectedValueOnce(new ApiError(404, "Resource not found: a/gone", "GITHUB_NOT_FOUND"));
+    const { result } = renderHook(() => useWatchlistBatchActions(new Set([1, 2]), mockActions));
+
+    let batchResult: BatchResult | undefined;
+    await act(async () => {
+      batchResult = await result.current.batchRemove();
+    });
+
+    // GitHub 那端找不到＝本機那一列還在，照樣算沒有做成
+    expect(batchResult).toMatchObject({ success: 1, failed: 1, failedIds: [2] });
+  });
+
   // GitHub 文件：限流時繼續送可能讓整合被封鎖。後面的不送出，算沒有做成、留在選取裡
   it("batchRemove stops sending once GitHub says it is rate limited", async () => {
     vi.mocked(client.unstarRepo)

@@ -309,6 +309,23 @@ export const translations = {
       recalculateAll: "Recalculate",
       recalculating: "Calculating...",
       recalculateComplete: "Processed {repos} repos, found {similarities} similarities",
+      fetchFailed: {
+        notDone: "Couldn't refresh this repository.",
+        goneFromGitHub:
+          "Couldn't refresh this repository. GitHub can't find it — it may have been deleted, renamed or made private.",
+        timedOut:
+          "No response yet, so it's unclear whether it was refreshed. Your watchlist will update on its own over the next few minutes.",
+        alreadyGone: "This repository is no longer on your watchlist.",
+      },
+      refreshAllFailed: {
+        notDone: "Couldn't refresh the watchlist.",
+        timedOut:
+          "No response yet, so it's unclear whether everything was refreshed. Your watchlist will update on its own over the next few minutes.",
+      },
+      recalculateFailed: {
+        notDone: "Couldn't recalculate similarities.",
+        timedOut: "No response yet, so it's unclear whether similarities were recalculated.",
+      },
       showing: "Showing {count} of {total} repos",
       searchPlaceholder: "Search watchlist...",
       loadError: "Couldn't load your watchlist.",
@@ -1537,6 +1554,20 @@ export const translations = {
       recalculateAll: "重算相似度",
       recalculating: "計算中...",
       recalculateComplete: "已處理 {repos} 個儲存庫，找到 {similarities} 個相似項目",
+      fetchFailed: {
+        notDone: "沒有重新整理這個儲存庫。",
+        goneFromGitHub: "沒有重新整理這個儲存庫。GitHub 上找不到它，可能已被刪除、改名或設為私人。",
+        timedOut: "還沒有回應，不確定有沒有重新整理。追蹤清單接下來幾分鐘會自己更新。",
+        alreadyGone: "這個儲存庫已經不在追蹤清單。",
+      },
+      refreshAllFailed: {
+        notDone: "沒有重新整理追蹤清單。",
+        timedOut: "還沒有回應，不確定有沒有全部重新整理。追蹤清單接下來幾分鐘會自己更新。",
+      },
+      recalculateFailed: {
+        notDone: "沒有重算相似度。",
+        timedOut: "還沒有回應，不確定有沒有重算相似度。",
+      },
       showing: "顯示 {count} / {total} 個儲存庫",
       searchPlaceholder: "搜尋追蹤清單...",
       loadError: "追蹤清單載入失敗。",

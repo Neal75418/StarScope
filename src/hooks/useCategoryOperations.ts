@@ -7,7 +7,7 @@ import { removeRepoFromCategory } from "../api/client";
 import { ApiError } from "../api/types";
 import { keepRefetchingAfterTimeout } from "../lib/react-query";
 import { logger } from "../utils/logger";
-import { describeWriteFailure, isRequestTimeout } from "../utils/writeFailure";
+import { describeWriteFailure, failureTone, isRequestTimeout } from "../utils/writeFailure";
 import { useI18n } from "../i18n";
 
 type ReportType = "error" | "warning" | "info";
@@ -43,10 +43,7 @@ export function useCategoryOperations(
           onReport?.("info", t.categories.removeFailed.alreadyOut);
           return false;
         }
-        onReport?.(
-          isRequestTimeout(err) ? "warning" : "error",
-          describeWriteFailure(err, t, t.categories.removeFailed)
-        );
+        onReport?.(failureTone(err), describeWriteFailure(err, t, t.categories.removeFailed));
         return false;
       }
     },

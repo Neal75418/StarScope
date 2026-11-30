@@ -24,16 +24,11 @@ import { LoadError } from "../LoadError";
 import { Skeleton } from "../Skeleton";
 import { interpolate } from "../../i18n";
 import { ApiError } from "../../api/types";
-import { describeWriteFailure, isRequestTimeout } from "../../utils/writeFailure";
+import { describeWriteFailure, isGoneLocally, isRequestTimeout } from "../../utils/writeFailure";
 import { forgetRepoInStorage } from "../../utils/repoIdStorage";
 
 const RESTAR_KEY = ["archivedRepos", "restar"] as const;
 const PURGE_KEY = ["archivedRepos", "purge"] as const;
-
-/** 本機已經沒有這一列（不帶 GITHUB_NOT_FOUND 的 404）：在別處被永久刪除了，刪除的話結果就是使用者要的 */
-function goneLocally(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 404 && err.code !== "GITHUB_NOT_FOUND";
-}
 
 export function ArchivedRepos() {
   const { t } = useI18n();
@@ -93,7 +88,7 @@ export function ArchivedRepos() {
   const actionMessage =
     restar.error != null
       ? describeRestarFailure(restar.error)
-      : purge.error != null && !goneLocally(purge.error)
+      : purge.error != null && !isGoneLocally(purge.error)
         ? describeDeleteFailure(purge.error)
         : null;
   function describeDeleteFailure(err: unknown): string {
@@ -103,7 +98,7 @@ export function ArchivedRepos() {
   }
   function describeRestarFailure(err: unknown): string {
     // 在別處被永久刪除了：重試永遠不會好
-    if (goneLocally(err)) return copy.restarFailed.gone;
+    if (isGoneLocally(err)) return copy.restarFailed.gone;
     return describeWriteFailure(err, t, copy.restarFailed);
   }
   // 重設資料之後清單重讀成空，上一次操作的錯誤講的是已經刪掉的 repo：一併清掉。錯誤存在 mutation 裡，

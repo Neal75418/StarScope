@@ -6,7 +6,8 @@ import { useState, useCallback } from "react";
 import { safeOpenUrl } from "../utils/url";
 import type { DeviceCodeResponse } from "../api/client";
 import { initiateDeviceFlow, disconnectGitHub } from "../api/client";
-import { describeWriteFailure, isRequestTimeout } from "../utils/writeFailure";
+import { describeWriteFailure, failureTone, isRequestTimeout } from "../utils/writeFailure";
+import type { FailureNotice } from "../utils/writeFailure";
 import { keepRefetchingAfterTimeout } from "../lib/react-query";
 import type { LoadStatus } from "../lib/react-query";
 import { useI18n } from "../i18n";
@@ -28,10 +29,7 @@ export type ConnectionFlow =
 const IDLE: ConnectionFlow = { kind: "idle" };
 
 /** 寫入失敗的說明。逾時（不確定有沒有做完）用 warning */
-export interface ConnectionBanner {
-  message: string;
-  tone: "error" | "warning";
-}
+export type ConnectionBanner = FailureNotice;
 
 interface UseGitHubConnectionResult {
   flow: ConnectionFlow;
@@ -135,7 +133,7 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
           notDone: t.githubConnection.errors.disconnectFailed,
           timedOut: t.githubConnection.errors.disconnectTimedOut,
         }),
-        tone: timedOut ? "warning" : "error",
+        tone: failureTone(err),
       });
       void refresh();
       if (timedOut) keepRefetchingAfterTimeout(() => void refresh());

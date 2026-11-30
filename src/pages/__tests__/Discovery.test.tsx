@@ -47,7 +47,6 @@ vi.mock("../../contexts/WatchlistContext", () => ({
     success: vi.fn(),
     error: vi.fn(),
     addRepo: mockAddRepo,
-    removeRepo: vi.fn(),
     fetchRepo: vi.fn(),
     recalculateAll: vi.fn(),
     openDialog: vi.fn(),

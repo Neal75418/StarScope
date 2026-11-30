@@ -7,7 +7,7 @@
 import { useState, useCallback } from "react";
 import { addRepoToCategory, unstarRepo, fetchRepo } from "../api/client";
 import type { WatchlistActions } from "../contexts/watchlistReducer";
-import { isGitHubQuotaExhausted } from "../utils/writeFailure";
+import { isGitHubQuotaExhausted, isGoneLocally } from "../utils/writeFailure";
 
 interface BatchResult {
   success: number;
@@ -106,6 +106,11 @@ export function useWatchlistBatchActions(selectedIds: Set<number>, actions: Watc
           await unstarRepo(repoId);
           success++;
         } catch (err) {
+          // 本機已經沒有這一列＝已經不在追蹤清單，結果就是使用者要的（同確認對話框的取消追蹤）
+          if (isGoneLocally(err)) {
+            success++;
+            continue;
+          }
           failed++;
           failedIds.push(repoId);
           if (isGitHubQuotaExhausted(err)) rateLimited = true;

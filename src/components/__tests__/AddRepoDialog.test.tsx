@@ -109,11 +109,28 @@ describe("AddRepoDialog", () => {
         isOpen={true}
         onClose={mockOnClose}
         onAdd={mockOnAdd}
-        error="Repository not found"
+        error={{ message: "Repository not found", tone: "error" }}
       />
     );
 
-    expect(screen.getByText("Repository not found")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Repository not found");
+    expect(screen.getByRole("alert")).not.toHaveClass("warning");
+  });
+
+  it("shows a timeout as a warning, not as a red alert", () => {
+    // 逾時不確定有沒有加入：用 warning（role=status）
+    render(
+      <AddRepoDialog
+        isOpen={true}
+        onClose={mockOnClose}
+        onAdd={mockOnAdd}
+        error={{ message: "No response yet", tone: "warning" }}
+      />
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("No response yet");
+    expect(screen.getByRole("status")).toHaveClass("error-message", "warning");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("preserves input after submit so user can retry on failure", async () => {

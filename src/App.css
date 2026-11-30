@@ -1043,6 +1043,18 @@ body {
   padding: 4px;
 }
 
+/* 逾時：不確定有沒有做完，用警告色、不用紅色（關閉鈕也是）；新增對話框裡的說明同 */
+.error-banner.warning,
+.error-message.warning {
+  background-color: var(--warning-subtle);
+  border-color: var(--warning-muted);
+  color: var(--warning-fg);
+}
+
+.error-banner.warning button {
+  color: var(--warning-fg);
+}
+
 /* Error Boundary */
 .error-boundary {
   display: flex;

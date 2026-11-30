@@ -207,7 +207,7 @@ export function Watchlist() {
             selectedCount={selection.selectedCount}
           />
 
-          {state.error && <ErrorBanner error={state.error} onClear={actions.clearError} />}
+          {state.error && <ErrorBanner notice={state.error} onClear={actions.clearError} />}
 
           {state.reposLoad.failed && (
             <LoadError

@@ -305,7 +305,6 @@ describe("Watchlist", () => {
 
     mockActions = {
       addRepo: mockAddRepo.mockResolvedValue({ success: true }),
-      removeRepo: vi.fn(),
       fetchRepo: mockFetchRepo,
       refreshAll: mockHandleRefreshAll,
       recalculateAll: mockHandleRecalculateAll,
@@ -447,11 +446,21 @@ describe("Watchlist", () => {
 
   it("shows error banner and clears it on click", async () => {
     const user = userEvent.setup();
-    mockState.error = "Something went wrong";
+    mockState.error = { message: "Something went wrong", tone: "error" };
     render(<Watchlist />);
-    expect(screen.getByText("Something went wrong")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong");
+    expect(screen.getByRole("alert")).not.toHaveClass("warning");
     await user.click(screen.getByLabelText("Close"));
     expect(mockClearError).toHaveBeenCalled();
+  });
+
+  it("shows a timeout in the banner as a warning, not as a red alert", () => {
+    mockState.error = { message: "No response yet", tone: "warning" };
+    render(<Watchlist />);
+    expect(screen.getByRole("status")).toHaveTextContent("No response yet");
+    // 警告色靠這個 class（jsdom 看不到 CSS，顏色本身由 App.css 的 .error-banner.warning 給）
+    expect(screen.getByRole("status")).toHaveClass("error-banner", "warning");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows 'no results' empty state when search has no matches", () => {
