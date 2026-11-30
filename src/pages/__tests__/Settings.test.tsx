@@ -14,8 +14,9 @@ vi.mock("../../hooks/useAlertRules", () => ({
   useAlertRules: () => mockAlertsReturn,
 }));
 
+const mockAddToast = vi.fn();
 vi.mock("../../components/Toast", () => ({
-  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+  useToast: () => ({ success: vi.fn(), error: vi.fn(), addToast: mockAddToast }),
 }));
 
 vi.mock("../../components/ConfirmDialog", () => ({
@@ -66,7 +67,16 @@ vi.mock("../../components/settings", () => ({
   ScheduledRefreshSection: () => <div data-testid="scheduled-refresh-section">Refresh</div>,
   SnapshotRetentionSection: () => <div data-testid="snapshot-retention-section">Retention</div>,
   SignalThresholdsSection: () => <div data-testid="signal-thresholds-section">Thresholds</div>,
-  InterestsSection: () => <div data-testid="interests-section">Interests</div>,
+  InterestsSection: ({
+    onToast,
+  }: {
+    onToast: (message: string, type?: "success" | "error" | "info" | "warning") => void;
+  }) => (
+    <div data-testid="interests-section">
+      <button onClick={() => onToast("unclear", "warning")}>toast warning</button>
+      <button onClick={() => onToast("done")}>toast default</button>
+    </div>
+  ),
   ImportSection: () => <div data-testid="import-section">Import</div>,
   StarSyncSection: () => <div data-testid="star-sync-section">Star Sync</div>,
   ArchivedRepos: () => <div data-testid="archived-repos">Archived</div>,
@@ -364,5 +374,17 @@ describe("Settings", () => {
 
     expect(screen.getByTestId("alerts-load-error")).toBeInTheDocument();
     expect(screen.queryByTestId("alert-list")).not.toBeInTheDocument();
+  });
+
+  it("passes the toast type a section asks for, and treats no type as success", async () => {
+    // 興趣清單用 info（已經在、已經不在）與 warning（等不到回應）：介接只認 success／error 的話會說成成功
+    const user = userEvent.setup();
+    renderWithClient(<Settings />);
+
+    await user.click(screen.getByRole("button", { name: "toast warning" }));
+    await user.click(screen.getByRole("button", { name: "toast default" }));
+
+    expect(mockAddToast).toHaveBeenNthCalledWith(1, "warning", "unclear");
+    expect(mockAddToast).toHaveBeenNthCalledWith(2, "success", "done");
   });
 });

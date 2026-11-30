@@ -7,12 +7,16 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
-import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, onlineManager, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { StarSyncSection } from "../StarSyncSection";
 import * as client from "../../../api/client";
 import { queryKeys } from "../../../lib/react-query";
 import { DATA_RESET_EVENT } from "../../../constants/events";
+import { ApiError } from "../../../api/types";
+import { API_ERROR_MESSAGES, BATCH_ADD_FOLLOWUP_INTERVAL_MS } from "../../../constants/api";
+import { interpolate } from "../../../i18n";
+import { translations } from "../../../i18n/translations";
 
 vi.mock("../../../api/client");
 
@@ -429,5 +433,109 @@ describe("StarSyncSection", () => {
     } finally {
       onlineManager.setOnline(true);
     }
+  });
+});
+
+describe("StarSyncSection write failures", () => {
+  // 同頁也掛著追蹤清單底下的查詢（已封存）：失敗後要整個追蹤清單一起重讀，不只同步狀態
+  function ArchivedProbe() {
+    useQuery({
+      queryKey: queryKeys.repos.archived(),
+      queryFn: () => client.getArchivedRepos(),
+    });
+    return null;
+  }
+  beforeEach(() => {
+    vi.mocked(client.getArchivedRepos).mockResolvedValue({ repos: [] } as never);
+  });
+  const t = translations.en;
+  const copy = t.settings.starSync;
+  const withCause = (outcome: string, cause: string) =>
+    interpolate(t.failure.withCause, { outcome, cause });
+
+  it("says the sync did not go through, in the user's words, and reads the watchlist again", async () => {
+    // 同步碰到 GitHub 那端的問題時後端回 200＋skipped_reason；真的會失敗的是本機限流（每分鐘 4 次）、500 與逾時
+    vi.mocked(client.syncStars).mockRejectedValue(
+      new ApiError(429, "Rate limit exceeded: 4 per 1 minute", "LOCAL_RATE_LIMIT")
+    );
+    renderWithClient(
+      <>
+        <StarSyncSection />
+        <ArchivedProbe />
+      </>
+    );
+    await waitFor(() => expect(client.getSyncStatus).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(client.getArchivedRepos).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(await screen.findByTestId("star-sync-btn"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      withCause(copy.syncFailed.notDone, t.failure.tooManyRequests)
+    );
+    expect(screen.queryByText(/4 per 1 minute/)).toBeNull();
+    // 同步可能已經做了一部分：追蹤清單（同步狀態、已封存都在 repos.all 底下）要重讀
+    await waitFor(() => expect(client.getSyncStatus).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(client.getArchivedRepos).toHaveBeenCalledTimes(2));
+  });
+
+  it("says it is unclear whether the sync finished when there was no response, as a warning that keeps reading", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(client.syncStars).mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT));
+      renderWithClient(<StarSyncSection />);
+      fireEvent.click(await screen.findByTestId("star-sync-btn"));
+
+      const notice = await screen.findByRole("status");
+      expect(notice).toHaveTextContent(copy.syncFailed.timedOut);
+      expect(notice).toHaveClass("settings-error", "warning");
+      expect(screen.queryByRole("alert")).toBeNull();
+      await waitFor(() => expect(client.getSyncStatus).toHaveBeenCalledTimes(2));
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(BATCH_ADD_FOLLOWUP_INTERVAL_MS);
+      });
+      expect(client.getSyncStatus).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says GitHub cannot find a repo when starring the pending ones fails that way", async () => {
+    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, pending_local_only: ["a/one"] });
+    vi.mocked(client.resolveLocalOnly).mockRejectedValue(
+      new ApiError(404, "Resource not found: repositories/12", "GITHUB_NOT_FOUND")
+    );
+    renderWithClient(<StarSyncSection />);
+    fireEvent.click(await screen.findByTestId("star-sync-btn"));
+
+    fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      copy.resolveStarFailed.goneFromGitHub
+    );
+    expect(screen.queryByText(/repositories\/12/)).toBeNull();
+  });
+
+  it("says archiving the pending ones did not go through, in the user's words", async () => {
+    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, pending_local_only: ["a/one"] });
+    vi.mocked(client.resolveLocalOnly).mockRejectedValue(new ApiError(500, "boom"));
+    renderWithClient(
+      <>
+        <StarSyncSection />
+        <ArchivedProbe />
+      </>
+    );
+    fireEvent.click(await screen.findByTestId("star-sync-btn"));
+
+    await waitFor(() => expect(client.getSyncStatus).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(await screen.findByTestId("star-sync-pending-archive"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      withCause(copy.resolveArchiveFailed.notDone, t.failure.retry)
+    );
+    // 清單動作可能做了一部分：追蹤清單（同步狀態、已封存）要重讀
+    await waitFor(() => expect(client.getSyncStatus).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(client.getArchivedRepos).toHaveBeenCalledTimes(3));
   });
 });

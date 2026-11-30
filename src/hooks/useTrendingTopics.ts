@@ -12,7 +12,8 @@
 import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getTrendingProgress, getTrendingTopics, refreshTrendingTopics } from "../api/client";
-import { loadStatus, queryKeys } from "../lib/react-query";
+import { keepRefetchingAfterTimeout, loadStatus, queryKeys } from "../lib/react-query";
+import { isRequestTimeout } from "../utils/writeFailure";
 
 const PROGRESS_POLL_MS = 1500;
 
@@ -29,6 +30,18 @@ export function useTrendingTopics() {
     onSuccess: (data) => {
       // 直接寫入結果，省一次往返
       queryClient.setQueryData(queryKeys.interests.trending(), data);
+    },
+    // 只有算完才存結果，失敗不用重讀；逾時時伺服器可能晚一點才算完並存下，接下來一陣子定期重讀
+    // （exact：不連進度那支一起重讀）
+    onError: (err) => {
+      if (!isRequestTimeout(err)) return;
+      const reread = () =>
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.interests.trending(),
+          exact: true,
+        });
+      reread();
+      keepRefetchingAfterTimeout(reread);
     },
   });
 

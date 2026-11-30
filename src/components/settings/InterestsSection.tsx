@@ -2,17 +2,32 @@
  * Feed 興趣清單設定區塊：興趣 CRUD 與黑名單管理。
  */
 import { useState } from "react";
-import { useI18n } from "../../i18n";
+import { interpolate, useI18n } from "../../i18n";
 import { useInterests } from "../../hooks/useInterests";
 import type { InterestKind } from "../../api/types";
 import { LoadError } from "../LoadError";
 import { Skeleton } from "../Skeleton";
-import { getErrorMessage } from "../../utils/error";
+import { ApiError } from "../../api/types";
+import type { ToastMessage } from "../Toast";
+import { describeWriteFailure, failureTone } from "../../utils/writeFailure";
 import { TrendingTopics } from "./TrendingTopics";
 
 interface InterestsSectionProps {
-  onToast: (message: string, type?: "success" | "error") => void;
+  onToast: (message: string, type?: ToastMessage["type"]) => void;
 }
+
+// 興趣與黑名單的端點：409＝已經在、刪除時 404＝已經不在，結果都是使用者要的（例如在別處做過）
+function hasStatus(err: unknown, status: number): boolean {
+  return err instanceof ApiError && err.status === status;
+}
+
+// 後端擋下黑名單詞的只有一條：去掉標點後至少要 2 個字母或數字（輸入框的 maxLength 擋掉太長的）
+function isExcludeTermRejected(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 422 && err.code === "VALIDATION_ERROR";
+}
+
+/** 後端接受的長度上限（InterestCreate／ExcludeTermCreate 的 max_length） */
+const TERM_MAX_LENGTH = 100;
 
 export function InterestsSection({ onToast }: InterestsSectionProps) {
   const { t } = useI18n();
@@ -33,50 +48,85 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
   const [weight, setWeight] = useState(2);
   const [excludeTerm, setExcludeTerm] = useState("");
 
+  const copy = t.settings.interests;
+  const weightLabel = (value: number) =>
+    value === 3 ? copy.weight3 : value === 1 ? copy.weight1 : copy.weight2;
+  // 寫入失敗的說明：後端的原字不上畫面；逾時只是不確定有沒有做完，用 warning（清單由 useInterests 重讀）
+  const reportFailure = (err: unknown, failureCopy: Parameters<typeof describeWriteFailure>[2]) =>
+    onToast(describeWriteFailure(err, t, failureCopy), failureTone(err));
+
   const handleAdd = async () => {
     const trimmed = term.trim();
     if (!trimmed) return;
     try {
       await create({ term: trimmed, kind, weight });
       setTerm("");
-      onToast(t.settings.interests.toast.added, "success");
+      onToast(copy.toast.added, "success");
     } catch (err) {
-      // 顯示伺服器給的原因（例如「詞正規化後太短」），而不是跟斷網一樣的泛用訊息
-      onToast(getErrorMessage(err, t.settings.interests.toast.error), "error");
+      if (hasStatus(err, 409)) {
+        // 後端只比詞與種類、不看權重：選了不同的權重再加一次，多半是想改權重。照讀到的清單說現在的權重、
+        // 要怎麼改，輸入留著；權重一樣才是單純的已經在（後端存的是 strip()＋lower()；少數字元兩邊對不上時找不到，退回已經在）
+        const existing = interests.find((i) => i.term === trimmed.toLowerCase() && i.kind === kind);
+        if (existing && existing.weight !== weight) {
+          onToast(
+            interpolate(copy.alreadyAddedOtherWeight, { weight: weightLabel(existing.weight) }),
+            "info"
+          );
+          return;
+        }
+        setTerm("");
+        onToast(copy.alreadyAdded, "info");
+        return;
+      }
+      reportFailure(err, copy.addFailed);
     }
   };
 
   const handleRemove = async (id: number) => {
     try {
       await remove(id);
-      onToast(t.settings.interests.toast.removed, "success");
+      onToast(copy.toast.removed, "success");
     } catch (err) {
-      // 顯示伺服器給的原因（例如「詞正規化後太短」），而不是跟斷網一樣的泛用訊息
-      onToast(getErrorMessage(err, t.settings.interests.toast.error), "error");
+      if (hasStatus(err, 404)) {
+        onToast(copy.alreadyRemoved, "info");
+        return;
+      }
+      reportFailure(err, copy.removeFailed);
     }
   };
 
-  // 與 handleAdd 一致：成功才清空輸入並報成功，失敗（例如重複詞回 409）要讓使用者知道
+  // 與 handleAdd 一致：成功（或已經在）才清空輸入；沒做成時留著，讓使用者改了再試
   const handleAddExclude = async () => {
     const trimmed = excludeTerm.trim();
     if (!trimmed) return;
     try {
       await addExclude(trimmed);
       setExcludeTerm("");
-      onToast(t.settings.interests.toast.added, "success");
+      onToast(copy.toast.added, "success");
     } catch (err) {
-      // 顯示伺服器給的原因（例如「詞正規化後太短」），而不是跟斷網一樣的泛用訊息
-      onToast(getErrorMessage(err, t.settings.interests.toast.error), "error");
+      if (hasStatus(err, 409)) {
+        setExcludeTerm("");
+        onToast(copy.excludeAlreadyAdded, "info");
+        return;
+      }
+      if (isExcludeTermRejected(err)) {
+        onToast(copy.excludeTooShort, "error");
+        return;
+      }
+      reportFailure(err, copy.excludeAddFailed);
     }
   };
 
   const handleRemoveExclude = async (id: number) => {
     try {
       await removeExclude(id);
-      onToast(t.settings.interests.toast.removed, "success");
+      onToast(copy.toast.removed, "success");
     } catch (err) {
-      // 顯示伺服器給的原因（例如「詞正規化後太短」），而不是跟斷網一樣的泛用訊息
-      onToast(getErrorMessage(err, t.settings.interests.toast.error), "error");
+      if (hasStatus(err, 404)) {
+        onToast(copy.excludeAlreadyRemoved, "info");
+        return;
+      }
+      reportFailure(err, copy.excludeRemoveFailed);
     }
   };
 
@@ -97,6 +147,7 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
             <input
               data-testid="interest-term-input"
               className="settings-text-input"
+              maxLength={TERM_MAX_LENGTH}
               value={term}
               placeholder={t.settings.interests.addPlaceholder}
               onChange={(e) => setTerm(e.target.value)}
@@ -155,12 +206,7 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
                   <div className="interest-item-info">
                     <span className="interest-term">{i.term}</span>
                     <span className="interest-meta">
-                      {i.kind} ·{" "}
-                      {i.weight === 3
-                        ? t.settings.interests.weight3
-                        : i.weight === 1
-                          ? t.settings.interests.weight1
-                          : t.settings.interests.weight2}
+                      {i.kind} · {weightLabel(i.weight)}
                     </span>
                   </div>
                   <button
@@ -180,11 +226,15 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
             onAdd={async (topic) => {
               try {
                 await create({ term: topic, kind: "topic", weight: 2 });
-                onToast(t.settings.interests.toast.added, "success");
-                return true;
+                onToast(copy.toast.added, "success");
               } catch (err) {
-                onToast(getErrorMessage(err, t.settings.interests.toast.error), "error");
-                return false;
+                // 已經在興趣清單裡＝使用者要的結果（這裡沒有讓使用者選權重，不用比權重）。
+                // 按鈕變成「已加入」靠的是興趣清單失效時連帶重讀的 already_added
+                if (hasStatus(err, 409)) {
+                  onToast(copy.alreadyAdded, "info");
+                  return;
+                }
+                reportFailure(err, copy.addFailed);
               }
             }}
           />
@@ -195,13 +245,19 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
 
             <div className="interest-form-row">
               <input
+                data-testid="exclude-term-input"
                 className="settings-text-input"
+                maxLength={TERM_MAX_LENGTH}
                 value={excludeTerm}
                 placeholder={t.settings.interests.addPlaceholder}
                 onChange={(e) => setExcludeTerm(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && void handleAddExclude()}
               />
-              <button className="btn" onClick={() => void handleAddExclude()}>
+              <button
+                className="btn"
+                data-testid="exclude-add-btn"
+                onClick={() => void handleAddExclude()}
+              >
                 {t.settings.interests.add}
               </button>
             </div>
@@ -225,6 +281,7 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
                     </div>
                     <button
                       className="btn btn-sm btn-danger"
+                      data-testid={`exclude-remove-${e.id}`}
                       aria-label={`${t.settings.interests.remove} ${e.term}`}
                       onClick={() => void handleRemoveExclude(e.id)}
                     >

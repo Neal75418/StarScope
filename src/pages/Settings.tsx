@@ -4,7 +4,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { useToast } from "../components/Toast";
+import { useToast, type ToastMessage } from "../components/Toast";
 import { GitHubConnection } from "../components/GitHubConnection";
 import { LoadError } from "../components/LoadError";
 import { AnimatedPage } from "../components/motion";
@@ -44,13 +44,9 @@ export function Settings() {
 
   const handleAlertFormSubmit = isAlertEditMode ? alerts.handleUpdate : alerts.handleCreate;
 
-  // DataManagementSection 的 toast 介接
-  const handleDataToast = (message: string, type?: "success" | "error") => {
-    if (type === "error") {
-      toast.error(message);
-    } else {
-      toast.success(message);
-    }
+  // 各設定區塊的 toast 介接：沒給種類就是成功
+  const handleDataToast = (message: string, type: ToastMessage["type"] = "success") => {
+    toast.addToast(type, message);
   };
 
   // 追蹤可見 section 以高亮 nav（需要 IntersectionObserver 支援）

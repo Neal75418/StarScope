@@ -11,14 +11,22 @@ import { getSyncStatus, resolveLocalOnly, syncStars } from "../api/client";
 import { DATA_RESET_EVENT } from "../constants/events";
 import {
   invalidateTrackedRepos,
+  keepRefetchingAfterTimeout,
   loadStatus,
   queryKeys,
   resetUnlessRunning,
 } from "../lib/react-query";
+import { isRequestTimeout } from "../utils/writeFailure";
 import { useInstanceMutationKey } from "./useInstanceMutationKey";
 
 const SYNC_KEY = ["starSync", "sync"] as const;
 const RESOLVE_KEY = ["starSync", "resolve"] as const;
+
+/** 最近一次失敗是哪一個動作：同步，或首次同步待決清單的加星／封存 */
+export interface StarSyncFailure {
+  kind: "sync" | "star" | "archive";
+  error: unknown;
+}
 
 export function useStarSync() {
   const queryClient = useQueryClient();
@@ -31,6 +39,13 @@ export function useStarSync() {
   const syncKey = useInstanceMutationKey(SYNC_KEY);
   const resolveKey = useInstanceMutationKey(RESOLVE_KEY);
 
+  // 失敗也重讀：同步與清單動作都可能做了一部分；逾時時伺服器可能晚一點才做完，接下來一陣子定期重讀
+  const rereadAfterFailure = (err: unknown) => {
+    invalidateTrackedRepos(queryClient);
+    if (isRequestTimeout(err))
+      keepRefetchingAfterTimeout(() => invalidateTrackedRepos(queryClient));
+  };
+
   const mutation = useMutation({
     mutationKey: syncKey,
     mutationFn: () => syncStars(),
@@ -39,6 +54,7 @@ export function useStarSync() {
       // 避免日後新增查詢時漏掉），綁在封存 repo 上的警報規則也跟著消失或回來
       invalidateTrackedRepos(queryClient);
     },
+    onError: rereadAfterFailure,
   });
 
   // 首次同步列出的待決 repo：處理完就從清單消失，所以連同 mutation 結果一起失效
@@ -51,6 +67,7 @@ export function useStarSync() {
       resetUnlessRunning(queryClient, syncKey, mutation.reset);
       invalidateTrackedRepos(queryClient);
     },
+    onError: rereadAfterFailure,
   });
 
   // 重設資料之後，上一次同步的計數與待決清單講的是已經刪掉的 repo（按「全部加到 GitHub」後端找不到就跳過）：
@@ -80,7 +97,11 @@ export function useStarSync() {
     },
     isSyncing: mutation.isPending,
     lastResult: mutation.data ?? null,
-    // 處理「只在本機」清單的動作失敗也要說：畫面上共用同一個錯誤區，否則按了沒反應
-    error: mutation.error ?? resolve.error,
+    // 處理「只在本機」清單的動作失敗也要說：畫面上共用同一個錯誤區，否則按了沒反應。帶著是哪個動作，說法才分得開
+    failure: (mutation.error != null
+      ? { kind: "sync", error: mutation.error }
+      : resolve.error != null
+        ? { kind: resolve.variables?.action ?? "star", error: resolve.error }
+        : null) satisfies StarSyncFailure | null as StarSyncFailure | null,
   };
 }

@@ -250,9 +250,11 @@ describe("ArchivedRepos", () => {
       renderWithClient(<ArchivedRepos />);
       fireEvent.click(await screen.findByTestId("archived-restar-7"));
       // 等不到回應：伺服器可能已經做完，不能說沒有做成
-      expect(await screen.findByRole("alert")).toHaveTextContent(
+      expect(await screen.findByRole("status")).toHaveTextContent(
         translations.en.settings.archived.restarFailed.timedOut
       );
+      // 警告色靠這個 class（jsdom 看不到 CSS）
+      expect(screen.getByRole("status")).toHaveClass("settings-error", "warning");
       await waitFor(() => expect(client.getArchivedRepos).toHaveBeenCalledTimes(2));
 
       await act(async () => {
@@ -295,9 +297,11 @@ describe("ArchivedRepos", () => {
       fireEvent.click(await screen.findByTestId("archived-delete-7"));
       const dialog = await screen.findByRole("alertdialog");
       fireEvent.click(within(dialog).getByRole("button", { name: /永久刪除|Delete permanently/i }));
-      expect(await screen.findByRole("alert")).toHaveTextContent(
+      expect(await screen.findByRole("status")).toHaveTextContent(
         translations.en.settings.archived.deleteFailed.timedOut
       );
+      // 警告色靠這個 class（jsdom 看不到 CSS）
+      expect(screen.getByRole("status")).toHaveClass("settings-error", "warning");
       await waitFor(() => expect(client.getArchivedRepos).toHaveBeenCalledTimes(2));
 
       await act(async () => {

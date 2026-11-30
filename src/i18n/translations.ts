@@ -746,7 +746,23 @@ export const translations = {
         resultRestored: "restored",
         resultRenamed: "renamed",
         resultArchived: "archived",
-        error: "Sync failed.",
+        syncFailed: {
+          notDone: "The sync didn't go through.",
+          timedOut:
+            "No response yet, so it's unclear whether the sync finished. Your watchlist will update on its own over the next few minutes.",
+        },
+        resolveStarFailed: {
+          notDone: "Not all of them were starred on GitHub.",
+          goneFromGitHub:
+            "Not all of them were starred on GitHub. GitHub can't find one of these repositories — it may have been deleted or made private.",
+          timedOut:
+            "No response yet, so it's unclear whether they were starred. Your watchlist will update on its own over the next few minutes.",
+        },
+        resolveArchiveFailed: {
+          notDone: "Not archived.",
+          timedOut:
+            "No response yet, so it's unclear whether they were archived. Your watchlist will update on its own over the next few minutes.",
+        },
         pendingTitle: "In the app but not starred on GitHub",
         pendingHint:
           "The first sync leaves these alone. Star them on GitHub, or archive them here.",
@@ -918,7 +934,35 @@ export const translations = {
         exclusionsLoadError: "Couldn't load the excluded terms.",
         exclusionsTitle: "Excluded terms",
         exclusionsSubtitle: "Repos matching these terms never appear in your feed",
-        toast: { added: "Interest added", removed: "Interest removed", error: "Operation failed" },
+        toast: { added: "Interest added", removed: "Interest removed" },
+        addFailed: {
+          notDone: "Interest not added.",
+          timedOut:
+            "No response yet, so it's unclear whether it was added. The list will update on its own over the next few minutes.",
+        },
+        alreadyAdded: "Already in your interests.",
+        alreadyAddedOtherWeight:
+          "Already in your interests as “{weight}”. To change the weight, remove it and add it again.",
+        removeFailed: {
+          notDone: "Interest not removed.",
+          timedOut:
+            "No response yet, so it's unclear whether it was removed. The list will update on its own over the next few minutes.",
+        },
+        alreadyRemoved: "Already removed from your interests.",
+        excludeAddFailed: {
+          notDone: "Term not excluded.",
+          timedOut:
+            "No response yet, so it's unclear whether it was excluded. The list will update on its own over the next few minutes.",
+        },
+        excludeAlreadyAdded: "Already excluded.",
+        excludeTooShort:
+          "Term not excluded. It needs at least 2 characters (letters, digits or CJK characters) once punctuation is removed.",
+        excludeRemoveFailed: {
+          notDone: "Excluded term not removed.",
+          timedOut:
+            "No response yet, so it's unclear whether it was removed. The list will update on its own over the next few minutes.",
+        },
+        excludeAlreadyRemoved: "Already removed from the excluded terms.",
         trending: {
           title: "What's heating up",
           subtitle:
@@ -934,8 +978,11 @@ export const translations = {
           added: "Added",
           addThis: "Add to interests",
           sampleLabel: "new projects",
-          error:
-            "Couldn't reach GitHub. The search quota is shared with your feed — try again in a minute.",
+          refreshFailed: {
+            notDone: "The topics weren't refreshed.",
+            timedOut:
+              "No response yet, so it's unclear whether the topics were refreshed. The results will update on their own over the next few minutes.",
+          },
           empty: "Hit Refresh to see which topics are picking up.",
         },
       },
@@ -1973,7 +2020,20 @@ export const translations = {
         resultRestored: "復原",
         resultRenamed: "更名",
         resultArchived: "封存",
-        error: "同步失敗。",
+        syncFailed: {
+          notDone: "同步沒有完成。",
+          timedOut: "還沒有回應，不確定同步有沒有完成。追蹤清單接下來幾分鐘會自己更新。",
+        },
+        resolveStarFailed: {
+          notDone: "沒有全部加到 GitHub。",
+          goneFromGitHub:
+            "沒有全部加到 GitHub。GitHub 上找不到其中一個儲存庫，可能已被刪除或設為私人。",
+          timedOut: "還沒有回應，不確定有沒有加星。追蹤清單接下來幾分鐘會自己更新。",
+        },
+        resolveArchiveFailed: {
+          notDone: "沒有封存。",
+          timedOut: "還沒有回應，不確定有沒有封存。追蹤清單接下來幾分鐘會自己更新。",
+        },
         pendingTitle: "app 裡有、GitHub 上沒有 star",
         pendingHint: "首次同步不會動它們。你可以到 GitHub 加 star，或在這裡封存。",
         pendingStar: "全部加到 GitHub",
@@ -2141,7 +2201,29 @@ export const translations = {
         exclusionsLoadError: "黑名單載入失敗。",
         exclusionsTitle: "黑名單",
         exclusionsSubtitle: "命中這些關鍵字的 repo 永不出現在 feed",
-        toast: { added: "已新增興趣", removed: "已移除興趣", error: "操作失敗" },
+        toast: { added: "已新增興趣", removed: "已移除興趣" },
+        addFailed: {
+          notDone: "沒有新增興趣。",
+          timedOut: "還沒有回應，不確定有沒有新增。清單接下來幾分鐘會自己更新。",
+        },
+        alreadyAdded: "已經在興趣清單裡。",
+        alreadyAddedOtherWeight: "已經在興趣清單裡，權重是「{weight}」。要改權重，先移除再加入。",
+        removeFailed: {
+          notDone: "沒有移除興趣。",
+          timedOut: "還沒有回應，不確定有沒有移除。清單接下來幾分鐘會自己更新。",
+        },
+        alreadyRemoved: "已經不在興趣清單裡。",
+        excludeAddFailed: {
+          notDone: "沒有加入黑名單。",
+          timedOut: "還沒有回應，不確定有沒有加入黑名單。清單接下來幾分鐘會自己更新。",
+        },
+        excludeAlreadyAdded: "已經在黑名單裡。",
+        excludeTooShort: "沒有加入黑名單。去掉標點符號後，至少要有 2 個字（字母、數字或中文字）。",
+        excludeRemoveFailed: {
+          notDone: "沒有從黑名單移除。",
+          timedOut: "還沒有回應，不確定有沒有從黑名單移除。清單接下來幾分鐘會自己更新。",
+        },
+        excludeAlreadyRemoved: "已經不在黑名單裡。",
         trending: {
           title: "正在升溫的主題",
           subtitle:
@@ -2157,7 +2239,10 @@ export const translations = {
           added: "已加入",
           addThis: "加入興趣清單",
           sampleLabel: "個新專案",
-          error: "連不上 GitHub。搜尋配額與 feed 共用，請過一分鐘再試。",
+          refreshFailed: {
+            notDone: "主題沒有更新。",
+            timedOut: "還沒有回應，不確定主題有沒有更新。結果接下來幾分鐘會自己更新。",
+          },
           empty: "按「更新」看看現在有哪些主題正在升溫。",
         },
       },

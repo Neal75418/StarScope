@@ -24,7 +24,12 @@ import { LoadError } from "../LoadError";
 import { Skeleton } from "../Skeleton";
 import { interpolate } from "../../i18n";
 import { ApiError } from "../../api/types";
-import { describeWriteFailure, isGoneLocally, isRequestTimeout } from "../../utils/writeFailure";
+import {
+  describeWriteFailure,
+  failureTone,
+  isGoneLocally,
+  isRequestTimeout,
+} from "../../utils/writeFailure";
 import { forgetRepoInStorage } from "../../utils/repoIdStorage";
 
 const RESTAR_KEY = ["archivedRepos", "restar"] as const;
@@ -85,12 +90,20 @@ export function ArchivedRepos() {
   // 寫入在 sidecar 連不上時會立刻失敗（lib/react-query.ts 的 mutations.networkMode）：
   // 一定要說出來，否則使用者只看到按鈕轉一下又恢復。只顯示最近一次操作的錯誤；
   // 後端的原始訊息是英文內部用語，不直接給使用者看
-  const actionMessage =
+  const actionError =
     restar.error != null
-      ? describeRestarFailure(restar.error)
+      ? restar.error
       : purge.error != null && !isGoneLocally(purge.error)
-        ? describeDeleteFailure(purge.error)
+        ? purge.error
         : null;
+  const actionMessage =
+    actionError === null
+      ? null
+      : actionError === restar.error
+        ? describeRestarFailure(actionError)
+        : describeDeleteFailure(actionError);
+  // 逾時只是不確定有沒有做完：用警告色、role=status，不用紅色的 alert
+  const actionTone = actionError === null ? null : failureTone(actionError);
   function describeDeleteFailure(err: unknown): string {
     // 刪除只在那一列又回到追蹤清單時回 400（在 GitHub 上重新 star、背景同步把它復原了）：重試永遠不會好
     if (err instanceof ApiError && err.status === 400) return copy.deleteFailed.backOnWatchlist;
@@ -127,7 +140,10 @@ export function ArchivedRepos() {
       </div>
 
       {actionMessage != null && (
-        <p className="settings-error" role="alert">
+        <p
+          className={actionTone === "warning" ? "settings-error warning" : "settings-error"}
+          role={actionTone === "warning" ? "status" : "alert"}
+        >
           {actionMessage}
         </p>
       )}

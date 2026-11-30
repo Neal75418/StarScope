@@ -5902,6 +5902,12 @@ button.stat-card {
   color: var(--danger-fg);
 }
 
+/* 逾時：不確定有沒有做完，用警告色、不用紅色（設定頁的寫入說明、熱門主題的重算說明同） */
+.settings-error.warning,
+.interest-trending-error.warning {
+  color: var(--warning-fg);
+}
+
 /* 首次同步的待決清單：從屬於同步區塊，用左邊界表示層級而不是再開一個框 */
 .settings-subsection {
   margin-top: 1rem;

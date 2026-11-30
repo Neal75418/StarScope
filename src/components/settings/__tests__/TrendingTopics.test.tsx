@@ -8,6 +8,10 @@ import type { ReactNode } from "react";
 import { TrendingTopics } from "../TrendingTopics";
 import * as client from "../../../api/client";
 import { queryKeys } from "../../../lib/react-query";
+import { ApiError } from "../../../api/types";
+import { API_ERROR_MESSAGES, BATCH_ADD_FOLLOWUP_INTERVAL_MS } from "../../../constants/api";
+import { interpolate } from "../../../i18n";
+import { translations } from "../../../i18n/translations";
 
 vi.mock("../../../api/client");
 
@@ -60,7 +64,7 @@ describe("TrendingTopics", () => {
   });
 
   it("adds a topic to interests when + is clicked", async () => {
-    const onAdd = vi.fn().mockResolvedValue(true);
+    const onAdd = vi.fn().mockResolvedValue(undefined);
     renderWith(<TrendingTopics onAdd={onAdd} />);
     await screen.findByText("local-first");
     fireEvent.click(screen.getByTestId("trending-add-local-first"));
@@ -82,12 +86,52 @@ describe("TrendingTopics", () => {
     expect(onAdd).not.toHaveBeenCalled();
   });
 
-  it("explains the shared search quota when refresh fails", async () => {
-    vi.mocked(client.refreshTrendingTopics).mockRejectedValue(new Error("boom"));
+  it("says the refresh did not go through and why, without the server's words", async () => {
+    // 配額與 feed、探索搜尋共用：用完時照實說，不是一律說連不上 GitHub
+    vi.mocked(client.refreshTrendingTopics).mockRejectedValue(
+      new ApiError(429, "GitHub API rate limit exceeded", "GITHUB_RATE_LIMIT")
+    );
     renderWith(<TrendingTopics onAdd={vi.fn()} />);
     await screen.findByText("local-first");
     fireEvent.click(screen.getByTestId("trending-refresh-btn"));
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    const t = translations.en;
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      interpolate(t.failure.withCause, {
+        outcome: t.settings.interests.trending.refreshFailed.notDone,
+        cause: t.failure.githubRateLimit,
+      })
+    );
+    expect(screen.queryByText(/rate limit exceeded/)).toBeNull();
+    // 失敗不會存結果：不用重讀
+    expect(client.getTrendingTopics).toHaveBeenCalledTimes(1);
+  });
+
+  it("says it is unclear whether the refresh finished when there was no response, and reads the results again", async () => {
+    // 伺服器可能晚一點才做完並存下結果
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(client.refreshTrendingTopics).mockRejectedValue(
+        new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
+      );
+      renderWith(<TrendingTopics onAdd={vi.fn()} />);
+      await screen.findByText("local-first");
+      fireEvent.click(screen.getByTestId("trending-refresh-btn"));
+
+      const notice = await screen.findByRole("status");
+      expect(notice).toHaveTextContent(
+        translations.en.settings.interests.trending.refreshFailed.timedOut
+      );
+      expect(notice).toHaveClass("interest-trending-error", "warning");
+      await waitFor(() => expect(client.getTrendingTopics).toHaveBeenCalledTimes(2));
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(BATCH_ADD_FOLLOWUP_INTERVAL_MS);
+      });
+      expect(client.getTrendingTopics).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

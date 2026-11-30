@@ -12,12 +12,12 @@
 import { useI18n } from "../../i18n";
 import { useTrendingTopics } from "../../hooks/useTrendingTopics";
 import { formatRelativeTime } from "../../utils/format";
-import { getErrorMessage } from "../../utils/error";
+import { describeWriteFailure, failureTone } from "../../utils/writeFailure";
 import { LoadError } from "../LoadError";
 
 interface TrendingTopicsProps {
-  /** 加入興趣清單；回傳是否成功 */
-  onAdd: (topic: string) => Promise<boolean>;
+  /** 加入興趣清單；成功與失敗由呼叫端說明 */
+  onAdd: (topic: string) => Promise<void>;
 }
 
 interface ProgressBarProps {
@@ -67,6 +67,7 @@ export function TrendingTopics({ onAdd }: TrendingTopicsProps) {
   const { topics, computedAt, load, isRefreshing, progress, refreshError, refresh } =
     useTrendingTopics();
   const copy = t.settings.interests.trending;
+  const refreshWarning = refreshError != null && failureTone(refreshError) === "warning";
 
   return (
     <div className="interest-trending" data-testid="trending-topics">
@@ -104,9 +105,13 @@ export function TrendingTopics({ onAdd }: TrendingTopicsProps) {
         </p>
       )}
 
-      {refreshError && (
-        <p className="interest-trending-error" role="alert">
-          {getErrorMessage(refreshError, copy.error)}
+      {/* 重算沒有完成：說明原因（例如配額用完、操作太頻繁）；逾時只是不確定有沒有算完，用警告色、role=status */}
+      {refreshError != null && (
+        <p
+          className={refreshWarning ? "interest-trending-error warning" : "interest-trending-error"}
+          role={refreshWarning ? "status" : "alert"}
+        >
+          {describeWriteFailure(refreshError, t, copy.refreshFailed)}
         </p>
       )}
 

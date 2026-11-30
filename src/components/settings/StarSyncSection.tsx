@@ -8,14 +8,23 @@
 import { useI18n } from "../../i18n";
 import { useStarSync } from "../../hooks/useStarSync";
 import { formatRelativeTime } from "../../utils/format";
-import { getErrorMessage } from "../../utils/error";
+import { describeWriteFailure, failureTone } from "../../utils/writeFailure";
 import { LoadError } from "../LoadError";
 
 export function StarSyncSection() {
   const { t } = useI18n();
   const copy = t.settings.starSync;
-  const { status, statusLoad, sync, isSyncing, lastResult, error, resolve, isResolving } =
+  const { status, statusLoad, sync, isSyncing, lastResult, failure, resolve, isResolving } =
     useStarSync();
+  // 說明照是哪個動作失敗：後端的原字不上畫面；逾時只是不確定有沒有做完，用警告色、role=status
+  const failureCopy =
+    failure?.kind === "star"
+      ? copy.resolveStarFailed
+      : failure?.kind === "archive"
+        ? copy.resolveArchiveFailed
+        : copy.syncFailed;
+  const failureMessage = failure ? describeWriteFailure(failure.error, t, failureCopy) : null;
+  const warning = failure !== null && failureTone(failure.error) === "warning";
 
   const skippedMessage =
     lastResult?.skipped_reason != null
@@ -60,9 +69,12 @@ export function StarSyncSection() {
         </p>
       )}
 
-      {error != null && (
-        <p className="settings-error" role="alert">
-          {getErrorMessage(error, copy.error)}
+      {failureMessage !== null && (
+        <p
+          className={warning ? "settings-error warning" : "settings-error"}
+          role={warning ? "status" : "alert"}
+        >
+          {failureMessage}
         </p>
       )}
 
