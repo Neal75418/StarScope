@@ -8,7 +8,6 @@ from constants import AlertOperator
 from db.models import AlertRule, TriggeredAlert, Signal, Repo
 from services.alerts import (
     evaluate_condition,
-    check_rule_for_repo,
     check_all_alerts,
     get_unacknowledged_alerts,
     acknowledge_alert,
@@ -73,68 +72,6 @@ class TestEvaluateCondition:
     def test_unknown_operator(self):
         """Test unknown operator returns False."""
         assert evaluate_condition(5.0, "invalid", 5.0) is False
-
-
-class TestIsInCooldown:
-    """Tests for _is_in_cooldown function."""
-
-    def test_no_previous_trigger(self, test_db, mock_repo):
-        """Test returns False when no previous trigger."""
-        result = alerts_module._is_in_cooldown(test_db, rule_id=999, repo_id=mock_repo.id)
-        assert result is False
-
-    def test_recent_trigger_within_cooldown(self, test_db, mock_repo):
-        """Test returns True when trigger is within cooldown window."""
-        rule = AlertRule(
-            name="Cooldown Rule",
-            signal_type="velocity",
-            operator=AlertOperator.GT,
-            threshold=10.0,
-            enabled=True,
-        )
-        test_db.add(rule)
-        test_db.commit()
-
-        # Create a trigger that just happened (within 1-hour cooldown)
-        trigger = TriggeredAlert(
-            rule_id=rule.id,
-            repo_id=mock_repo.id,
-            signal_value=15.0,
-            triggered_at=utc_now(),
-        )
-        test_db.add(trigger)
-        test_db.commit()
-
-        result = alerts_module._is_in_cooldown(test_db, rule_id=rule.id, repo_id=mock_repo.id)
-        assert result is True
-
-    def test_old_trigger_outside_cooldown(self, test_db, mock_repo):
-        """Test returns False when trigger is outside cooldown window."""
-        from datetime import timedelta
-        from constants import ALERT_COOLDOWN_SECONDS
-
-        rule = AlertRule(
-            name="Old Trigger Rule",
-            signal_type="velocity",
-            operator=AlertOperator.GT,
-            threshold=10.0,
-            enabled=True,
-        )
-        test_db.add(rule)
-        test_db.commit()
-
-        # Create a trigger that is older than the cooldown period
-        trigger = TriggeredAlert(
-            rule_id=rule.id,
-            repo_id=mock_repo.id,
-            signal_value=15.0,
-            triggered_at=utc_now() - timedelta(seconds=ALERT_COOLDOWN_SECONDS + 60),
-        )
-        test_db.add(trigger)
-        test_db.commit()
-
-        result = alerts_module._is_in_cooldown(test_db, rule_id=rule.id, repo_id=mock_repo.id)
-        assert result is False
 
 
 class TestCreateTriggeredAlert:
@@ -229,74 +166,6 @@ class TestGetReposForRule:
         assert repos == []
 
 
-class TestCheckRuleForRepo:
-    """Tests for check_rule_for_repo function."""
-
-    def test_no_signal(self, test_db, mock_repo):
-        """Test returns None when no signal exists."""
-        rule = AlertRule(
-            name="Test Rule",
-            signal_type="velocity",
-            operator=AlertOperator.GT,
-            threshold=10.0,
-            enabled=True,
-        )
-        test_db.add(rule)
-        test_db.commit()
-
-        result = check_rule_for_repo(test_db, rule, mock_repo)
-        assert result is None
-
-    def test_condition_not_met(self, test_db, mock_repo):
-        """Test returns None when condition is not met."""
-        rule = AlertRule(
-            name="Test Rule",
-            signal_type="velocity",
-            operator=AlertOperator.GT,
-            threshold=100.0,  # High threshold
-            enabled=True,
-        )
-        test_db.add(rule)
-
-        # Create signal with value below threshold
-        signal = Signal(
-            repo_id=mock_repo.id,
-            signal_type="velocity",
-            value=5.0,
-            calculated_at=utc_now(),
-        )
-        test_db.add(signal)
-        test_db.commit()
-
-        result = check_rule_for_repo(test_db, rule, mock_repo)
-        assert result is None
-
-    def test_triggers_alert(self, test_db, mock_repo):
-        """Test triggers alert when condition is met."""
-        rule = AlertRule(
-            name="Test Rule",
-            signal_type="velocity",
-            operator=AlertOperator.GT,
-            threshold=5.0,
-            enabled=True,
-        )
-        test_db.add(rule)
-
-        # Create signal with value above threshold
-        signal = Signal(
-            repo_id=mock_repo.id,
-            signal_type="velocity",
-            value=15.0,
-            calculated_at=utc_now(),
-        )
-        test_db.add(signal)
-        test_db.commit()
-
-        result = check_rule_for_repo(test_db, rule, mock_repo)
-        assert result is not None
-        assert result.signal_value == pytest.approx(15.0)
-
-
 class TestCheckAllAlerts:
     """Tests for check_all_alerts function."""
 
@@ -354,6 +223,85 @@ class TestCheckAllAlerts:
         test_db.add_all([rule, signal])
         test_db.commit()
         return rule
+
+    def test_no_signal_triggers_nothing(self, test_db, mock_repo):
+        """repo 沒有這個類型的訊號：不觸發，也不能讓整輪丟例外（查不到訊號時直接取值會整輪中斷）。"""
+        test_db.add(AlertRule(
+            name="No signal rule",
+            signal_type="velocity",
+            operator=AlertOperator.GT,
+            threshold=5.0,
+            enabled=True,
+        ))
+        test_db.commit()
+
+        result = check_all_alerts(test_db)
+
+        assert result.triggered == []
+        assert result.failed_rule_ids == []
+        assert test_db.query(TriggeredAlert).count() == 0
+
+    def test_condition_not_met_triggers_nothing(self, test_db, mock_repo):
+        test_db.add(AlertRule(
+            name="High threshold",
+            signal_type="velocity",
+            operator=AlertOperator.GT,
+            threshold=100.0,
+            enabled=True,
+        ))
+        test_db.add(Signal(
+            repo_id=mock_repo.id,
+            signal_type="velocity",
+            value=5.0,
+            calculated_at=utc_now(),
+        ))
+        test_db.commit()
+
+        result = check_all_alerts(test_db)
+
+        assert result.triggered == []
+        assert result.failed_rule_ids == []
+        assert test_db.query(TriggeredAlert).count() == 0
+
+    def test_reports_what_it_wrote_for_a_triggered_alert(self, test_db, mock_repo):
+        """觸發時回傳寫入當下的值：規則、repo 與當時的訊號值（立即檢查與通知都靠它說出觸發了什麼）。"""
+        # 先放一條不會觸發的規則，讓這條規則的 id 跟 repo 的 id 錯開：都是 1 的話兩者對調也看不出來
+        test_db.add(AlertRule(
+            name="Never triggers",
+            signal_type="velocity",
+            operator=AlertOperator.GT,
+            threshold=1000.0,
+            enabled=True,
+        ))
+        test_db.commit()
+        rule = AlertRule(
+            name="Triggering rule",
+            signal_type="velocity",
+            operator=AlertOperator.GT,
+            threshold=5.0,
+            enabled=True,
+        )
+        test_db.add(rule)
+        test_db.add(Signal(
+            repo_id=mock_repo.id,
+            signal_type="velocity",
+            value=15.0,
+            calculated_at=utc_now(),
+        ))
+        test_db.commit()
+
+        result = check_all_alerts(test_db)
+
+        assert len(result.triggered) == 1
+        record = result.triggered[0]
+        assert record.rule_id == rule.id
+        assert record.repo_id == mock_repo.id
+        assert record.signal_value == pytest.approx(15.0)
+        assert rule.id != mock_repo.id
+        stored = test_db.get(TriggeredAlert, record.id)
+        assert stored is not None
+        assert (stored.rule_id, stored.repo_id) == (rule.id, mock_repo.id)
+        assert stored.signal_value == pytest.approx(15.0)
 
     def test_second_run_suppressed_by_cooldown(self, test_db, mock_repo):
         """批次路徑的冷卻抑制：連跑兩次，第二次不得重複觸發（否則每個排程週期都轟炸）。"""

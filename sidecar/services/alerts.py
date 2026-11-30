@@ -26,25 +26,6 @@ OPERATORS: dict[str, Callable[[float, float], bool]] = {
 }
 
 
-def _is_in_cooldown(db: Session, rule_id: int, repo_id: int) -> bool:
-    """檢查警報是否近期已觸發（在冷卻期內）。"""
-    recent_trigger = (
-        db.query(TriggeredAlert)
-        .filter(
-            TriggeredAlert.rule_id == rule_id,
-            TriggeredAlert.repo_id == repo_id,
-        )
-        .order_by(TriggeredAlert.triggered_at.desc())
-        .first()
-    )
-
-    if not recent_trigger:
-        return False
-
-    time_diff = utc_now() - recent_trigger.triggered_at
-    return time_diff.total_seconds() < ALERT_COOLDOWN_SECONDS
-
-
 @dataclass(frozen=True)
 class TriggeredAlertRecord:
     """一則剛觸發的警報，寫入當下就記下的值。
@@ -125,51 +106,6 @@ def evaluate_condition(value: float, operator_str: str, threshold: float) -> boo
         return False
 
     return operator_func(value, threshold)
-
-
-def check_rule_for_repo(
-    db: Session,
-    rule: "AlertRule",
-    repo: "Repo"
-) -> TriggeredAlertRecord | None:
-    """
-    檢查規則是否對特定 repo 觸發。
-
-    Args:
-        db: 資料庫 session
-        rule: 要檢查的警報規則
-        repo: 要比對的 repo
-
-    Returns:
-        觸發時回傳這則警報寫入當下的值（TriggeredAlertRecord），否則 None
-    """
-    # 取得所需類型的最新訊號
-    signal = (
-        db.query(Signal)
-        .filter(Signal.repo_id == repo.id, Signal.signal_type == rule.signal_type)
-        .order_by(Signal.calculated_at.desc())
-        .first()
-    )
-
-    if signal is None:
-        logger.debug(f"[警報] repo {repo.full_name} 無 {rule.signal_type} 訊號")
-        return None
-
-    # noinspection PyTypeChecker
-    signal_value = float(signal.value)
-    threshold = float(rule.threshold)
-
-    # 檢查條件是否滿足
-    if not evaluate_condition(signal_value, rule.operator, threshold):
-        return None
-
-    # 檢查冷卻期
-    if _is_in_cooldown(db, int(rule.id), int(repo.id)):
-        logger.debug(f"[警報] {repo.full_name} 近期已觸發過警報")
-        return None
-
-    # 建立並回傳已觸發的警報
-    return _create_triggered_alert(db, rule, repo, signal_value)
 
 
 @dataclass
