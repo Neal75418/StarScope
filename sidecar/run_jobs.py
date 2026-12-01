@@ -71,19 +71,20 @@ async def run_once() -> str:
         # ② 抓取（內含早期訊號偵測與 health 更新）→ ③ 警報 → ④ HN → ⑤ 版本
         fetch_counts = await fetch_all_repos_job()
         alert_problem = check_alerts_job()
-        await fetch_context_signals_job()
-        await fetch_releases_job()
+        context_problem = await fetch_context_signals_job()
+        release_problem = await fetch_releases_job()
 
         # ⑥ 備份兜底：超過 24 小時沒備份就補一次
         backup_ok = _backup_if_stale()
 
         # 心跳不能對抓取失敗說「ok」：job 把可恢復錯誤吞掉是為了不讓排程中斷，
         # 但 launchd 這邊每輪的結果摘要只有這一行——94/94 失敗還寫 ok 的話，
-        # 「心跳正常、資料黑洞」的盲區就回來了。警報有規則沒檢查完、補跑的備份失敗也一樣：
+        # 「心跳正常、資料黑洞」的盲區就回來了。警報有規則沒檢查完、HN 與版本沒抓完、補跑的備份失敗也一樣：
         # 同目錄的備份是本機資料唯一的保護
         outcome = _describe_fetch(fetch_counts)
-        if alert_problem is not None:
-            outcome = _with_problem(outcome, alert_problem)
+        for problem in (alert_problem, context_problem, release_problem):
+            if problem is not None:
+                outcome = _with_problem(outcome, problem)
         return _with_problem(outcome, "backup failed") if backup_ok is False else outcome
     finally:
         await close_github_service()
@@ -111,7 +112,7 @@ def _describe_fetch(counts: "dict[str, int | str] | None") -> str:
 
 
 def _with_problem(outcome: str, problem: str) -> str:
-    """把一項沒做成的事（警報沒檢查完、補跑的備份失敗）併進心跳字串，保留前面的結果。"""
+    """把一項沒做成的事（警報沒檢查完、HN 或版本沒抓完、補跑的備份失敗）併進心跳字串，保留前面的結果。"""
     if outcome == "ok":
         return f"degraded ({problem})"
     if outcome.startswith("degraded (") and outcome.endswith(")"):

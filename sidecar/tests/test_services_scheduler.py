@@ -7,6 +7,7 @@ from contextlib import contextmanager
 import httpx
 
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
 from unittest.mock import MagicMock, patch, AsyncMock
 
 from services.github import GitHubAPIError
@@ -17,6 +18,7 @@ from services.scheduler import (
     fetch_all_repos_job,
     check_alerts_job,
     fetch_context_signals_job,
+    fetch_releases_job,
     trigger_fetch_now,
     cleanup_old_snapshots,
     backup_job,
@@ -513,12 +515,14 @@ class TestFetchContextSignalsJob:
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.fetch_all_context_signals', new_callable=AsyncMock) as mock_fetch:
 
+            # 與 fetch_all_context_signals 的真實回傳形狀一致：少了 repos_processed 會走進例外那條路
             mock_fetch.return_value = {
+                "repos_processed": 3,
                 "new_hn_signals": 5,
                 "errors": 0,
             }
 
-            await fetch_context_signals_job()
+            assert await fetch_context_signals_job() is None
 
             mock_fetch.assert_called_once()
 
@@ -743,6 +747,66 @@ class TestCheckAlertsJobErrors:
         # DB 錯誤是預期得到的，用 error 不用 critical
         assert any(r.levelname == "ERROR" for r in caplog.records)
         assert not any(r.levelname == "CRITICAL" for r in caplog.records)
+
+
+class TestBackgroundJobsReportWhatTheyMissed:
+    """HN 與版本兩個 job 把錯誤吞掉（排程不能中斷），回傳沒做完的一句說明給背景收集器的心跳；都做完回 None"""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("result", "expected"),
+        [
+            pytest.param({"repos_processed": 3, "new_hn_signals": 1, "errors": 0}, None, id="all-fetched"),
+            pytest.param({"repos_processed": 3, "new_hn_signals": 0, "errors": 2}, "2/3 HN fetch failed", id="some-failed"),
+        ],
+    )
+    async def test_hn_job_reports_failed_repos(self, test_db, result, expected):
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.fetch_all_context_signals', new_callable=AsyncMock, return_value=result), \
+             patch('services.context_fetcher.cleanup_old_context_signals',
+                   return_value={"deleted_by_age": 0, "deleted_by_limit": 0}) as cleanup:
+            assert await fetch_context_signals_job() == expected
+        # 有 repo 沒抓到時照樣清理：None 算失敗之後，每輪都有查不到的 repo 很常見，跳過清理就永遠不清
+        cleanup.assert_called_once()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("error", [SQLAlchemyError("DB error"), RuntimeError("boom")])
+    async def test_hn_job_reports_a_failed_round(self, test_db, error):
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.fetch_all_context_signals', new_callable=AsyncMock, side_effect=error):
+            assert await fetch_context_signals_job() == "HN fetch failed"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("result", "expected"),
+        [
+            pytest.param({"repos_processed": 5, "new_releases": 1, "repos_without_releases": 2, "errors": 0},
+                         None, id="all-fetched"),
+            pytest.param({"repos_processed": 5, "new_releases": 0, "repos_without_releases": 0, "errors": 4},
+                         "4/5 release fetch failed", id="some-failed"),
+        ],
+    )
+    async def test_release_job_reports_failed_repos(self, test_db, result, expected):
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.fetched_recently', return_value=False), \
+             patch('services.scheduler.fetch_all_releases', new_callable=AsyncMock, return_value=result):
+            assert await fetch_releases_job() == expected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("error", [SQLAlchemyError("DB error"), RuntimeError("boom")])
+    async def test_release_job_reports_a_failed_round(self, test_db, error):
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.fetched_recently', return_value=False), \
+             patch('services.scheduler.fetch_all_releases', new_callable=AsyncMock, side_effect=error):
+            assert await fetch_releases_job() == "release fetch failed"
+
+    @pytest.mark.asyncio
+    async def test_release_job_skipped_within_its_interval_is_not_a_problem(self, test_db):
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.fetched_recently', return_value=True), \
+             patch('services.scheduler.fetch_all_releases', new_callable=AsyncMock) as fetch:
+            assert await fetch_releases_job() is None
+        fetch.assert_not_called()
 
 
 class TestFetchContextSignalsJobCleanup:

@@ -180,6 +180,29 @@ class TestHeartbeatHonesty:
         m["fetch"] = AsyncMock(return_value={"success": 3, "errors": 91, "skipped": 0, "rate_limited": 1})
         assert _run(m) == "degraded (91/94 fetch failed; GitHub rate limited)"
 
+    def test_hn_and_release_problems_read_degraded(self):
+        """HN 與版本沒抓完也要看得出來：兩個 job 把錯誤吞掉，心跳是每輪唯一的結果摘要"""
+        order: list = []
+        m = _mocks(order)
+        m["context"] = AsyncMock(return_value="94/94 HN fetch failed")
+        assert _run(m) == "degraded (94/94 HN fetch failed)"
+
+        m = _mocks([])
+        m["releases"] = AsyncMock(return_value="release fetch failed")
+        assert _run(m) == "degraded (release fetch failed)"
+
+    def test_every_problem_is_kept_in_order(self):
+        order: list = []
+        m = _mocks(order)
+        m["fetch"] = AsyncMock(return_value={"success": 90, "errors": 4, "skipped": 0})
+        m["alerts"] = MagicMock(return_value="alert check failed")
+        m["context"] = AsyncMock(return_value="2/94 HN fetch failed")
+        m["releases"] = AsyncMock(return_value="3/94 release fetch failed")
+        assert _run(m, backup_result=False) == (
+            "degraded (4/94 fetch failed; alert check failed; 2/94 HN fetch failed; "
+            "3/94 release fetch failed; backup failed)"
+        )
+
     def test_lock_held_by_app_is_ok(self):
         """None＝App 行程正在抓，資料由它負責——這不是失敗。"""
         order: list = []

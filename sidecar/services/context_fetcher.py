@@ -113,7 +113,7 @@ def _store_hn_signals(repo_id: int, stories: list[HNStory], db: Session) -> int:
     return count
 
 
-def _store_and_commit(repo_id: int, stories: list[HNStory] | None, db: Session) -> int:
+def _store_and_commit(repo_id: int, stories: list[HNStory], db: Session) -> int:
     """寫入抓到的 HN 文章並 commit。SQLAlchemyError 交由呼叫端處理。
 
     單一 repo 抓取與整批掃描共用這一段，兩條路徑才不會在儲存語意上分岔。
@@ -211,6 +211,10 @@ async def fetch_all_context_signals(db: Session) -> dict[str, Any]:
                 f"[上下文] 抓取 {target.full_name} 上下文訊號失敗: {fetch_error}",
                 exc_info=fetch_error,
             )
+            continue
+        if stories is None:
+            # fetch_hn_mentions 查詢失敗時回 None（log 它自己記過）：跟單一 repo 的路徑一樣算失敗，不是「沒有 HN 討論」
+            errors += 1
             continue
         try:
             hn = _store_and_commit(target.repo_id, stories, db)

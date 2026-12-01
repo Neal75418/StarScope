@@ -173,6 +173,25 @@ class TestFetchAllContextSignals:
         assert sorted(attempted) == ["angular", "react", "vue"], "其他 repo 仍要照跑"
 
 
+class TestFailedHnQueriesAreCounted:
+    @pytest.mark.asyncio
+    async def test_a_failed_hn_query_counts_as_an_error(self, test_db, mock_multiple_repos):
+        """fetch_hn_mentions 查詢失敗時回 None（不拋例外）：整批也要算成失敗，不能當成「沒有 HN 討論」。
+
+        單一 repo 的路徑（fetch_context_signals_for_repo）已經把 None 當失敗；整批不算的話，
+        HN 整個掛掉時 errors 是 0，背景收集器的心跳照報 ok。
+        """
+        async def _vue_fails(_owner: str, name: str):
+            return None if name == "vue" else [create_mock_hn_story(f"hn-{name}")]
+
+        with patch('services.context_fetcher.fetch_hn_mentions', new=_vue_fails):
+            result = await fetch_all_context_signals(test_db)
+
+        assert result["errors"] == 1
+        assert result["repos_processed"] == 3
+        assert result["new_hn_signals"] == 2
+
+
 @pytest.fixture
 def many_repos(test_db):
     """夠多的 repo，好讓併發上限真的會卡到。

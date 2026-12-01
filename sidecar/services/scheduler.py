@@ -468,10 +468,10 @@ def check_alerts_job() -> str | None:
                 return "alert check failed"
 
 
-async def fetch_context_signals_job() -> None:
+async def fetch_context_signals_job() -> str | None:
     """
     背景工作：為所有 repo 抓取情境訊號。
-    從 Hacker News 抓取並執行清理。
+    從 Hacker News 抓取並執行清理。回傳沒有全部做完時的一句說明（背景收集器併進心跳；排程不看回傳值），都做完回 None
     """
     job_id = uuid.uuid4().hex[:8]
     log = logging.LoggerAdapter(logger, {"job_id": job_id})
@@ -494,14 +494,22 @@ async def fetch_context_signals_job() -> None:
             cleanup_stats = cleanup_old_context_signals(db)
             if cleanup_stats["deleted_by_age"] > 0 or cleanup_stats["deleted_by_limit"] > 0:
                 log.info(f"[排程] [{job_id}] 上下文訊號清理: {cleanup_stats}")
+            if result["errors"]:
+                return f"{result['errors']}/{result['repos_processed']} HN fetch failed"
+            return None
         except SQLAlchemyError as e:
             log.exception(f"[排程] [{job_id}] 上下文訊號資料庫錯誤: {e}")
+            return "HN fetch failed"
         except Exception as e:
             log.critical(f"[排程] [{job_id}] 上下文訊號未預期錯誤: {e}", exc_info=True)
+            return "HN fetch failed"
 
 
-async def fetch_releases_job() -> None:
-    """背景工作：抓取所有 repo 的最新版本。"""
+async def fetch_releases_job() -> str | None:
+    """背景工作：抓取所有 repo 的最新版本。
+
+    回傳沒有全部抓到時的一句說明（背景收集器併進心跳；排程不看回傳值）；都抓到、或未滿間隔跳過時回 None
+    """
     job_id = uuid.uuid4().hex[:8]
     log = logging.LoggerAdapter(logger, {"job_id": job_id})
     log.info(f"[排程] [{job_id}] 開始抓取新版本...")
@@ -510,7 +518,7 @@ async def fetch_releases_job() -> None:
         try:
             if fetched_recently(db):
                 log.debug(f"[排程] [{job_id}] 距上次抓取未滿間隔，跳過")
-                return
+                return None
             result = await fetch_all_releases(db)
             # 明講「新增」：穩定運轉時本來就會是 0（版本早就存過了）。
             # 沒發過版的 repo 單獨算一欄，那是常態不是失敗——94 個裡有 34 個
@@ -521,10 +529,15 @@ async def fetch_releases_job() -> None:
                 f"未發過版 {result['repos_without_releases']} 個、"
                 f"錯誤={result['errors']}"
             )
+            if result["errors"]:
+                return f"{result['errors']}/{result['repos_processed']} release fetch failed"
+            return None
         except SQLAlchemyError as e:
             log.exception(f"[排程] [{job_id}] 新版本資料庫錯誤: {e}")
+            return "release fetch failed"
         except Exception as e:
             log.critical(f"[排程] [{job_id}] 新版本未預期錯誤: {e}", exc_info=True)
+            return "release fetch failed"
 
 
 async def generate_feed_job() -> None:
