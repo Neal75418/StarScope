@@ -623,3 +623,61 @@ class TestTokenChangesKeepTheGitHubService:
                 connect.join(timeout=5)
 
         assert service.token == "ghp_new"
+
+
+class TestRevokedTokenCleanupOnlyRemovesThatToken:
+    """讀狀態時 GitHub 回 401 會清掉存的 token（不清的話每個請求都帶著它、全部 401，連匿名就能讀的也讀不到）。
+    但從讀 token 到 GitHub 回應之間可能剛好連結了新帳號：只能清掉剛驗過的那一個，不能把新的也清掉"""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("stored_when_401_arrives", "cleared"),
+        [
+            pytest.param("ghp_old", {AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME},
+                         id="still-the-revoked-token"),
+            pytest.param("ghp_new", set(), id="a-new-token-was-connected-meanwhile"),
+            # 只靠環境變數的 token：沒有存的 token 可清，但快取的 username 是它的，換成別的帳號時不能還顯示舊的
+            pytest.param(None, {AppSettingKey.GITHUB_USERNAME}, id="token-only-in-the-environment"),
+        ],
+    )
+    async def test_only_the_revoked_token_is_cleared(self, stored_when_401_arrives, cleared):
+        revoked = MagicMock(status_code=401)
+
+        with patch("services.github_auth.resolve_github_token", return_value="ghp_old"), \
+             patch("services.github_auth.get_setting", return_value=stored_when_401_arrives), \
+             patch("services.github_auth.delete_setting") as delete_setting, \
+             patch("services.github_auth.refresh_github_token"), \
+             patch("httpx.AsyncClient") as client_class:
+            client = AsyncMock()
+            client.get.return_value = revoked
+            client_class.return_value.__aenter__.return_value = client
+            status = await GitHubAuthService.get_connection_status()
+
+        assert status.connected is False
+        assert {c.args[0] for c in delete_setting.call_args_list} == cleared
+
+
+class TestUsernameBackfillOnlyForTheCurrentToken:
+    @pytest.mark.asyncio
+    async def test_a_username_fetched_for_a_replaced_token_is_not_cached(self):
+        """補抓 username 等 GitHub 回應的期間連結了別的帳號：抓回來的是舊帳號的名字，不能寫進去蓋掉新帳號的
+        （之後 username 有值就不再補抓，會一直顯示舊帳號）"""
+        ok = MagicMock(status_code=200)
+        ok.json.return_value = {"resources": {"core": {"remaining": 4500, "limit": 5000}}}
+        current = {"token": "ghp_env"}
+
+        async def fetch_username(_token: str) -> str:
+            current["token"] = "ghp_new"  # 這時連結成功，現在用的 token 換了
+            return "old-account"
+
+        with patch("services.github_auth.resolve_github_token", side_effect=lambda: current["token"]), \
+             patch("services.github_auth.get_setting", return_value=None), \
+             patch("services.github_auth.set_setting") as set_setting, \
+             patch.object(GitHubAuthService, "_get_username", new=fetch_username), \
+             patch("httpx.AsyncClient") as client_class:
+            client = AsyncMock()
+            client.get.return_value = ok
+            client_class.return_value.__aenter__.return_value = client
+            await GitHubAuthService.get_connection_status()
+
+        set_setting.assert_not_called()

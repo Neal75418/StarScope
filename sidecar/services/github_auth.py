@@ -220,9 +220,15 @@ class GitHubAuthService:
                 )
 
                 if response.status_code == 401:
-                    # Token 無效，清理資料
-                    delete_setting(AppSettingKey.GITHUB_TOKEN)
-                    delete_setting(AppSettingKey.GITHUB_USERNAME)
+                    # Token 無效，清掉：不清的話每個請求都帶著它、全部 401，連匿名就能讀的也讀不到。
+                    # 只清剛驗過的那一個：等 GitHub 回應的期間可能剛好連結了新帳號，存的已經是新 token
+                    stored = get_setting(AppSettingKey.GITHUB_TOKEN)
+                    if stored == token:
+                        delete_setting(AppSettingKey.GITHUB_TOKEN)
+                        delete_setting(AppSettingKey.GITHUB_USERNAME)
+                    elif stored is None:
+                        # 只靠環境變數的 token：快取的 username 是它的，換成別的帳號時不能還顯示舊的
+                        delete_setting(AppSettingKey.GITHUB_USERNAME)
                     refresh_github_token()
                     return ConnectionStatus(
                         connected=False,
@@ -242,7 +248,8 @@ class GitHubAuthService:
                         # noinspection PyBroadException
                         try:
                             username = await GitHubAuthService._get_username(token)
-                            if username:
+                            # 等回應的期間可能剛好連結了別的帳號：抓到的是舊 token 的名字，不能蓋掉新帳號的
+                            if username and resolve_github_token() == token:
                                 set_setting(AppSettingKey.GITHUB_USERNAME, username)
                         except Exception:
                             logger.warning(
