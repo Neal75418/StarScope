@@ -111,6 +111,8 @@ class TestStarHistoryBackfill:
         assert data["code"] is None
         assert data["earliest_date"] == "2025-01-01"
         assert data["latest_date"] == "2025-01-02"
+        # 帶著 github_id：本機名稱過期、舊名已經是別人的時候，照 id 認出這一列的 repo
+        assert mock_service.get_stargazers_with_dates.await_args.kwargs["github_id"] == mock_repo.github_id
 
     @pytest.mark.parametrize("token", [None, ""])
     def test_backfill_says_github_must_be_connected_when_there_is_no_token(self, client, mock_repo, token):

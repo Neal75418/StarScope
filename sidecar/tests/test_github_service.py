@@ -463,6 +463,60 @@ class TestGitHubServiceStargazers:
         assert result.over_limit is False
 
 
+class TestStargazersUseTheRepoFoundById:
+    """回填的星數檢查與 stargazers 都照 github_id 認出的那個 repo：本機名稱可能過期、舊名已經是別人的。"""
+
+    @pytest.mark.asyncio
+    async def test_a_stale_name_now_held_by_someone_else_is_looked_up_by_id(self):
+        service = GitHubService(token="test-token")
+        stargazer_data = [{"starred_at": "2024-01-15T10:00:00Z", "user": {"login": "user1"}}]
+
+        with patch.object(service, "get_repo", new_callable=AsyncMock) as by_name, \
+                patch.object(service, "get_repo_by_id", new_callable=AsyncMock) as by_id:
+            # 舊名現在是別人的 repo，星數也超過上限；用 id 查到的才是這一列，星數在上限內
+            by_name.return_value = {"id": 999, "full_name": "old/name", "stargazers_count": 100000}
+            by_id.return_value = {"id": 42, "full_name": "new/name", "stargazers_count": 1}
+
+            with _mock_http_client(_make_response(200, stargazer_data)) as http:
+                result = await service.get_stargazers_with_dates("old", "name", max_stars=5000, github_id=42)
+
+        by_id.assert_awaited_once_with(42)
+        assert result.over_limit is False
+        assert result.stargazers == stargazer_data
+        assert http.get.call_args.args[0].endswith("/repos/new/name/stargazers")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("error", [
+        GitHubRateLimitError("API rate limit exceeded", status_code=403),
+        GitHubAPIError("Service unavailable", status_code=503),
+    ])
+    async def test_does_not_fall_back_to_the_stale_name_when_the_id_lookup_fails(self, error):
+        # 名稱查到的是別人；用 id 查又失敗時照樣拋出，不能退回用舊名抓（那就是別人的 stargazers）
+        service = GitHubService(token="test-token")
+
+        with patch.object(service, "get_repo", new_callable=AsyncMock) as by_name, \
+                patch.object(service, "get_repo_by_id", new_callable=AsyncMock) as by_id:
+            by_name.return_value = {"id": 999, "full_name": "old/name", "stargazers_count": 1}
+            by_id.side_effect = error
+
+            with _mock_http_client(_make_response(200, [])) as http:
+                with pytest.raises(type(error)):
+                    await service.get_stargazers_with_dates("old", "name", max_stars=5000, github_id=42)
+
+        http.get.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_keeps_the_local_name_when_the_response_has_no_full_name(self):
+        service = GitHubService(token="test-token")
+
+        with patch.object(service, "get_repo", new_callable=AsyncMock) as by_name:
+            by_name.return_value = {"stargazers_count": 1}
+            with _mock_http_client(_make_response(200, [])) as http:
+                await service.get_stargazers_with_dates("owner", "repo", max_stars=5000)
+
+        assert http.get.call_args.args[0].endswith("/repos/owner/repo/stargazers")
+
+
 class TestStarWrites:
     """star 寫入的真實 HTTP 行為。
 

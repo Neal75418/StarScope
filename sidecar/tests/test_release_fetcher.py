@@ -8,6 +8,8 @@ from datetime import datetime
 
 import pytest
 
+from services.github import GitHubAPIError, GitHubNotFoundError, GitHubRateLimitError
+
 from constants import ContextSignalType
 from db.models import ContextSignal, Repo
 # noinspection PyProtectedMember
@@ -147,6 +149,12 @@ class TestFetchAllReleases:
     ):
         """94 個 repo 有 34 個從沒發過版，那是常態不是失敗。"""
         class NoReleases:
+            token = "test-token"
+
+            @staticmethod
+            async def get_repo(owner, name):
+                return {"id": 1, "full_name": f"{owner}/{name}"}
+
             @staticmethod
             async def get_latest_release(_owner, _name):
                 return None
@@ -168,7 +176,15 @@ class TestFetchAllReleases:
 
         attempted: list[str] = []
 
+        ids = {"good": 2, "bad": 3, "other": 4}
+
         class Flaky:
+            token = "test-token"
+
+            @staticmethod
+            async def get_repo(owner, name):
+                return {"id": ids[name], "full_name": f"{owner}/{name}"}
+
             @staticmethod
             async def get_latest_release(_owner, repo_name):
                 attempted.append(repo_name)
@@ -183,6 +199,186 @@ class TestFetchAllReleases:
         assert result["errors"] == 1
         assert result["new_releases"] == 2
         assert sorted(attempted) == ["bad", "good", "other"]
+
+
+class TestReleasesOfTheRightRepo:
+    """版本照 github_id 認出的那個 repo 抓：本機名稱可能過期、舊名已經是別人的（見 get_repo_by_name_or_id）。"""
+
+    @pytest.mark.asyncio
+    async def test_a_stale_name_now_held_by_someone_else_uses_the_current_name(self, test_db, monkeypatch):
+        test_db.add(Repo(owner="old", name="name", full_name="old/name",
+                         url="https://github.com/old/name", github_id=42))
+        test_db.commit()
+        asked: list[tuple[str, str]] = []
+
+        class Renamed:
+            token = "test-token"
+
+            @staticmethod
+            async def get_repo(_owner, _name):
+                return {"id": 999, "full_name": "old/name"}  # 舊名現在是別人的
+
+            @staticmethod
+            async def get_repo_by_id(github_id):
+                assert github_id == 42
+                return {"id": 42, "full_name": "new/name"}
+
+            @staticmethod
+            async def get_latest_release(owner, name):
+                asked.append((owner, name))
+                return make_release()
+
+        monkeypatch.setattr("services.release_fetcher.get_github_service", lambda: Renamed())
+
+        result = await fetch_all_releases(test_db)
+
+        assert asked == [("new", "name")]
+        assert result["new_releases"] == 1
+
+    @pytest.mark.asyncio
+    async def test_keeps_the_local_name_when_the_response_has_no_full_name(self, test_db, monkeypatch):
+        test_db.add(Repo(owner="o", name="r", full_name="o/r", url="https://github.com/o/r", github_id=5))
+        test_db.commit()
+        asked: list[tuple[str, str]] = []
+
+        class NoFullName:
+            token = "test-token"
+
+            @staticmethod
+            async def get_repo(_owner, _name):
+                return {"id": 5}
+
+            @staticmethod
+            async def get_latest_release(owner, name):
+                asked.append((owner, name))
+                return None
+
+        monkeypatch.setattr("services.release_fetcher.get_github_service", lambda: NoFullName())
+
+        await fetch_all_releases(test_db)
+
+        assert asked == [("o", "r")]
+
+    @pytest.mark.asyncio
+    async def test_a_row_without_github_id_uses_its_own_name(self, test_db, monkeypatch):
+        # 沒辦法比對：照本機名稱，不多打一次（主抓取一次就會補上 github_id）
+        test_db.add(Repo(owner="o", name="legacy", full_name="o/legacy", url="https://github.com/o/legacy"))
+        test_db.commit()
+        asked: list[tuple[str, str]] = []
+
+        class NoLookup:
+            token = "test-token"
+
+            @staticmethod
+            async def get_repo(_owner, _name):
+                raise AssertionError("no github_id: nothing to compare")
+
+            @staticmethod
+            async def get_latest_release(owner, name):
+                asked.append((owner, name))
+                return None
+
+        monkeypatch.setattr("services.release_fetcher.get_github_service", lambda: NoLookup())
+
+        result = await fetch_all_releases(test_db)
+
+        assert asked == [("o", "legacy")]
+        assert result["errors"] == 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("fail_at", ["name", "id"])
+    @pytest.mark.parametrize("error", [
+        GitHubRateLimitError("API rate limit exceeded", status_code=403),
+        GitHubAPIError("Service unavailable", status_code=503),
+    ])
+    async def test_does_not_fall_back_to_the_stale_name_when_the_identity_check_fails(
+        self, test_db, monkeypatch, fail_at, error
+    ):
+        # 確認不了是哪個 repo 時算失敗，不退回用本機名稱抓（舊名可能已經是別人的），也不說成沒有發過版
+        test_db.add(Repo(owner="old", name="name", full_name="old/name",
+                         url="https://github.com/old/name", github_id=42))
+        test_db.commit()
+        asked: list[tuple[str, str]] = []
+
+        class Failing:
+            token = "test-token"
+
+            @staticmethod
+            async def get_repo(_owner, _name):
+                if fail_at == "name":
+                    raise error
+                return {"id": 999, "full_name": "old/name"}  # 舊名現在是別人的
+
+            @staticmethod
+            async def get_repo_by_id(_github_id):
+                raise error
+
+            @staticmethod
+            async def get_latest_release(owner, name):
+                asked.append((owner, name))
+                return make_release()
+
+        monkeypatch.setattr("services.release_fetcher.get_github_service", lambda: Failing())
+
+        result = await fetch_all_releases(test_db)
+
+        assert asked == []
+        assert result["errors"] == 1
+        assert result["repos_without_releases"] == 0
+
+    @pytest.mark.asyncio
+    async def test_skips_the_identity_check_when_not_signed_in(self, test_db, monkeypatch):
+        # 未登入每小時只有 60 次：每個 repo 多一次確認，追蹤二三十個的人就會被推過上限，連主抓取都被限流
+        test_db.add(Repo(owner="o", name="r", full_name="o/r", url="https://github.com/o/r", github_id=5))
+        test_db.commit()
+        asked: list[tuple[str, str]] = []
+
+        class Anonymous:
+            token = None
+
+            @staticmethod
+            async def get_repo(_owner, _name):
+                raise AssertionError("not signed in: no identity check")
+
+            @staticmethod
+            async def get_latest_release(owner, name):
+                asked.append((owner, name))
+                return None
+
+        monkeypatch.setattr("services.release_fetcher.get_github_service", lambda: Anonymous())
+
+        result = await fetch_all_releases(test_db)
+
+        assert asked == [("o", "r")]
+        assert result["errors"] == 0
+
+    @pytest.mark.asyncio
+    async def test_a_repo_gone_from_github_counts_as_without_releases(self, test_db, monkeypatch):
+        # 用 id 也找不到＝已經不在：跟 releases/latest 回 404 一樣當成沒有發過版，不算失敗
+        test_db.add(Repo(owner="o", name="gone", full_name="o/gone", url="https://github.com/o/gone", github_id=7))
+        test_db.commit()
+
+        class Gone:
+            token = "test-token"
+
+            @staticmethod
+            async def get_repo(owner, name):
+                raise GitHubNotFoundError(f"Resource not found: {owner}/{name}", status_code=404)
+
+            @staticmethod
+            async def get_repo_by_id(github_id):
+                raise GitHubNotFoundError(f"Resource not found: repositories/{github_id}", status_code=404)
+
+            @staticmethod
+            async def get_latest_release(_owner, _name):
+                raise AssertionError("should not be asked")
+
+        monkeypatch.setattr("services.release_fetcher.get_github_service", lambda: Gone())
+
+        result = await fetch_all_releases(test_db)
+
+        assert result["errors"] == 0
+        assert result["repos_without_releases"] == 1
 
 
 class TestSkipGuard:

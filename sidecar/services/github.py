@@ -512,6 +512,7 @@ class GitHubService:
         repo: str,
         max_stars: int = 5000,
         per_page: int = 100,
+        github_id: int | None = None,
     ) -> StargazersFetch:
         """
         取得 repo 的 stargazer（含時間戳記）。
@@ -524,6 +525,8 @@ class GitHubService:
             repo: repo 名稱
             max_stars: 允許的最大 star 數（超過則拒絕）
             per_page: 每頁筆數（最大 100）
+            github_id: 這一列記著的 GitHub id。本機名稱可能過期、舊名已經是別人的 repo：星數檢查與 stargazers
+                都照 id 認出的那個 repo、用它現在的名稱抓（見 get_repo_by_name_or_id）
 
         Returns:
             StargazersFetch：stargazers 是 [{"starred_at": "2024-01-15T...", "user": {...}}, ...]；
@@ -534,8 +537,11 @@ class GitHubService:
             GitHubRateLimitError: 速率限制超過
             GitHubAPIError: 其他 API 錯誤
         """
-        # 先檢查 repo 是否超過 star 上限
-        repo_data = await self.get_repo(owner, repo)
+        # 先檢查 repo 是否超過 star 上限（照 id 認出的那個 repo），之後用它在 GitHub 上現在的名稱抓
+        repo_data = await get_repo_by_name_or_id(self, owner, repo, github_id)
+        current_owner, _, current_name = (repo_data.get("full_name") or "").partition("/")
+        if current_owner and current_name:
+            owner, repo = current_owner, current_name
         star_count = repo_data.get("stargazers_count", 0)
 
         if star_count > max_stars:

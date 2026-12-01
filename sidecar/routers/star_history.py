@@ -320,7 +320,7 @@ async def backfill_star_history(
     # 抓取含日期的 stargazer（包含 star 數檢查）。超過上限與沒有人 star 都是空清單，
     # 用 over_limit 分，不看本機快照：上次快照之後才超過上限的 repo，快照的星數還在上限以下
     fetch = await service.get_stargazers_with_dates(
-        repo.owner, repo.name, max_stars=MAX_STARS_FOR_BACKFILL
+        repo.owner, repo.name, max_stars=MAX_STARS_FOR_BACKFILL, github_id=repo.github_id
     )
     stargazers = fetch.stargazers
 

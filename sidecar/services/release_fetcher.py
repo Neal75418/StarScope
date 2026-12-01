@@ -19,7 +19,13 @@ from sqlalchemy.orm import Session
 
 from constants import ContextSignalType, RELEASE_FETCH_INTERVAL_MINUTES, RELEASE_NOTE_TAGS
 from db.models import AppSettingKey, ContextSignal, Repo
-from services.github import GitHubAPIError, get_github_service
+from services.github import (
+    GitHubAPIError,
+    GitHubNotFoundError,
+    GitHubService,
+    get_github_service,
+    get_repo_by_name_or_id,
+)
 from services.settings import get_setting, set_setting
 from utils.time import utc_now
 
@@ -108,6 +114,22 @@ class _ReleaseTarget(NamedTuple):
     owner: str
     name: str
     full_name: str
+    github_id: int | None = None
+
+
+async def _current_name(gh: GitHubService, target: _ReleaseTarget) -> tuple[str, str]:
+    """GitHub 上現在的 owner 與名稱：本機名稱可能過期、舊名已經是別人的 repo（見 get_repo_by_name_or_id）。
+
+    照本機名稱、不確認的兩種情況：
+    - 沒有 github_id 的舊列沒辦法比對（主抓取一次就會補上 github_id）
+    - 沒有連結 GitHub：未登入每小時只有 60 次請求，每個 repo 多一次確認，追蹤二三十個的人就會被推過上限，
+      連主抓取都被限流；而「改名被擋、舊名又被別人拿走」很少見
+    """
+    if target.github_id is None or not gh.token:
+        return target.owner, target.name
+    data = await get_repo_by_name_or_id(gh, target.owner, target.name, target.github_id)
+    owner, _, name = (data.get("full_name") or "").partition("/")
+    return (owner, name) if owner and name else (target.owner, target.name)
 
 
 def store_release(target: _ReleaseTarget, release: dict[str, Any], db: Session) -> bool:
@@ -185,7 +207,10 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
     # noinspection PyTypeChecker
     repos: list[Repo] = db.query(Repo).all()
     targets = [
-        _ReleaseTarget(int(r.id), str(r.owner), str(r.name), str(r.full_name))
+        _ReleaseTarget(
+            int(r.id), str(r.owner), str(r.name), str(r.full_name),
+            int(r.github_id) if r.github_id is not None else None,
+        )
         for r in repos
     ]
 
@@ -197,7 +222,13 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
     ) -> tuple[_ReleaseTarget, dict[str, Any] | None, Exception | None]:
         async with sem:
             try:
-                return t, await gh.get_latest_release(t.owner, t.name), None
+                # 用 GitHub 上現在的名稱抓：過期的舊名可能已經是別人的 repo，抓到的版本會存成這一列的
+                owner, name = await _current_name(gh, t)
+                return t, await gh.get_latest_release(owner, name), None
+            except GitHubNotFoundError:
+                # 用 id 也找不到（名稱查不到，或查到的是別人）＝這個 repo 在 GitHub 上已經不在：
+                # 當成沒有發過版，跟 releases/latest 回 404 同一個意思
+                return t, None, None
             except GitHubAPIError as exc:
                 return t, None, exc
             except Exception as exc:  # 安全網：單一 repo 失敗不中斷整個 batch
