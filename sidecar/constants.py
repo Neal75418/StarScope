@@ -13,6 +13,10 @@ DEFAULT_FETCH_INTERVAL_MINUTES = 30
 
 # 警報設定
 ALERT_COOLDOWN_SECONDS = 3600  # 重複警報間隔 1 小時
+# 冷卻的寬限：定時檢查的間隔常常剛好一小時，上一輪的寫入一定比它開跑晚一點；不留寬限的話下一輪準時開跑時
+# 那一組多半還在冷卻內，一直成立的條件變成兩小時才提醒一次。寬限要蓋過一輪檢查從開跑到寫入的時間；
+# 背景收集器的警報檢查排在同步與抓取之後，前後兩輪抓取的耗時差也要蓋過
+ALERT_COOLDOWN_GRACE_SECONDS = 300
 
 # API 限制
 MAX_REPOS_PER_PAGE = 100

@@ -441,6 +441,85 @@ class TestCheckAllAlerts:
         assert len(result.triggered) == 1
         assert test_db.query(TriggeredAlert).count() == 2
 
+    @pytest.mark.parametrize(
+        ("minutes_ago", "fires"),
+        [
+            # 上一輪在一小時前開跑、寫入晚了幾十秒：這一輪準時開跑時要再提醒（定時檢查的間隔常常剛好一小時）
+            pytest.param(59.5, True, id="one-interval-later"),
+            pytest.param(56, True, id="just-past-the-grace"),
+            pytest.param(54, False, id="still-cooling-down"),
+        ],
+    )
+    def test_cooldown_leaves_room_for_the_next_round_an_hour_later(self, test_db, mock_repo, minutes_ago, fires):
+        """「重複警報間隔 1 小時」：一小時後那一輪要能再觸發，不能因為上一輪的寫入比開頭晚一點就變成兩小時一次"""
+        from datetime import timedelta
+
+        rule = self._add_rule_and_signal(test_db, mock_repo)
+        test_db.add(TriggeredAlert(
+            rule_id=rule.id, repo_id=mock_repo.id, signal_value=10.0,
+            triggered_at=utc_now() - timedelta(minutes=minutes_ago),
+        ))
+        test_db.commit()
+
+        result = check_all_alerts(test_db)
+
+        assert len(result.triggered) == (1 if fires else 0)
+
+    @pytest.mark.parametrize(("minutes_ago", "fires"), [(56, True), (54, False)])
+    def test_the_write_time_check_uses_the_same_cooldown(self, test_db, mock_repo, minutes_ago, fires):
+        """寫入時的冷卻判斷（擋同時跑的另一輪）跟一輪開頭的預載用同一個期限：不一致的話預載放行、寫入又擋下"""
+        from datetime import timedelta
+
+        rule = self._add_rule_and_signal(test_db, mock_repo)
+        test_db.add(TriggeredAlert(
+            rule_id=rule.id, repo_id=mock_repo.id, signal_value=10.0,
+            triggered_at=utc_now() - timedelta(minutes=minutes_ago),
+        ))
+        test_db.commit()
+
+        created = alerts_module._create_triggered_alert(test_db, rule, mock_repo, 10.0)
+        test_db.commit()
+
+        assert (created is not None) == fires
+
+    def test_cooldown_is_per_rule_and_repo(self, test_db, mock_multiple_repos):
+        """一組（規則×repo）觸發過，只擋那一組：同一條規則的其他 repo、同一個 repo 的其他規則照樣觸發"""
+        rules = [
+            AlertRule(name=f"Rule {i}", signal_type="velocity", operator=AlertOperator.GT, threshold=5.0, enabled=True)
+            for i in (1, 2)
+        ]
+        test_db.add_all(rules)
+        test_db.add_all([
+            Signal(repo_id=repo.id, signal_type="velocity", value=10.0, calculated_at=utc_now())
+            for repo in mock_multiple_repos
+        ])
+        test_db.commit()
+        first_rule, _ = rules
+        cooled_repo = mock_multiple_repos[1]
+        # 規則與 repo 的 id 錯開：鍵的兩邊對調時擋到的是另一組
+        assert first_rule.id != cooled_repo.id
+        test_db.add(TriggeredAlert(rule_id=first_rule.id, repo_id=cooled_repo.id, signal_value=10.0, triggered_at=utc_now()))
+        test_db.commit()
+
+        result = check_all_alerts(test_db)
+
+        all_pairs = {(rule.id, repo.id) for rule in rules for repo in mock_multiple_repos}
+        assert {(t.rule_id, t.repo_id) for t in result.triggered} == all_pairs - {(first_rule.id, cooled_repo.id)}
+
+    def test_a_rule_only_looks_at_its_own_signal_type(self, test_db, mock_repo):
+        """repo 只有 velocity 訊號：看 7 天星數的規則不能拿 velocity 的值觸發"""
+        test_db.add_all([
+            # 讓 velocity 訊號也被預載：沒有規則看 velocity 的話，預載根本不會讀到它
+            AlertRule(name="Velocity", signal_type="velocity", operator=AlertOperator.GT, threshold=1000.0, enabled=True),
+            AlertRule(name="Stars 7d", signal_type="stars_delta_7d", operator=AlertOperator.GT, threshold=0.0, enabled=True),
+            Signal(repo_id=mock_repo.id, signal_type="velocity", value=15.0, calculated_at=utc_now()),
+        ])
+        test_db.commit()
+
+        result = check_all_alerts(test_db)
+
+        assert result.triggered == []
+
     def test_reports_no_failed_rule_when_all_were_checked(self, test_db, mock_repo):
         self._add_rule_and_signal(test_db, mock_repo)
 

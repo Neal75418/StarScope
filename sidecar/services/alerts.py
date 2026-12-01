@@ -10,11 +10,14 @@ from sqlalchemy import exists, insert, literal, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from constants import ALERT_COOLDOWN_SECONDS, MAX_ALERTS_PER_QUERY, AlertOperator
+from constants import ALERT_COOLDOWN_GRACE_SECONDS, ALERT_COOLDOWN_SECONDS, MAX_ALERTS_PER_QUERY, AlertOperator
 from db.models import AlertRule, TriggeredAlert, Signal, Repo
 from utils.time import utc_now
 
 logger = logging.getLogger(__name__)
+
+# 同一組（規則×repo）在這段時間內觸發過就不再觸發。一輪開頭的預載與寫入時的判斷都用它，兩邊不能各算各的
+_COOLDOWN_WINDOW = timedelta(seconds=ALERT_COOLDOWN_SECONDS - ALERT_COOLDOWN_GRACE_SECONDS)
 
 # 運算子對應
 OPERATORS: dict[str, Callable[[float, float], bool]] = {
@@ -61,7 +64,7 @@ def _create_triggered_alert(
     triggered_recently = exists().where(
         TriggeredAlert.rule_id == rule_id,
         TriggeredAlert.repo_id == repo_id,
-        TriggeredAlert.triggered_at >= now - timedelta(seconds=ALERT_COOLDOWN_SECONDS),
+        TriggeredAlert.triggered_at >= now - _COOLDOWN_WINDOW,
     )
     # 欄位的 Python 端預設值（triggered_at、acknowledged）在 INSERT … SELECT 不會套用，這裡自己給
     row = select(
@@ -159,7 +162,7 @@ def check_all_alerts(db: Session) -> AlertCheckResult:
             signal_lookup[key] = s
 
     # 批次預載冷卻狀態（一次查詢取代 R×M 次）
-    cutoff = utc_now() - timedelta(seconds=ALERT_COOLDOWN_SECONDS)
+    cutoff = utc_now() - _COOLDOWN_WINDOW
     recent_triggers = db.query(
         TriggeredAlert.rule_id, TriggeredAlert.repo_id
     ).filter(TriggeredAlert.triggered_at >= cutoff).all()
