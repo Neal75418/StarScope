@@ -4,6 +4,8 @@ Tests for repository endpoints.
 
 import asyncio
 import json
+from datetime import datetime
+from typing import cast
 from unittest.mock import patch, AsyncMock
 
 import httpx
@@ -991,3 +993,78 @@ def test_the_watchlist_carries_each_repos_github_id(client, mock_repo):
 
     assert [r["github_id"] for r in repos] == [12345]
 
+
+
+class TestConcurrentAddsOfTheSameRepo:
+    """同一個 repo 的兩個加入請求並行（等不到回應後又送一次；加入按鈕在請求中是停用的）：兩邊都先查到沒有，等 GitHub 加星的時候
+    另一邊先建好了，後到的撞 full_name 唯一鍵。不能變成 500（畫面說沒加入，其實已經加入），要回「已在追蹤」"""
+
+    @pytest.fixture
+    def db_file(self, tmp_path):
+        from sqlalchemy.orm import sessionmaker
+        from db.database import create_app_engine, sqlite_url
+        from db.models import Base
+
+        engine = create_app_engine(sqlite_url(tmp_path / "repos.db"))
+        Base.metadata.create_all(engine)
+        yield sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        engine.dispose()
+
+    @staticmethod
+    def _add_while_another_row_appears(db_file, incoming_id: int | None = 777, **row_fields):
+        """加入 acme/rocket（GitHub 回的 id 是 incoming_id）；等 GitHub 加星的時候，另一個連線建好一列 acme/rocket 並 commit"""
+        from db.models import Repo
+        from routers.repos import _add_or_restore_repo
+
+        payload = {**_github_payload("acme", "rocket"), "id": incoming_id}
+        mine, other = db_file(), db_file()
+
+        class GitHubWhereAnotherRowAppears:
+            can_write = True
+
+            async def get_repo(self, _owner: str, _name: str) -> dict:
+                return payload
+
+            async def star_repo(self, _owner: str, _name: str) -> None:
+                other.add(Repo(owner="acme", name="rocket", full_name="acme/rocket",
+                               url="https://github.com/acme/rocket", **row_fields))
+                other.commit()
+
+        try:
+            github = cast(GitHubService, GitHubWhereAnotherRowAppears())
+            result = asyncio.run(_add_or_restore_repo("acme", "rocket", github, mine))
+            rows = other.query(Repo).filter(Repo.full_name == "acme/rocket").count()
+        finally:
+            mine.close()
+            other.close()
+        return result, rows
+
+    @pytest.mark.parametrize(
+        ("incoming_id", "winner_id"),
+        [
+            pytest.param(777, 777, id="same-github-id"),
+            # 任一邊沒有 id 就比不了，照名稱算同一個
+            pytest.param(777, None, id="winner-without-github-id"),
+            pytest.param(None, 777, id="github-answered-without-id"),
+        ],
+    )
+    def test_the_later_request_reports_already_tracked(self, db_file, incoming_id, winner_id):
+        (repo, outcome), rows = self._add_while_another_row_appears(db_file, incoming_id, github_id=winner_id)
+
+        assert outcome == "already_tracked"
+        assert repo.full_name == "acme/rocket"
+        assert rows == 1
+
+    @pytest.mark.parametrize(
+        "row_fields",
+        [
+            pytest.param({"github_id": 999}, id="another-repo-holds-the-name"),
+            pytest.param({"github_id": 777, "unstarred_at": datetime(2026, 1, 1)}, id="archived"),
+        ],
+    )
+    def test_a_collision_with_anything_else_is_not_already_tracked(self, db_file, row_fields):
+        """撞上的不是剛被加進來的同一個 repo（別的 repo 佔著名稱、或是封存的列）：不能說「已在追蹤」，照原樣拋出"""
+        from sqlalchemy.exc import IntegrityError
+
+        with pytest.raises(IntegrityError):
+            self._add_while_another_row_appears(db_file, **row_fields)

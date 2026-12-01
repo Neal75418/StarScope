@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from constants import (
@@ -364,7 +365,17 @@ async def _add_or_restore_repo(
         # 那一列就永遠沒有收藏日期——而那是判斷去留的依據。
         repo.starred_at = utc_now()
     db.add(repo)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # 同一個 repo 的另一個加入請求（等不到回應後再送一次、star 同步同時建列）兩邊都先查到沒有，在我們等 GitHub 加星時先建好了：
+        # 照「已在追蹤」回，不是 500（畫面會說沒加入，其實已經加入）。找到的不是同一個 repo 就照原樣拋出
+        db.rollback()
+        winner = _find_tracked_or_archived(db, github_data.get("full_name") or f"{owner}/{name}", incoming_id)
+        if (winner is None or winner.unstarred_at is not None
+                or (winner.github_id is not None and incoming_id is not None and winner.github_id != incoming_id)):
+            raise
+        return winner, "already_tracked"
     db.refresh(repo)
 
     # 建立初始快照（使用共用服務確保欄位映射一致）
