@@ -38,8 +38,9 @@ paths:
 - ⚠️ **`apiCall` 的重試看 method**：GET 重試 `MAX_RETRIES` 次，其他方法預設不重試——寫入逾時時伺服器可能還在做
   （client 斷線不會取消 handler），重送會讓同一件事並行；回 5xx 時可能已經做了一部分，重送會重做。新增「用 POST 帶參數的唯讀查詢」要明確傳
   `{ retries: MAX_RETRIES }`，忘了的話讀取的容錯會無聲變差；跑得久的寫入另給 `timeoutMs`（見 `constants/api.ts`）
-- **寫入操作統一由 `WatchlistContext` actions 處理**（addRepo / confirmRemove / fetchRepo / refreshAll / recalculateAll），
-  成功後自動 invalidate cache——不要在元件裡直接呼叫 mutation
+- **追蹤清單頁的寫入走 `WatchlistContext` actions**（addRepo / confirmRemove / fetchRepo / refreshAll / recalculateAll），
+  成功後自動 invalidate cache。其他頁（探索頁的加入、取消追蹤、批次加入，設定頁各區塊）可以直接呼叫 API 或用自己的
+  `useMutation`；會改到追蹤名單的，照下一條用 `invalidateTrackedRepos(qc)` 重取
 - ⚠️ **追蹤名單可能變動的操作（加入、取消追蹤、復原、刪除封存、同步、匯入）之後用 `invalidateTrackedRepos(qc)` 重取**
   （`lib/react-query.ts`），不要只 invalidate `queryKeys.repos.all`：警報規則看不看得到跟著 repo 走（後端把綁在封存 repo 上的
   規則當成不存在），規則快取沒一起重取的話，對過期的規則切換／編輯／刪除會 404，復原的 repo 的規則也不會回來
