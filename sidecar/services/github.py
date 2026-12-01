@@ -7,6 +7,7 @@ import asyncio
 import logging
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -159,7 +160,7 @@ def _check_github_errors(
 
     Raises:
         GitHubNotFoundError: 404 且 raise_on_error=True 時
-        GitHubRateLimitError: 403（配額 header 判定）或 429 且 raise_on_error=True 時
+        GitHubRateLimitError: 403（配額用完、帶 Retry-After，或錯誤訊息說是次要限制）或 429 且 raise_on_error=True 時
         GitHubAPIError: 401、其他 403 或任何非 2xx 狀態且 raise_on_error=True 時（帶 status_code）
     """
     if response.status_code == 404:
@@ -173,16 +174,14 @@ def _check_github_errors(
     if response.status_code == 403:
         remaining = response.headers.get("X-RateLimit-Remaining", "")
         retry_after = response.headers.get("Retry-After")
-        reset_at_raw = response.headers.get("X-RateLimit-Reset")
-        reset_at = int(reset_at_raw) if reset_at_raw else None
 
-        # 主要速率限制（remaining == 0）或次要速率限制（有 Retry-After header）
-        if remaining == "0" or retry_after:
+        # 主要速率限制（remaining == 0）；次要速率限制帶 Retry-After，或只有錯誤訊息說得出來
+        if remaining == "0" or retry_after or _is_secondary_rate_limit(response):
             if raise_on_error:
                 raise GitHubRateLimitError(
                     f"GitHub API rate limit exceeded (remaining: {remaining})",
                     status_code=403,
-                    reset_at=reset_at,
+                    reset_at=_rate_limit_reset_at(response),
                 )
             logger.warning(f"[GitHub API] 速率限制: {context}")
             return False
@@ -201,18 +200,11 @@ def _check_github_errors(
         # 429 語意單一（Too Many Requests），不像 403 還要靠 header 區分「被封鎖/權限不足」，
         # 所以無條件視為速率限制——漏掉這個分支會讓 429 落到下方的通用非 2xx 分支、變成一般的
         # GitHubAPIError，呼叫端的 GitHubRateLimitError 守衛完全失效。
-        retry_after = response.headers.get("Retry-After")
-        reset_at_raw = response.headers.get("X-RateLimit-Reset")
-        reset_at = int(reset_at_raw) if reset_at_raw else None
-        if reset_at is None and retry_after and retry_after.isdigit():
-            # 次要限制常只給 Retry-After（秒數）；換算成絕對時間，
-            # 讓 main.py 的 handler 能算出正確的 Retry-After 回給前端
-            reset_at = int(time.time()) + int(retry_after)
         if raise_on_error:
             raise GitHubRateLimitError(
                 "GitHub API rate limit exceeded (HTTP 429)",
                 status_code=429,
-                reset_at=reset_at,
+                reset_at=_rate_limit_reset_at(response),
             )
         logger.warning(f"[GitHub API] 速率限制 (429): {context}")
         return False
@@ -293,29 +285,60 @@ def handle_github_list_response(
 # star 寫入之間至少隔這麼久。GitHub 的 REST best practices：大量 POST／PATCH／PUT／DELETE 時
 # 每筆之間至少等 1 秒，避開次級限制（次級限制的門檻不公開、也查不到目前的狀態）
 STAR_WRITE_MIN_INTERVAL_SECONDS = 1.0
-# 被限流卻沒說要等多久時停多久：GitHub 文件說沒有 retry-after、配額也沒用完時至少等一分鐘
-STAR_WRITE_DEFAULT_PAUSE_SECONDS = 60.0
+# 被限流卻沒說要等多久時等多久：GitHub 文件說沒有 retry-after、配額也沒用完時至少等一分鐘
+RATE_LIMIT_DEFAULT_WAIT_SECONDS = 60.0
 # reset 是 GitHub 的時間換成本機時間算的，系統時間偏差很大時不能因此停好幾個小時；主要配額一小時重置一次
-STAR_WRITE_MAX_PAUSE_SECONDS = 3600.0
+RATE_LIMIT_MAX_WAIT_SECONDS = 3600.0
+# 次要速率限制的錯誤訊息：GitHub 文件只說訊息會指出超過 secondary rate limit。
+# 跟 GitHub 官方 SDK（octokit 的 plugin-throttling）一樣只看 secondary rate、不分大小寫，但不要求前後是詞的邊界：
+# 寧可把權限不足誤認成限流（這一輪或這一批先停下，星標寫入暫停一分鐘），也不要漏認、在限流時繼續送（文件說可能被封鎖）
+_SECONDARY_RATE_LIMIT_MESSAGE = re.compile(r"secondary rate", re.IGNORECASE)
 
 
-def _write_pause_seconds(response: "httpx.Response", wall_now: float) -> float:
-    """寫入被限流之後多久不再送，照 GitHub 文件的順序：有 retry-after 照它；配額用完等到 reset；否則一分鐘。
+def _is_secondary_rate_limit(response: "httpx.Response") -> bool:
+    """錯誤訊息（JSON body 的 message 欄）說這是次要速率限制。沒有 retry-after、配額也沒用完時只能靠它認出來。"""
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    message = body.get("message") if isinstance(body, dict) else None
+    return isinstance(message, str) and _SECONDARY_RATE_LIMIT_MESSAGE.search(message) is not None
+
+
+def _rate_limit_reset_at(response: "httpx.Response") -> int:
+    """被限流之後什麼時候可以再送（Unix timestamp，進位：寧可多一秒）。main.py 的 handler 由它算回給前端的 Retry-After。"""
+    now = time.time()
+    return math.ceil(now + _rate_limit_wait_seconds(response, now))
+
+
+def _rate_limit_wait_seconds(response: "httpx.Response", wall_now: float) -> float:
+    """被限流之後多久不再送，照 GitHub 文件的順序：有 retry-after 照它；配額用完等到 reset；否則一分鐘。
 
     reset 是 GitHub 時鐘的時間點，用本機時間換算：本機時鐘偏快、算出來已經過了的時候，照「沒說要等多久」處理
     """
     retry_after = response.headers.get("retry-after")
     if retry_after is not None:
         try:
-            return min(max(float(retry_after), 0.0), STAR_WRITE_MAX_PAUSE_SECONDS)
+            seconds = float(retry_after)
         except ValueError:
-            pass
+            seconds = math.nan
+        # float 收得下 "nan"，往下算 reset_at 時 math.ceil 會拋錯：讀不懂就當沒給
+        if not math.isnan(seconds):
+            return min(max(seconds, 0.0), RATE_LIMIT_MAX_WAIT_SECONDS)
     reset = response.headers.get("x-ratelimit-reset")
-    if response.headers.get("x-ratelimit-remaining") == "0" and reset and reset.isdigit():
+    # isascii：isdigit 也放行 "²" 這類 Unicode 數字，int() 收不下。長度：Unix 秒數十位上下，
+    # 太長的數字 int() 拋錯、或跟 float 相減時 OverflowError
+    if (
+        response.headers.get("x-ratelimit-remaining") == "0"
+        and reset
+        and reset.isascii()
+        and reset.isdigit()
+        and len(reset) <= 15
+    ):
         until_reset = int(reset) - wall_now
         if until_reset > 0:
-            return min(until_reset, STAR_WRITE_MAX_PAUSE_SECONDS)
-    return STAR_WRITE_DEFAULT_PAUSE_SECONDS
+            return min(until_reset, RATE_LIMIT_MAX_WAIT_SECONDS)
+    return RATE_LIMIT_DEFAULT_WAIT_SECONDS
 
 
 def _parse_star_datetime(value: str | None) -> "datetime | None":
@@ -643,7 +666,7 @@ class GitHubService:
     async def _write_star(self, method: str, owner: str, name: str) -> None:
         """對 /user/starred 發出寫入請求：一次一筆、每筆至少隔 STAR_WRITE_MIN_INTERVAL_SECONDS。
 
-        被限流時不在請求裡等、不重試：照 GitHub 說的時間（_write_pause_seconds）暫停寫入，期間的寫入直接拋
+        被限流時不在請求裡等、不重試：照 GitHub 說的時間（_rate_limit_wait_seconds）暫停寫入，期間的寫入直接拋
         GitHubRateLimitError、不送出。在請求裡等 Retry-After 會等得比前端的逾時久，前端只看到等不到回應，
         批次與匯入就接著送下一筆；GitHub 文件說限流時繼續送可能讓整合被封鎖。
         """
@@ -674,10 +697,12 @@ class GitHubService:
             try:
                 _check_github_errors(
                     response, raise_on_error=True, context=f"{method} star {owner}/{name}")
-            except GitHubRateLimitError:
+            except GitHubRateLimitError as exc:
                 wall_now = self._wall()
-                pause = _write_pause_seconds(response, wall_now)
+                pause = _rate_limit_wait_seconds(response, wall_now)
                 self._writes_paused_until = (self._monotonic() + pause, wall_now + pause)
+                # 回給前端的等待時間跟暫停用同一個時鐘算
+                exc.reset_at = math.ceil(wall_now + pause)
                 logger.warning(
                     f"[GitHub API] star 寫入被限流，{pause:.0f} 秒內不再送出寫入 ({owner}/{name})")
                 raise

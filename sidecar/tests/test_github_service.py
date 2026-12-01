@@ -5,6 +5,7 @@ Tests for GitHub service.
 import asyncio
 import math
 import os
+import time
 from contextlib import contextmanager
 
 import pytest
@@ -103,21 +104,21 @@ class TestHandleGitHubResponse:
         漏掉這個分支時 429 會落到通用的非 2xx 分支、變成一般的 GitHubAPIError，
         呼叫端所有「配額耗盡就停手」的守衛都會失效（feed fan-out 會繼續打完）。
         """
-        resp = _make_response(429, headers={"X-RateLimit-Reset": "1700000000"})
+        resp = _make_response(429, headers={})
         with pytest.raises(GitHubRateLimitError) as exc_info:
             handle_github_response(resp, raise_on_error=True)
         assert exc_info.value.status_code == 429
-        assert exc_info.value.reset_at == 1700000000
 
     def test_429_retry_after_converted_to_reset_at(self):
-        """次要限制常只給 Retry-After 秒數：換算成絕對時間才算得出回給前端的值。"""
-        import time as _time
+        """次要限制常只給 Retry-After 秒數：換算成絕對時間才算得出回給前端的值。
 
-        resp = _make_response(429, headers={"Retry-After": "60"})
+        用真的 httpx.Response（標頭不分大小寫），秒數也不能是 60：跟沒給時間時的一分鐘分不開
+        """
+        resp = httpx.Response(429, headers={"Retry-After": "20"})
         with pytest.raises(GitHubRateLimitError) as exc_info:
             handle_github_response(resp, raise_on_error=True)
         assert exc_info.value.reset_at is not None
-        assert 55 <= exc_info.value.reset_at - int(_time.time()) <= 65
+        assert 18 <= exc_info.value.reset_at - time.time() <= 22
 
     def test_handles_429_without_raise(self):
         resp = _make_response(429, headers={})
@@ -142,6 +143,145 @@ class TestHandleGitHubResponse:
         """Test returns None on 401 when raise_on_error=False."""
         result = handle_github_response(_make_response(401), raise_on_error=False)
         assert result is None
+
+
+class TestRateLimitShapesFromGitHubDocs:
+    """GitHub 文件（Rate limits for the REST API）：主要限流回 403／429、remaining 是 0；
+    次級限流回 403／429，錯誤訊息會說超過 secondary rate limit。多久之後再送照這個順序：
+    有 retry-after 照它；remaining 是 0 等到 reset；否則至少一分鐘。
+
+    次級限流的訊息只比「secondary rate」、不分大小寫，參考 GitHub 官方 SDK（octokit 的 plugin-throttling）；
+    完整句子我們沒有量過。
+    """
+
+    SECONDARY = "You have exceeded a secondary rate limit."
+
+    @staticmethod
+    def _response(status: int, headers: dict[str, str] | None = None, message: str | None = None) -> httpx.Response:
+        if message is None:
+            return httpx.Response(status, headers=headers or {})
+        return httpx.Response(status, headers=headers or {}, json={"message": message})
+
+    @staticmethod
+    def _limited(response: httpx.Response) -> GitHubRateLimitError:
+        with pytest.raises(GitHubRateLimitError) as exc_info:
+            handle_github_response(response, raise_on_error=True)
+        return exc_info.value
+
+    @staticmethod
+    def _waits(exc: GitHubRateLimitError) -> float:
+        assert exc.reset_at is not None
+        return exc.reset_at - time.time()
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            pytest.param(SECONDARY, id="sentence"),
+            pytest.param("Secondary Rate Limit exceeded", id="capitalised"),  # octokit 的比對不分大小寫
+        ],
+    )
+    def test_a_secondary_limit_without_rate_limit_headers_is_a_rate_limit(self, message: str):
+        """沒有 retry-after、remaining 也還很多：只有訊息說得出是次級限流，要停下、一分鐘後再送"""
+        exc = self._limited(self._response(403, {
+            "X-RateLimit-Remaining": "4990",
+            "X-RateLimit-Reset": str(int(time.time()) + 3000),
+        }, message))
+
+        assert exc.status_code == 403
+        assert 58 <= self._waits(exc) <= 62
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            pytest.param(httpx.Response(403, json={"message": "Resource not accessible by integration"}), id="no-permission"),
+            pytest.param(httpx.Response(403, json={"message": "Secondary review required"}), id="secondary-but-not-rate"),
+            pytest.param(httpx.Response(403, json={
+                "message": "Repository access blocked",
+                "errors": [{"message": "secondary rate limit"}],
+            }), id="secondary-only-outside-the-message"),
+            pytest.param(httpx.Response(403, json={"message": 123}), id="message-not-text"),
+            pytest.param(httpx.Response(403, json=["secondary rate limit"]), id="body-not-an-object"),
+            pytest.param(httpx.Response(403, text="<html>secondary rate limit</html>"), id="body-not-json"),
+            pytest.param(httpx.Response(403), id="empty-body"),
+        ],
+    )
+    def test_other_forbidden_responses_stay_forbidden(self, response: httpx.Response):
+        """權限不足、被封鎖照一般 403 的說法；只認 JSON body 的 message 欄"""
+        with pytest.raises(GitHubAPIError) as exc_info:
+            handle_github_response(response, raise_on_error=True)
+
+        assert not isinstance(exc_info.value, GitHubRateLimitError)
+        assert exc_info.value.status_code == 403
+
+    @pytest.mark.parametrize("status", [403, 429])
+    def test_retry_after_wins_over_the_quota_reset(self, status: int):
+        """次級限流也帶主要配額的標頭（還剩很多、快一小時後重置）：回給前端的等待時間照 retry-after"""
+        exc = self._limited(self._response(status, {
+            "Retry-After": "20",
+            "X-RateLimit-Remaining": "4990",
+            "X-RateLimit-Reset": str(int(time.time()) + 3000),
+        }, self.SECONDARY))
+
+        assert 18 <= self._waits(exc) <= 22
+
+    @pytest.mark.parametrize("message", [None, SECONDARY])
+    @pytest.mark.parametrize("status", [403, 429])
+    def test_a_used_up_quota_waits_until_the_reset(self, status: int, message: str | None):
+        exc = self._limited(self._response(status, {
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": str(int(time.time()) + 600),
+        }, message))
+
+        assert 598 <= self._waits(exc) <= 602
+
+    def test_a_reset_already_past_waits_a_minute(self):
+        """本機時鐘偏快、reset 算出來已經過了：不能回「現在就可以再送」"""
+        exc = self._limited(self._response(403, {
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": str(int(time.time()) - 100),
+        }))
+
+        assert 58 <= self._waits(exc) <= 62
+
+    def test_a_429_without_a_wait_time_waits_a_minute(self):
+        exc = self._limited(self._response(429))
+
+        assert 58 <= self._waits(exc) <= 62
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            pytest.param([(b"Retry-After", b"nan")], id="retry-after-nan"),
+            # 網路上收到的標頭是 bytes，httpx 解不成 ascii 時改用 utf-8
+            pytest.param([(b"X-RateLimit-Remaining", b"0"), (b"X-RateLimit-Reset", "²".encode())], id="reset-unicode-digit"),
+            # int 收得下，跟 float 的牆上時間相減會 OverflowError；再長一點 int() 也拋錯
+            pytest.param([(b"X-RateLimit-Remaining", b"0"), (b"X-RateLimit-Reset", b"9" * 400)], id="reset-too-long"),
+        ],
+    )
+    def test_an_unreadable_wait_time_falls_back_to_a_minute(self, headers: list[tuple[bytes, bytes]]):
+        """讀不懂的等待時間（float 收得下的 nan、isdigit 放行的 Unicode 數字）不能讓判斷本身拋錯：照沒說要等多久處理"""
+        exc = self._limited(httpx.Response(429, headers=headers))
+
+        assert 58 <= self._waits(exc) <= 62
+
+    @pytest.mark.parametrize("retry_after", ["nan", "Wed, 21 Oct 2026 07:28:00 GMT"])
+    def test_an_unreadable_retry_after_falls_through_to_the_quota_reset(self, retry_after: str):
+        """讀不懂的 Retry-After 當沒給：配額用完時照樣等到 reset，不是直接一分鐘"""
+        exc = self._limited(self._response(429, {
+            "Retry-After": retry_after,
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": str(int(time.time()) + 600),
+        }))
+
+        assert 598 <= self._waits(exc) <= 602
+
+    def test_the_wait_is_rounded_up_to_a_whole_second(self, monkeypatch):
+        """回給前端的 Retry-After 是整數秒：寧可多一秒，不能比 GitHub 要的短"""
+        monkeypatch.setattr(time, "time", lambda: 1_800_000_000.5)
+
+        exc = self._limited(self._response(429, {"Retry-After": "20"}))
+
+        assert exc.reset_at == 1_800_000_021
 
 
 class TestFetchRepoData:
@@ -611,12 +751,16 @@ class _FakeClock:
         self.advance(seconds)
 
 
-def _limited_once(sent: list[str], status: int, headers: dict[str, str] | None = None):
+def _limited_once(
+    sent: list[str], status: int, headers: dict[str, str] | None = None, message: str | None = None
+):
     """第一筆回限流，之後都成功"""
     def handler(request: httpx.Request) -> httpx.Response:
         sent.append(request.url.path)
         if len(sent) == 1:
-            return httpx.Response(status, headers=headers or {})
+            if message is None:
+                return httpx.Response(status, headers=headers or {})
+            return httpx.Response(status, headers=headers or {}, json={"message": message})
         return httpx.Response(204)
     return handler
 
@@ -725,8 +869,10 @@ class TestStarWritePacing:
         clock = _FakeClock()
         sent: list[str] = []
         service = self._service_with(_limited_once(sent, 429, {"Retry-After": "2"}), clock)
-        with pytest.raises(GitHubRateLimitError):
+        with pytest.raises(GitHubRateLimitError) as first:
             await service.star_repo("a", "one")
+        # 第一筆的等待時間跟暫停一樣，用同一個時鐘算
+        assert first.value.reset_at == math.ceil(clock.wall + 2)
 
         clock.advance(1.5)
         paused = await self._assert_paused(service, sent)
@@ -863,6 +1009,23 @@ class TestStarWritePacing:
         # 回給前端的等待時間照實際剩下的 30 秒算，不是牆上時間那份還差一個多小時
         assert paused.reset_at == math.ceil(clock.wall + 30)
         clock.advance(31)
+        await service.star_repo("b", "two")
+        assert len(sent) == 2
+
+    async def test_a_secondary_limit_without_headers_pauses_writes_for_a_minute(self):
+        """403、沒有 retry-after、remaining 還很多，只有訊息說是次級限流：照樣停下，不能繼續送"""
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(_limited_once(sent, 403, {
+            "X-RateLimit-Remaining": "4990",
+            "X-RateLimit-Reset": str(int(clock.wall) + 3000),
+        }, "You have exceeded a secondary rate limit."), clock)
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+
+        clock.advance(59)
+        await self._assert_paused(service, sent)
+        clock.advance(2)
         await service.star_repo("b", "two")
         assert len(sent) == 2
 
