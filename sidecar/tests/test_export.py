@@ -5,7 +5,10 @@ Tests for export endpoints.
 
 import csv
 import io
+import json
 from datetime import timedelta
+
+import pytest
 
 from constants import SignalType
 from db.models import Repo, RepoSnapshot, Signal
@@ -570,3 +573,138 @@ def test_export_filename_is_readable_cross_origin(client):
     assert resp.status_code == 200
     exposed = [h.strip().lower() for h in resp.headers.get("access-control-expose-headers", "").split(",")]
     assert "content-disposition" in exposed
+
+
+# repo 的說明是 repo 擁有者在 GitHub 上自己填的：開頭是 = + - @、tab、CR、LF 或全形公式字元的字串，試算表打開 CSV 時可能當公式算
+# 開頭像公式的說明 → 匯出後的說明
+FORMULA_LIKE = [
+    ('=HYPERLINK("https://evil.example","click")', '\'=HYPERLINK("https://evil.example","click")'),
+    ("+1+1", "'+1+1"),
+    ("-2+3", "'-2+3"),
+    ("@SUM(1,1)", "'@SUM(1,1)"),
+    # tab、CR、LF 開頭：開頭加一次；它們也是分隔字元，被拆成兩格時後面那格也不能以公式開頭，所以後面再加一次
+    ("\t=1+1", "'\t'=1+1"),
+    ("\r=1+1", "'\r'=1+1"),
+    ("\n=1+1", "'\n'=1+1"),
+    # 全形的公式字元：部分語系（例如日文）的試算表也當公式
+    ("＝1+1", "'＝1+1"),
+    ("＋1+1", "'＋1+1"),
+    ("－1+1", "'－1+1"),
+    ("＠SUM(1;1)", "'＠SUM(1;1)"),
+    # 前面隔著空白：有些讀法會先修剪空白，修剪後就是公式
+    (" =1+1", "' =1+1"),
+    ("\xa0=1+1", "'\xa0=1+1"),
+]
+
+# 分號（部分語系的試算表用它分格）、tab、換行之後接公式字元，會開出一格以公式開頭的新儲存格；
+# 中間隔著引號或空白也算。輸入 → 匯出後的說明
+FORMULA_AFTER_SEPARATOR = [
+    ("x;=1+1;", "x;'=1+1;"),
+    ("x;=cmd|' /C calc'!A0;", "x;'=cmd|' /C calc'!A0;"),
+    ('x; "=1+1', "x;' \"=1+1"),
+    ("x\n@SUM(1;1)", "x\n'@SUM(1;1)"),
+    ("x\t-2+3", "x\t'-2+3"),
+    ("x;＝1+1", "x;'＝1+1"),
+    ("x;+1+1", "x;'+1+1"),
+    ('x;"=1+1', 'x;\'"=1+1'),
+    ("x;＋1", "x;'＋1"),
+    ("x;－1", "x;'－1"),
+    ("x;＠SUM(1)", "x;'＠SUM(1)"),
+    # 每一個都要處理：只處理第一個的話，先放一個誘餌就能繞過
+    ("x;=1;=2;", "x;'=1;'=2;"),
+]
+
+
+def _csv_rows(client, path):
+    response = client.get(path)
+    assert response.status_code == 200
+    return list(csv.DictReader(io.StringIO(response.text)))
+
+
+class TestCsvExportDoesNotRunFormulas:
+    """CSV 匯出把開頭像公式的字串欄加上單引號，讓試算表當成文字；數值欄與 JSON 照原樣。"""
+
+    @pytest.mark.parametrize("description, expected", FORMULA_LIKE)
+    def test_watchlist_csv_neutralizes_text_that_starts_like_a_formula(
+        self, client, test_db, mock_repo, description, expected
+    ):
+        mock_repo.description = description
+        test_db.commit()
+
+        rows = _csv_rows(client, "/api/export/watchlist.csv")
+
+        assert rows[0]["description"] == expected
+
+    @pytest.mark.parametrize("description, expected", FORMULA_LIKE)
+    def test_trends_csv_neutralizes_text_that_starts_like_a_formula(
+        self, client, test_db, mock_repo, description, expected
+    ):
+        mock_repo.description = description
+        test_db.add(Signal(
+            repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=5.0, calculated_at=utc_now(),
+        ))
+        test_db.commit()
+
+        rows = _csv_rows(client, "/api/export/trends.csv")
+
+        assert rows[0]["description"] == expected
+
+    @pytest.mark.parametrize("path", ["/api/export/watchlist.csv", "/api/export/trends.csv"])
+    @pytest.mark.parametrize("description, expected", FORMULA_AFTER_SEPARATOR)
+    def test_neutralizes_a_formula_that_starts_after_a_separator_in_the_middle(
+        self, client, test_db, mock_repo, path, description, expected
+    ):
+        mock_repo.description = description
+        test_db.add(Signal(
+            repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=5.0, calculated_at=utc_now(),
+        ))
+        test_db.commit()
+
+        rows = _csv_rows(client, path)
+
+        assert rows[0]["description"] == expected
+
+    @pytest.mark.parametrize("path", ["/api/export/watchlist.csv", "/api/export/trends.csv"])
+    def test_neutralizes_any_text_column_not_only_the_description(self, client, test_db, mock_repo, path):
+        # repo 名稱可以用 - 開頭：每個字串欄都要處理，不只說明
+        mock_repo.name = "-2-3"
+        test_db.add(Signal(
+            repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=5.0, calculated_at=utc_now(),
+        ))
+        test_db.commit()
+
+        assert _csv_rows(client, path)[0]["name"] == "'-2-3"
+
+    @pytest.mark.parametrize("path", ["/api/export/watchlist.csv", "/api/export/trends.csv"])
+    def test_keeps_plain_text_and_negative_numbers_as_they_are(self, client, test_db, mock_repo, path):
+        # 負的增量是數字：加了單引號就變成文字，試算表不能算。只看開頭與分隔字元之後：
+        # 字中間的 -、沒接公式字元的分號，以及時間（2026-…）都不動
+        mock_repo.description = "A well-known tool; fast - and small"
+        test_db.add_all([
+            Signal(repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=5.0, calculated_at=utc_now()),
+            Signal(
+                repo_id=mock_repo.id, signal_type=SignalType.STARS_DELTA_7D, value=-12.0, calculated_at=utc_now(),
+            ),
+        ])
+        test_db.commit()
+
+        row = _csv_rows(client, path)[0]
+
+        assert row["description"] == "A well-known tool; fast - and small"
+        assert row["stars_delta_7d"] == "-12.0"
+        assert row["full_name"] == "testowner/testrepo"
+        if "added_at" in row:
+            assert row["added_at"][:1].isdigit()
+
+    @pytest.mark.parametrize("path", ["/api/export/watchlist.json", "/api/export/trends.json"])
+    def test_json_export_keeps_the_original_text(self, client, test_db, mock_repo, path):
+        # JSON 給 StarScope 自己重新匯入：照原樣，不加單引號
+        mock_repo.description = "x;" + FORMULA_LIKE[0][0]
+        test_db.add(Signal(
+            repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=5.0, calculated_at=utc_now(),
+        ))
+        test_db.commit()
+
+        data = json.loads(client.get(path).text)
+
+        assert data["repos"][0]["description"] == "x;" + FORMULA_LIKE[0][0]

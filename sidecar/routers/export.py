@@ -5,6 +5,7 @@
 
 import csv
 import io
+import re
 import json
 from typing import Annotated, Any, Literal
 
@@ -203,6 +204,31 @@ def export_watchlist_json(
     )
 
 
+# OWASP 的 CSV Injection 列的儲存格開頭字元：試算表打開 CSV 時可能當成公式（全形的只在部分語系，例如日文）。
+# tab、CR、LF 本身不是公式，但會讓後面的字成為另一格或另一列的開頭。前面隔著空白也算：有些讀法會先修剪空白
+_FORMULA_TRIGGERS = ("=", "+", "-", "@", "\t", "\r", "\n", "＝", "＋", "－", "＠")
+# 分號（部分語系的試算表用它分格）、tab、換行在某些讀法下是分格或換列的字元：它們之後接公式字元，用那種讀法打開時
+# 就是一格以公式開頭的新儲存格。引號擋不住：用分號分格時，用逗號分隔的整列被當成一格讀，欄位的引號落在格子中間。
+# 中間隔著引號或空白也算
+_FORMULA_AFTER_SEPARATOR = re.compile(r"([;\t\r\n])(?=[\"'\s]*[=+\-@＝＋－＠])")
+
+
+def _neutralize_formula(value: str) -> str:
+    """在會被試算表當成公式開頭的地方（字串開頭、分隔字元之後）前面加單引號。"""
+    value = _FORMULA_AFTER_SEPARATOR.sub(r"\1'", value)
+    starts_like_formula = value.startswith(_FORMULA_TRIGGERS) or value.lstrip().startswith(_FORMULA_TRIGGERS)
+    return "'" + value if starts_like_formula else value
+
+
+def _csv_safe(row: dict) -> dict:
+    """CSV 的一列：字串欄裡會被試算表當成公式開頭的地方前面加單引號，讓它當成文字。
+
+    repo 的說明是 repo 擁有者在 GitHub 上自己填的，會原樣寫進 CSV。只處理字串：負的增量是數字，
+    加了單引號就變成文字。JSON 匯出不經過這裡。已知限制：OWASP 指出 Excel 另存再打開後這類中和可能失效。
+    """
+    return {key: _neutralize_formula(value) if isinstance(value, str) else value for key, value in row.items()}
+
+
 CSV_COLUMNS = [
     "full_name", "owner", "name", "url", "language", "description",
     "stars", "forks", "velocity", "stars_delta_7d", "stars_delta_30d",
@@ -229,7 +255,7 @@ def export_watchlist_csv(
     writer = csv.DictWriter(output, fieldnames=CSV_COLUMNS, extrasaction="ignore")
     writer.writeheader()
     for repo_dict in repo_dicts:
-        writer.writerow(repo_dict)
+        writer.writerow(_csv_safe(repo_dict))
 
     return Response(
         content=output.getvalue(),
@@ -325,7 +351,7 @@ def export_trends_csv(
     writer = csv.DictWriter(output, fieldnames=TRENDS_CSV_COLUMNS, extrasaction="ignore")
     writer.writeheader()
     for repo_dict in repos:
-        writer.writerow(repo_dict)
+        writer.writerow(_csv_safe(repo_dict))
     return Response(
         content=output.getvalue(),
         media_type=CSV_MEDIA_TYPE,
