@@ -230,7 +230,7 @@ class TestPollForToken:
                 mock_client_class.return_value.__aenter__.return_value = mock_client
 
                 with patch('services.github_auth.set_setting') as mock_set, \
-                     patch('services.github_auth.reset_github_service'):
+                     patch('services.github_auth.refresh_github_token'):
 
                     service = GitHubAuthService()
                     result = await service.poll_for_token("device_code")
@@ -419,7 +419,7 @@ class TestGetConnectionStatus:
         with patch('services.github_auth.resolve_github_token', return_value="invalid_token"), \
              patch('services.github_auth.get_setting', return_value="invalid_token"):
             with patch('services.github_auth.delete_setting') as mock_delete, \
-                 patch('services.github_auth.reset_github_service'):
+                 patch('services.github_auth.refresh_github_token'):
                 with patch('httpx.AsyncClient') as mock_client_class:
                     mock_client = AsyncMock()
                     mock_client.get.return_value = mock_response
@@ -457,7 +457,7 @@ class TestDisconnect:
     def test_removes_credentials(self):
         """Test removes stored credentials."""
         with patch('services.github_auth.delete_setting') as mock_delete, \
-             patch('services.github_auth.reset_github_service'):
+             patch('services.github_auth.refresh_github_token'):
             mock_delete.return_value = True
 
             result = GitHubAuthService.disconnect()
@@ -468,7 +468,7 @@ class TestDisconnect:
     def test_returns_false_when_no_credentials(self):
         """Test returns False when no credentials existed."""
         with patch('services.github_auth.delete_setting', return_value=False) as mock_delete, \
-             patch('services.github_auth.reset_github_service'):
+             patch('services.github_auth.refresh_github_token'):
 
             result = GitHubAuthService.disconnect()
 
@@ -496,3 +496,130 @@ class TestGetGitHubAuthService:
 
 
 
+
+
+class TestTokenChangesKeepTheGitHubService:
+    """連結、斷開、token 失效時換 token，不換 GitHubService：進行中的批次還拿著原本那個，換掉的話新舊兩個
+    各自排隊寫入、限流之後的暫停也跟著遺失，舊的 client 也沒人關"""
+
+    @pytest.fixture(autouse=True)
+    def _fresh_service(self):
+        from services.github import reset_github_service
+
+        reset_github_service()
+        yield
+        reset_github_service()
+
+    @staticmethod
+    def _service_with_a_write_pause(token: str | None):
+        from services.github import get_github_service
+
+        with patch("services.github.resolve_github_token", return_value=token):
+            service = get_github_service()
+        service._writes_paused_until = (float("inf"), float("inf"))
+        return service
+
+    @staticmethod
+    def _current_service():
+        from services.github import get_github_service
+
+        return get_github_service()
+
+    def test_disconnect_keeps_the_service_without_a_token(self):
+        service = self._service_with_a_write_pause("ghp_old")
+
+        with patch("services.github_auth.delete_setting", return_value=True), \
+             patch("services.github.resolve_github_token", return_value=None):
+            GitHubAuthService.disconnect()
+            current = self._current_service()
+
+        assert current is service
+        assert service.token is None
+        assert "Authorization" not in service.headers
+        assert service._writes_paused_until == (float("inf"), float("inf"))
+
+    @pytest.mark.asyncio
+    async def test_connecting_keeps_the_service_with_the_new_token(self):
+        service = self._service_with_a_write_pause(None)
+        token_response = MagicMock(status_code=200)
+        token_response.json.return_value = {"access_token": "ghp_new"}
+        user_response = MagicMock(status_code=200)
+        user_response.json.return_value = {"login": "someone"}
+
+        with patch.dict(os.environ, {"GITHUB_CLIENT_ID": "test-id"}), \
+             patch("httpx.AsyncClient") as client_class, \
+             patch("services.github_auth.set_setting"), \
+             patch("services.github.resolve_github_token", return_value="ghp_new"):
+            client = AsyncMock()
+            client.post.return_value = token_response
+            client.get.return_value = user_response
+            client_class.return_value.__aenter__.return_value = client
+            result = await GitHubAuthService().poll_for_token("device_code")
+            current = self._current_service()
+
+        assert result["status"] == "success"
+        assert current is service
+        assert service.headers["Authorization"] == "Bearer ghp_new"
+        assert service._writes_paused_until == (float("inf"), float("inf"))
+
+    @pytest.mark.asyncio
+    async def test_a_revoked_token_keeps_the_service_without_a_token(self):
+        service = self._service_with_a_write_pause("ghp_revoked")
+        revoked = MagicMock(status_code=401)
+
+        with patch("services.github_auth.resolve_github_token", return_value="ghp_revoked"), \
+             patch("services.github_auth.get_setting", return_value="ghp_revoked"), \
+             patch("services.github_auth.delete_setting"), \
+             patch("services.github.resolve_github_token", return_value=None), \
+             patch("httpx.AsyncClient") as client_class:
+            client = AsyncMock()
+            client.get.return_value = revoked
+            client_class.return_value.__aenter__.return_value = client
+            status = await GitHubAuthService.get_connection_status()
+            current = self._current_service()
+
+        assert status.connected is False
+        assert current is service
+        assert service.token is None
+
+    def test_a_fake_github_never_gets_the_token(self, monkeypatch):
+        """改連 e2e 的假 GitHub 時不帶 token：換 token 也一樣"""
+        import services.github as github_module
+
+        service = self._service_with_a_write_pause(None)
+        monkeypatch.setattr(github_module, "GITHUB_API_BASE", "http://127.0.0.1:9")
+        with patch("services.github_auth.delete_setting", return_value=True), \
+             patch("services.github.resolve_github_token", return_value="ghp_real"):
+            GitHubAuthService.disconnect()
+
+        assert service.token is None
+        assert "Authorization" not in service.headers
+
+    def test_a_late_disconnect_does_not_undo_a_new_connection(self):
+        """斷開（threadpool）讀到「沒有 token」之後、換上之前，另一邊連結成功換上新 token：
+        斷開不能在後面把它蓋回沒有 token（設定裡有新 token、service 卻不能寫，要等重開才恢復）"""
+        import threading
+
+        from services.github import refresh_github_token
+
+        service = self._service_with_a_write_pause(None)
+        connect_threads: list[threading.Thread] = []
+
+        def resolve() -> str | None:
+            if threading.current_thread().name == "disconnect":
+                connect = threading.Thread(target=refresh_github_token, name="connect")
+                connect_threads.append(connect)
+                connect.start()
+                # 換 token 是互斥的話，連結那邊要等斷開這邊做完才讀設定；不是的話它先把新 token 換上
+                connect.join(timeout=0.5)
+                return None
+            return "ghp_new"
+
+        with patch("services.github.resolve_github_token", side_effect=resolve):
+            disconnect = threading.Thread(target=refresh_github_token, name="disconnect")
+            disconnect.start()
+            disconnect.join(timeout=5)
+            for connect in connect_threads:
+                connect.join(timeout=5)
+
+        assert service.token == "ghp_new"

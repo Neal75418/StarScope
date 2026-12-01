@@ -357,13 +357,10 @@ def _parse_star_datetime(value: str | None) -> "datetime | None":
 
 class GitHubService:
     def __init__(self, token: str | None = None, timeout: float = GITHUB_API_TIMEOUT_SECONDS) -> None:
-        # 改連別的網址（e2e 的假 GitHub）時不帶 token：Authorization 只送給真的 GitHub。
-        # can_write 也跟著變 False，加入追蹤時不會去打需要認證的 star
-        if GITHUB_API_BASE != DEFAULT_GITHUB_API_BASE:
-            token = None
-        self.token = token
+        self.token: str | None = None
+        self.headers: dict = {}
+        self.set_token(token)
         self.timeout = timeout
-        self.headers = build_github_headers(token)
         self._client: httpx.AsyncClient | None = None
         # star 寫入的排隊與節奏（見 _write_star）。間隔用 monotonic：系統時間往回調不能讓寫入擠在一起
         self._write_lock = asyncio.Lock()
@@ -375,6 +372,19 @@ class GitHubService:
         self._monotonic: Callable[[], float] = time.monotonic
         self._wall: Callable[[], float] = time.time
         self._sleep: Callable[[float], Awaitable[object]] = asyncio.sleep
+
+    def set_token(self, token: str | None) -> None:
+        """換 token（連結、斷開、token 失效時）。client 與寫入的排隊、暫停照用。
+
+        單一請求在送出時才讀 self.headers，換上之後的請求就用新 token；分頁的清單（stargazers、starred）
+        在開始時取一份，整份清單用同一個 token（見 get_user_starred_with_dates）。
+        """
+        # 改連別的網址（e2e 的假 GitHub）時不帶 token：Authorization 只送給真的 GitHub。
+        # can_write 也跟著變 False，加入追蹤時不會去打需要認證的 star
+        if GITHUB_API_BASE != DEFAULT_GITHUB_API_BASE:
+            token = None
+        self.token = token
+        self.headers = build_github_headers(token)
 
     @property
     def client(self) -> httpx.AsyncClient:
@@ -619,6 +629,8 @@ class GitHubService:
         """
         from services.star_sync import RemoteStar, StarredFetch
 
+        # 開始時取一份、每頁都用它，不要改成每頁讀 self.headers：同步途中斷開 OAuth、又有環境變數的 token 時，
+        # 前幾頁是一個帳號、後幾頁是另一個，diff_starred 會把前一個帳號的 star 當成取消而封存
         headers = {**self.headers, "Accept": "application/vnd.github.star+json"}
         stars: list[RemoteStar] = []
 
@@ -758,7 +770,7 @@ def get_github_service() -> GitHubService:
     2. 環境變數（舊版回退）
 
     服務在應用程式生命週期內以 singleton 快取。
-    Token 變更時呼叫 reset_github_service() 以刷新。
+    Token 變更時呼叫 refresh_github_token()：同一個實例改用新 token。
     """
     global _default_service
     # 走區域變數：模組全域是 Optional，型別檢查看不到 with 區塊裡的收窄
@@ -786,11 +798,24 @@ async def close_github_service() -> None:
         await service.aclose()
 
 
+def refresh_github_token() -> None:
+    """token 變了（連結、斷開、token 失效）：讓預設的 GitHub service 改用現在的 token。
+
+    不換新的 instance：進行中的批次還拿著原本那個，換掉的話新舊兩個各自排隊寫入、限流之後的暫停也跟著遺失，
+    舊的 client 也沒人關。還沒建立過時不用做什麼，第一次取用時就會讀到現在的 token。
+    讀 token 與換上要在同一把鎖裡：斷開在 threadpool、連結在 event loop 上，兩邊交錯時後換上的可能是先讀的舊值
+    """
+    with _service_lock:
+        service = _default_service
+        if service is not None:
+            service.set_token(resolve_github_token())
+
+
 def reset_github_service() -> None:
     """
-    重設預設的 GitHub service 實例。
+    丟掉預設的 GitHub service 實例，下次取用時重新建立。
 
-    用於測試或 token 需要刷新時。
+    只給測試用（隔離各測試換上的 client 與狀態）；token 變了要用 refresh_github_token。
     """
     global _default_service
     with _service_lock:

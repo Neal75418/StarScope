@@ -12,7 +12,7 @@ import httpx
 
 from db.models import AppSettingKey
 from services.settings import get_setting, set_setting, delete_setting
-from services.github import reset_github_service, resolve_github_token
+from services.github import refresh_github_token, resolve_github_token
 from constants import GITHUB_API_TIMEOUT_SECONDS, GITHUB_STATUS_CHECK_TIMEOUT_SECONDS
 
 logger = logging.getLogger(__name__)
@@ -168,8 +168,8 @@ class GitHubAuthService:
             if username:
                 set_setting(AppSettingKey.GITHUB_USERNAME, username)
 
-            # 重設 GitHub 服務以使用新 token
-            reset_github_service()
+            # 讓 GitHub 服務改用新 token
+            refresh_github_token()
 
             logger.info(f"[GitHub 驗證] GitHub 已成功連結，帳號: @{username}")
 
@@ -223,7 +223,7 @@ class GitHubAuthService:
                     # Token 無效，清理資料
                     delete_setting(AppSettingKey.GITHUB_TOKEN)
                     delete_setting(AppSettingKey.GITHUB_USERNAME)
-                    reset_github_service()
+                    refresh_github_token()
                     return ConnectionStatus(
                         connected=False,
                         error="Token expired or revoked"
@@ -284,8 +284,8 @@ class GitHubAuthService:
         token_deleted = delete_setting(AppSettingKey.GITHUB_TOKEN)
         delete_setting(AppSettingKey.GITHUB_USERNAME)
 
-        # 重設 GitHub 服務
-        reset_github_service()
+        # 讓 GitHub 服務改用現在的 token（沒有了）
+        refresh_github_token()
 
         if token_deleted:
             logger.info("[GitHub 驗證] GitHub 已成功斷開連結")
