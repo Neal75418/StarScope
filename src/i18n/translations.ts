@@ -1200,6 +1200,8 @@ export const translations = {
       refresh: "Refresh",
       disconnect: "Disconnect",
       loadFailed: "Couldn't check the GitHub connection.",
+      statusForbidden:
+        "GitHub refused the check — possibly too many requests in a short time. Try again in a minute.",
       refreshFailed:
         "Couldn't update the GitHub connection status. Showing what was loaded earlier.",
       dismiss: "Dismiss",
@@ -2494,6 +2496,7 @@ export const translations = {
       refresh: "重新整理",
       disconnect: "中斷連線",
       loadFailed: "讀不到 GitHub 連線狀態。",
+      statusForbidden: "GitHub 拒絕了這次檢查，可能是短時間內請求太多次。過一分鐘再試。",
       refreshFailed: "GitHub 連線狀態沒有更新成功，顯示的是之前讀到的內容。",
       dismiss: "關閉",
       errors: {

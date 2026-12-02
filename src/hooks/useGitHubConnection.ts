@@ -37,6 +37,7 @@ interface UseGitHubConnectionResult {
   flow: ConnectionFlow;
   status: ReturnType<typeof useConnectionStatus>["status"];
   load: LoadStatus;
+  loadError: ReturnType<typeof useConnectionStatus>["loadError"];
   banner: ConnectionBanner | null;
   pollStatus: string;
   copied: boolean;
@@ -51,7 +52,7 @@ interface UseGitHubConnectionResult {
 
 export function useGitHubConnection(): UseGitHubConnectionResult {
   const { t } = useI18n();
-  const { status, load, setStatus, refresh } = useConnectionStatus();
+  const { status, load, loadError, setStatus, refresh } = useConnectionStatus();
   const queryClient = useQueryClient();
   // 連結、斷開時後端清掉了星標同步的紀錄與清單（換帳號不能沿用上一個帳號的）：同一頁的星標同步區塊重讀狀態，
   // 上一次同步的結果（計數、「請先連結」）也清掉
@@ -160,6 +161,7 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
     flow,
     status,
     load,
+    loadError,
     banner,
     pollStatus,
     copied,

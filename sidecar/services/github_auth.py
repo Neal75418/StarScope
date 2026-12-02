@@ -12,7 +12,7 @@ import httpx
 
 from db.models import AppSettingKey
 from services.settings import get_setting, set_setting, delete_setting
-from services.github import refresh_github_token, resolve_github_token
+from services.github import GitHubAPIError, refresh_github_token, resolve_github_token
 from constants import GITHUB_API_TIMEOUT_SECONDS, GITHUB_STATUS_CHECK_TIMEOUT_SECONDS
 
 logger = logging.getLogger(__name__)
@@ -204,6 +204,10 @@ class GitHubAuthService:
         """
         取得目前的 GitHub 連線狀態。
         檢查是否有有效的 token 並回傳使用者資訊。
+
+        Raises:
+            httpx.TransportError: 問 GitHub 時逾時或連不上（main.py 回 502）
+            GitHubAPIError: GitHub 回了 200、401 以外的狀態（main.py 回 502；403 帶 GITHUB_FORBIDDEN）
         """
         # 必須與 GitHubService 用同一套解析（Keyring → DB → 環境變數）。
         # 只查 get_setting 會漏掉 env token：API 明明打得通，設定頁卻顯示「未連接」。
@@ -212,86 +216,72 @@ class GitHubAuthService:
         if not token:
             return ConnectionStatus(connected=False)
 
-        # 透過檢查速率限制驗證 token 是否仍有效
+        # 透過檢查速率限制驗證 token 是否仍有效。
+        # 確認不了（逾時、連不上、GitHub 回了預期外的狀態）時不能回 connected false：token 還在，設定頁卻會顯示未連線與
+        # 「連接 GitHub」，按下去重跑一次 Device Flow。逾時與連不上（httpx.TransportError）不接，由 main.py 的
+        # upstream_unreachable_handler 回 502；預期外的狀態丟 GitHubAPIError，也是 502
         async with httpx.AsyncClient() as client:
-            try:
-                response = await client.get(
-                    GITHUB_RATE_LIMIT_URL,
-                    headers={
-                        "Authorization": f"Bearer {token}",
-                        "Accept": "application/vnd.github+json",
-                    },
-                    timeout=GITHUB_STATUS_CHECK_TIMEOUT_SECONDS,
-                )
+            response = await client.get(
+                GITHUB_RATE_LIMIT_URL,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                },
+                timeout=GITHUB_STATUS_CHECK_TIMEOUT_SECONDS,
+            )
 
-                if response.status_code == 401:
-                    # Token 無效，清掉：不清的話每個請求都帶著它、全部 401，連匿名就能讀的也讀不到。
-                    # 只清剛驗過的那一個：等 GitHub 回應的期間可能剛好連結了新帳號，存的已經是新 token
-                    # 清掉 token 時也清同步紀錄（同斷開）：之後改用的 token（環境變數、重新連結）可能是另一個帳號
-                    stored = get_setting(AppSettingKey.GITHUB_TOKEN)
-                    if stored == token:
-                        delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
-                        delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
-                        delete_setting(AppSettingKey.GITHUB_TOKEN)
-                        delete_setting(AppSettingKey.GITHUB_USERNAME)
-                    elif stored is None:
-                        # 只靠環境變數的 token：快取的 username 是它的，換成別的帳號時不能還顯示舊的；
-                        # 下一個有效的 token 一定是換過的環境變數
-                        delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
-                        delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
-                        delete_setting(AppSettingKey.GITHUB_USERNAME)
-                    refresh_github_token()
-                    return ConnectionStatus(
-                        connected=False,
-                        error="Token expired or revoked"
-                    )
-
-                if response.status_code == 200:
-                    data = response.json()
-                    core_limit = data.get("resources", {}).get("core", {})
-                    username = get_setting(AppSettingKey.GITHUB_USERNAME)
-
-                    if not username:
-                        # env/PAT 連線不會經過 Device Flow，username 從未被寫入，
-                        # 前端會渲染出懸空的「已連接 @」。補抓一次並快取；
-                        # 抓不到也不影響連線狀態（fail-open）——username 是顯示性欄位，
-                        # 不能讓它拖垮連線查詢。
-                        # noinspection PyBroadException
-                        try:
-                            username = await GitHubAuthService._get_username(token)
-                            # 等回應的期間可能剛好連結了別的帳號：抓到的是舊 token 的名字，不能蓋掉新帳號的
-                            if username and resolve_github_token() == token:
-                                set_setting(AppSettingKey.GITHUB_USERNAME, username)
-                        except Exception:
-                            logger.warning(
-                                "[GitHub 驗證] username 補抓失敗（不影響連線狀態）",
-                                exc_info=True)
-
-                    return ConnectionStatus(
-                        connected=True,
-                        username=username,
-                        rate_limit_remaining=core_limit.get("remaining"),
-                        rate_limit_total=core_limit.get("limit"),
-                        rate_limit_reset=core_limit.get("reset"),
-                    )
-
+            if response.status_code == 401:
+                # Token 無效，清掉：不清的話每個請求都帶著它、全部 401，連匿名就能讀的也讀不到。
+                # 只清剛驗過的那一個：等 GitHub 回應的期間可能剛好連結了新帳號，存的已經是新 token
+                # 清掉 token 時也清同步紀錄（同斷開）：之後改用的 token（環境變數、重新連結）可能是另一個帳號
+                stored = get_setting(AppSettingKey.GITHUB_TOKEN)
+                if stored == token:
+                    delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
+                    delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
+                    delete_setting(AppSettingKey.GITHUB_TOKEN)
+                    delete_setting(AppSettingKey.GITHUB_USERNAME)
+                elif stored is None:
+                    # 只靠環境變數的 token：快取的 username 是它的，換成別的帳號時不能還顯示舊的；
+                    # 下一個有效的 token 一定是換過的環境變數
+                    delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
+                    delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
+                    delete_setting(AppSettingKey.GITHUB_USERNAME)
+                refresh_github_token()
                 return ConnectionStatus(
                     connected=False,
-                    error=f"Unexpected status: {response.status_code}"
+                    error="Token expired or revoked"
                 )
 
-            except httpx.TimeoutException:
+            if response.status_code == 200:
+                data = response.json()
+                core_limit = data.get("resources", {}).get("core", {})
+                username = get_setting(AppSettingKey.GITHUB_USERNAME)
+
+                if not username:
+                    # env/PAT 連線不會經過 Device Flow，username 從未被寫入，
+                    # 前端會渲染出懸空的「已連接 @」。補抓一次並快取；
+                    # 抓不到也不影響連線狀態（fail-open）——username 是顯示性欄位，
+                    # 不能讓它拖垮連線查詢。
+                    # noinspection PyBroadException
+                    try:
+                        username = await GitHubAuthService._get_username(token)
+                        # 等回應的期間可能剛好連結了別的帳號：抓到的是舊 token 的名字，不能蓋掉新帳號的
+                        if username and resolve_github_token() == token:
+                            set_setting(AppSettingKey.GITHUB_USERNAME, username)
+                    except Exception:
+                        logger.warning(
+                            "[GitHub 驗證] username 補抓失敗（不影響連線狀態）",
+                            exc_info=True)
+
                 return ConnectionStatus(
-                    connected=False,  # 逾時，無法驗證連線
-                    username=get_setting(AppSettingKey.GITHUB_USERNAME),
-                    error="Connection timeout"
+                    connected=True,
+                    username=username,
+                    rate_limit_remaining=core_limit.get("remaining"),
+                    rate_limit_total=core_limit.get("limit"),
+                    rate_limit_reset=core_limit.get("reset"),
                 )
-            except httpx.RequestError as e:
-                return ConnectionStatus(
-                    connected=False,  # 網路錯誤，無法驗證連線
-                    username=get_setting(AppSettingKey.GITHUB_USERNAME),
-                    error=f"Network error: {str(e)}"
-                )
+
+            raise GitHubAPIError(f"Unexpected status: {response.status_code}", status_code=response.status_code)
 
     @staticmethod
     def disconnect() -> bool:

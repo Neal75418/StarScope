@@ -6,6 +6,7 @@ import { useI18n, interpolate } from "../i18n";
 import { useGitHubConnection } from "../hooks/useGitHubConnection";
 import { useAppStatus } from "../contexts/AppStatusContext";
 import { LoadError } from "./LoadError";
+import { ApiError } from "../api/types";
 import {
   ConnectionLoading,
   ConnectionDisconnected,
@@ -22,6 +23,7 @@ export function GitHubConnection() {
     flow,
     status,
     load,
+    loadError,
     banner,
     pollStatus,
     copied,
@@ -52,13 +54,23 @@ export function GitHubConnection() {
     if (flow.kind === "disconnecting") return <ConnectionLoading />;
     if (!load.ready) {
       // 第一次就讀不到：說讀不到並給重試，重試中說明與按鈕留著。原因同趨勢頁：後端的原字不上畫面，
-      // 連不上資料引擎時重試在等它恢復
+      // 連不上資料引擎時重試在等它恢復。502 是後端確認不了 GitHub 那端（逾時、連不上、回了錯誤）：token 還在，
+      // 不給「連接 GitHub」，說是 GitHub 那端。其中 GitHub 拒絕（403）可能是短時間內請求太多，也可能是 token 已失效、
+      // 而 GitHub 暫時擋下這個帳號的所有驗證：擋的期間同一個帳號重新連結拿到的新 token 一樣被拒；解除之後檢查拿到 401 的話，
+      // 後端清掉 token，卡片就換成未連線
       return load.failed ? (
         <LoadError
           testId="github-status-load-error"
           message={interpolate(t.failure.withCause, {
             outcome: t.githubConnection.loadFailed,
-            cause: level === "sidecar-down" ? t.status.sidecarDown : t.failure.retry,
+            cause:
+              level === "sidecar-down"
+                ? t.status.sidecarDown
+                : loadError instanceof ApiError && loadError.status === 502
+                  ? loadError.code === "GITHUB_FORBIDDEN"
+                    ? t.githubConnection.statusForbidden
+                    : t.failure.githubUnavailable
+                  : t.failure.retry,
           })}
           onRetry={load.retry}
           isRetrying={load.inProgress}

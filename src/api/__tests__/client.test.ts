@@ -1347,6 +1347,21 @@ describe("retry policy: writes are sent once, reads retry", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("getGitHubConnectionStatus asks once when GitHub could not confirm the connection", async () => {
+    // 後端每次最多等 GitHub 10 秒：自動重試兩次的話要 30 秒以上才說讀不到
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 502,
+      json: async () => ({ detail: "Upstream service unreachable" }),
+    });
+    const outcome = getGitHubConnectionStatus().catch((e: unknown) => e);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(await outcome).toMatchObject({ status: 502 });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("a write that gets a 5xx is sent only once", async () => {
     mockFetch.mockResolvedValue(serverError());
     const outcome = addRepo({ owner: "a", name: "b" }).catch((e: unknown) => e);

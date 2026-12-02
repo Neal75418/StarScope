@@ -10,6 +10,7 @@ from unittest.mock import patch, MagicMock, AsyncMock
 import httpx
 
 from db.models import AppSettingKey
+from services.github import GitHubAPIError
 from services.github_auth import (
     GitHubAuthService,
     GitHubAuthError,
@@ -437,22 +438,38 @@ class TestGetConnectionStatus:
                     }
 
     @pytest.mark.asyncio
-    async def test_handles_timeout(self):
-        """Test handles timeout gracefully."""
+    async def test_timeout_is_not_reported_as_disconnected(self):
+        """逾時是確認不了、不是未連線：往上丟，由 main.py 的 handler 回 502（見 test_github_auth_router）。
+        token 不能被清掉。"""
         with patch('services.github_auth.resolve_github_token', return_value="token"), \
-             patch('services.github_auth.get_setting') as mock_get:
-            mock_get.side_effect = lambda key: "token" if "token" in str(key) else "user"
+             patch('services.github_auth.delete_setting') as mock_delete, \
+             patch('httpx.AsyncClient') as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.get.side_effect = httpx.TimeoutException("Timeout")
+            mock_client_class.return_value.__aenter__.return_value = mock_client
 
-            with patch('httpx.AsyncClient') as mock_client_class:
-                mock_client = AsyncMock()
-                mock_client.get.side_effect = httpx.TimeoutException("Timeout")
-                mock_client_class.return_value.__aenter__.return_value = mock_client
+            with pytest.raises(httpx.TimeoutException):
+                await GitHubAuthService.get_connection_status()
 
-                result = await GitHubAuthService.get_connection_status()
+            mock_delete.assert_not_called()
 
-                assert result.connected is False  # Cannot verify connection on timeout
-                assert result.error is not None
-                assert "timeout" in result.error.lower()
+    @pytest.mark.asyncio
+    async def test_unexpected_status_is_an_upstream_failure(self):
+        mock_response = MagicMock()
+        mock_response.status_code = 503
+
+        with patch('services.github_auth.resolve_github_token', return_value="token"), \
+             patch('services.github_auth.delete_setting') as mock_delete, \
+             patch('httpx.AsyncClient') as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.get.return_value = mock_response
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+
+            with pytest.raises(GitHubAPIError) as excinfo:
+                await GitHubAuthService.get_connection_status()
+
+            assert excinfo.value.status_code == 503
+            mock_delete.assert_not_called()
 
 
 class TestDisconnect:

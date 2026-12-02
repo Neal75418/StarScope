@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { GitHubConnection } from "../GitHubConnection";
 import { disconnectGitHub, getGitHubConnectionStatus, initiateDeviceFlow } from "../../api/client";
 import { ApiError } from "../../api/types";
@@ -117,6 +117,107 @@ describe("GitHubConnection loading", () => {
     });
     expect(await connectedLine()).toBeInTheDocument();
     expect(screen.queryByTestId("github-status-load-error")).toBeNull();
+  });
+
+  it("says GitHub could not be reached, without offering to connect, when GitHub could not confirm the token", async () => {
+    // 有 token、GitHub 那端逾時或回了錯誤時後端回 502：說是 GitHub 那端，不能顯示成未連線——按「連接」會重跑一次 Device Flow
+    const firstRetry = later<GitHubConnectionStatus>();
+    const secondRetry = later<GitHubConnectionStatus>();
+    vi.mocked(getGitHubConnectionStatus)
+      .mockRejectedValueOnce(new ApiError(502, "Upstream service unreachable"))
+      .mockReturnValueOnce(firstRetry.promise)
+      .mockReturnValueOnce(secondRetry.promise);
+    renderCard();
+
+    const error = await screen.findByTestId("github-status-load-error");
+    expect(error).toHaveTextContent(withCause(copy.loadFailed, t.failure.githubUnavailable));
+    expect(screen.queryByRole("button", { name: copy.connect })).toBeNull();
+
+    // 重試中 React Query 把 error 清掉了，原因還是說 GitHub 那端
+    fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
+    await within(error).findByRole("button", { name: "Retrying…" });
+    expect(error).toHaveTextContent(withCause(copy.loadFailed, t.failure.githubUnavailable));
+
+    // 這次換成別的原因失敗：之後的重試說的是這一次的原因
+    await act(async () => {
+      firstRetry.reject(new ApiError(500, "Internal server error"));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("github-status-load-error")).toHaveTextContent(
+        withCause(copy.loadFailed, t.failure.retry)
+      )
+    );
+    fireEvent.click(
+      within(screen.getByTestId("github-status-load-error")).getByRole("button", { name: "Retry" })
+    );
+    await screen.findByRole("button", { name: "Retrying…" });
+    expect(screen.getByTestId("github-status-load-error")).toHaveTextContent(
+      withCause(copy.loadFailed, t.failure.retry)
+    );
+    await act(async () => {
+      secondRetry.resolve(CONNECTED);
+    });
+    expect(await connectedLine()).toBeInTheDocument();
+  });
+
+  it("keeps saying GitHub when the card comes back while the status is re-read", async () => {
+    // 離開設定頁會卸載卡片；回來時查詢還在快取裡（正式版 gcTime 30 分鐘），新掛上的卡片第一次 render 就已經在重讀
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    const reread = later<GitHubConnectionStatus>();
+    vi.mocked(getGitHubConnectionStatus)
+      .mockRejectedValueOnce(new ApiError(502, "Upstream service unreachable"))
+      .mockReturnValueOnce(reread.promise);
+    const card = () => (
+      <QueryClientProvider client={client}>
+        <GitHubConnection />
+      </QueryClientProvider>
+    );
+    const first = render(card());
+    expect(await screen.findByTestId("github-status-load-error")).toHaveTextContent(
+      withCause(copy.loadFailed, t.failure.githubUnavailable)
+    );
+    first.unmount();
+
+    render(card());
+
+    await screen.findByRole("button", { name: "Retrying…" });
+    expect(screen.getByTestId("github-status-load-error")).toHaveTextContent(
+      withCause(copy.loadFailed, t.failure.githubUnavailable)
+    );
+    await act(async () => {
+      reread.resolve(CONNECTED);
+    });
+    expect(await connectedLine()).toBeInTheDocument();
+    client.clear();
+  });
+
+  it("says GitHub refused the check, without offering to connect, when GitHub answered 403", async () => {
+    // 403 時授權不一定失效（短時間內請求太多；或同一個帳號多次驗證失敗，被 GitHub 暫時鎖住時連正確的 token 也是 403）：
+    // 不能說成未連線
+    vi.mocked(getGitHubConnectionStatus).mockRejectedValueOnce(
+      new ApiError(502, "GitHub API error: Unexpected status: 403", "GITHUB_FORBIDDEN")
+    );
+    renderCard();
+
+    expect(await screen.findByTestId("github-status-load-error")).toHaveTextContent(
+      withCause(copy.loadFailed, copy.statusForbidden)
+    );
+    expect(screen.queryByRole("button", { name: copy.connect })).toBeNull();
+  });
+
+  it("says the data engine is not responding even when the last answer was a 502", async () => {
+    // 資料引擎沒回應是更根本的原因：先說它
+    mockLevel = "sidecar-down";
+    vi.mocked(getGitHubConnectionStatus).mockRejectedValueOnce(
+      new ApiError(502, "Upstream service unreachable")
+    );
+    renderCard();
+
+    expect(await screen.findByTestId("github-status-load-error")).toHaveTextContent(
+      withCause(copy.loadFailed, t.status.sidecarDown)
+    );
   });
 
   it("says the data engine is not responding when that is why the status could not be read", async () => {

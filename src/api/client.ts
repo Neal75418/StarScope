@@ -742,12 +742,14 @@ export async function pollAuthorization(deviceCode: string): Promise<PollRespons
 }
 
 /**
- * 取得目前 GitHub 連線狀態。
+ * 取得目前 GitHub 連線狀態。GitHub 那端確認不了時是 502（見後端 get_connection_status）。
+ * 不在這裡重試：GitHub 逾時時後端每一次都要等到逾時（連線、讀取各 10 秒）才回 502，再試兩次就多等兩輪才說讀不到，
+ * 還多送兩次可能已經失效的 token。讀不到時卡片有重試鈕，診斷區塊每分鐘也會重讀
  */
 export async function getGitHubConnectionStatus(
   signal?: AbortSignal
 ): Promise<GitHubConnectionStatus> {
-  return apiCall<GitHubConnectionStatus>(`/github-auth/status`, { signal });
+  return apiCall<GitHubConnectionStatus>(`/github-auth/status`, { signal }, { retries: 0 });
 }
 
 /**

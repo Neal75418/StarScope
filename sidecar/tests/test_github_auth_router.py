@@ -6,6 +6,9 @@ from unittest.mock import patch, AsyncMock, MagicMock
 from dataclasses import dataclass
 from typing import Optional
 
+import httpx
+import pytest
+
 
 @dataclass
 class MockDeviceCodeResponse:
@@ -176,6 +179,44 @@ class TestConnectionStatus:
         data = response.json()
         assert data["data"]["connected"] is False
         assert data["data"]["username"] is None
+
+
+class TestConnectionStatusWhenGitHubCannotConfirm:
+    """有 token、GitHub 那端確認不了：是上游失敗（502），不是未連線。
+
+    回 200 connected false 的話，設定頁會顯示未連線與「連接 GitHub」，按下去重跑一次 Device Flow；
+    已連線的卡片也會在診斷區塊每分鐘的重讀碰上 GitHub 逾時時變成未連線。接真的 service，假的是 token 的來源與 GitHub 的回應。
+    """
+
+    def _status(self, client, *, raises: Exception | None = None, status_code: int = 200):
+        response = MagicMock()
+        response.status_code = status_code
+        with patch("services.github_auth.resolve_github_token", return_value="token"), \
+             patch("services.github_auth.httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            if raises is not None:
+                mock_client.get.side_effect = raises
+            else:
+                mock_client.get.return_value = response
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+            return client.get("/api/github-auth/status")
+
+    @pytest.mark.parametrize(
+        "failure",
+        [httpx.ConnectTimeout("timed out"), httpx.ReadTimeout("timed out"), httpx.ConnectError("refused")],
+        ids=["connect-timeout", "read-timeout", "connect-error"],
+    )
+    def test_unreachable(self, client, failure):
+        response = self._status(client, raises=failure)
+
+        assert response.status_code == 502
+        assert response.json()["detail"] == "Upstream service unreachable"
+
+    def test_unexpected_status(self, client):
+        response = self._status(client, status_code=503)
+
+        assert response.status_code == 502
+        assert "503" in response.json()["detail"]
 
 
 class TestDisconnect:
