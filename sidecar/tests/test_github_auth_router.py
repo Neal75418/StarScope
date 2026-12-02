@@ -50,19 +50,27 @@ class TestDeviceFlow:
         assert data["data"]["expires_in"] == 900
         assert data["data"]["interval"] == 5
 
-    def test_initiate_device_flow_auth_error(self, client):
-        """Test device flow initiation with GitHubAuthError."""
-        from services.github_auth import GitHubAuthError
-
-        with patch("routers.github_auth.get_github_auth_service") as mock_get:
-            mock_service = AsyncMock()
-            mock_service.initiate_device_flow.side_effect = GitHubAuthError("Failed to initiate device flow: 422")
-            mock_get.return_value = mock_service
+    @pytest.mark.parametrize(
+        ("status", "body"),
+        [
+            pytest.param(401, {"error": "Unauthorized"}, id="回 401"),
+            pytest.param(200, {"error": "some_error"}, id="回 200 但帶 error"),
+        ],
+    )
+    def test_github_failing_to_start_is_an_upstream_error_without_a_code(self, client, status, body):
+        # 真的 service、假的 GitHub。502 讓前端說是 GitHub 那端（以前 400／500，前端只能說請再試一次）；
+        # 這時使用者還沒授權，不能帶 GITHUB_AUTH_FAILED（前端會說授權失效、要重新連結）
+        github_says = MagicMock(status_code=status, text="")
+        github_says.json.return_value = body
+        with patch("services.github_auth.httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.post.return_value = github_says
+            mock_client_class.return_value.__aenter__.return_value = mock_client
 
             response = client.post("/api/github-auth/device-code")
 
-        assert response.status_code == 400
-        assert "Failed to initiate device flow: 422" in response.json()["detail"]
+        assert response.status_code == 502
+        assert "code" not in response.json()
 
 
 class TestPollAuthorization:

@@ -3,14 +3,11 @@ GitHub OAuth Device Flow 驗證路由。
 處理 GitHub 帳號連結/斷開的端點。
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel
 
 from schemas.response import ApiResponse, success_response
-from services.github_auth import (
-    get_github_auth_service,
-    GitHubAuthError,
-)
+from services.github_auth import get_github_auth_service
 
 router = APIRouter(prefix="/api/github-auth", tags=["github-auth"])
 
@@ -67,20 +64,20 @@ async def initiate_device_flow() -> dict:
     1. 向使用者顯示 user_code
     2. 在瀏覽器中開啟 verification_uri
     3. 開始以 device_code 輪詢 /poll 端點
+
+    GitHub 回了錯誤、連不上時由 main.py 回 502，前端說是 GitHub 那端。GitHub 沒回應時後端至少等 30 秒才算逾時，
+    前端的 30 秒（送出前就開始算）先到，說的是等不到回應
     """
-    try:
-        auth_service = get_github_auth_service()
-        result = await auth_service.initiate_device_flow()
-        device_code_data = DeviceCodeResponseModel(
-            device_code=result.device_code,
-            user_code=result.user_code,
-            verification_uri=result.verification_uri,
-            expires_in=result.expires_in,
-            interval=result.interval,
-        )
-        return success_response(data=device_code_data)
-    except GitHubAuthError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    auth_service = get_github_auth_service()
+    result = await auth_service.initiate_device_flow()
+    device_code_data = DeviceCodeResponseModel(
+        device_code=result.device_code,
+        user_code=result.user_code,
+        verification_uri=result.verification_uri,
+        expires_in=result.expires_in,
+        interval=result.interval,
+    )
+    return success_response(data=device_code_data)
 
 
 @router.post("/poll", response_model=ApiResponse[PollResponseModel])
@@ -97,20 +94,17 @@ async def poll_authorization(request: PollRequestModel) -> dict:
     - "expired": Device code 已過期，需重新啟動流程
     - "error": 發生錯誤，檢查 error 欄位
     """
-    try:
-        auth_service = get_github_auth_service()
-        result = await auth_service.poll_for_token(request.device_code)
+    auth_service = get_github_auth_service()
+    result = await auth_service.poll_for_token(request.device_code)
 
-        poll_data = PollResponseModel(
-            status=result["status"],
-            username=result.get("username"),
-            error=result.get("error"),
-            slow_down=result.get("slow_down"),
-            interval=result.get("interval"),
-        )
-        return success_response(data=poll_data)
-    except GitHubAuthError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    poll_data = PollResponseModel(
+        status=result["status"],
+        username=result.get("username"),
+        error=result.get("error"),
+        slow_down=result.get("slow_down"),
+        interval=result.get("interval"),
+    )
+    return success_response(data=poll_data)
 
 
 @router.get("/status", response_model=ApiResponse[ConnectionStatusModel])

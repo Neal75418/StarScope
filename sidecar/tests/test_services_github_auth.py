@@ -2,6 +2,7 @@
 Tests for services/github_auth.py - GitHub Device Flow authentication service.
 """
 
+import logging
 import pytest
 import os
 import re
@@ -13,7 +14,6 @@ from db.models import AppSettingKey
 from services.github import GitHubAPIError
 from services.github_auth import (
     GitHubAuthService,
-    GitHubAuthError,
     DeviceCodeResponse,
     ConnectionStatus,
     get_github_auth_service,
@@ -115,23 +115,55 @@ class TestInitiateDeviceFlow:
         assert "public_repo" in requested
         assert "repo" not in requested
 
-    @pytest.mark.asyncio
-    async def test_raises_on_error_response(self):
-        """Test raises error on non-200 response."""
-        mock_response = MagicMock()
-        mock_response.status_code = 400
-        mock_response.text = "Bad request"
-
+    @staticmethod
+    async def _initiate_with(github_says: MagicMock) -> DeviceCodeResponse:
         with patch.dict(os.environ, {"GITHUB_CLIENT_ID": "test-id"}):
             with patch('httpx.AsyncClient') as mock_client_class:
                 mock_client = AsyncMock()
-                mock_client.post.return_value = mock_response
+                mock_client.post.return_value = github_says
                 mock_client_class.return_value.__aenter__.return_value = mock_client
+                return await GitHubAuthService().initiate_device_flow()
 
-                service = GitHubAuthService()
+    @pytest.mark.parametrize("status", [400, 401, 403, 500])
+    @pytest.mark.asyncio
+    async def test_a_failed_status_is_an_upstream_error_without_the_status(self, status):
+        # 這時使用者還沒授權：GitHub 回 401／403 也不是授權失效或被拒絕。不帶狀態，main.py 才不會帶上
+        # GITHUB_AUTH_FAILED／GITHUB_FORBIDDEN，讓前端說成要重新連結、或權限不足
+        mock_response = MagicMock()
+        mock_response.status_code = status
+        mock_response.text = "Bad request"
 
-                with pytest.raises(GitHubAuthError):
-                    await service.initiate_device_flow()
+        with pytest.raises(GitHubAPIError) as raised:
+            await self._initiate_with(mock_response)
+
+        assert raised.value.status_code is None
+
+    @pytest.mark.parametrize(
+        ("body", "says"),
+        [
+            # 查得出原因：訊息（進 log 與 502 的 detail）帶 GitHub 給的錯誤代碼，不是只說少了欄位
+            pytest.param({"error": "some_error", "error_description": "Something went wrong"}, "some_error",
+                         id="帶 error"),
+            pytest.param({"device_code": "dc123", "user_code": "ABCD-1234"}, "missing", id="少欄位"),
+            pytest.param(["device_code"], "JSON object", id="不是物件"),
+            pytest.param(ValueError("Expecting value"), "JSON object", id="不是 JSON"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_a_200_without_a_device_code_is_an_upstream_error(self, body, says):
+        # GitHub 回 200 但帶 error 或回應不完整時，以前是 KeyError 之類 → 500
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        if isinstance(body, Exception):
+            mock_response.json.side_effect = body
+        else:
+            mock_response.json.return_value = body
+
+        with pytest.raises(GitHubAPIError) as raised:
+            await self._initiate_with(mock_response)
+
+        assert raised.value.status_code is None
+        assert says in str(raised.value)
 
 
 class TestPollForToken:
@@ -211,6 +243,30 @@ class TestPollForToken:
 
                 assert result["status"] == "error"
                 assert "denied" in result["error"].lower()
+
+    @pytest.mark.asyncio
+    async def test_a_200_without_a_token_or_an_error_is_logged(self, caplog):
+        # 以前 log 只有一行「輪詢回應狀態: success」，查不出 GitHub 回了什麼。只記欄位名：值可能是憑證之類
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"token_type": "bearer", "scope": "public_repo"}
+
+        with patch.dict(os.environ, {"GITHUB_CLIENT_ID": "test-id"}):
+            with patch('httpx.AsyncClient') as mock_client_class:
+                mock_client = AsyncMock()
+                mock_client.post.return_value = mock_response
+                mock_client_class.return_value.__aenter__.return_value = mock_client
+
+                with caplog.at_level(logging.ERROR, logger="services.github_auth"):
+                    result = await GitHubAuthService().poll_for_token("device_code")
+
+        assert result == {"status": "error", "error": "No access token in response"}
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert len(errors) == 1, errors
+        assert "scope" in errors[0]
+        assert "token_type" in errors[0]
+        assert "bearer" not in errors[0]
+        assert "public_repo" not in errors[0]
 
     @pytest.mark.asyncio
     async def test_success_saves_token(self):

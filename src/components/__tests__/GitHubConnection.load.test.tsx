@@ -302,14 +302,17 @@ describe("GitHubConnection loading", () => {
 describe("GitHubConnection writes", () => {
   it("says connecting did not start and shows the connect button again, without the server's words", async () => {
     vi.mocked(getGitHubConnectionStatus).mockResolvedValue({ connected: false });
+    // 後端把 GitHub 那端的失敗回成 502、不帶 code（見 sidecar 的 initiate_device_flow）
     vi.mocked(initiateDeviceFlow).mockRejectedValueOnce(
-      new ApiError(400, "Failed to initiate device flow: HTTP 500")
+      new ApiError(502, "GitHub API error: Failed to initiate device flow: 403")
     );
     renderCard();
     fireEvent.click(await screen.findByRole("button", { name: copy.connect }));
 
     const banner = await screen.findByRole("alert");
-    expect(banner).toHaveTextContent(withCause(copy.errors.startFailed, t.failure.retry));
+    expect(banner).toHaveTextContent(
+      withCause(copy.errors.startFailed, t.failure.githubUnavailable)
+    );
     expect(screen.queryByText(/Failed to initiate/)).toBeNull();
     // 卡片回到未連線、可以再按一次連結（不是重讀狀態的「連線錯誤」）
     expect(screen.getByRole("button", { name: copy.connect })).toBeInTheDocument();

@@ -6,7 +6,7 @@ GitHub Device Flow 驗證服務。
 import logging
 import os
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 import httpx
 
@@ -47,6 +47,10 @@ class DeviceCodeResponse:
     interval: int
 
 
+# 回應裡一定要有的欄位（少了就是 GitHub 回了不完整的回應）
+_DEVICE_CODE_FIELDS = tuple(field.name for field in fields(DeviceCodeResponse))
+
+
 @dataclass
 class ConnectionStatus:
     """GitHub 連線狀態。"""
@@ -56,11 +60,6 @@ class ConnectionStatus:
     rate_limit_total: int | None = None
     rate_limit_reset: int | None = None  # 限制重設的 Unix 時間戳記
     error: str | None = None
-
-
-class GitHubAuthError(Exception):
-    """GitHub 驗證錯誤的自訂例外。"""
-    pass
 
 
 class GitHubAuthService:
@@ -76,7 +75,10 @@ class GitHubAuthService:
         回傳 device code 與 user code 供使用者在 GitHub 上輸入。
 
         Raises:
-            GitHubAuthError: device flow 啟動失敗時拋出
+            httpx.TransportError: 逾時或連不上（main.py 回 502）
+            GitHubAPIError: GitHub 回了 200 以外的狀態、回了錯誤、或回應不完整（main.py 回 502）。不帶狀態：
+                這時使用者還沒授權，GitHub 回 401／403 也不是授權失效或被拒絕，帶了的話 main.py 會加上
+                GITHUB_AUTH_FAILED／GITHUB_FORBIDDEN，前端說成要重新連結、或權限不足
         """
         async with httpx.AsyncClient(timeout=GITHUB_API_TIMEOUT_SECONDS) as client:
             response = await client.post(
@@ -89,21 +91,28 @@ class GitHubAuthService:
             )
 
             if response.status_code != 200:
-                logger.error(f"[GitHub 驗證] Device flow 啟動失敗: {response.text}")
-                raise GitHubAuthError(
-                    f"Failed to initiate device flow: {response.status_code}"
-                )
+                logger.error(f"[GitHub 驗證] Device flow 啟動失敗: HTTP {response.status_code} {response.text}")
+                raise GitHubAPIError(f"Failed to initiate device flow: {response.status_code}")
 
-            data = response.json()
-            logger.info(f"[GitHub 驗證] Device flow 已啟動，使用者代碼: {data.get('user_code')}")
+            try:
+                data = response.json()
+            except ValueError:
+                data = None
+            if not isinstance(data, dict):
+                logger.error(f"[GitHub 驗證] Device flow 啟動失敗：回應不是 JSON 物件（{type(data).__name__}）")
+                raise GitHubAPIError("Device flow response is not a JSON object")
+            # 回 200 也看 error：帶 error 的回應裡沒有代碼，不能當成功
+            error = data.get("error")
+            if error:
+                logger.error(f"[GitHub 驗證] Device flow 啟動失敗: {error} {data.get('error_description') or ''}")
+                raise GitHubAPIError(f"Failed to initiate device flow: {error}")
+            missing = [key for key in _DEVICE_CODE_FIELDS if key not in data]
+            if missing:
+                logger.error(f"[GitHub 驗證] Device flow 啟動失敗：回應少了 {missing}")
+                raise GitHubAPIError(f"Device flow response is missing {missing}")
 
-            return DeviceCodeResponse(
-                device_code=data["device_code"],
-                user_code=data["user_code"],
-                verification_uri=data["verification_uri"],
-                expires_in=data["expires_in"],
-                interval=data["interval"],
-            )
+            logger.info(f"[GitHub 驗證] Device flow 已啟動，使用者代碼: {data['user_code']}")
+            return DeviceCodeResponse(**{key: data[key] for key in _DEVICE_CODE_FIELDS})
 
     async def poll_for_token(self, device_code: str) -> dict:
         """
@@ -158,6 +167,8 @@ class GitHubAuthService:
             # 成功！已取得 access token
             access_token = data.get("access_token")
             if not access_token:
+                # 上面那行 log 寫的是 success：這裡要另外記，才查得出 GitHub 回了什麼。只記欄位名，值可能是憑證
+                logger.error(f"[GitHub 驗證] 輪詢回應沒有 access_token 也沒有 error（有的欄位：{sorted(data)}）")
                 return {"status": "error", "error": "No access token in response"}
 
             # 取得使用者資訊
