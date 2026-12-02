@@ -230,6 +230,7 @@ class TestPollForToken:
                 mock_client_class.return_value.__aenter__.return_value = mock_client
 
                 with patch('services.github_auth.set_setting') as mock_set, \
+                     patch('services.github_auth.delete_setting'), \
                      patch('services.github_auth.refresh_github_token'):
 
                     service = GitHubAuthService()
@@ -430,7 +431,9 @@ class TestGetConnectionStatus:
                     assert result.connected is False
                     assert result.error is not None
                     assert "expired" in result.error.lower() or "revoked" in result.error.lower()
-                    assert mock_delete.call_count == 2
+                    assert {c.args[0] for c in mock_delete.call_args_list} == {
+                        AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
+                    }
 
     @pytest.mark.asyncio
     async def test_handles_timeout(self):
@@ -463,7 +466,9 @@ class TestDisconnect:
             result = GitHubAuthService.disconnect()
 
             assert result is True
-            assert mock_delete.call_count == 2
+            assert {c.args[0] for c in mock_delete.call_args_list} == {
+                AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
+            }
 
     def test_returns_false_when_no_credentials(self):
         """Test returns False when no credentials existed."""
@@ -473,7 +478,9 @@ class TestDisconnect:
             result = GitHubAuthService.disconnect()
 
             assert result is False
-            assert mock_delete.call_count == 2
+            assert {c.args[0] for c in mock_delete.call_args_list} == {
+                AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
+            }
 
 
 class TestGetGitHubAuthService:
@@ -549,6 +556,7 @@ class TestTokenChangesKeepTheGitHubService:
         with patch.dict(os.environ, {"GITHUB_CLIENT_ID": "test-id"}), \
              patch("httpx.AsyncClient") as client_class, \
              patch("services.github_auth.set_setting"), \
+             patch("services.github_auth.delete_setting"), \
              patch("services.github.resolve_github_token", return_value="ghp_new"):
             client = AsyncMock()
             client.post.return_value = token_response
@@ -633,11 +641,14 @@ class TestRevokedTokenCleanupOnlyRemovesThatToken:
     @pytest.mark.parametrize(
         ("stored_when_401_arrives", "cleared"),
         [
-            pytest.param("ghp_old", {AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME},
-                         id="still-the-revoked-token"),
+            # 清掉 token 也清同步紀錄（同斷開）：之後改用的 token（環境變數、或重新連結）可能是另一個帳號
+            pytest.param("ghp_old", {AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME,
+                                     AppSettingKey.LAST_STAR_SYNC_AT}, id="still-the-revoked-token"),
             pytest.param("ghp_new", set(), id="a-new-token-was-connected-meanwhile"),
-            # 只靠環境變數的 token：沒有存的 token 可清，但快取的 username 是它的，換成別的帳號時不能還顯示舊的
-            pytest.param(None, {AppSettingKey.GITHUB_USERNAME}, id="token-only-in-the-environment"),
+            # 只靠環境變數的 token：沒有存的 token 可清，但快取的 username 是它的，換成別的帳號時不能還顯示舊的；
+            # 下一個有效的 token 一定是換過的環境變數，可能是另一個帳號
+            pytest.param(None, {AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT},
+                         id="token-only-in-the-environment"),
         ],
     )
     async def test_only_the_revoked_token_is_cleared(self, stored_when_401_arrives, cleared):

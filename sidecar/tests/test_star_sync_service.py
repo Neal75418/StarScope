@@ -748,3 +748,108 @@ async def test_a_token_only_in_the_environment_syncs_end_to_end(test_db, monkeyp
     assert result.added == 1
     assert auth == ["Bearer env_tok"]
 
+
+
+class TestANewConnectionStartsWithAFirstSync:
+    """斷開之後連結另一個帳號、或斷開期間只在本機加入（那時沒有 token，不會在 GitHub 加星）：下一次同步要當成首次同步，
+    把「app 有、GitHub 沒有」的列出來讓使用者決定。沿用上一個帳號的同步紀錄的話，這些會被當成「在 GitHub 上取消了」而整批封存"""
+
+    @pytest.fixture(autouse=True)
+    def _real_settings(self, monkeypatch):
+        """這個檔預設把同步讀的設定換成「永遠不是首次同步」：這裡要看真的設定有沒有被清掉，換回真的（讀 test_db）"""
+        from services import settings
+
+        monkeypatch.setattr("services.star_sync.get_setting", settings.get_setting)
+
+    @staticmethod
+    def _local_repos_and_an_old_sync(test_db) -> None:
+        _tracked(test_db, github_id=1, full_name="a/one")
+        _tracked(test_db, github_id=2, full_name="a/two")
+        set_setting(AppSettingKey.LAST_STAR_SYNC_AT, "2026-08-01T00:00:00Z", test_db)
+
+    @staticmethod
+    async def _sync_with_another_account(test_db):
+        return await sync_starred_repos(test_db, FakeGitHub(stars=[_star(3, "b/three")]), interactive=True)
+
+    @staticmethod
+    def _assert_nothing_archived(test_db, result) -> None:
+        assert result.archived == 0
+        assert sorted(result.pending_local_only) == ["a/one", "a/two"]
+        assert all(r.unstarred_at is None for r in test_db.query(Repo).filter(Repo.full_name.like("a/%")))
+
+    @pytest.mark.asyncio
+    async def test_after_disconnecting(self, test_db, monkeypatch):
+        from services import github_auth, settings
+        from services.github_auth import GitHubAuthService
+
+        self._local_repos_and_an_old_sync(test_db)
+        monkeypatch.setattr(github_auth, "delete_setting", lambda key, db=None: settings.delete_setting(key, test_db))
+        monkeypatch.setattr(github_auth, "refresh_github_token", lambda: None)
+
+        GitHubAuthService.disconnect()
+        result = await self._sync_with_another_account(test_db)
+
+        self._assert_nothing_archived(test_db, result)
+
+    @pytest.mark.asyncio
+    async def test_after_connecting(self, test_db, monkeypatch):
+        """沒有先斷開（例如 token 失效被清掉之後重新連結）也一樣"""
+        import os
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from services import github_auth, settings
+        from services.github_auth import GitHubAuthService
+
+        self._local_repos_and_an_old_sync(test_db)
+        monkeypatch.setattr(github_auth, "delete_setting", lambda key, db=None: settings.delete_setting(key, test_db))
+        monkeypatch.setattr(github_auth, "set_setting", lambda key, value, db=None: None)
+        monkeypatch.setattr(github_auth, "refresh_github_token", lambda: None)
+        token_response = MagicMock(status_code=200)
+        token_response.json.return_value = {"access_token": "ghp_new"}
+        user_response = MagicMock(status_code=200)
+        user_response.json.return_value = {"login": "account-b"}
+
+        with patch.dict(os.environ, {"GITHUB_CLIENT_ID": "test-id"}), patch("httpx.AsyncClient") as client_class:
+            client = AsyncMock()
+            client.post.return_value = token_response
+            client.get.return_value = user_response
+            client_class.return_value.__aenter__.return_value = client
+            connected = await GitHubAuthService().poll_for_token("device_code")
+        result = await self._sync_with_another_account(test_db)
+
+        assert connected["status"] == "success"
+        self._assert_nothing_archived(test_db, result)
+
+    @pytest.mark.asyncio
+    async def test_the_sync_record_is_cleared_before_the_token_changes(self, monkeypatch):
+        """連結先清紀錄再存 token，斷開先清紀錄再刪 token：第二步寫入失敗時留下的是「沒有紀錄」（安全的方向），
+        不是「新 token、舊紀錄」"""
+        import os
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from services import github_auth
+        from services.github_auth import GitHubAuthService
+
+        writes: list[tuple[str, str]] = []
+        monkeypatch.setattr(github_auth, "delete_setting", lambda key, db=None: writes.append(("delete", key)))
+        monkeypatch.setattr(github_auth, "set_setting", lambda key, value, db=None: writes.append(("set", key)))
+        monkeypatch.setattr(github_auth, "refresh_github_token", lambda: None)
+        token_response = MagicMock(status_code=200)
+        token_response.json.return_value = {"access_token": "ghp_new"}
+        user_response = MagicMock(status_code=200)
+        user_response.json.return_value = {"login": "account-b"}
+
+        with patch.dict(os.environ, {"GITHUB_CLIENT_ID": "test-id"}), patch("httpx.AsyncClient") as client_class:
+            client = AsyncMock()
+            client.post.return_value = token_response
+            client.get.return_value = user_response
+            client_class.return_value.__aenter__.return_value = client
+            await GitHubAuthService().poll_for_token("device_code")
+        connect = list(writes)
+        writes.clear()
+        GitHubAuthService.disconnect()
+        disconnect = list(writes)
+
+        assert connect.index(("delete", AppSettingKey.LAST_STAR_SYNC_AT)) < connect.index(("set", AppSettingKey.GITHUB_TOKEN))
+        assert disconnect.index(("delete", AppSettingKey.LAST_STAR_SYNC_AT)) < disconnect.index(
+            ("delete", AppSettingKey.GITHUB_TOKEN))
