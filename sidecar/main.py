@@ -141,8 +141,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 
         db = SessionLocal()
         try:
-            # 背景：首次同步待決定的沒有畫面可列，不能記成完成（見 sync_starred_repos）
-            result = await sync_starred_repos(db, get_github_service(), interactive=False)
+            result = await sync_starred_repos(db, get_github_service())
             if result.skipped_reason:
                 logger.info(f"[啟動] star 同步略過: {result.skipped_reason}")
         except Exception as exc:

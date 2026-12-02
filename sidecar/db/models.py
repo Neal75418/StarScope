@@ -418,6 +418,8 @@ class AppSettingKey(StrEnum):
     # 使用者沒有任何遙測。由啟動流程覆寫，不需要人工維護
     LAST_OPENED_APP_VERSION = "last_opened_app_version"
     STAR_SYNC_RUNNING = "star_sync_running"
+    # 最近一次同步留給設定頁的清單（首次同步待決定的、名稱被擋住沒加入的），JSON；見 star_sync.read_star_sync_outcome
+    STAR_SYNC_OUTCOME = "star_sync_outcome"
     TRENDING_TOPICS_CACHE = "trending_topics_cache"
     TRENDING_GLOBAL_COUNTS = "trending_global_counts"
     TRENDING_PROGRESS = "trending_progress"

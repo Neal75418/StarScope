@@ -54,12 +54,6 @@ def _run(m, online=True, sync_result=None, backup_result=None):
 
 
 class TestRunOnce:
-    def test_the_star_sync_runs_as_a_background_sync(self):
-        """背景跑的首次同步沒有畫面列出待決定的：要告訴同步這是背景，它才不會把首次同步記成完成"""
-        m = _mocks([])
-        _run(m)
-        assert m["sync"].call_args.kwargs["interactive"] is False
-
     def test_offline_skips_everything_without_touching_services(self):
         """離線時不該對 94 個 repo 各失敗一次——預檢退出，下一小時重試。"""
         order: list = []

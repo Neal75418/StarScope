@@ -219,6 +219,14 @@ async def test_a_killed_sync_does_not_wedge_every_future_sync(test_db, monkeypat
     monkeypatch.setattr("services.star_sync.set_setting",
                         lambda key, value, db=None: store.__setitem__(key, value))
 
+    def clear_if_equal(key, expected, db=None):
+        if store.get(key) != expected:
+            return False
+        store[key] = ""
+        return True
+
+    monkeypatch.setattr("services.star_sync.clear_setting_if_equal", clear_if_equal)
+
     result = await sync_starred_repos(test_db, FakeGitHub(stars=[_star(1, "a/one")]))
 
     assert result.skipped_reason != "already_running", "陳舊的鎖必須被視為未上鎖"
@@ -713,8 +721,6 @@ def test_the_sync_endpoint_returns_every_field_of_the_result(client):
         response = client.post("/api/repos/sync")
 
     assert response.status_code == 200
-    # 設定頁的手動同步：回應帶著首次同步待決定的清單，首次同步到這裡才算完成
-    assert sync.call_args.kwargs["interactive"] is True
     data = response.json()["data"]
     assert {f.name for f in fields(SyncResult)} <= set(data)
     assert data == asdict(result)
@@ -766,10 +772,18 @@ class TestANewConnectionStartsWithAFirstSync:
         _tracked(test_db, github_id=1, full_name="a/one")
         _tracked(test_db, github_id=2, full_name="a/two")
         set_setting(AppSettingKey.LAST_STAR_SYNC_AT, "2026-08-01T00:00:00Z", test_db)
+        # 上一個帳號的同步留給設定頁的清單：換帳號後不能還顯示
+        set_setting(AppSettingKey.STAR_SYNC_OUTCOME, '{"pending_local_only": ["old/account"]}', test_db)
+
+    @staticmethod
+    def _assert_the_old_outcome_is_gone(test_db) -> None:
+        from services import settings
+
+        assert settings.get_setting(AppSettingKey.STAR_SYNC_OUTCOME, test_db) is None
 
     @staticmethod
     async def _sync_with_another_account(test_db):
-        return await sync_starred_repos(test_db, FakeGitHub(stars=[_star(3, "b/three")]), interactive=True)
+        return await sync_starred_repos(test_db, FakeGitHub(stars=[_star(3, "b/three")]))
 
     @staticmethod
     def _assert_nothing_archived(test_db, result) -> None:
@@ -787,6 +801,7 @@ class TestANewConnectionStartsWithAFirstSync:
         monkeypatch.setattr(github_auth, "refresh_github_token", lambda: None)
 
         GitHubAuthService.disconnect()
+        self._assert_the_old_outcome_is_gone(test_db)
         result = await self._sync_with_another_account(test_db)
 
         self._assert_nothing_archived(test_db, result)
@@ -815,6 +830,7 @@ class TestANewConnectionStartsWithAFirstSync:
             client.get.return_value = user_response
             client_class.return_value.__aenter__.return_value = client
             connected = await GitHubAuthService().poll_for_token("device_code")
+        self._assert_the_old_outcome_is_gone(test_db)
         result = await self._sync_with_another_account(test_db)
 
         assert connected["status"] == "success"

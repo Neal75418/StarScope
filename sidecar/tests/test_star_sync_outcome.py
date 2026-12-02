@@ -1,0 +1,418 @@
+"""星標同步的結果清單存在後端，設定頁從同步狀態讀。
+
+- 首次同步的待決清單（app 有、GitHub 沒有）與名稱被擋住沒加入的清單，只活在手動同步那次的回應裡的話：
+  背景同步列出的沒有地方看，按了同步還沒回來就離開設定頁，清單也就不見了。
+- 首次同步要等使用者處理完待決清單才算完成。只憑「手動同步跑完」就算完成的話，清單沒看到就離開，
+  下一輪同步會把它們當成「在 GitHub 上取消了」整批封存。
+"""
+
+from datetime import datetime
+from unittest.mock import patch
+
+import pytest
+
+from db.models import AppSettingKey, Repo
+from services.settings import get_setting, set_setting
+from services.star_sync import sync_starred_repos
+from tests.test_star_sync_service import FakeGitHub, _star, _tracked
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    """同步端點每分鐘限 4 次，計數跨測試累計：每條測試從頭算"""
+    from middleware.rate_limit import limiter
+
+    limiter.reset()
+
+
+def _status(client) -> dict:
+    response = client.get("/api/repos/sync/status")
+    assert response.status_code == 200
+    data: dict = response.json()["data"]
+    return data
+
+
+def _sync_via_settings_page(client, github: FakeGitHub) -> dict:
+    with patch("routers.repos.get_github_service", return_value=github):
+        response = client.post("/api/repos/sync")
+    assert response.status_code == 200
+    data: dict = response.json()["data"]
+    return data
+
+
+def _resolve(client, github: FakeGitHub, action: str, full_names: list[str]) -> None:
+    with patch("routers.repos.get_github_service", return_value=github):
+        response = client.post("/api/repos/sync/resolve", json={"action": action, "full_names": full_names})
+    assert response.status_code == 200
+
+
+async def test_a_background_first_sync_shows_its_pending_list_on_the_settings_page(client, test_db):
+    _tracked(test_db, 1, "a/local-only")
+
+    await sync_starred_repos(test_db, FakeGitHub(stars=[_star(2, "a/remote")]))
+
+    status = _status(client)
+    assert status["pending_local_only"] == ["a/local-only"]
+    assert status["last_sync_at"] is None
+
+
+def test_a_manual_first_sync_is_not_done_until_the_pending_list_is_handled(client, test_db):
+    _tracked(test_db, 1, "a/local-only")
+    github = FakeGitHub(stars=[_star(2, "a/remote")])
+
+    first = _sync_via_settings_page(client, github)
+    again = _sync_via_settings_page(client, github)
+
+    assert first["pending_local_only"] == ["a/local-only"]
+    # 清單還沒處理：不算完成，第二次同步也不封存
+    assert again["archived"] == 0
+    assert _status(client)["last_sync_at"] is None
+    row = test_db.query(Repo).filter(Repo.full_name == "a/local-only").one()
+    assert row.unstarred_at is None
+
+    _resolve(client, github, "archive", ["a/local-only"])
+
+    status = _status(client)
+    assert status["pending_local_only"] == []
+    assert status["last_sync_at"] is not None
+
+
+def test_handling_part_of_the_list_keeps_the_rest_pending(client, test_db):
+    _tracked(test_db, 1, "a/one")
+    _tracked(test_db, 2, "a/two")
+    github = FakeGitHub(stars=[_star(3, "a/remote")])
+    _sync_via_settings_page(client, github)
+
+    _resolve(client, github, "archive", ["a/one"])
+
+    status = _status(client)
+    assert status["pending_local_only"] == ["a/two"]
+    assert status["last_sync_at"] is None
+
+
+async def test_names_held_in_a_background_sync_show_on_the_settings_page(client, test_db):
+    """GitHub 上新加星、名稱被本機另一列佔著而沒加入的：背景同步原本只寫 log，設定頁看不到"""
+    from services.github import GitHubRateLimitError
+
+    test_db.add(Repo(owner="a", name="one", full_name="a/one", url="https://github.com/a/one",
+                     github_id=5, unstarred_at=datetime(2026, 1, 1)))
+    test_db.commit()
+    set_setting(AppSettingKey.LAST_STAR_SYNC_AT, "2026-08-01T00:00:00Z", test_db)
+    gh = FakeGitHub(stars=[_star(2, "a/one")], current_names={5: GitHubRateLimitError("limited", status_code=429)})
+
+    await sync_starred_repos(test_db, gh)
+
+    assert _status(client)["name_held"] == ["a/one"]
+
+
+def test_handling_the_pending_list_keeps_the_held_names(client, test_db):
+    """處理完待決清單，名稱被擋的清單照樣留著：原本前端把整份同步結果清掉，它也跟著不見"""
+    from services.github import GitHubRateLimitError
+
+    _tracked(test_db, 1, "a/local-only")
+    test_db.add(Repo(owner="a", name="old", full_name="a/old", url="https://github.com/a/old",
+                     github_id=5, unstarred_at=datetime(2026, 1, 1)))
+    test_db.commit()
+    github = FakeGitHub(stars=[_star(2, "a/old")], current_names={5: GitHubRateLimitError("limited", status_code=429)})
+    _sync_via_settings_page(client, github)
+
+    _resolve(client, github, "archive", ["a/local-only"])
+
+    status = _status(client)
+    assert status["pending_local_only"] == []
+    assert status["name_held"] == ["a/old"]
+
+
+def test_resetting_the_data_drops_the_stored_lists(client, test_db):
+    """重設資料刪掉所有 repo、保留設定：清單講的是已經刪掉的 repo"""
+    _tracked(test_db, 1, "a/local-only")
+    _sync_via_settings_page(client, FakeGitHub(stars=[_star(2, "a/remote")]))
+
+    response = client.post("/api/settings/reset-data", json={"confirm": "RESET"})
+
+    assert response.status_code == 200
+    assert _status(client)["pending_local_only"] == []
+
+
+@pytest.mark.parametrize(
+    ("stored", "pending"),
+    [
+        pytest.param("not json", [], id="not-json"),
+        pytest.param('["a list"]', [], id="not-an-object"),
+        pytest.param('{"pending_local_only": "not a list"}', [], id="not-a-list"),
+        pytest.param('{"pending_local_only": [1, "a/ok", null]}', ["a/ok"], id="only-the-names"),
+    ],
+)
+def test_an_unreadable_stored_outcome_reads_as_empty(client, test_db, stored, pending):
+    """只是顯示用：讀不懂的部分當成沒有，同步狀態照樣讀得到"""
+    set_setting(AppSettingKey.STAR_SYNC_OUTCOME, stored, test_db)
+
+    status = _status(client)
+
+    assert status["pending_local_only"] == pending
+    assert status["name_held"] == []
+    assert status["name_held_by_deleted"] == []
+    assert get_setting(AppSettingKey.STAR_SYNC_OUTCOME, test_db) == stored
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        pytest.param(None, id="nothing-stored"),  # 剛連結／斷開／401 清掉，或從沒同步過
+        pytest.param("not json", id="unreadable"),
+    ],
+)
+def test_handling_a_list_the_backend_does_not_have_does_not_finish_the_first_sync(client, test_db, stored):
+    """畫面上留著的舊清單（例如在同一頁重新連結了另一個帳號）被按下去：後端沒有存待決清單，不能因此記成完成，
+    否則新帳號的首次同步一次都沒跑，下一輪就把它沒加星的整批封存"""
+    _tracked(test_db, 1, "a/one")
+    if stored is not None:
+        set_setting(AppSettingKey.STAR_SYNC_OUTCOME, stored, test_db)
+
+    _resolve(client, FakeGitHub(), "archive", ["a/one"])
+
+    assert _status(client)["last_sync_at"] is None
+
+
+def test_a_name_that_is_not_found_stays_pending_until_the_next_sync(client, test_db):
+    """清單列出之後那一列被抓取改了名：用舊名找不到、什麼都沒做，不能當成處理過。下一輪同步用新名稱重新列出"""
+    repo = _tracked(test_db, 1, "a/one")
+    github = FakeGitHub(stars=[_star(3, "a/remote")])
+    _sync_via_settings_page(client, github)
+    repo.full_name, repo.name = "a/one-renamed", "one-renamed"
+    test_db.commit()
+
+    _resolve(client, github, "archive", ["a/one"])
+
+    status = _status(client)
+    assert status["pending_local_only"] == ["a/one"]
+    assert status["last_sync_at"] is None
+    assert _sync_via_settings_page(client, github)["pending_local_only"] == ["a/one-renamed"]
+
+
+def test_starring_the_whole_list_finishes_the_first_sync(client, test_db):
+    from tests.test_star_push import FakeGitHub as StarringGitHub
+
+    _tracked(test_db, 1, "a/one")
+    _sync_via_settings_page(client, FakeGitHub(stars=[_star(3, "a/remote")]))
+    starring = StarringGitHub()
+
+    _resolve(client, starring, "star", ["a/one"])  # type: ignore[arg-type]
+
+    assert starring.starred == [("a", "one")]
+    status = _status(client)
+    assert status["pending_local_only"] == []
+    assert status["last_sync_at"] is not None
+
+
+@pytest.mark.parametrize(
+    "skipping",
+    [
+        pytest.param(FakeGitHub(error=RuntimeError("network down")), id="fetch-failed"),
+        pytest.param(FakeGitHub(stars=[]), id="empty-response"),
+    ],
+)
+async def test_a_skipped_sync_keeps_the_stored_lists(client, test_db, skipping):
+    """這一輪沒比對（取得失敗、回傳 0 筆）：上一次的清單照樣有效，不能被清掉"""
+    _tracked(test_db, 1, "a/one")
+    await sync_starred_repos(test_db, FakeGitHub(stars=[_star(3, "a/remote")]))
+
+    result = await sync_starred_repos(test_db, skipping)
+
+    assert result.skipped_reason is not None
+    assert _status(client)["pending_local_only"] == ["a/one"]
+
+
+async def test_a_sync_that_lost_a_race_keeps_the_stored_lists(client, test_db, monkeypatch):
+    """跟另一個行程同時同步、撞唯一鍵而放棄的這一輪：贏的那一輪已經寫了它的清單"""
+    from tests.test_star_sync_service import _commit_raises_after_fetch
+
+    set_setting(AppSettingKey.STAR_SYNC_OUTCOME, '{"pending_local_only": ["a/winner"]}', test_db)
+    gh = FakeGitHub(stars=[_star(9, "a/new")])
+    _commit_raises_after_fetch(test_db, gh, monkeypatch)
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert result.skipped_reason == "race_lost"
+    assert get_setting(AppSettingKey.STAR_SYNC_OUTCOME, test_db) == '{"pending_local_only": ["a/winner"]}'
+
+
+def _resolve_response(client, github, action: str, full_names: list[str]):
+    with patch("routers.repos.get_github_service", return_value=github):
+        return client.post("/api/repos/sync/resolve", json={"action": action, "full_names": full_names})
+
+
+def test_starring_without_a_github_connection_is_refused(client, test_db):
+    """沒有 token 時加不了 star：照樣當成處理過的話，首次同步記成完成，下一輪反而把它們封存（跟使用者選的相反）。
+    清單存在後端、跨重啟都在，這次啟動拿不到 token（例如沒帶到環境變數）時就碰得到"""
+    from tests.test_star_push import FakeGitHub as StarringGitHub
+
+    _tracked(test_db, 1, "a/one")
+    _sync_via_settings_page(client, FakeGitHub(stars=[_star(3, "a/remote")]))
+    not_connected = StarringGitHub()
+    not_connected.can_write = False
+
+    response = _resolve_response(client, not_connected, "star", ["a/one"])
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "GITHUB_NOT_CONNECTED"
+    assert not_connected.starred == []
+    status = _status(client)
+    assert status["pending_local_only"] == ["a/one"]
+    assert status["last_sync_at"] is None
+
+
+def test_a_repo_gone_from_github_does_not_block_starring_the_rest(client, test_db):
+    """GitHub 上已經刪掉的 repo 本來就會落在「app 有、GitHub 沒有」的清單裡：整批加星不能因為它一筆 404 就全部失敗、
+    清單永遠處理不完。它留在清單（只能封存），其他照樣加上去，回應說是哪幾個"""
+    from tests.test_star_push import FakeGitHub as StarringGitHub
+
+    _tracked(test_db, 1, "a/one")
+    _tracked(test_db, 7, "a/gone")  # GitHub 上用 id 7 查不到
+    _sync_via_settings_page(client, FakeGitHub(stars=[_star(3, "a/remote")]))
+    starring = StarringGitHub()
+
+    response = _resolve_response(client, starring, "star", ["a/one", "a/gone"])
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["handled"] == 1
+    assert data["not_on_github"] == ["a/gone"]
+    assert starring.starred == [("a", "one")]
+    status = _status(client)
+    assert status["pending_local_only"] == ["a/gone"]
+    assert status["last_sync_at"] is None
+
+
+def test_names_not_found_locally_are_reported(client, test_db):
+    """列出之後被改名的：回應說是哪幾個，畫面才說得出「名稱變了，按同步重新列出」，不是按了沒反應"""
+    repo = _tracked(test_db, 1, "a/one")
+    github = FakeGitHub(stars=[_star(3, "a/remote")])
+    _sync_via_settings_page(client, github)
+    repo.full_name, repo.name = "a/one-renamed", "one-renamed"
+    test_db.commit()
+
+    data = _resolve_response(client, github, "archive", ["a/one"]).json()["data"]
+
+    assert data["handled"] == 0
+    assert data["not_found"] == ["a/one"]
+
+
+def test_handling_the_list_while_a_sync_runs_is_refused(client, test_db):
+    """同步拿到 starred 之後、讀「是不是首次同步」之前，處理清單先記成完成的話，這輪同步會把剛加星的封存（跟使用者選的相反）：
+    處理清單跟同步拿同一把鎖。背景收集器是另一個行程，畫面停用按鈕擋不到它"""
+    from utils.time import utc_now
+
+    _tracked(test_db, 1, "a/one")
+    _sync_via_settings_page(client, FakeGitHub(stars=[_star(3, "a/remote")]))
+    set_setting(AppSettingKey.STAR_SYNC_RUNNING, utc_now().isoformat(), test_db)
+
+    response = _resolve_response(client, FakeGitHub(), "archive", ["a/one"])
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "STAR_SYNC_RUNNING"
+    # 被拒絕的不能放鎖：那是正在跑的同步的
+    assert _status(client)["running"] is True
+    row = test_db.query(Repo).filter(Repo.full_name == "a/one").one()
+    assert row.unstarred_at is None
+    assert _status(client)["pending_local_only"] == ["a/one"]
+
+
+def test_a_sync_started_while_the_list_is_handled_waits_its_turn(client, test_db):
+    from tests.test_star_push import FakeGitHub as StarringGitHub
+
+    _tracked(test_db, 1, "a/one")
+    _sync_via_settings_page(client, FakeGitHub(stars=[_star(3, "a/remote")]))
+    during: list[str | None] = []
+
+    class SyncsWhileStarring(StarringGitHub):
+        async def star_repo(self, owner: str, name: str) -> None:
+            await super().star_repo(owner, name)
+            result = await sync_starred_repos(test_db, FakeGitHub(stars=[_star(3, "a/remote")]))
+            during.append(result.skipped_reason)
+
+    _resolve(client, SyncsWhileStarring(), "star", ["a/one"])  # type: ignore[arg-type]
+
+    assert during == ["already_running"]
+    status = _status(client)
+    assert status["pending_local_only"] == []
+    assert status["running"] is False
+
+
+def test_handling_that_outlived_its_lock_leaves_the_next_holder_alone(client, test_db):
+    """處理清單的請求做太久（例如中途系統睡眠）鎖過期、被同步拿走：做完不能替同步放鎖。放掉的話下一個請求拿得到鎖、
+    把清單處理完記下完成，還在跑的那輪同步讀到「不是首次同步」，把剛加星的封存"""
+    from tests.test_star_push import FakeGitHub as StarringGitHub
+    from utils.time import utc_now
+
+    _tracked(test_db, 1, "a/one")
+    _tracked(test_db, 2, "a/two")
+    _sync_via_settings_page(client, FakeGitHub(stars=[_star(3, "a/remote")]))
+    taken_over = utc_now().isoformat()
+
+    class LockTakenOverWhileStarring(StarringGitHub):
+        async def star_repo(self, owner: str, name: str) -> None:
+            await super().star_repo(owner, name)
+            set_setting(AppSettingKey.STAR_SYNC_RUNNING, taken_over, test_db)
+
+    response = _resolve_response(client, LockTakenOverWhileStarring(), "star", ["a/one"])
+
+    assert response.status_code == 200
+    assert get_setting(AppSettingKey.STAR_SYNC_RUNNING, test_db) == taken_over
+    # 下一個處理清單的請求等那輪同步跑完
+    assert _resolve_response(client, FakeGitHub(), "archive", ["a/two"]).status_code == 409
+
+
+async def test_a_sync_that_outlived_its_lock_leaves_the_next_holder_alone(test_db, caplog):
+    """同一把鎖、同一個理由：做太久的同步也不能替拿走鎖的人放掉。兩邊重疊過要留下紀錄"""
+    import logging
+
+    from utils.time import utc_now
+
+    with caplog.at_level(logging.WARNING, logger="services.star_sync"):
+        await sync_starred_repos(test_db, FakeGitHub(stars=[_star(2, "a/remote")]))
+    assert "已被接手" not in caplog.text, "鎖是自己的就不說"
+
+    taken_over = utc_now().isoformat()
+
+    class LockTakenOverWhileFetching(FakeGitHub):
+        async def get_user_starred_with_dates(self):
+            fetched = await super().get_user_starred_with_dates()
+            set_setting(AppSettingKey.STAR_SYNC_RUNNING, taken_over, test_db)
+            return fetched
+
+    with caplog.at_level(logging.WARNING, logger="services.star_sync"):
+        await sync_starred_repos(test_db, LockTakenOverWhileFetching(stars=[_star(2, "a/remote")]))
+
+    assert get_setting(AppSettingKey.STAR_SYNC_RUNNING, test_db) == taken_over
+    assert "已被接手" in caplog.text
+
+
+def test_a_failed_handling_releases_the_lock_and_keeps_nothing_half_done(client, test_db):
+    from services.github import GitHubRateLimitError
+    from tests.test_star_push import FakeGitHub as StarringGitHub
+
+    _tracked(test_db, 1, "a/one")
+    _tracked(test_db, 2, "a/two")
+    _sync_via_settings_page(client, FakeGitHub(stars=[_star(3, "a/remote")]))
+
+    class LimitedOnTheSecond(StarringGitHub):
+        async def star_repo(self, owner: str, name: str) -> None:
+            if name == "two":
+                raise GitHubRateLimitError("limited", status_code=429)
+            await super().star_repo(owner, name)
+
+    starring = LimitedOnTheSecond()
+    # a/one 在 GitHub 上已經改名成 a/one-new：加星時這一列會跟著改名，失敗時不能被放鎖的 commit 一起寫進去
+    starring.ids = {"a/one-new": 1, "a/two": 2}
+
+    response = _resolve_response(client, starring, "star", ["a/one", "a/two"])
+
+    assert response.status_code == 429
+    test_db.expire_all()
+    assert test_db.query(Repo).filter(Repo.github_id == 1).one().full_name == "a/one"
+    status = _status(client)
+    assert status["running"] is False
+    # 這一輪沒做完：清單一個都沒拿掉（a/one 在 GitHub 上已經加了，下一輪同步重算時就不在清單裡）
+    assert status["pending_local_only"] == ["a/one", "a/two"]
+    assert status["last_sync_at"] is None

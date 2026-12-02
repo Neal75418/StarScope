@@ -6,7 +6,7 @@ github_id 不變，用 full_name 比對會把改名判成「舊的消失 + 新�
 """
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from db.models import AppSettingKey, Repo
 from db.soft_delete import include_archived
 from services.github import GitHubNotFoundError, GitHubRateLimitError
-from services.settings import get_setting, set_setting
+from services.settings import clear_setting_if_equal, get_setting, set_setting
 from services.snapshot import rename_to_github
 from utils.time import utc_now
 
@@ -55,6 +55,41 @@ class SyncResult:
     # 它自己的改名也被擋著）→ 下次同步會再試
     name_held: list[str] = field(default_factory=list)
     name_held_by_deleted: list[str] = field(default_factory=list)
+
+
+@dataclass
+class StarSyncOutcome:
+    """最近一次同步留給設定頁的清單。存在後端、由同步狀態讀：只放在手動同步的回應裡的話，背景同步列出的沒地方看，
+    按了同步還沒回來就離開設定頁，清單也就不見了"""
+    pending_local_only: list[str] = field(default_factory=list)
+    name_held: list[str] = field(default_factory=list)
+    name_held_by_deleted: list[str] = field(default_factory=list)
+
+
+def _names(value: object) -> list[str]:
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def read_star_sync_outcome(db: Session) -> StarSyncOutcome:
+    """讀最近一次同步留下的清單；沒有或讀不懂時當成都是空的：同步狀態不能跟著讀不到。
+    resolve 端點也靠它判斷處理完了沒，空的就不記首次同步完成（安全的方向，下一輪同步會重算）"""
+    raw = get_setting(AppSettingKey.STAR_SYNC_OUTCOME, db)
+    try:
+        data = json.loads(raw) if raw else {}
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    return StarSyncOutcome(
+        pending_local_only=_names(data.get("pending_local_only")),
+        name_held=_names(data.get("name_held")),
+        name_held_by_deleted=_names(data.get("name_held_by_deleted")),
+    )
+
+
+def save_star_sync_outcome(outcome: StarSyncOutcome, db: Session) -> None:
+    """存這一輪同步（或處理清單之後）的結果清單，設定頁從同步狀態讀。會 commit 這個 session。"""
+    set_setting(AppSettingKey.STAR_SYNC_OUTCOME, json.dumps(asdict(outcome)), db)
 
 
 @dataclass
@@ -209,14 +244,13 @@ def _lock_is_held(raw: str | None) -> bool:
     return (utc_now() - started) < timedelta(minutes=STALE_LOCK_MINUTES)
 
 
-async def sync_starred_repos(db: Session, github: Any, *, interactive: bool = False) -> SyncResult:
+async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
     """把本機追蹤清單對齊 GitHub 的 star。
 
     三道守則保護的都是同一件事：資訊不足時不執行移除。封存雖可復原，但一次誤封存
     整份清單仍是這個功能最貴的誤動作。
 
-    interactive：設定頁的手動同步傳 True（回應帶著首次同步待決定的清單）；啟動時與收集器在背景跑，沒有畫面列出清單
-    （見下面 first_sync_done）。預設是背景：新的呼叫端忘了傳時，壞的方向是首次同步不算完成，不是沒給使用者看就封存。
+    首次同步待決定的與名稱被擋住的清單存在後端（save_star_sync_outcome），設定頁從同步狀態讀：手動、背景跑的都一樣。
     """
     # 有沒有 token 看傳進來的 service（GitHubService 用 resolve_github_token，連環境變數也算）：加入與取消追蹤寫不寫
     # GitHub 看的是同一個 can_write。只看 keyring／資料庫的話，用環境變數 token 的人加入時有在 GitHub 加星、
@@ -224,10 +258,10 @@ async def sync_starred_repos(db: Session, github: Any, *, interactive: bool = Fa
     if not github.can_write:
         return SyncResult(skipped_reason="no_token")
 
-    if _lock_is_held(get_setting(AppSettingKey.STAR_SYNC_RUNNING, db)):
+    lock = try_hold_sync_lock(db)
+    if lock is None:
         return SyncResult(skipped_reason="already_running")
 
-    set_setting(AppSettingKey.STAR_SYNC_RUNNING, utc_now().isoformat(), db)
     try:
         try:
             fetched = await github.get_user_starred_with_dates()
@@ -319,14 +353,16 @@ async def sync_starred_repos(db: Session, github: Any, *, interactive: bool = Fa
                 raise
             logger.warning(f"[Star 同步] 與另一行程的同步撞鍵，本輪放棄（對方已完成）：{e.orig}")
             return SyncResult(skipped_reason="race_lost")
-        # 首次同步列出「app 有、GitHub 沒有」的讓使用者決定，之後的同步才自動封存。背景跑的沒有畫面列出清單：
-        # 記成完成的話下一輪就把它們封存，使用者從頭到尾沒機會決定。加入照做，設定頁手動同步（回應帶著清單）才算完成
-        first_sync_done = not (is_first_sync and pending and not interactive)
+        save_star_sync_outcome(StarSyncOutcome(
+            pending_local_only=pending, name_held=name_held, name_held_by_deleted=name_held_by_deleted), db)
+        # 首次同步列出「app 有、GitHub 沒有」的讓使用者決定，之後的同步才自動封存。有待決定的就還不算完成：
+        # 不管是背景還是手動跑的，使用者沒處理（resolve 端點）之前記成完成的話，下一輪就把它們封存。加入照做
+        first_sync_done = not (is_first_sync and pending)
         if first_sync_done:
             set_setting(AppSettingKey.LAST_STAR_SYNC_AT, utc_now().isoformat() + "Z", db)
         else:
             logger.info(f"[Star 同步] 首次同步有 {len(pending)} 個 app 有、GitHub 沒有 star 的待決定，"
-                        "到設定頁按同步查看；在那之前不自動封存")
+                        "列在設定頁；處理之前不自動封存")
         logger.info(
             f"[Star 同步] 新增 {len(added)}、復原 {len(diff.restored)}、"
             f"改名 {len(renames)}、"
@@ -345,7 +381,31 @@ async def sync_starred_repos(db: Session, github: Any, *, interactive: bool = Fa
         db.rollback()
         raise
     finally:
-        set_setting(AppSettingKey.STAR_SYNC_RUNNING, "", db)
+        release_sync_lock(db, lock)
+
+
+def try_hold_sync_lock(db: Session) -> str | None:
+    """拿星標同步的鎖，回傳寫進去的值（放鎖時用它認出是不是自己的）；別人拿著（沒過期）回 None。
+    同步與處理首次同步的待決清單共用這把：兩個交錯的話，同步開始拿 starred 之後（第一頁拿完才加的星不會出現在結果裡）、
+    讀「是不是首次同步」之前清單先被處理完，這輪同步會把剛加星的封存。
+    檢查與寫入不是原子的，兩個行程（App、launchd 收集器）幾乎同時檢查時都會拿到：同步對同步由 race_lost 擋，
+    同步對處理清單沒擋，窗口只有幾毫秒"""
+    if _lock_is_held(get_setting(AppSettingKey.STAR_SYNC_RUNNING, db)):
+        return None
+    stamp = utc_now().isoformat()
+    set_setting(AppSettingKey.STAR_SYNC_RUNNING, stamp, db)
+    return stamp
+
+
+def release_sync_lock(db: Session, stamp: str) -> None:
+    """放鎖，只放自己拿的（值還是 try_hold_sync_lock 回傳的那個）。會 commit 這個 session。
+
+    做太久（例如中途系統睡眠）鎖會過期、被下一個同步或下一個處理清單的請求拿走：替對方放掉的話，又有第三個拿得到，
+    兩個交錯就是上面說的封存
+    """
+    if not clear_setting_if_equal(AppSettingKey.STAR_SYNC_RUNNING, stamp, db):
+        # 兩邊重疊過：剛加星的可能被封存（下一輪同步會復原），留下紀錄才查得到
+        logger.warning("[Star 同步] 鎖在放掉之前已被接手（這一輪做到鎖過期，例如中途系統睡眠），不替對方放鎖")
 
 
 def sync_is_running(db: Session) -> bool:

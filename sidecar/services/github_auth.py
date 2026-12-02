@@ -167,6 +167,7 @@ class GitHubAuthService:
             # 把 app 有、GitHub 沒有的列出來讓使用者決定。沿用上一個帳號的紀錄會把它們當成「在 GitHub 上取消了」整批封存。
             # 先清再存：存 token 失敗（資料庫鎖住、keyring 寫不進去）時留下的是「沒有紀錄」，不是「新 token、舊紀錄」
             delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
+            delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
             # 將 token 與使用者名稱儲存至資料庫
             set_setting(AppSettingKey.GITHUB_TOKEN, access_token)
             if username:
@@ -230,12 +231,14 @@ class GitHubAuthService:
                     stored = get_setting(AppSettingKey.GITHUB_TOKEN)
                     if stored == token:
                         delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
+                        delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
                         delete_setting(AppSettingKey.GITHUB_TOKEN)
                         delete_setting(AppSettingKey.GITHUB_USERNAME)
                     elif stored is None:
                         # 只靠環境變數的 token：快取的 username 是它的，換成別的帳號時不能還顯示舊的；
                         # 下一個有效的 token 一定是換過的環境變數
                         delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
+                        delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
                         delete_setting(AppSettingKey.GITHUB_USERNAME)
                     refresh_github_token()
                     return ConnectionStatus(
@@ -299,6 +302,7 @@ class GitHubAuthService:
         # 清掉同步紀錄（同連結成功時）：斷開之後還有環境變數的 token 的話，同步會改用那個帳號繼續跑。
         # 先清再刪 token：刪 token 失敗時留下的是「沒有紀錄」
         delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
+        delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
         token_deleted = delete_setting(AppSettingKey.GITHUB_TOKEN)
         delete_setting(AppSettingKey.GITHUB_USERNAME)
 

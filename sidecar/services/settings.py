@@ -134,6 +134,24 @@ def set_setting(key: str, value: str, db: Session | None = None) -> None:
             raise
 
 
+def clear_setting_if_equal(key: str, expected: str, db: Session) -> bool:
+    """值還是 expected 時清成空字串，回傳有沒有清；會 commit 這個 session。不用在 token 類（存在 Keyring）。
+
+    比對與清除在同一條 UPDATE 裡：先讀再寫的話，讀完到寫之前另一個行程可能已經換了值，就會清掉別人的。
+    """
+    try:
+        cleared = (
+            db.query(AppSetting)
+            .filter(AppSetting.key == key, AppSetting.value == expected)
+            .update({AppSetting.value: ""}, synchronize_session=False)
+        )
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    return cleared > 0
+
+
 def delete_setting(key: str, db: Session | None = None) -> bool:
     """
     依 key 刪除設定。

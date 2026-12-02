@@ -59,8 +59,7 @@ async def run_once() -> str:
         # ① star 同步——失敗不擋抓取（沒有新 star 時既有清單仍該更新）
         db = SessionLocal()
         try:
-            # 背景：首次同步待決定的沒有畫面可列，不能記成完成（見 sync_starred_repos）
-            result = await sync_starred_repos(db, get_github_service(), interactive=False)
+            result = await sync_starred_repos(db, get_github_service())
             if result.skipped_reason:
                 print(f"[collector] star 同步略過: {result.skipped_reason}")
         except Exception as e:  # noqa: BLE001 — 與 main.py 啟動序列相同的容錯

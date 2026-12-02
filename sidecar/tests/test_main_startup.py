@@ -233,8 +233,8 @@ async def test_release_mode_startup_failure_reaches_the_app_log(
     ), "啟動失敗的 traceback 沒有傳到 root 的 handler"
 
 
-def test_the_startup_star_sync_runs_as_a_background_sync(client, inert_lifespan):
-    """啟動時的同步沒有畫面列出首次同步待決定的：要告訴同步這是背景（理由同 run_jobs）"""
+def test_the_startup_runs_a_star_sync(client, inert_lifespan):
+    """啟動時跑一次星標同步（首次同步待決定的存在後端，設定頁讀得到，不用分背景或手動）"""
     import time
 
     deadline = time.monotonic() + 5
@@ -242,5 +242,4 @@ def test_the_startup_star_sync_runs_as_a_background_sync(client, inert_lifespan)
         time.sleep(0.01)
 
     assert inert_lifespan.sync_starred_repos.await_count == 1
-    assert inert_lifespan.sync_starred_repos.call_args.kwargs["interactive"] is False
 

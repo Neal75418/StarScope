@@ -24,7 +24,7 @@ from db.models import (
 from schemas.response import ApiResponse, success_response
 from constants import APP_VERSION, DEFAULT_SNAPSHOT_RETENTION_DAYS
 from services.digest import clear_cursor
-from services.settings import get_setting, set_setting
+from services.settings import delete_setting, get_setting, set_setting
 from services.snapshot import latest_snapshot_written_at
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -354,5 +354,7 @@ def reset_all_data(body: ResetDataConfirmation, db: Annotated[Session, Depends(g
     db.commit()
     # 三張來源表清空後 id 從頭算，留著舊游標的話摘要會一直空到 id 追上舊值
     clear_cursor(db)
+    # 星標同步留給設定頁的清單講的是剛刪掉的 repo
+    delete_setting(AppSettingKey.STAR_SYNC_OUTCOME, db)
 
     return success_response(data=ResetDataResponse(status="reset", deleted_repos=repo_count))

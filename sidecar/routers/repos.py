@@ -47,8 +47,15 @@ from services.github import (
     get_repo_by_name_or_id,
 )
 from services.queries import build_category_map, build_signal_map, build_snapshot_map
-from services.settings import get_setting
-from services.star_sync import sync_starred_repos, sync_is_running
+from services.settings import get_setting, set_setting
+from services.star_sync import (
+    read_star_sync_outcome,
+    release_sync_lock,
+    save_star_sync_outcome,
+    sync_is_running,
+    sync_starred_repos,
+    try_hold_sync_lock,
+)
 from utils.time import utc_now
 from db.models import AppSettingKey
 from services.digest import lower_cursor_to_existing
@@ -694,6 +701,10 @@ class SyncStatusOut(BaseModel):
     last_snapshot_at: str | None
     # 最新情境訊號（HN、新版本）的寫入時間（見 latest_context_signal_written_at）：由另外的排程寫，快照時間不會變
     last_context_signal_at: str | None
+    # 最近一次同步（手動或背景）留給設定頁的清單，見 SyncResultOut 的同名欄位與 read_star_sync_outcome
+    pending_local_only: list[str] = []
+    name_held: list[str] = []
+    name_held_by_deleted: list[str] = []
 
 
 @router.post("/repos/sync", response_model=ApiResponse[SyncResultOut])
@@ -705,13 +716,14 @@ async def sync_stars(request: Request, db: Annotated[Session, Depends(get_db)]) 
     卡在並行鎖上。
     """
     _ = request  # 由 @limiter.limit decorator 隱式使用
-    # 設定頁的手動同步：回應帶著首次同步待決定的清單，首次同步到這裡才算完成（見 sync_starred_repos）
-    result = await sync_starred_repos(db, get_github_service(), interactive=True)
+    # 設定頁的手動同步。首次同步待決定的清單也存在後端、由同步狀態讀；處理完（resolve）才算完成（見 sync_starred_repos）
+    result = await sync_starred_repos(db, get_github_service())
     return success_response(SyncResultOut(**asdict(result)))
 
 
 @router.get("/repos/sync/status", response_model=ApiResponse[SyncStatusOut])
 def sync_status(db: Annotated[Session, Depends(get_db)]) -> dict:
+    outcome = read_star_sync_outcome(db)
     return success_response(SyncStatusOut(
         last_sync_at=get_setting(AppSettingKey.LAST_STAR_SYNC_AT, db),
         # 不能用 bool(非空)：行程被殺時鎖會殘留，那樣會永遠顯示「同步中」。
@@ -719,34 +731,74 @@ def sync_status(db: Annotated[Session, Depends(get_db)]) -> dict:
         running=sync_is_running(db),
         last_snapshot_at=latest_snapshot_written_at(db),
         last_context_signal_at=latest_context_signal_written_at(db),
+        pending_local_only=outcome.pending_local_only,
+        name_held=outcome.name_held,
+        name_held_by_deleted=outcome.name_held_by_deleted,
     ))
 
 
 @router.post("/repos/sync/resolve", response_model=ApiResponse[dict])
 async def resolve_local_only(payload: ResolvePayload,
-                             db: Annotated[Session, Depends(get_db)]) -> dict:
+                             db: Annotated[Session, Depends(get_db)]) -> dict | JSONResponse:
     """處理首次同步列出的「本機有、GitHub 沒有」的 repo。
 
     star：推上 GitHub，讓它進入鏡像。archive：接受它已經不在清單裡。
     兩者都由使用者明確選擇——首次同步刻意不自己決定。
     """
     github = get_github_service()
-    handled = 0
-    for full_name in payload.full_names:
-        repo = include_archived(
-            db.query(Repo)).filter(Repo.full_name == full_name).first()
-        if repo is None:
-            continue
-        if payload.action == "star":
-            # 先寫 GitHub 才算數，理由同 add_repo。名稱可能過期，先用 github_id 問現在叫什麼（同 restar）
-            if github.can_write:
-                star_owner, star_name, current = await _current_name_on_github(repo, github)
-                await github.star_repo(star_owner, star_name)
+    if payload.action == "star" and not github.can_write:
+        # 沒有 token 加不了 star：照樣當成處理過的話首次同步記成完成，下一輪反而把它們封存（跟使用者選的相反）
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "GitHub is not connected", "code": "GITHUB_NOT_CONNECTED"},
+        )
+    lock = try_hold_sync_lock(db)
+    if lock is None:
+        # 同步（或背景收集器那個行程的同步）正在跑：見 try_hold_sync_lock
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "A star sync is running", "code": "STAR_SYNC_RUNNING"},
+        )
+    try:
+        handled_names: set[str] = set()
+        # 沒處理的分兩種，畫面給的說法不同
+        not_found: list[str] = []  # 本機用這個名稱找不到（列出之後被抓取改了名、或刪掉了）：按同步用現在的名稱重新列出
+        not_on_github: list[str] = []  # GitHub 上已經找不到（刪掉、或設為私人）：加不了 star，只能封存
+        for full_name in payload.full_names:
+            repo = include_archived(
+                db.query(Repo)).filter(Repo.full_name == full_name).first()
+            if repo is None:
+                not_found.append(full_name)
+                continue
+            if payload.action == "star":
+                # 先寫 GitHub 才算數，理由同 add_repo。名稱可能過期，先用 github_id 問現在叫什麼（同 restar）
+                try:
+                    star_owner, star_name, current = await _current_name_on_github(repo, github)
+                    await github.star_repo(star_owner, star_name)
+                except GitHubNotFoundError:
+                    # 這一筆留在清單，繼續處理其他的：GitHub 上刪掉的本來就會落在這份清單裡，一筆 404 就整批失敗的話永遠處理不完
+                    not_on_github.append(full_name)
+                    continue
                 if current:
                     rename_to_github(repo, current, db)
-            repo.unstarred_at = None
-        else:
-            repo.unstarred_at = utc_now()
-        handled += 1
-    db.commit()
-    return success_response({"handled": handled})
+                repo.unstarred_at = None
+            else:
+                repo.unstarred_at = utc_now()
+            handled_names.add(full_name)
+        # 處理過的從待決清單拿掉。後端存的清單裡原本有、這次處理完了，首次同步才算完成（之後的同步才自動封存）：
+        # 後端沒存清單（剛連結、斷開、從沒同步過）或讀不懂時不算，畫面上留著的舊清單被按下去，不能讓新帳號的首次同步
+        # 一次都沒跑就記成完成。沒記完成的由下一輪同步重算，清單是空的就由同步自己記
+        outcome = read_star_sync_outcome(db)
+        had_pending = bool(outcome.pending_local_only)
+        outcome.pending_local_only = [n for n in outcome.pending_local_only if n not in handled_names]
+        save_star_sync_outcome(outcome, db)  # 連同上面的改動一起 commit
+        if had_pending and not outcome.pending_local_only and get_setting(AppSettingKey.LAST_STAR_SYNC_AT, db) is None:
+            set_setting(AppSettingKey.LAST_STAR_SYNC_AT, utc_now().isoformat() + "Z", db)
+        db.commit()
+        return success_response({"handled": len(handled_names), "not_found": not_found, "not_on_github": not_on_github})
+    except Exception:
+        # 放鎖（release_sync_lock）會 commit 這個 session：先丟掉做到一半的改動（GitHub 上已經加的，下一輪同步重算時就不在清單裡）
+        db.rollback()
+        raise
+    finally:
+        release_sync_lock(db, lock)

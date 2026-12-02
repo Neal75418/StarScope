@@ -23,8 +23,15 @@ def _has_token_but_never_synced(monkeypatch):
     def _set(key, value, _db=None):
         store[key] = value
 
+    def _clear_if_equal(key, expected, _db=None):
+        if store.get(key) != expected:
+            return False
+        store[key] = ""
+        return True
+
     monkeypatch.setattr("services.star_sync.get_setting", _get)
     monkeypatch.setattr("services.star_sync.set_setting", _set)
+    monkeypatch.setattr("services.star_sync.clear_setting_if_equal", _clear_if_equal)
     return store
 
 
@@ -48,17 +55,17 @@ async def test_first_sync_still_adds_what_is_new(test_db):
     assert test_db.query(Repo).filter(Repo.full_name == "a/remote").first() is not None
 
 
-async def test_second_sync_does_archive(test_db):
-    """第二次之後，差異就代表使用者的決定了（第一次是設定頁的手動同步，清單在回應裡給使用者看過）。"""
-    _tracked(test_db, 1, "a/local-only")
-    await sync_starred_repos(test_db, FakeGitHub(stars=[_star(2, "a/remote")]), interactive=True)
+async def test_after_the_first_sync_is_done_a_later_sync_does_archive(test_db):
+    """首次同步完成之後，差異就代表使用者的決定了：這裡首次同步沒有待決定的，一次就完成；之後在 GitHub 上取消的才封存"""
+    _tracked(test_db, 1, "a/later-unstarred")
+    await sync_starred_repos(test_db, FakeGitHub(stars=[_star(1, "a/later-unstarred"), _star(2, "a/remote")]))
 
     result = await sync_starred_repos(test_db, FakeGitHub(stars=[_star(2, "a/remote")]))
 
     assert result.archived == 1
     assert result.pending_local_only == []
-    row = test_db.query(Repo).filter(Repo.full_name == "a/local-only").first()
-    assert row is None, "第二次同步後應已封存"
+    row = test_db.query(Repo).filter(Repo.full_name == "a/later-unstarred").first()
+    assert row is None, "首次同步完成後，GitHub 上取消的要封存"
 
 
 def test_resolve_archives_the_named_repos(client, test_db):
@@ -100,33 +107,31 @@ def test_resolve_star_pushes_to_github_and_keeps_the_repo(client, test_db, monke
     assert test_db.query(Repo).filter(Repo.full_name == "a/local-only").first() is not None
 
 
-async def test_a_background_first_sync_with_repos_to_decide_is_not_done_yet(test_db, _has_token_but_never_synced):
-    """啟動時或收集器在背景跑的首次同步，沒有畫面列出「app 有、GitHub 沒有」的：記成完成的話下一輪就把它們封存，
-    使用者從頭到尾沒機會決定。加入照做；等設定頁手動同步、清單出現在回應裡，才算首次同步完成"""
+async def test_a_first_sync_with_repos_to_decide_is_not_done_yet(test_db, _has_token_but_never_synced):
+    """首次同步有「app 有、GitHub 沒有」的待決定時不算完成，再同步幾次都一樣（不管背景還是手動）：記成完成的話下一輪
+    就把它們封存。加入照做；使用者處理完待決清單（resolve 端點）才算完成，見 test_star_sync_outcome"""
     store = _has_token_but_never_synced
     _tracked(test_db, 1, "a/local-only")
     gh = FakeGitHub(stars=[_star(2, "a/remote")])
 
-    first = await sync_starred_repos(test_db, gh, interactive=False)
+    first = await sync_starred_repos(test_db, gh)
     assert first.added == 1
     assert first.pending_local_only == ["a/local-only"]
     assert AppSettingKey.LAST_STAR_SYNC_AT not in store
 
-    again = await sync_starred_repos(test_db, gh, interactive=False)
+    again = await sync_starred_repos(test_db, gh)
     assert again.archived == 0
+    assert again.pending_local_only == ["a/local-only"]
+    assert AppSettingKey.LAST_STAR_SYNC_AT not in store
     row = test_db.query(Repo).filter(Repo.full_name == "a/local-only").one()
     assert row.unstarred_at is None
-
-    shown = await sync_starred_repos(test_db, gh, interactive=True)
-    assert shown.pending_local_only == ["a/local-only"]
-    assert AppSettingKey.LAST_STAR_SYNC_AT in store
 
 
 async def test_a_background_first_sync_with_nothing_to_decide_is_done(test_db, _has_token_but_never_synced):
     store = _has_token_but_never_synced
     _tracked(test_db, 1, "a/one")
 
-    await sync_starred_repos(test_db, FakeGitHub(stars=[_star(1, "a/one"), _star(2, "a/new")]), interactive=False)
+    await sync_starred_repos(test_db, FakeGitHub(stars=[_star(1, "a/one"), _star(2, "a/new")]))
 
     assert AppSettingKey.LAST_STAR_SYNC_AT in store
 
