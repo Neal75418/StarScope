@@ -2,7 +2,7 @@
  * GitHub OAuth Device Flow 連線管理。
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { safeOpenUrl } from "../utils/url";
 import type { DeviceCodeResponse } from "../api/client";
@@ -64,6 +64,14 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
   const [banner, setBanner] = useState<ConnectionBanner | null>(null);
   const [pollStatus, setPollStatus] = useState<string>("");
   const deviceCode = flow.kind === "awaiting_auth" ? flow.deviceCode : null;
+  // 卡片還在不在（開始連結要等後端拿代碼，這段時間可能離開設定頁）
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const { copied, copyUserCode, openGitHubManually } = useUserCodeActions(deviceCode);
 
@@ -101,15 +109,18 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
 
     try {
       const result = await initiateDeviceFlow();
+      // 代碼回來之前就離開設定頁：代碼只顯示在這張卡片上，開瀏覽器、輪詢都用不到
+      if (!mountedRef.current) return;
       setFlow({ kind: "awaiting_auth", deviceCode: result });
+      // 先開始輪詢再開瀏覽器（輪詢本來就先等一下才問）：開瀏覽器要等系統回應，這段時間代碼已經顯示、可以按取消，
+      // 取消作廢的要是已經開始的這次輪詢；反過來的話，取消之後才開始輪詢，代碼的期限到了還跳出過期
+      startPolling(result.device_code, result.interval, result.expires_in);
 
       try {
         await safeOpenUrl(result.verification_uri);
       } catch (openErr) {
         logger.warn("[GitHubConnection] 自動開啟瀏覽器失敗:", openErr);
       }
-
-      startPolling(result.device_code, result.interval, result.expires_in);
     } catch (err) {
       // 回到照連線狀態顯示（未連線的卡片，可以再按一次連結）；後端的原字不上畫面
       setFlow(IDLE);

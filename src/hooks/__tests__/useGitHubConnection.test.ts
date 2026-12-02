@@ -30,6 +30,7 @@ import {
   initiateDeviceFlow,
   pollAuthorization,
 } from "../../api/client";
+import { safeOpenUrl } from "../../utils/url";
 import { useGitHubConnection } from "../useGitHubConnection";
 
 const DEVICE_CODE: DeviceCodeResponse = {
@@ -47,6 +48,9 @@ function renderConnection() {
     ...renderHook(() => useGitHubConnection(), {
       wrapper: ({ children }: { children: ReactNode }) =>
         createElement(QueryClientProvider, { client }, children),
+      // 跟 app 一樣在 StrictMode 下跑（main.tsx）：掛載時多一次模擬卸載，「卡片還在不在」最後要是 true。
+      // 用選項不用 wrapper 包 <StrictMode>：包在 wrapper 裡時 effect 只跑一次
+      reactStrictMode: true,
     }),
   };
 }
@@ -80,6 +84,61 @@ describe("useGitHubConnection", () => {
     expect(result.current.flow.kind).toBe("idle");
   });
 
+  it("does not start polling when cancelled while the browser is still opening", async () => {
+    // 代碼已經顯示、取消鈕可以按，瀏覽器還在開（等系統回應）：這時取消，之後不能開始輪詢、15 分鐘後也不說過期
+    let browserOpened: () => void = () => undefined;
+    vi.mocked(safeOpenUrl).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          browserOpened = resolve;
+        })
+    );
+    const { result } = renderConnection();
+    let started: Promise<void> = Promise.resolve();
+    await act(async () => {
+      started = result.current.startDeviceFlow();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.flow.kind).toBe("awaiting_auth");
+
+    act(() => result.current.cancelAuth());
+    await act(async () => {
+      browserOpened();
+      await started;
+      await vi.advanceTimersByTimeAsync((DEVICE_CODE.expires_in + 60) * 1000);
+    });
+
+    expect(pollAuthorization).not.toHaveBeenCalled();
+    expect(result.current.banner).toBeNull();
+    expect(result.current.flow.kind).toBe("idle");
+  });
+
+  it("neither opens the browser nor polls when the card is gone before the code arrives", async () => {
+    // 按了連結、代碼還沒回來就離開設定頁：代碼只顯示在這張卡片上，開瀏覽器、輪詢都用不到
+    let codeArrives: (code: DeviceCodeResponse) => void = () => undefined;
+    vi.mocked(initiateDeviceFlow).mockImplementationOnce(
+      () =>
+        new Promise<DeviceCodeResponse>((resolve) => {
+          codeArrives = resolve;
+        })
+    );
+    const { result, unmount } = renderConnection();
+    let started: Promise<void> = Promise.resolve();
+    act(() => {
+      started = result.current.startDeviceFlow();
+    });
+
+    unmount();
+    await act(async () => {
+      codeArrives(DEVICE_CODE);
+      await started;
+      await vi.advanceTimersByTimeAsync((DEVICE_CODE.expires_in + 60) * 1000);
+    });
+
+    expect(safeOpenUrl).not.toHaveBeenCalled();
+    expect(pollAuthorization).not.toHaveBeenCalled();
+  });
+
   it("keeps polling while awaiting authorization", async () => {
     // 上一條的對照組：沒取消的話，初始延遲之後就會輪詢
     const { result } = renderConnection();
@@ -92,6 +151,7 @@ describe("useGitHubConnection", () => {
     });
 
     expect(pollAuthorization).toHaveBeenCalled();
+    expect(safeOpenUrl).toHaveBeenCalledWith(DEVICE_CODE.verification_uri);
     expect(result.current.flow.kind).toBe("awaiting_auth");
   });
 

@@ -168,20 +168,8 @@ export function useDeviceFlowPolling({
     [t, stopPolling, onExpired, setPollStatus, handleSuccess, handleError, handleExpired]
   );
 
-  // 元件卸載時清理所有 timers
-  useEffect(() => {
-    return () => {
-      if (initialDelayRef.current !== null) {
-        clearTimeout(initialDelayRef.current);
-      }
-      if (nextPollRef.current !== null) {
-        clearTimeout(nextPollRef.current);
-      }
-      if (pollTimeoutRef.current) {
-        clearTimeout(pollTimeoutRef.current);
-      }
-    };
-  }, []);
+  // 元件卸載時清理所有 timers，也作廢還在路上的那次輪詢：只清計時器的話，它回來之後照樣排下一次，一直輪詢到代碼過期
+  useEffect(() => stopPolling, [stopPolling]);
 
   return { startPolling, stopPolling, resetInterval };
 }

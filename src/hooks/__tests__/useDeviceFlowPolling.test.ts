@@ -44,7 +44,11 @@ describe("useDeviceFlowPolling", () => {
   });
 
   function renderPolling() {
-    return renderHook(() => useDeviceFlowPolling({ onSuccess, onError, onExpired, setPollStatus }));
+    // 跟 app 一樣在 StrictMode 下跑（main.tsx）：掛載時的模擬卸載也會跑一次卸載的清理
+    return renderHook(
+      () => useDeviceFlowPolling({ onSuccess, onError, onExpired, setPollStatus }),
+      { reactStrictMode: true }
+    );
   }
 
   it("returns startPolling, stopPolling, resetInterval", () => {
@@ -273,6 +277,35 @@ describe("useDeviceFlowPolling", () => {
     expect(mockPollAuth).toHaveBeenCalledTimes(2);
 
     result.current.stopPolling();
+  });
+
+  it("stops polling when unmounted while a poll is in flight", async () => {
+    // 連結中離開設定頁、剛好有一次輪詢在路上：只清計時器的話，它回來之後照樣排下一次，一直輪詢到代碼過期
+    let resolvePoll: (value: { status: "pending" }) => void = () => undefined;
+    mockPollAuth.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePoll = resolve;
+        })
+    );
+    mockPollAuth.mockResolvedValue({ status: "pending" });
+    const { result, unmount } = renderPolling();
+    act(() => {
+      result.current.startPolling("test-code", 10, 300);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
+
+    unmount();
+    await act(async () => {
+      resolvePoll({ status: "pending" });
+      await vi.advanceTimersByTimeAsync(400_000);
+    });
+
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
+    expect(onExpired).not.toHaveBeenCalled();
   });
 
   it("discards in-flight poll result after stopPolling (cancel)", async () => {
