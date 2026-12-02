@@ -226,6 +226,7 @@ async def test_a_killed_sync_does_not_wedge_every_future_sync(test_db, monkeypat
         return True
 
     monkeypatch.setattr("services.star_sync.clear_setting_if_equal", clear_if_equal)
+    monkeypatch.setattr("services.star_sync.hold_setting_if_equal", lambda key, expected, db=None: store.get(key) == expected)
 
     result = await sync_starred_repos(test_db, FakeGitHub(stars=[_star(1, "a/one")]))
 
@@ -400,7 +401,7 @@ def _commit_raises_after_fetch(db, gh, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_integrity_error_with_added_is_race_lost(test_db, monkeypatch):
-    """有新增時撞唯一鍵＝跨行程 race，輸的一方回報 race_lost 而非炸掉。"""
+    """有新增時撞唯一鍵＝同步途中別處先加入了同一個 repo：回報 race_lost 而非炸掉。"""
     gh = FakeGitHub(stars=[_star(9, "a/new")])
     _commit_raises_after_fetch(test_db, gh, monkeypatch)
 
@@ -412,7 +413,7 @@ async def test_integrity_error_with_added_is_race_lost(test_db, monkeypatch):
 @pytest.mark.asyncio
 async def test_integrity_error_without_added_propagates(test_db, monkeypatch):
     """沒有新增卻撞 IntegrityError＝資料本身違反約束。吞成 race_lost 會讓
-    同步從此每輪謊報「對方已完成」且 LAST_STAR_SYNC_AT 永不更新——必須冒出來。"""
+    同步從此每輪謊報「在 app 裡加入了同一個儲存庫」且 LAST_STAR_SYNC_AT 永不更新——必須冒出來。"""
     from sqlalchemy.exc import IntegrityError
     _tracked(test_db, 1, "a/one")
     gh = FakeGitHub(stars=[_star(1, "a/one")])  # 與本機一致：diff.added 為空
@@ -423,13 +424,15 @@ async def test_integrity_error_without_added_propagates(test_db, monkeypatch):
 
 
 @pytest.mark.parametrize(("local_name", "remote", "failing"), [
-    # 沒有改名：第一次寫入發生在 commit 裡（新增、復原、封存都是），平常碰到 database is locked 的是這裡
+    # 沒有改名：第一次寫入是確認鎖的那條 UPDATE（見 confirm_sync_lock），平常碰到 database is locked 的是這裡
+    ("a/one", [(1, "a/one"), (2, "b/added")], "UPDATE app_settings SET value=app_settings.value"),
+    # 確認之後的 commit（新增、復原、封存都在裡面）
     ("a/one", [(1, "a/one"), (2, "b/added")], "INSERT INTO repos"),
-    # 改名：commit 之前先 flush 一次
+    # 改名：確認之前先 flush 一次
     ("a/old", [(1, "a/new")], "UPDATE repos"),
-])
+], ids=["confirm", "commit", "rename-flush"])
 async def test_a_failed_write_releases_the_lock_and_keeps_the_error(test_db, local_name, remote, failing):
-    """flush 或 commit 失敗（例如另一個行程正在寫，SQLite 回 database is locked）：原本的錯誤要冒出來，鎖要放掉。
+    """確認鎖、flush 或 commit 失敗（例如另一個行程正在寫，SQLite 回 database is locked）：原本的錯誤要冒出來，鎖要放掉。
 
     失敗之後 session 要先 rollback 才能再用；沒有的話 finally 解鎖時撞上 PendingRollbackError，
     蓋掉真正的錯誤，鎖也留在資料庫：手動同步回 500，之後 10 分鐘內每次都說已經在同步。
@@ -577,6 +580,29 @@ async def test_a_held_rename_goes_through_once_the_holder_moves_aside(test_db):
     assert result.renamed == 1
 
 
+async def test_asks_github_before_taking_the_write_lock(test_db):
+    """問 GitHub（名稱過期的列現在叫什麼）的時候還沒確認鎖：確認（confirm_sync_lock）拿著 SQLite 的寫入鎖，
+    帶著它等網路的話，別處的寫入都要等 GitHub 回應；在 event loop 上等鎖的寫入還會卡住整個 loop，等滿 30 秒報
+    database is locked"""
+    _tracked(test_db, 1, "a/old")
+    _archived(test_db, 5, "a/new")
+    gh = FakeGitHub(stars=[_star(1, "a/new")], current_names={5: "a/elsewhere"})
+    in_transaction: list[bool] = []
+    answer = gh.get_repo_by_id
+
+    async def asking(github_id: int) -> dict:
+        # pysqlite 在第一句寫入時才 BEGIN：這時有交易就是拿著寫入鎖
+        in_transaction.append(test_db.connection().connection.driver_connection.in_transaction)
+        return await answer(github_id)
+
+    gh.get_repo_by_id = asking  # type: ignore[method-assign]
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert result.renamed == 1, "前提：有問到 GitHub、改名照做"
+    assert in_transaction == [False]
+
+
 async def test_a_rate_limit_while_asking_stops_asking(test_db):
     """問「現在叫什麼」被限流：不再問下一個（GitHub 文件：限流時繼續送可能被封鎖），讓不開的照樣回報"""
     from services.github import GitHubRateLimitError
@@ -671,7 +697,7 @@ async def test_being_cancelled_while_asking_writes_nothing(test_db):
 
 
 async def test_an_integrity_error_when_every_new_star_was_held_is_not_a_lost_race(test_db, monkeypatch):
-    """被擋的都沒加、實際沒有新增時撞唯一鍵：不是兩個行程同時新增，不能吞成 race_lost（同 integrity_error_without_added）"""
+    """被擋的都沒加、實際沒有新增時撞唯一鍵：不是別處先加入了同一個 repo，不能吞成 race_lost（同 integrity_error_without_added）"""
     from sqlalchemy.exc import IntegrityError
 
     _archived(test_db, 5, "a/new")

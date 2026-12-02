@@ -821,7 +821,8 @@ export const translations = {
           already_running: "A sync is already running.",
           fetch_failed: "Could not reach GitHub — nothing was changed.",
           empty_response: "GitHub returned no stars — nothing was changed.",
-          race_lost: "Another sync finished this round first — your data was updated by it.",
+          race_lost:
+            "The same repository was added in the app while syncing — nothing from this sync was saved. Sync again.",
         },
       },
       import: {
@@ -2133,7 +2134,8 @@ export const translations = {
           already_running: "已有一輪同步在進行中。",
           fetch_failed: "無法連上 GitHub——沒有變更任何資料。",
           empty_response: "GitHub 回傳 0 個 star——沒有變更任何資料。",
-          race_lost: "另一輪同步搶先完成了——資料已由它更新。",
+          race_lost:
+            "同步途中在 app 裡加入了同一個儲存庫——這一輪沒有寫入任何變更，再同步一次即可。",
         },
       },
       import: {

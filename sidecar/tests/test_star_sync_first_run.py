@@ -32,6 +32,7 @@ def _has_token_but_never_synced(monkeypatch):
     monkeypatch.setattr("services.star_sync.get_setting", _get)
     monkeypatch.setattr("services.star_sync.set_setting", _set)
     monkeypatch.setattr("services.star_sync.clear_setting_if_equal", _clear_if_equal)
+    monkeypatch.setattr("services.star_sync.hold_setting_if_equal", lambda key, expected, _db=None: store.get(key) == expected)
     return store
 
 

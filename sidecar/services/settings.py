@@ -134,6 +134,21 @@ def set_setting(key: str, value: str, db: Session | None = None) -> None:
             raise
 
 
+def hold_setting_if_equal(key: str, expected: str, db: Session) -> bool:
+    """值還是 expected 時回 True。不 commit，失敗時也不 rollback（交給呼叫端）。不用在 token 類（存在 Keyring）。
+
+    用一條把 value 設回自己的 UPDATE 確認（對到時 value 不變，updated_at 會被 onupdate 改成現在）。沒有對到任何列也一樣，
+    執行後這個 session 的交易拿著 SQLite 的寫入鎖，
+    別的連線要等它 commit 或 rollback 才寫得進來，所以確認跟之後同一個交易裡的寫入是原子的。
+    """
+    held = (
+        db.query(AppSetting)
+        .filter(AppSetting.key == key, AppSetting.value == expected)
+        .update({AppSetting.value: AppSetting.value}, synchronize_session=False)
+    )
+    return held > 0
+
+
 def clear_setting_if_equal(key: str, expected: str, db: Session) -> bool:
     """值還是 expected 時清成空字串，回傳有沒有清；會 commit 這個 session。不用在 token 類（存在 Keyring）。
 

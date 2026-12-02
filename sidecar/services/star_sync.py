@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from db.models import AppSettingKey, Repo
 from db.soft_delete import include_archived
 from services.github import GitHubNotFoundError, GitHubRateLimitError
-from services.settings import clear_setting_if_equal, get_setting, set_setting
+from services.settings import clear_setting_if_equal, get_setting, hold_setting_if_equal, set_setting
 from services.snapshot import rename_to_github
 from utils.time import utc_now
 
@@ -325,6 +325,14 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
             repo.starred_at = star.starred_at
         for repo, star in diff.restamped:
             repo.starred_at = star.starred_at
+        # 鎖還是自己的才往下（見 confirm_sync_lock）：做到鎖過期時，處理清單的請求可能已經接手、加星並記下首次同步完成，
+        # 這輪拿到的 starred 卻是它加星之前的，照下面的判斷會把剛加星的封存。
+        # 要放在最後一個 await（上面問 GitHub 名稱過期的列現在叫什麼）之後：確認會拿 SQLite 的寫入鎖，帶著它等網路的話，
+        # 別處的寫入都要等 GitHub 回應、這一輪 commit 之後才寫得進去；在 event loop 上等鎖的寫入還會卡住整個 loop，
+        # 這一輪也跟著停住，等滿 30 秒報 database is locked
+        if not confirm_sync_lock(db, lock):
+            db.rollback()
+            return SyncResult(skipped_reason="already_running")
         # 首次同步的差異是歷史遺留，之後的差異才代表使用者取消了 star。
         # 用同一套邏輯處理會把歷史遺留當成使用者的決定。
         is_first_sync = get_setting(AppSettingKey.LAST_STAR_SYNC_AT, db) is None
@@ -346,15 +354,16 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
         try:
             db.commit()
         except IntegrityError as e:
-            # 兩個行程（App 啟動＋launchd RunAtLoad）同時通過鎖檢查、同時新增
-            # 同一個 repo 時撞唯一鍵。輸的一方放棄這輪即可——贏的那輪已寫入。
+            # 同步途中別處先新增了同一個 repo（在 app 裡加入儲存庫不拿同步的鎖）時撞唯一鍵：這一輪放棄、什麼都不寫，
+            # 下一輪就看得到那一列。兩個同步同時通過鎖檢查時也走不到這裡：先寫鎖的確認時鎖已經換掉就放棄（見 confirm_sync_lock）；
+            # 還沒換的話，後寫的要等先寫的 commit 完才寫得進去，之後讀得到對方新增的列
             db.rollback()
             if not added:
                 # commit 階段唯一會撞唯一鍵的是 added 的 INSERT。沒有新增卻出現
                 # IntegrityError＝這批資料本身違反約束，吞成 race 會讓同步從此
-                # 每輪都謊報「對方已完成」且 LAST_STAR_SYNC_AT 永不更新
+                # 每輪都謊報「在 app 裡加入了同一個儲存庫」且 LAST_STAR_SYNC_AT 永不更新
                 raise
-            logger.warning(f"[Star 同步] 與另一行程的同步撞鍵，本輪放棄（對方已完成）：{e.orig}")
+            logger.warning(f"[Star 同步] 新增時撞唯一鍵（同步途中別處先加入了同一個 repo），本輪放棄、沒有寫入：{e.orig}")
             return SyncResult(skipped_reason="race_lost")
         save_star_sync_outcome(StarSyncOutcome(
             pending_local_only=pending, name_held=name_held, name_held_by_deleted=name_held_by_deleted), db)
@@ -377,7 +386,7 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
                           pending_local_only=pending, name_held=name_held,
                           name_held_by_deleted=name_held_by_deleted)
     except Exception:
-        # flush 或 commit 失敗（例如另一個行程正在寫、SQLite 回 database is locked）時 session 卡在失敗的交易裡：
+        # flush、確認鎖或 commit 失敗（例如另一個行程正在寫、SQLite 回 database is locked）時 session 卡在失敗的交易裡：
         # 不先 rollback，下面解鎖就撞上 PendingRollbackError，蓋掉這個錯誤、鎖也留在資料庫（之後 10 分鐘都說已經在同步）。
         # 不是資料庫的錯誤也要 rollback：改名已經 flush 了，解鎖的 commit 會把做到一半的這一輪一起寫進去。
         # IntegrityError 那條已經自己 rollback，再一次無害
@@ -392,13 +401,25 @@ def try_hold_sync_lock(db: Session) -> str | None:
     同步與處理首次同步的待決清單共用這把：兩個交錯的話，同步開始拿 starred 之後（第一頁拿完才加的星不會出現在結果裡）、
     讀「是不是首次同步」之前清單先被處理完，這輪同步會把剛加星的封存。
     鎖 STALE_LOCK_MINUTES 就算過期：處理清單一個請求最多 RESOLVE_MAX_NAMES_PER_REQUEST 筆，網路正常時一批做得完。
-    檢查與寫入不是原子的，兩個行程（App、launchd 收集器）幾乎同時檢查時都會拿到：同步對同步由 race_lost 擋，
-    同步對處理清單沒擋，窗口只有幾毫秒"""
+    檢查與寫入不是原子的，兩個行程（App、launchd 收集器）幾乎同時檢查時都會以為拿到。鎖那一列已經在的話，留下的是後寫的那個：
+    先寫的那個寫入前確認（confirm_sync_lock）時鎖已經換掉就放棄；還沒換的話，後寫的要等這次確認所在的交易結束才寫得進鎖。
+    第一次拿鎖（還沒有那一列）兩邊都新增的話，後 commit 的那個撞唯一鍵、從這裡拋出"""
     if _lock_is_held(get_setting(AppSettingKey.STAR_SYNC_RUNNING, db)):
         return None
     stamp = utc_now().isoformat()
     set_setting(AppSettingKey.STAR_SYNC_RUNNING, stamp, db)
     return stamp
+
+
+def confirm_sync_lock(db: Session, stamp: str) -> bool:
+    """寫入前確認鎖還是自己的（值還是 try_hold_sync_lock 回傳的那個）。不 commit：確認之後到下一次 commit 的寫入
+    跟這次確認是原子的（見 hold_setting_if_equal）。確認不到時呼叫端要先 rollback 再放棄：flush 過的與還沒
+    flush 的改動（改名、新增、復原、封存）才不會被放鎖的 commit 一起寫進去。
+
+    做太久（例如中途系統睡眠）鎖會過期、被下一個同步或處理清單的請求拿走。對方可能做到一半、也可能做完了：
+    照自己在那之前看到的狀態寫下去，同步與處理清單交錯的結果就是 try_hold_sync_lock 說的封存
+    """
+    return hold_setting_if_equal(AppSettingKey.STAR_SYNC_RUNNING, stamp, db)
 
 
 def release_sync_lock(db: Session, stamp: str) -> None:
@@ -408,8 +429,9 @@ def release_sync_lock(db: Session, stamp: str) -> None:
     兩個交錯就是上面說的封存
     """
     if not clear_setting_if_equal(AppSettingKey.STAR_SYNC_RUNNING, stamp, db):
-        # 兩邊重疊過：剛加星的可能被封存（下一輪同步會復原），留下紀錄才查得到
-        logger.warning("[Star 同步] 鎖在放掉之前已被接手（這一輪做到鎖過期，例如中途系統睡眠），不替對方放鎖")
+        # 兩邊重疊過，留下紀錄才查得到（寫入前的確認見 confirm_sync_lock）
+        logger.warning("[Star 同步] 鎖在放掉之前已經不是自己的（這一輪做到鎖過期被別人接手，例如中途系統睡眠；或兩個行程幾乎同時拿鎖），"
+                       "不替對方放鎖")
 
 
 def sync_is_running(db: Session) -> bool:

@@ -50,6 +50,7 @@ from services.queries import build_category_map, build_signal_map, build_snapsho
 from services.settings import get_setting, set_setting
 from services.star_sync import (
     RESOLVE_MAX_NAMES_PER_REQUEST,
+    confirm_sync_lock,
     read_star_sync_outcome,
     release_sync_lock,
     save_star_sync_outcome,
@@ -787,6 +788,14 @@ async def resolve_local_only(payload: ResolvePayload,
             else:
                 repo.unstarred_at = utc_now()
             handled_names.add(full_name)
+        # 鎖還是自己的才寫（見 confirm_sync_lock）。做到鎖過期時同步可能已經接手、在加星做完之前拿了 starred：
+        # 這裡再記下首次同步完成的話，那輪同步會把剛加星的封存。確認之後才接手的，拿 starred 已經在加星之後
+        if not confirm_sync_lock(db, lock):
+            db.rollback()
+            return JSONResponse(
+                status_code=409,
+                content={"detail": "A star sync is running", "code": "STAR_SYNC_RUNNING"},
+            )
         # 處理過的從待決清單拿掉。後端存的清單裡原本有、這次處理完了，首次同步才算完成（之後的同步才自動封存）：
         # 後端沒存清單（剛連結、斷開、從沒同步過）或讀不懂時不算，畫面上留著的舊清單被按下去，不能讓新帳號的首次同步
         # 一次都沒跑就記成完成。沒記完成的由下一輪同步重算，清單是空的就由同步自己記

@@ -224,7 +224,7 @@ async def test_a_skipped_sync_keeps_the_stored_lists(client, test_db, skipping):
 
 
 async def test_a_sync_that_lost_a_race_keeps_the_stored_lists(client, test_db, monkeypatch):
-    """跟另一個行程同時同步、撞唯一鍵而放棄的這一輪：贏的那一輪已經寫了它的清單"""
+    """同步途中別處先加入了同一個 repo、撞唯一鍵而放棄的這一輪：什麼都不寫，清單維持上一輪存的"""
     from tests.test_star_sync_service import _commit_raises_after_fetch
 
     set_setting(AppSettingKey.STAR_SYNC_OUTCOME, '{"pending_local_only": ["a/winner"]}', test_db)
@@ -376,9 +376,10 @@ def test_a_sync_started_while_the_list_is_handled_waits_its_turn(client, test_db
     assert status["running"] is False
 
 
-def test_handling_that_outlived_its_lock_leaves_the_next_holder_alone(client, test_db):
-    """處理清單的請求做太久（例如中途系統睡眠）鎖過期、被同步拿走：做完不能替同步放鎖。放掉的話下一個請求拿得到鎖、
-    把清單處理完記下完成，還在跑的那輪同步讀到「不是首次同步」，把剛加星的封存"""
+def test_handling_that_outlived_its_lock_writes_nothing_and_leaves_the_next_holder_alone(client, test_db, test_session_local):
+    """處理清單的請求做太久（例如中途系統睡眠）鎖過期、被同步拿走：那輪同步可能在加星做完之前就拿了 starred，
+    這時記下首次同步完成的話，它讀到「不是首次同步」，把剛加星的封存。所以什麼都不寫、回 409；
+    做完也不能替同步放鎖，放掉的話又有下一個拿得到"""
     from tests.test_star_push import FakeGitHub as StarringGitHub
     from utils.time import utc_now
 
@@ -390,26 +391,44 @@ def test_handling_that_outlived_its_lock_leaves_the_next_holder_alone(client, te
     class LockTakenOverWhileStarring(StarringGitHub):
         async def star_repo(self, owner: str, name: str) -> None:
             await super().star_repo(owner, name)
-            set_setting(AppSettingKey.STAR_SYNC_RUNNING, taken_over, test_db)
+            # 接手的是另一個連線：用端點的 session（test_db）寫的話，它的 commit 會把做到一半的改名一起寫進去
+            with test_session_local() as other:
+                set_setting(AppSettingKey.STAR_SYNC_RUNNING, taken_over, other)
 
-    response = _resolve_response(client, LockTakenOverWhileStarring(), "star", ["a/one"])
+    starring = LockTakenOverWhileStarring()
+    # a/one 在 GitHub 上已經改名成 a/one-new：加星時這一列會跟著改名，放棄時不能被放鎖的 commit 一起寫進去
+    starring.ids = {"a/one-new": 1, "a/two": 2}
 
-    assert response.status_code == 200
+    # 兩筆都處理完、清單會清空：沒擋的話就是這一次記下首次同步完成
+    response = _resolve_response(client, starring, "star", ["a/one", "a/two"])
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "STAR_SYNC_RUNNING"
     assert get_setting(AppSettingKey.STAR_SYNC_RUNNING, test_db) == taken_over
+    test_db.expire_all()
+    assert test_db.query(Repo).filter(Repo.github_id == 1).one().full_name == "a/one"
+    status = _status(client)
+    assert status["last_sync_at"] is None
+    assert status["pending_local_only"] == ["a/one", "a/two"]
     # 下一個處理清單的請求等那輪同步跑完
     assert _resolve_response(client, FakeGitHub(), "archive", ["a/two"]).status_code == 409
 
 
-async def test_a_sync_that_outlived_its_lock_leaves_the_next_holder_alone(test_db, caplog):
-    """同一把鎖、同一個理由：做太久的同步也不能替拿走鎖的人放掉。兩邊重疊過要留下紀錄"""
+async def test_a_sync_that_outlived_its_lock_writes_nothing_and_leaves_the_next_holder_alone(test_db, caplog):
+    """同一把鎖、同一個理由：同步做太久、處理清單的請求接手並記下首次同步完成時，這輪拿到的 starred 是它加星之前的，
+    照自己的判斷寫下去會把剛加星的封存。所以什麼都不寫，也不替拿走鎖的人放掉；兩邊重疊過要留下紀錄"""
     import logging
 
+    from db.soft_delete import include_archived
     from utils.time import utc_now
 
     with caplog.at_level(logging.WARNING, logger="services.star_sync"):
         await sync_starred_repos(test_db, FakeGitHub(stars=[_star(2, "a/remote")]))
-    assert "已被接手" not in caplog.text, "鎖是自己的就不說"
+    assert "鎖在放掉之前已經不是自己的" not in caplog.text, "鎖是自己的就不說"
+    assert get_setting(AppSettingKey.LAST_STAR_SYNC_AT, test_db) is not None
 
+    _tracked(test_db, 5, "a/old")  # GitHub 上改名成 a/renamed：改名在確認鎖之前就 flush 了
+    _tracked(test_db, 6, "a/unstarred")  # 不是首次同步，照常會被封存
     taken_over = utc_now().isoformat()
 
     class LockTakenOverWhileFetching(FakeGitHub):
@@ -419,10 +438,16 @@ async def test_a_sync_that_outlived_its_lock_leaves_the_next_holder_alone(test_d
             return fetched
 
     with caplog.at_level(logging.WARNING, logger="services.star_sync"):
-        await sync_starred_repos(test_db, LockTakenOverWhileFetching(stars=[_star(2, "a/remote")]))
+        result = await sync_starred_repos(test_db, LockTakenOverWhileFetching(
+            stars=[_star(2, "a/remote"), _star(5, "a/renamed"), _star(7, "a/new")]))
 
+    assert result.skipped_reason == "already_running"
     assert get_setting(AppSettingKey.STAR_SYNC_RUNNING, test_db) == taken_over
-    assert "已被接手" in caplog.text
+    test_db.expire_all()
+    repos = {r.full_name: r for r in include_archived(test_db.query(Repo)).all()}
+    assert sorted(repos) == ["a/old", "a/remote", "a/unstarred"]
+    assert repos["a/unstarred"].unstarred_at is None
+    assert "鎖在放掉之前已經不是自己的" in caplog.text
 
 
 def test_a_failed_handling_releases_the_lock_and_keeps_nothing_half_done(client, test_db):
