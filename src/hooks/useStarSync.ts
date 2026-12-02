@@ -5,7 +5,7 @@
  * 前端再自動打一次只會拿到 already_running。這顆按鈕是給「剛在 github.com 上
  * 改了 star、不想關掉 app」的情況用的。
  */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getSyncStatus, resolveLocalOnly, syncStars } from "../api/client";
 import type { ResolveResult } from "../api/client";
@@ -59,11 +59,17 @@ export function useStarSync() {
     onError: rereadAfterFailure,
   });
 
+  // 分批處理時已經做完那幾批的結果。某一批失敗時 mutation 沒有 data：前面幾批回報的「GitHub 上找不到」「改了名」
+  // 那幾筆還留在清單上，說明要從這裡拿，不然跟著消失
+  const [doneSoFar, setDoneSoFar] = useState<ResolveResult | null>(null);
+
   // 首次同步列出的待決 repo：清單存在後端、由同步狀態讀，處理完重讀狀態就從清單消失
   const resolve = useMutation({
     mutationKey: resolveKey,
-    mutationFn: ({ action, fullNames }: { action: "star" | "archive"; fullNames: string[] }) =>
-      resolveInChunks(action, fullNames),
+    mutationFn: ({ action, fullNames }: { action: "star" | "archive"; fullNames: string[] }) => {
+      setDoneSoFar(null);
+      return resolveInChunks(action, fullNames, setDoneSoFar);
+    },
     onSuccess: () => {
       // 清單動作做完，上一次同步的計數就過期了（例如封存數）；同步還在跑就不動（見 resetUnlessRunning）
       resetUnlessRunning(queryClient, syncKey, mutation.reset);
@@ -97,7 +103,8 @@ export function useStarSync() {
       resolve.mutateAsync({ action, fullNames }),
     isResolving: resolve.isPending,
     // 最近一次清單動作沒處理到的（GitHub 上找不到、名稱變了）：畫面說明為什麼還留在清單上
-    lastResolve: resolve.data ?? null,
+    // 中途某一批失敗時是已經做完的那幾批
+    lastResolve: resolve.data ?? (resolve.isError ? doneSoFar : null),
     sync: () => {
       // 重新同步時丟掉清單動作的舊錯誤（共用同一個錯誤區）
       resetUnlessRunning(queryClient, resolveKey, resolve.reset);
@@ -116,11 +123,13 @@ export function useStarSync() {
 
 /**
  * 一批最多 RESOLVE_LOCAL_ONLY_CHUNK 筆、一批做完才送下一批（理由見那個常數），結果合起來。
- * 中途某一批失敗就停：前面幾批已經做完（後端已經從清單拿掉），失敗時重讀狀態就看得到剩下的
+ * 中途某一批失敗就停：前面幾批已經做完（處理掉的已經從清單拿掉），失敗時重讀狀態就看得到剩下的。
+ * 每做完一批就把到目前為止的結果交給 onChunkDone：失敗時呼叫端拿得到前面幾批的結果
  */
 async function resolveInChunks(
   action: "star" | "archive",
-  fullNames: string[]
+  fullNames: string[],
+  onChunkDone: (soFar: ResolveResult) => void
 ): Promise<ResolveResult> {
   const total: ResolveResult = { handled: 0, not_found: [], not_on_github: [] };
   for (let start = 0; start < fullNames.length; start += RESOLVE_LOCAL_ONLY_CHUNK) {
@@ -131,6 +140,11 @@ async function resolveInChunks(
     total.handled += part.handled;
     total.not_found.push(...part.not_found);
     total.not_on_github.push(...part.not_on_github);
+    onChunkDone({
+      ...total,
+      not_found: [...total.not_found],
+      not_on_github: [...total.not_on_github],
+    });
   }
   return total;
 }

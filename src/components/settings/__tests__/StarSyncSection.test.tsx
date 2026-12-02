@@ -330,6 +330,76 @@ describe("StarSyncSection", () => {
     expect(list.getByText(names[names.length - 1])).toBeInTheDocument();
   });
 
+  /**
+   * 兩批的清單：第一批做完、回報 GitHub 上找不到 o/r0、o/r1 改了名（兩筆都還留在清單上，處理掉的從清單拿掉），第二批失敗
+   */
+  function firstChunkLeavesTwoThenSecondFails() {
+    const names = Array.from({ length: RESOLVE_LOCAL_ONLY_CHUNK + 1 }, (_, i) => `o/r${i}`);
+    server = { ...server, last_sync_at: null, pending_local_only: names };
+    vi.mocked(client.resolveLocalOnly)
+      .mockImplementationOnce((_action, fullNames) => {
+        const left = ["o/r0", "o/r1"];
+        server = {
+          ...server,
+          pending_local_only: server.pending_local_only.filter(
+            (n) => left.includes(n) || !fullNames.includes(n)
+          ),
+        };
+        return Promise.resolve({
+          handled: fullNames.length - left.length,
+          not_found: ["o/r1"],
+          not_on_github: ["o/r0"],
+        });
+      })
+      .mockRejectedValueOnce(new Error("sidecar down"));
+  }
+
+  it("keeps naming what earlier chunks could not handle when a later chunk fails", async () => {
+    // 錯誤要說，第一批的說明（GitHub 上找不到、改了名）也不能跟著消失：那兩筆還在清單上
+    firstChunkLeavesTwoThenSecondFails();
+    renderWithClient(<StarSyncSection />);
+
+    fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(await screen.findByTestId("star-sync-pending-not-on-github")).toHaveTextContent("o/r0");
+    expect(screen.getByTestId("star-sync-pending-renamed")).toHaveTextContent("o/r1");
+
+    // 再按一次、第一批就失敗：這一次什麼都沒做完，不能拿上一次的說明出來
+    vi.mocked(client.resolveLocalOnly).mockRejectedValueOnce(new Error("sidecar down"));
+    fireEvent.click(screen.getByTestId("star-sync-pending-star"));
+    await waitFor(() => expect(client.resolveLocalOnly).toHaveBeenCalledTimes(3));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("star-sync-pending-not-on-github")).toBeNull());
+    expect(screen.queryByTestId("star-sync-pending-renamed")).toBeNull();
+  });
+
+  it("drops what earlier chunks could not handle once a sync starts, like a finished action's notes", async () => {
+    // 同步開始時清掉上一次清單動作的結果（成功的說明本來就會跟著不見）：失敗時留下的前幾批說明也一樣。
+    // 同步不回來，斷言在同步開始、還沒回來時看：清單上 o/r0、o/r1 都還在，說明不是被「只列清單上還有的」濾掉的
+    firstChunkLeavesTwoThenSecondFails();
+    renderWithClient(<StarSyncSection />);
+    fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+    await screen.findByTestId("star-sync-pending-not-on-github");
+
+    vi.mocked(client.syncStars).mockReturnValueOnce(new Promise(() => {}));
+    fireEvent.click(screen.getByTestId("star-sync-btn"));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    // 同步開始了、還沒回來：按鈕還在同步中，也沒有結果
+    expect(client.syncStars).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("star-sync-btn")).toHaveTextContent(
+      translations.en.settings.starSync.syncing
+    );
+    expect(screen.queryByTestId("star-sync-result")).toBeNull();
+    // 精確比對：清單上還有 o/r150 這種以 o/r1 開頭的名字，子字串比對的話 o/r1 不在也照樣通過
+    const pending = within(screen.getByTestId("star-sync-pending"));
+    expect(pending.getByText("o/r0")).toBeInTheDocument();
+    expect(pending.getByText("o/r1")).toBeInTheDocument();
+    expect(screen.queryByTestId("star-sync-pending-not-on-github")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("star-sync-pending-renamed")).not.toBeInTheDocument();
+  });
+
   it("does not offer Sync now while the pending list is being handled", async () => {
     // 同一把鎖：按了只會說已有一輪在進行
     server = { ...server, last_sync_at: null, pending_local_only: ["a/one"] };
