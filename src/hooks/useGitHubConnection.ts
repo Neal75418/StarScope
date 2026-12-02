@@ -77,11 +77,16 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
 
   const handlePollingSuccess = useCallback(
     (newStatus: typeof status) => {
-      setStatus(newStatus);
-      setFlow(IDLE);
-      rereadStarSyncStatus();
+      void (async () => {
+        // 卡片 idle 時照連線狀態顯示：先寫好再回到 idle
+        await setStatus(newStatus);
+        setFlow(IDLE);
+        rereadStarSyncStatus();
+        // 輪詢只說連上的是誰，剩餘配額要重讀才有
+        void refresh();
+      })();
     },
-    [setStatus, rereadStarSyncStatus]
+    [setStatus, refresh, rereadStarSyncStatus]
   );
 
   const handlePollingError = useCallback(() => {
@@ -146,7 +151,7 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
 
     try {
       await disconnectGitHub();
-      setStatus(null);
+      await setStatus(null);
     } catch (err) {
       // 逾時時伺服器可能已經做完：說不確定、用 warning，並定期重讀一陣子；其他失敗也重讀，卡片照讀到的顯示
       const timedOut = isRequestTimeout(err);

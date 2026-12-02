@@ -89,10 +89,15 @@ describe("GitHubConnection device flow results", () => {
 
   it("shows the connected card once authorization succeeds", async () => {
     await renderAwaitingAuth();
+    // 成功之後會再讀一次拿配額：讓它卡住，卡片要靠成功時寫進去的狀態顯示已連線
+    vi.mocked(getGitHubConnectionStatus).mockReturnValue(new Promise(() => {}));
 
-    act(() => polling.callbacks?.onSuccess({ connected: true, username: "octocat" }));
+    await act(async () => {
+      polling.callbacks?.onSuccess({ connected: true, username: "octocat" });
+    });
 
     expect(await screen.findByText("@octocat")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: copy.connect })).toBeNull();
     expect(screen.queryByText("ABCD-1234")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });

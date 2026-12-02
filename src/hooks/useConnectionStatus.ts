@@ -17,8 +17,12 @@ interface UseConnectionStatusResult {
   load: LoadStatus;
   /** 最近一次讀取失敗的錯誤，重讀中也留著。畫面在還沒讀到過、讀取失敗時用它說是哪一端讀不到 */
   loadError: Error | null;
-  setStatus: (status: GitHubConnectionStatus | null) => void;
-  /** 重讀。結束（成功或失敗）才 resolve，不會 reject */
+  /**
+   * 寫入連線狀態（連結、中斷連結成功時）。先作廢還在路上的讀取再寫：診斷區塊每分鐘重讀、按 ↻ 送出的讀取
+   * 晚到的話，會把寫進去的蓋回去。寫完才 resolve，不會 reject
+   */
+  setStatus: (status: GitHubConnectionStatus | null) => Promise<void>;
+  /** 重讀。結束（成功、失敗，或被 setStatus 作廢）才 resolve，不會 reject */
   refresh: () => Promise<void>;
 }
 
@@ -44,7 +48,9 @@ export function useConnectionStatus(): UseConnectionStatusResult {
   if (query.error && query.error !== lastError) setLastError(query.error);
 
   const setStatus = useCallback(
-    (newStatus: GitHubConnectionStatus | null) => {
+    async (newStatus: GitHubConnectionStatus | null) => {
+      // 要 await：讀取剛回來、還沒寫進快取的那一刻取消不了它，等取消的 promise 結束時它已經寫完，這次的寫入才蓋在後面
+      await queryClient.cancelQueries({ queryKey: queryKeys.connection.status() });
       queryClient.setQueryData(queryKeys.connection.status(), newStatus);
     },
     [queryClient]

@@ -9,7 +9,7 @@ import { createElement } from "react";
 import type { ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient, queryKeys } from "../../lib/react-query";
-import type { DeviceCodeResponse } from "../../api/types";
+import type { DeviceCodeResponse, GitHubConnectionStatus } from "../../api/types";
 import { GITHUB_CONNECTION_CHANGED_EVENT } from "../../constants/events";
 
 vi.mock("../../api/client", () => ({
@@ -153,6 +153,95 @@ describe("useGitHubConnection", () => {
     expect(pollAuthorization).toHaveBeenCalled();
     expect(safeOpenUrl).toHaveBeenCalledWith(DEVICE_CODE.verification_uri);
     expect(result.current.flow.kind).toBe("awaiting_auth");
+  });
+
+  describe("a status read already on its way does not undo what connecting or disconnecting wrote", () => {
+    // 診斷區塊每分鐘重讀、或按 ↻：寫入之前送出的那次讀取晚到的話，會把寫進去的蓋回去（直到下一次重讀）
+    const CONNECTED: GitHubConnectionStatus = {
+      connected: true,
+      username: "someone",
+      rate_limit_remaining: 4999,
+      rate_limit_total: 5000,
+    };
+    function readStillOnItsWay() {
+      let arrive!: (status: GitHubConnectionStatus) => void;
+      vi.mocked(getGitHubConnectionStatus).mockReturnValueOnce(
+        new Promise((resolve) => {
+          arrive = resolve;
+        })
+      );
+      return (status: GitHubConnectionStatus) => arrive(status);
+    }
+
+    it("after disconnecting", async () => {
+      vi.mocked(getGitHubConnectionStatus).mockResolvedValue(CONNECTED);
+      vi.mocked(disconnectGitHub).mockResolvedValue({ success: true, message: "ok" });
+      const { result } = renderConnection();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(result.current.status?.connected).toBe(true);
+      const arrive = readStillOnItsWay();
+      act(() => {
+        void result.current.refresh();
+      });
+
+      await act(async () => {
+        await result.current.handleDisconnect();
+      });
+      await act(async () => {
+        arrive(CONNECTED);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      expect(result.current.status).toBeNull();
+    });
+
+    it("after connecting", async () => {
+      // 守的是「寫入前取消、成功後重讀」至少一個：重讀本身也會取消還在路上的讀取（cancelRefetch）。
+      // 只拿掉寫入前取消時由 after disconnecting 那條守
+      vi.mocked(pollAuthorization).mockResolvedValue({ status: "success", username: "someone" });
+      const { result } = renderConnection();
+      await act(async () => {
+        await result.current.startDeviceFlow();
+      });
+      const arrive = readStillOnItsWay();
+      act(() => {
+        void result.current.refresh();
+      });
+      vi.mocked(getGitHubConnectionStatus).mockResolvedValue(CONNECTED);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      await act(async () => {
+        arrive({ connected: false });
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      expect(result.current.flow.kind).toBe("idle");
+      expect(result.current.status?.connected).toBe(true);
+    });
+  });
+
+  it("rereads the status after connecting: polling only says who connected, not the remaining quota", async () => {
+    vi.mocked(pollAuthorization).mockResolvedValue({ status: "success", username: "someone" });
+    const { result } = renderConnection();
+    await act(async () => {
+      await result.current.startDeviceFlow();
+    });
+    vi.mocked(getGitHubConnectionStatus).mockResolvedValue({
+      connected: true,
+      username: "someone",
+      rate_limit_remaining: 4999,
+      rate_limit_total: 5000,
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+
+    expect(result.current.status?.rate_limit_remaining).toBe(4999);
   });
 
   describe("rereads the star sync status, which the backend cleared for the new connection", () => {

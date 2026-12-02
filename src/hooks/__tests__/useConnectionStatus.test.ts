@@ -94,8 +94,8 @@ describe("useConnectionStatus", () => {
     const { result } = renderHook(() => useConnectionStatus(), { wrapper: createWrapper(client) });
     await waitFor(() => expect(result.current.load.ready).toBe(true));
 
-    act(() => {
-      result.current.setStatus(null);
+    await act(async () => {
+      await result.current.setStatus(null);
     });
 
     expect(client.getQueryData(queryKeys.connection.status())).toBeNull();
