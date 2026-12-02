@@ -92,6 +92,8 @@ export const translations = {
         },
         alreadyGone: "This signal is no longer there.",
         emptyChecked: "Checked {count} tracked repos — nothing flagged right now.",
+        emptyNotChecked:
+          "Not checked for signals yet — they're checked after each scheduled refresh, or when you use Refresh All on the watchlist.",
         emptyWarmingUp: "Breakout detection needs 30 days of snapshots; {days} so far.",
         types: {
           risingStar: "Rising Star",
@@ -1444,6 +1446,8 @@ export const translations = {
         },
         alreadyGone: "這個訊號已經不在了。",
         emptyChecked: "已檢查 {count} 個追蹤中的專案，目前沒有訊號。",
+        emptyNotChecked:
+          "還沒檢查過訊號：每次定時更新、或在追蹤清單按「全部重新整理」之後都會檢查。",
         emptyWarmingUp: "突破偵測需要 30 天快照，目前累積 {days} 天。",
         types: {
           risingStar: "新星崛起",

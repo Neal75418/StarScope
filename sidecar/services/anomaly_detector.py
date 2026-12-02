@@ -14,13 +14,15 @@ from sqlalchemy.orm import Session
 
 from constants import SignalType, EarlySignalType, EarlySignalSeverity, ContextSignalType
 from db.models import (
-    Repo, RepoSnapshot, Signal,
+    AppSettingKey, Repo, RepoSnapshot, Signal,
     EarlySignal, ContextSignal,
 )
 from services.queries import (
     build_signal_map,
     get_snapshot_for_repo, get_signal_value,
 )
+from schemas.time import to_utc_iso
+from services.settings import set_setting
 from utils.time import utc_now
 
 logger = logging.getLogger(__name__)
@@ -578,7 +580,7 @@ class AnomalyDetector:
         對所有 repo 執行異常偵測並儲存結果。
         回傳偵測到的訊號摘要。
         """
-        all_signals = self.detect_all(db)
+        all_signals, checked = self.detect_all_counting_checked(db)
         saved = save_detected_signals(all_signals, db)
         save_failed = saved is None
 
@@ -590,6 +592,18 @@ class AnomalyDetector:
             logger.error(f"[異常偵測] 偵測到 {len(all_signals)} 個訊號但儲存失敗")
         else:
             logger.info(f"[異常偵測] 異常偵測完成: 偵測到 {saved} 個訊號")
+        # 存進去了、而且至少一個 repo 檢查完才記。存不進去時畫面上一樣沒有訊號；沒有 repo、或每個 repo 都失敗
+        # （例外已逐個記下）時什麼都沒檢查：記了就會說「檢查過、沒有」。
+        # 不要求全部成功：一個資料壞掉的 repo 會讓畫面一直說還沒檢查過
+        if not save_failed and checked:
+            try:
+                set_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, to_utc_iso(utc_now()), db)
+            except SQLAlchemyError:
+                # 訊號已經存進去了，只是時間沒記下（set_setting 已 rollback 並記下原因）：不讓排程把這次偵測報成失敗。
+                # 之前沒記過的話，沒有訊號時儀表板照舊說還沒檢查過，到下一次記得下為止（兩個行程第一次同時記、撞唯一鍵時是對方記下了）
+                logger.warning("[異常偵測] 偵測完成但記不下完成時間")
+        elif not save_failed:
+            logger.warning("[異常偵測] 沒有任何 repo 檢查完（沒有 repo，或每個都失敗），不記完成時間")
 
         repos_count = db.query(Repo).count()
         return {
@@ -604,6 +618,12 @@ class AnomalyDetector:
         對所有 repo 執行異常偵測，回傳偵測到的訊號列表。
         不寫入 DB。
         """
+        signals, _ = self.detect_all_counting_checked(db)
+        return signals
+
+    def detect_all_counting_checked(self, db: Session) -> tuple[list["EarlySignal"], int]:
+        """同 detect_all，另外回傳 detect_all_for_repo 沒丟例外的 repo 數（個別偵測器在裡面接住的資料庫錯誤仍算在內）：
+        某個 repo 失敗時只記一行就繼續，回來的訊號清單看不出有沒有真的檢查過（每個都失敗時跟「都沒有訊號」一樣是空的）"""
         # noinspection PyTypeChecker
         repos: list[Repo] = db.query(Repo).all()
 
@@ -657,6 +677,7 @@ class AnomalyDetector:
                 hn_signal_map[hn.repo_id] = hn
 
         all_signals: list["EarlySignal"] = []
+        checked = 0
 
         for repo in repos:
             try:
@@ -670,10 +691,11 @@ class AnomalyDetector:
                     hn_signal_map=hn_signal_map,
                 )
                 all_signals.extend(signals)
+                checked += 1
             except Exception as e:  # 單一 repo 偵測失敗不應中斷整個批次
                 logger.exception(f"[異常偵測] {repo.full_name} 訊號偵測失敗: {e}")
 
-        return all_signals
+        return all_signals, checked
 
 
 def save_detected_signals(signals: list["EarlySignal"], db: Session) -> int | None:

@@ -150,6 +150,7 @@ const defaultSummary: apiClient.SignalSummary = {
   by_severity: { medium: 1, high: 1 },
   repos_with_signals: 1,
   snapshot_days_covered: 40,
+  detection_ran: true,
 };
 
 function setupDefaultMocks() {

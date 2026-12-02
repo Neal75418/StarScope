@@ -12,6 +12,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { SignalSpotlight } from "../SignalSpotlight";
 import type { SignalSummary } from "../../../api/types";
+import { translations } from "../../../i18n/translations";
 
 const summary = (over: Partial<SignalSummary> = {}): SignalSummary => ({
   total_active: 0,
@@ -19,6 +20,7 @@ const summary = (over: Partial<SignalSummary> = {}): SignalSummary => ({
   by_severity: {},
   repos_with_signals: 0,
   snapshot_days_covered: 40,
+  detection_ran: true,
   ...over,
 });
 
@@ -31,6 +33,22 @@ describe("SignalSpotlight 的空狀態", () => {
     expect(screen.getByTestId("signal-spotlight-empty")).toBeInTheDocument();
     // 涵蓋範圍要講出來——「沒事」的可信度取決於檢查了多少東西
     expect(screen.getByTestId("signal-spotlight-empty")).toHaveTextContent("94");
+  });
+
+  it("偵測還沒做完過時說還沒檢查，不說「已檢查 N 個」", () => {
+    // 新安裝後加入第一批專案、還沒經過抓取全部 repo 的那幾種更新，或偵測每次都失敗：沒有訊號不代表檢查過了
+    render(
+      <SignalSpotlight
+        signals={[]}
+        summary={summary({ detection_ran: false })}
+        totalRepos={94}
+        onAcknowledge={vi.fn()}
+      />
+    );
+
+    const el = screen.getByTestId("signal-spotlight-empty");
+    expect(el).toHaveTextContent(translations.en.dashboard.signals.emptyNotChecked);
+    expect(el).not.toHaveTextContent("94");
   });
 
   it("快照不足 30 天時說明突破偵測還沒到期", () => {

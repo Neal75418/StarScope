@@ -47,7 +47,7 @@ export const SignalSpotlight = memo(function SignalSpotlight({
 
   // 沒有訊號時仍然渲染，並說明涵蓋了多少 repo：直接 return null 的話，
   // 使用者分不出是沒有訊號，還是這個區塊壞了、不見了。
-  // 注意 summary 沒有「偵測跑過了沒」的欄位：這句「已檢查」在偵測根本沒跑時也會出現。
+  // 偵測還沒做完過（detection_ran）時不能說「已檢查」：改說還沒檢查過、什麼時候會檢查。
   //
   // snapshot_days_covered 是第二句話的依據：breakout 需要 stars_delta_30d，
   // 而那需要 30 天前的快照。少了這句，使用者無法分辨「這個功能對我沒用」
@@ -60,7 +60,9 @@ export const SignalSpotlight = memo(function SignalSpotlight({
           <h3>{t.dashboard.signals.title}</h3>
         </div>
         <p className="signal-spotlight-empty-text">
-          {interpolate(t.dashboard.signals.emptyChecked, { count: totalRepos })}
+          {summary.detection_ran
+            ? interpolate(t.dashboard.signals.emptyChecked, { count: totalRepos })
+            : t.dashboard.signals.emptyNotChecked}
         </p>
         {warmingUp && (
           <p className="signal-spotlight-empty-hint">

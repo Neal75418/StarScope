@@ -27,6 +27,7 @@ const mockGetSyncStatus = vi.fn((..._args: unknown[]) =>
     running: false,
     last_snapshot_at: null,
     last_context_signal_at: null,
+    last_signal_detection_at: null,
   })
 );
 
@@ -692,6 +693,7 @@ describe("WatchlistContext 追蹤清單讀不到時", () => {
       running: false,
       last_snapshot_at: null,
       last_context_signal_at: null,
+      last_signal_detection_at: null,
     });
   });
 

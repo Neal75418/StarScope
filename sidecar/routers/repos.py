@@ -704,6 +704,9 @@ class SyncStatusOut(BaseModel):
     last_snapshot_at: str | None
     # 最新情境訊號（HN、新版本）的寫入時間（見 latest_context_signal_written_at）：由另外的排程寫，快照時間不會變
     last_context_signal_at: str | None
+    # 早期訊號最近一次偵測完成的時間（設定的原字串，見 AnomalyDetector.run_detection）。前端只比對變了沒、用來重讀訊號摘要：
+    # 一輪抓取裡每個 repo 都剛抓過時快照時間不變，只有偵測做完
+    last_signal_detection_at: str | None
     # 最近一次同步（手動或背景）留給設定頁的清單，見 SyncResultOut 的同名欄位與 read_star_sync_outcome
     pending_local_only: list[str] = []
     name_held: list[str] = []
@@ -734,6 +737,7 @@ def sync_status(db: Annotated[Session, Depends(get_db)]) -> dict:
         running=sync_is_running(db),
         last_snapshot_at=latest_snapshot_written_at(db),
         last_context_signal_at=latest_context_signal_written_at(db),
+        last_signal_detection_at=get_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, db),
         pending_local_only=outcome.pending_local_only,
         name_held=outcome.name_held,
         name_held_by_deleted=outcome.name_held_by_deleted,

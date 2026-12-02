@@ -49,6 +49,7 @@ beforeEach(() => {
     last_sync_at: "2026-08-16T01:00:00Z",
     last_snapshot_at: null,
     last_context_signal_at: null,
+    last_signal_detection_at: null,
     running: false,
     pending_local_only: [],
     name_held: [],

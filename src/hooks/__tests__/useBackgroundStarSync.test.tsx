@@ -24,6 +24,8 @@ function renderWatcher(enabled = true) {
   client.setQueryData([...queryKeys.connection.all, "diagnostics"], {});
   // 儀表板的週摘要：也是從快照算的
   client.setQueryData(queryKeys.dashboard.weeklySummary(), {});
+  // 儀表板的訊號區塊：沒有訊號時說檢查過了沒
+  client.setQueryData(queryKeys.signals.summary(), {});
   // 也從快照算：展開的星數圖表、比較頁的圖表、趨勢列表、回填狀態、探索頁的推薦
   const snapshotDerived = [
     queryKeys.starsChart.data(1, "30d"),
@@ -44,6 +46,8 @@ function renderWatcher(enabled = true) {
     client.getQueryState(queryKeys.dashboard.weeklySummary())?.isInvalidated;
   const snapshotDerivedInvalidated = () =>
     snapshotDerived.map((key) => client.getQueryState(key)?.isInvalidated);
+  const signalSummaryInvalidated = () =>
+    client.getQueryState(queryKeys.signals.summary())?.isInvalidated;
   return {
     client,
     hook,
@@ -51,18 +55,21 @@ function renderWatcher(enabled = true) {
     diagnosticsInvalidated,
     dashboardInvalidated,
     snapshotDerivedInvalidated,
+    signalSummaryInvalidated,
   };
 }
 
 const status = (
   last_sync_at: string | null,
   last_snapshot_at: string | null = null,
-  last_context_signal_at: string | null = null
+  last_context_signal_at: string | null = null,
+  last_signal_detection_at: string | null = null
 ) => ({
   last_sync_at,
   running: false,
   last_snapshot_at,
   last_context_signal_at,
+  last_signal_detection_at,
   pending_local_only: [],
   name_held: [],
   name_held_by_deleted: [],
@@ -149,6 +156,24 @@ describe("useBackgroundStarSync", () => {
     await waitFor(() => expect(dashboardInvalidated()).toBe(true));
     // 追蹤清單重讀過，卡片的情境徽章才會重抓（見 useWindowedBatchRepoData 的 dataVersion）
     expect(reposInvalidated()).toBe(true);
+  });
+
+  it("reloads the signal summary when only signal detection finished", async () => {
+    // 一輪抓取裡每個 repo 都剛抓過（30 分鐘內）時快照時間不變，只有偵測做完：
+    // 不重讀的話，儀表板的訊號區塊停在「還沒檢查過」，要等重新掛載、或下一輪有寫快照的抓取
+    const at = (detection: string | null) =>
+      status("2026-09-29T10:00:00Z", "2026-11-26T03:00:00+00:00", null, detection);
+    vi.mocked(getSyncStatus)
+      .mockResolvedValueOnce(at(null))
+      .mockResolvedValueOnce(at("2026-11-26T03:30:00+00:00"));
+    const { client, signalSummaryInvalidated } = renderWatcher();
+    await waitFor(() => expect(getSyncStatus).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(signalSummaryInvalidated()).toBe(false);
+
+    await act(() => client.refetchQueries({ queryKey: queryKeys.repos.syncStatus() }));
+
+    await waitFor(() => expect(signalSummaryInvalidated()).toBe(true));
   });
 
   it("does not keep reading its own status again while a background fetch is still writing", async () => {

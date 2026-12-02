@@ -292,6 +292,12 @@ export interface SignalSummary {
    * breakout 需要 stars_delta_30d，追蹤新專案的頭一個月裡它永遠算不出來。
    */
   snapshot_days_covered: number;
+  /**
+   * 早期訊號偵測做完過沒有（至少一個 repo 檢查完）。偵測在每一輪抓取全部 repo 的最後才跑（App 啟動、定時更新、
+   * 全部重新整理、launchd 收集器；追蹤清單空著時那一輪直接跳過、不偵測）：沒做過時沒有訊號不代表檢查過了，
+   * 新安裝後加入第一批專案、還沒經過這幾種抓取，或偵測每次都失敗時就是這樣
+   */
+  detection_ran: boolean;
 }
 
 // 趨勢型別
@@ -740,6 +746,9 @@ export interface SyncStatus {
   last_snapshot_at: string | null;
   /** 最新情境訊號（HN、新版本）的寫入時間：由另外的排程寫，快照時間不會跟著變 */
   last_context_signal_at: string | null;
+  /** 早期訊號最近一次偵測完成的時間（原字串，只比對變了沒）：一輪抓取裡每個 repo 都剛抓過時快照時間不變、只有偵測做完，
+   *  靠它重讀訊號摘要（沒有訊號時說檢查過了沒）。還沒偵測過（含重設資料之後）是 null */
+  last_signal_detection_at: string | null;
   /** 最近一次同步（手動或背景）留下的清單，意思同 SyncResult 的同名欄位。存在後端：背景同步列出的也看得到，
    *  離開設定頁再回來也還在。首次同步要等待決清單處理完才算完成（之前 last_sync_at 是 null） */
   pending_local_only: string[];

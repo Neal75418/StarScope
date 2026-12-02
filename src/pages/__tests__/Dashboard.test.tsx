@@ -97,6 +97,7 @@ function makeSummary(overrides: Partial<SignalSummary> = {}): SignalSummary {
     by_severity: { high: 1, medium: 1, low: 1 },
     repos_with_signals: 2,
     snapshot_days_covered: 40,
+    detection_ran: true,
     ...overrides,
   };
 }
@@ -700,7 +701,7 @@ describe("Dashboard", () => {
     // 這條原本斷言「total_active 為 0 時整個區塊不渲染」。2026-08-23 發現那個
     // 行為有害：早期訊號偵測器在此之前從來沒有被呼叫過（early_signals 表歷史
     // 總筆數 0），接上線路之後畫面完全沒有變化，因為兩種情況都是什麼都不顯示。
-    // 現在改成講「已檢查 N 個專案、目前沒有訊號」。
+    // 現在改成講「已檢查 N 個專案、目前沒有訊號」（偵測跑過時；這裡的摘要是跑過的）。
     mockDashboard.signalSummary = makeSummary({ total_active: 0, by_type: {} });
     render(<Dashboard />);
     expect(screen.getByTestId("signal-spotlight-empty")).toBeInTheDocument();

@@ -13,7 +13,8 @@ from sqlalchemy import case, func
 
 from schemas.time import UtcDateTime
 from db.database import get_db
-from db.models import EarlySignal, Repo, RepoSnapshot
+from db.models import AppSettingKey, EarlySignal, Repo, RepoSnapshot
+from services.settings import get_setting
 from utils.time import utc_now, utc_today
 from schemas.response import ApiResponse, success_response, StatusResponse
 
@@ -66,6 +67,10 @@ class SignalSummary(BaseModel):
     # breakout 需要 stars_delta_30d，而那需要 30 天前的快照——追蹤新專案的
     # 頭一個月裡它永遠算不出來。少了這個數字，畫面無法區分這兩種情況。
     snapshot_days_covered: int
+    # 偵測做完（至少一個 repo 檢查完）、訊號也存進去過沒有。偵測在每一輪抓取全部 repo 的最後才跑（App 啟動、定時更新、
+    # 全部重新整理、launchd 收集器；追蹤清單空著時那一輪直接跳過、不偵測）：沒跑過時不能說「已檢查、沒有訊號」，
+    # 新安裝後加入第一批專案、還沒經過這幾種抓取，或偵測每次都失敗時就是這樣
+    detection_ran: bool
 
 
 # 輔助函式
@@ -240,6 +245,7 @@ def get_signal_summary(
         by_severity=by_severity,
         repos_with_signals=repos_with_signals,
         snapshot_days_covered=_snapshot_days_covered(db),
+        detection_ran=get_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, db) is not None,
     )
     return success_response(
         data=summary,
