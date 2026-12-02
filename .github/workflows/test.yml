@@ -170,7 +170,7 @@ jobs:
 
       - name: Start fake GitHub
         # e2e 的 sidecar 只連這個本機的假 GitHub（e2e/fake_github/server.py），不打真的 GitHub：
-        # 未認證的匿名配額是 runner 共用 IP 的，常在我們用之前就被別人用光（11-24 兩次 429）。
+        # 未認證的匿名配額是 runner 共用 IP 的，常在我們用之前就被別人用光（回 429）。
         # port 必須與 playwright.config.ts 的 E2E_FAKE_GITHUB_PORT 一致
         run: python e2e/fake_github/server.py --port 8010 > /tmp/fake-github-e2e.log 2>&1 &
 
@@ -186,24 +186,20 @@ jobs:
 
       - name: Start sidecar
         # port/資料目錄必須與 playwright.config.ts 的 E2E_* 一致。
-        # 日誌導向檔案：先前 sidecar 的輸出無處可去，E2E 失敗時看不到後端
+        # 日誌導向檔案：不導的話 sidecar 的輸出無處可去，E2E 失敗時看不到後端
         # 發生什麼（token 有沒有讀到、GitHub 有沒有限流），只能靠猜
         run: cd sidecar && python main.py > /tmp/sidecar-e2e.log 2>&1 &
         env:
           ENV: test
           PORT: "8009"
           STARSCOPE_DATA_DIR: /tmp/starscope-e2e
-          # 只連本機的假 GitHub；改連時 sidecar 也不帶 token（services/github.py）
+          # 只連本機的假 GitHub：改連時 GitHubService 不帶 token、can_write 是 False（services/github.py 的 set_token）
           STARSCOPE_GITHUB_API_BASE: http://127.0.0.1:8010
-          # 刻意不給 GITHUB_TOKEN（20f4f99、919706a 試過，POST /api/repos 一律 502）：
-          #   1. routers/repos.py 的 add_repo 以 github.can_write（＝有沒有 token）
-          #      決定要不要順便在 GitHub 上 star，而 star 走 PUT /user/starred/…
-          #   2. Actions 內建的 GITHUB_TOKEN 是 installation token，沒有使用者身分，
-          #      /user/* 端點一律被拒 → GitHubAPIError → 502
-          #   3. 換成個人 PAT 更糟：那會讓 CI 真的在帳號上 star 測試用的 repo
+          # 刻意不給 GITHUB_TOKEN：連線狀態查詢（services/github_auth.py）不理會改連，照樣讀環境變數的 token，
+          # 帶著它打真的 api.github.com
 
       - name: Wait for sidecar
-        # 起不來就直接失敗並附上日誌：先前迴圈跑完仍會往下走，
+        # 起不來就直接失敗並附上日誌：迴圈跑完照樣往下走的話，
         # 後果是一整排看似跟 sidecar 無關的 UI 測試失敗
         run: |
           for i in $(seq 1 30); do
@@ -215,8 +211,8 @@ jobs:
           exit 1
 
       - name: Start Vite dev server
-        # 輸出導向檔案：Vite 起不來時整排 spec 都是 connection refused，先前只有 sidecar 的
-        # 日誌會被印出來，會把鍋甩給後端
+        # 輸出導向檔案：Vite 起不來時整排 spec 都是 connection refused，只印出 sidecar 的
+        # 日誌會把鍋甩給後端
         run: VITE_API_URL=http://127.0.0.1:8009 npm run dev -- --port 1421 --strictPort > /tmp/vite-e2e.log 2>&1 &
 
       - name: Wait for Vite
@@ -231,7 +227,7 @@ jobs:
           exit 1
 
       - name: Run E2E tests
-        # db-mutating 也要跑：先前只指定 chromium，那三支 spec 在 CI 從未執行過
+        # db-mutating 也要跑：只指定 chromium 的話，收在 db-mutating 的 spec 在 CI 不會執行
         run: npx playwright test --project=chromium --project=db-mutating
 
       - name: Check fake GitHub got only expected requests

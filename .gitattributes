@@ -1,0 +1,7 @@
+# sh 腳本與 git hook 一律以 LF checkout：Windows 上 core.autocrlf=true 會把文字檔轉成 CRLF，
+# 在 WSL、Linux container 這類讀同一份 checkout 的 sh 會把行尾的 \r 當成指令的一部分而失敗
+# （sidecar/tests/test_line_endings.py 守住）
+*.sh text eol=lf
+.husky/* text eol=lf
+# sh 腳本用 $(cat …) 讀它當版本號：帶著 \r 就變成另一個字串
+.python-version text eol=lf

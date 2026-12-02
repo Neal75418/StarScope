@@ -87,8 +87,8 @@ cd sidecar
 
 venv 不存在時：`cd sidecar && python3.14 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt pyinstaller -c constraints.txt`
 
-Rust：`cd src-tauri && cargo test --lib`，改了 src-tauri 推之前也跑 `cargo clippy --all-targets --locked -- -D warnings`
-（`rust.yml` 在 src-tauri 有變動時於 Linux 跑這兩項，警告也算失敗；Windows 只在 `release.yml` 的預演編）。
+Rust：`cd src-tauri && cargo test --lib`，改了 src-tauri 推之前也跑 `cargo fmt --check` 與 `cargo clippy --all-targets --locked -- -D warnings`
+（`rust.yml` 在 src-tauri 有變動時於 Linux 跑這三項，clippy 的警告也算失敗；Windows 只在 `release.yml` 的預演編）。
 
 ### 單元測試（Vitest）
 
@@ -153,7 +153,7 @@ GitHub 配額降到 60/hr，也不能回填星數歷史（GitHub 不帶憑證列
 | 單元測試   | Vitest                     | `src/**/__tests__/`                                                                            |
 | 後端測試   | pytest（非同步）           | `sidecar/tests/`                                                                               |
 | E2E 測試   | Playwright                 | `e2e/`                                                                                         |
-| CI         | GitHub Actions             | `test.yml`（push 與 PR）、`rust.yml`（src-tauri 有變動時：clippy＋lib 測試）、`dependabot.yml` |
+| CI         | GitHub Actions             | `test.yml`（push 與 PR）、`rust.yml`（src-tauri 有變動時：rustfmt＋clippy＋lib 測試）、`dependabot.yml` |
 | 發佈前驗證 | GitHub Actions（手動觸發） | `release.yml`（預演：完整編譯、打包、核對整組安裝檔）、`verify-sidecar.yml`（只打包 sidecar）  |
 
 ⚠️ **打 tag 前先在 main 上手動跑 `Release`（預演），所有 job（四個 build 加 verify）全綠再打。** 在 branch 上手動觸發才是
@@ -210,7 +210,8 @@ Commit 訊息用 [Conventional Commits](https://www.conventionalcommits.org/)（
 - 只寫程式碼本身看不出來的約束或原因（why），不重述下一行在做什麼，不寫變更史（「原本」「新增」「取代」「簡化後」句式禁用——
   改寫成現在式的約束句）
 - 變更史與審查流程的常見句式由 `sidecar/tests/test_comment_conventions.py` 擋下（絆線：只收清單裡的固定寫法（「原本是」「先前只」這類），
-  同一類的別種說法、「新增」「簡化後」與不接「原本」的「取代」都抓不到；掃 `sidecar`、`src`、`src-tauri/src`，測試、alembic、`src/test` 不掃）
+  同一類的別種說法、「新增」「簡化後」與不接「原本」的「取代」都抓不到；掃 `sidecar`、`src`、`src-tauri/src`、`.github`、`scripts`、`.husky`
+  與根目錄的 .ts／.js／.sh，測試、alembic、`src/test`、`e2e/` 不掃）
 - 檔案頭一律 `/** */`（TS）／`"""docstring"""`（Python）描述模組職責；公開函式配一行說明（與 Python docstring 全覆蓋的立場一致），
   行內註解只留 why
 - **豁免區**（維持原樣，勿翻譯或改寫）：`sidecar/alembic/`（模板產物）、Rust `SAFETY:` 區塊（生態慣例用英文）、`src/test/` 測試基建

@@ -6,16 +6,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tauri::async_runtime::Receiver;
 use tauri::{
+    App, AppHandle, Emitter, Manager, RunEvent, WindowEvent,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    App, AppHandle, Emitter, Manager, RunEvent, WindowEvent,
 };
 use tauri_plugin_dialog::DialogExt;
-use tauri::async_runtime::Receiver;
 use tauri_plugin_shell::{
-    process::{CommandChild, CommandEvent, TerminatedPayload},
     ShellExt,
+    process::{CommandChild, CommandEvent, TerminatedPayload},
 };
 use tracing::{info, warn};
 
@@ -108,7 +108,13 @@ fn sanitize_save_file_name(requested: &str) -> String {
     let last = requested.rsplit(['/', '\\']).next().unwrap_or_default();
     let cleaned: String = last
         .chars()
-        .map(|c| if c.is_control() || ":*?\"<>|".contains(c) { '_' } else { c })
+        .map(|c| {
+            if c.is_control() || ":*?\"<>|".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     let cleaned = cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace());
     if cleaned.is_empty() {
@@ -130,7 +136,11 @@ async fn save_file(
     contents: Vec<u8>,
 ) -> Result<bool, String> {
     let file_name = sanitize_save_file_name(&default_name);
-    let mut dialog = window.dialog().file().set_parent(&window).set_file_name(&file_name);
+    let mut dialog = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_file_name(&file_name);
     if let Some((_, extension)) = file_name.rsplit_once('.') {
         dialog = dialog.add_filter(extension.to_uppercase(), &[extension]);
     }
@@ -227,7 +237,10 @@ fn locate_sidecar(resource_dir: &Path) -> Result<PathBuf, String> {
     // 執行檔路徑推算 _internal，給它一般的路徑（其他平台 simplified 是 no-op）
     let program = dunce::simplified(resource_dir)
         .join(SIDECAR_RESOURCE_DIR)
-        .join(format!("{SIDECAR_EXECUTABLE}{}", std::env::consts::EXE_SUFFIX));
+        .join(format!(
+            "{SIDECAR_EXECUTABLE}{}",
+            std::env::consts::EXE_SUFFIX
+        ));
     if program.is_file() {
         Ok(program)
     } else {
@@ -243,14 +256,21 @@ fn start_sidecar_with_retry(app: &AppHandle, session_secret: &str) {
         return;
     }
     // port 被佔著就不啟動：啟動了也綁不到 port 就退出，而前端會連到佔用者
-    if let Some(holder) =
-        wait_for_port(|| port_holder(SIDECAR_PORT), STARSCOPE_RELEASE_WAIT, STARSCOPE_RELEASE_POLL)
-    {
+    if let Some(holder) = wait_for_port(
+        || port_holder(SIDECAR_PORT),
+        STARSCOPE_RELEASE_WAIT,
+        STARSCOPE_RELEASE_POLL,
+    ) {
         warn!("連接埠 {SIDECAR_PORT} 已被佔用（{holder:?}），不啟動 sidecar");
         set_sidecar_status(app, SidecarStatus::PortInUse { holder });
         return;
     }
-    let program = match app.path().resource_dir().map_err(|e| e.to_string()).and_then(|dir| locate_sidecar(&dir)) {
+    let program = match app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())
+        .and_then(|dir| locate_sidecar(&dir))
+    {
         Ok(program) => program,
         Err(e) => {
             warn!("沒有打包好的 sidecar：{e}");
@@ -283,9 +303,15 @@ fn start_sidecar_with_retry(app: &AppHandle, session_secret: &str) {
                 let state = app.state::<SidecarState>();
                 let exit_app = app.clone();
                 let quitting = state.quitting.clone();
-                tauri::async_runtime::spawn(watch_sidecar_exit(rx, state.exited.clone(), move |code| {
-                    report_exit(&quitting, code, |status| set_sidecar_status(&exit_app, status));
-                }));
+                tauri::async_runtime::spawn(watch_sidecar_exit(
+                    rx,
+                    state.exited.clone(),
+                    move |code| {
+                        report_exit(&quitting, code, |status| {
+                            set_sidecar_status(&exit_app, status)
+                        });
+                    },
+                ));
                 if let Ok(mut guard) = state.child.lock() {
                     *guard = Some(child);
                 }
@@ -323,7 +349,11 @@ mod tests {
         let b = generate_session_secret();
         // 失敗訊息不印出 secret 本身
         assert_eq!(a.len(), 64);
-        assert!(a.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)), "secret 不是小寫 hex");
+        assert!(
+            a.chars()
+                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)),
+            "secret 不是小寫 hex"
+        );
         // 全零代表 RNG 沒寫進任何東西；兩次 256 bits 剛好相同的機率可以忽略
         assert!(a.bytes().any(|c| c != b'0'), "secret 全是 0");
         assert!(a != b, "兩次產生的 secret 相同");
@@ -344,9 +374,14 @@ mod tests {
     #[test]
     fn save_file_name_drops_any_path() {
         // Windows 與 GTK 的檔名欄接受完整路徑：不砍掉的話，被注入的前端能把對話框預設到任意位置
-        assert_eq!(sanitize_save_file_name("../../.ssh/authorized_keys.txt"), "authorized_keys.txt");
         assert_eq!(
-            sanitize_save_file_name(r"C:\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\run.json"),
+            sanitize_save_file_name("../../.ssh/authorized_keys.txt"),
+            "authorized_keys.txt"
+        );
+        assert_eq!(
+            sanitize_save_file_name(
+                r"C:\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\run.json"
+            ),
             "run.json"
         );
     }
@@ -401,7 +436,14 @@ mod tests {
     #[test]
     fn wait_until_returns_as_soon_as_the_condition_holds() {
         let mut calls = 0;
-        let done = wait_until(|| { calls += 1; calls >= 3 }, Duration::from_secs(1), Duration::from_millis(1));
+        let done = wait_until(
+            || {
+                calls += 1;
+                calls >= 3
+            },
+            Duration::from_secs(1),
+            Duration::from_millis(1),
+        );
         assert!(done);
         assert_eq!(calls, 3);
     }
@@ -409,7 +451,11 @@ mod tests {
     #[test]
     fn wait_until_gives_up_after_the_timeout() {
         let started = std::time::Instant::now();
-        assert!(!wait_until(|| false, Duration::from_millis(100), Duration::from_millis(10)));
+        assert!(!wait_until(
+            || false,
+            Duration::from_millis(100),
+            Duration::from_millis(10)
+        ));
         assert!(started.elapsed() >= Duration::from_millis(100));
     }
 
@@ -450,7 +496,11 @@ mod tests {
     #[test]
     fn terminate_gracefully_stops_a_process_that_honours_sigterm() {
         let (pid, exited) = spawn_reaped("trap 'exit 0' TERM; while true; do sleep 0.05; done");
-        let stopped = terminate_gracefully(pid, || exited.load(Ordering::SeqCst), Duration::from_secs(3));
+        let stopped = terminate_gracefully(
+            pid,
+            || exited.load(Ordering::SeqCst),
+            Duration::from_secs(3),
+        );
         // 先收尾再斷言：斷言失敗時行程還活著的話會一直留著
         kill_if_running(pid, &exited);
         assert!(stopped);
@@ -461,7 +511,11 @@ mod tests {
     fn terminate_gracefully_reports_a_process_that_ignores_sigterm() {
         // 呼叫端看到 false 才會改用 SIGKILL；這裡自己收尾，而且要在斷言之前
         let (pid, exited) = spawn_reaped("trap '' TERM; while true; do sleep 0.05; done");
-        let stopped = terminate_gracefully(pid, || exited.load(Ordering::SeqCst), Duration::from_millis(300));
+        let stopped = terminate_gracefully(
+            pid,
+            || exited.load(Ordering::SeqCst),
+            Duration::from_millis(300),
+        );
         kill_if_running(pid, &exited);
         assert!(!stopped);
     }
@@ -520,7 +574,8 @@ mod tests {
     #[test]
     fn port_holder_recognises_a_starscope_engine() {
         // 舊版留下的孤兒與開發中的 sidecar 都回這個 health（1.0.0 起就是 starscope-engine）
-        let port = serve_once(r#"{"success":true,"data":{"status":"ok","service":"starscope-engine"}}"#);
+        let port =
+            serve_once(r#"{"success":true,"data":{"status":"ok","service":"starscope-engine"}}"#);
         assert_eq!(port_holder(port), Some(PortOwner::Starscope));
     }
 
@@ -567,8 +622,13 @@ mod tests {
     #[test]
     fn wait_for_port_returns_once_an_exiting_starscope_lets_go() {
         // 上一個 app 剛關（或剛當掉）：它的 sidecar 幾秒內就會放開 port，不能直接判成被佔用
-        let mut answers = vec![Some(PortOwner::Starscope), Some(PortOwner::Starscope), None].into_iter();
-        let owner = wait_for_port(|| answers.next().unwrap(), Duration::from_secs(1), Duration::from_millis(1));
+        let mut answers =
+            vec![Some(PortOwner::Starscope), Some(PortOwner::Starscope), None].into_iter();
+        let owner = wait_for_port(
+            || answers.next().unwrap(),
+            Duration::from_secs(1),
+            Duration::from_millis(1),
+        );
         assert_eq!(owner, None);
     }
 
@@ -581,7 +641,11 @@ mod tests {
         let owner = wait_for_port(
             || {
                 probes += 1;
-                if probes > 1000 { None } else { Some(PortOwner::Starscope) }
+                if probes > 1000 {
+                    None
+                } else {
+                    Some(PortOwner::Starscope)
+                }
             },
             Duration::from_millis(100),
             Duration::from_millis(1),
@@ -609,10 +673,14 @@ mod tests {
     fn an_exit_during_quit_is_not_reported_as_the_engine_stopping() {
         // 關 app 時 cleanup 會收掉 sidecar：那不是「資料引擎已停止」，前端也不該因此換畫面或通知
         let mut reported = Vec::new();
-        report_exit(&AtomicBool::new(true), Some(0), |status| reported.push(status));
+        report_exit(&AtomicBool::new(true), Some(0), |status| {
+            reported.push(status)
+        });
         assert!(reported.is_empty());
 
-        report_exit(&AtomicBool::new(false), Some(1), |status| reported.push(status));
+        report_exit(&AtomicBool::new(false), Some(1), |status| {
+            reported.push(status)
+        });
         assert_eq!(reported, vec![SidecarStatus::Exited { code: Some(1) }]);
     }
 
@@ -620,7 +688,8 @@ mod tests {
     fn the_tray_icon_is_built_in_code_only() {
         // 系統列只由 setup_tray 建（有選單）。tauri.conf.json 的 app.trayIcon 會讓 Tauri 再自動建一個：
         // 沒有選單，而且 iconAsTemplate 把不透明的 app 圖示畫成一塊白色方塊
-        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert!(config["app"].get("trayIcon").is_none());
     }
 
@@ -637,7 +706,10 @@ mod tests {
         let resources = scratch_dir("locate-found");
         let folder = resources.join(SIDECAR_RESOURCE_DIR);
         std::fs::create_dir_all(&folder).unwrap();
-        let exe = folder.join(format!("{SIDECAR_EXECUTABLE}{}", std::env::consts::EXE_SUFFIX));
+        let exe = folder.join(format!(
+            "{SIDECAR_EXECUTABLE}{}",
+            std::env::consts::EXE_SUFFIX
+        ));
         std::fs::write(&exe, b"").unwrap();
 
         assert_eq!(locate_sidecar(&resources), Ok(exe));
@@ -663,11 +735,22 @@ mod tests {
         let resources = scratch_dir("locate-plain").canonicalize().unwrap();
         let folder = resources.join(SIDECAR_RESOURCE_DIR);
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join(format!("{SIDECAR_EXECUTABLE}{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
+        std::fs::write(
+            folder.join(format!(
+                "{SIDECAR_EXECUTABLE}{}",
+                std::env::consts::EXE_SUFFIX
+            )),
+            b"",
+        )
+        .unwrap();
 
         let program = locate_sidecar(&resources).unwrap();
 
-        assert!(!program.to_string_lossy().starts_with(r"\\?\"), "{}", program.display());
+        assert!(
+            !program.to_string_lossy().starts_with(r"\\?\"),
+            "{}",
+            program.display()
+        );
         assert!(program.is_file());
         std::fs::remove_dir_all(&resources).unwrap();
     }
@@ -675,9 +758,10 @@ mod tests {
     #[test]
     fn locate_sidecar_does_not_take_a_folder_for_the_executable() {
         let resources = scratch_dir("locate-dir");
-        let exe_path = resources
-            .join(SIDECAR_RESOURCE_DIR)
-            .join(format!("{SIDECAR_EXECUTABLE}{}", std::env::consts::EXE_SUFFIX));
+        let exe_path = resources.join(SIDECAR_RESOURCE_DIR).join(format!(
+            "{SIDECAR_EXECUTABLE}{}",
+            std::env::consts::EXE_SUFFIX
+        ));
         std::fs::create_dir_all(&exe_path).unwrap();
 
         assert!(locate_sidecar(&resources).is_err());
@@ -686,12 +770,16 @@ mod tests {
 
     #[test]
     fn the_sidecar_ships_as_a_signed_resource_folder() {
-        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let bundle = &config["bundle"];
         // externalBin 只能放單一執行檔；onedir 整個資料夾放 resources，位置要跟 locate_sidecar 一致
         assert!(bundle.get("externalBin").is_none());
         let target = format!("{SIDECAR_RESOURCE_DIR}/");
-        assert_eq!(bundle["resources"][target.as_str()], serde_json::Value::String(target.clone()));
+        assert_eq!(
+            bundle["resources"][target.as_str()],
+            serde_json::Value::String(target.clone())
+        );
         // 沒有完整的 bundle 簽章時，下載的 app 在 Apple Silicon 上被判「已損毀」，沒有強制打開可按
         assert_eq!(bundle["macOS"]["signingIdentity"], "-");
     }
@@ -703,16 +791,29 @@ mod tests {
         assert_eq!(json(SidecarStatus::Running), r#"{"kind":"running"}"#);
         assert_eq!(json(SidecarStatus::External), r#"{"kind":"external"}"#);
         assert_eq!(
-            json(SidecarStatus::PortInUse { holder: PortOwner::Starscope }),
+            json(SidecarStatus::PortInUse {
+                holder: PortOwner::Starscope
+            }),
             r#"{"kind":"port_in_use","holder":"starscope"}"#
         );
         assert_eq!(
-            json(SidecarStatus::PortInUse { holder: PortOwner::Other }),
+            json(SidecarStatus::PortInUse {
+                holder: PortOwner::Other
+            }),
             r#"{"kind":"port_in_use","holder":"other"}"#
         );
-        assert_eq!(json(SidecarStatus::SpawnFailed), r#"{"kind":"spawn_failed"}"#);
-        assert_eq!(json(SidecarStatus::Exited { code: Some(1) }), r#"{"kind":"exited","code":1}"#);
-        assert_eq!(json(SidecarStatus::Exited { code: None }), r#"{"kind":"exited","code":null}"#);
+        assert_eq!(
+            json(SidecarStatus::SpawnFailed),
+            r#"{"kind":"spawn_failed"}"#
+        );
+        assert_eq!(
+            json(SidecarStatus::Exited { code: Some(1) }),
+            r#"{"kind":"exited","code":1}"#
+        );
+        assert_eq!(
+            json(SidecarStatus::Exited { code: None }),
+            r#"{"kind":"exited","code":null}"#
+        );
     }
 
     #[test]
@@ -720,16 +821,23 @@ mod tests {
         let (tx, rx) = tauri::async_runtime::channel(4);
         let exited = Arc::new(AtomicBool::new(false));
         tauri::async_runtime::block_on(async move {
-            tx.send(CommandEvent::Stdout(b"INFO started".to_vec())).await.unwrap();
-            tx.send(CommandEvent::Terminated(TerminatedPayload { code: Some(1), signal: None }))
+            tx.send(CommandEvent::Stdout(b"INFO started".to_vec()))
                 .await
                 .unwrap();
+            tx.send(CommandEvent::Terminated(TerminatedPayload {
+                code: Some(1),
+                signal: None,
+            }))
+            .await
+            .unwrap();
             // 關掉 channel：watch_sidecar_exit 改成「消化到 channel 關閉」也不會讓測試卡住
             drop(tx);
             let reported = Arc::new(Mutex::new(None));
             let sink = reported.clone();
-            watch_sidecar_exit(rx, exited.clone(), move |code| *sink.lock().unwrap() = Some(code))
-                .await;
+            watch_sidecar_exit(rx, exited.clone(), move |code| {
+                *sink.lock().unwrap() = Some(code)
+            })
+            .await;
             assert!(exited.load(Ordering::SeqCst));
             // exit code 交給呼叫端（前端據此說「資料引擎已停止」）
             assert_eq!(*reported.lock().unwrap(), Some(Some(1)));
@@ -743,11 +851,16 @@ mod tests {
         let (tx, rx) = tauri::async_runtime::channel(4);
         let exited = Arc::new(AtomicBool::new(false));
         tauri::async_runtime::block_on(async move {
-            tx.send(CommandEvent::Error("wait failed".into())).await.unwrap();
+            tx.send(CommandEvent::Error("wait failed".into()))
+                .await
+                .unwrap();
             drop(tx);
             let reported = Arc::new(AtomicBool::new(false));
             let sink = reported.clone();
-            watch_sidecar_exit(rx, exited.clone(), move |_| sink.store(true, Ordering::SeqCst)).await;
+            watch_sidecar_exit(rx, exited.clone(), move |_| {
+                sink.store(true, Ordering::SeqCst)
+            })
+            .await;
             assert!(!exited.load(Ordering::SeqCst));
             assert!(!reported.load(Ordering::SeqCst));
         });
@@ -882,7 +995,8 @@ fn port_holder(port: u16) -> Option<PortOwner> {
         return Some(PortOwner::Other);
     };
     let _ = stream.set_write_timeout(Some(remaining()));
-    let request = format!("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    let request =
+        format!("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
     if stream.write_all(request.as_bytes()).is_err() {
         return Some(PortOwner::Other);
     }
@@ -951,7 +1065,11 @@ fn report_spawn_failed(app: &AppHandle) {
 /// 前端啟動時讀一次 sidecar 狀態（之後聽 sidecar-status 事件）
 #[tauri::command]
 fn get_sidecar_status(state: tauri::State<'_, SidecarState>) -> SidecarStatus {
-    state.status.lock().map(|s| s.clone()).unwrap_or(SidecarStatus::Starting)
+    state
+        .status
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or(SidecarStatus::Starting)
 }
 
 /// 送 SIGTERM 並等 `has_exited()` 成立：uvicorn 收到 SIGTERM 會走正常關閉（停排程、關 HTTP client）。
@@ -976,11 +1094,17 @@ fn terminate_gracefully(pid: u32, has_exited: impl Fn() -> bool, timeout: Durati
 /// uvicorn 的正常關閉——最壞丟掉一次進行中的抓取，SQLite 每次 commit 都是原子的。
 /// 以 take() 取出 child，關視窗與 RunEvent::Exit 都呼叫也不會重複處理。
 fn cleanup_sidecar(app: &AppHandle) {
-    let Some(state) = app.try_state::<SidecarState>() else { return };
+    let Some(state) = app.try_state::<SidecarState>() else {
+        return;
+    };
     // 在收 sidecar 之前設：接下來的結束是關 app（見 report_exit）
     state.quitting.store(true, Ordering::SeqCst);
-    let Ok(mut child_guard) = state.child.lock() else { return };
-    let Some(child) = child_guard.take() else { return };
+    let Ok(mut child_guard) = state.child.lock() else {
+        return;
+    };
+    let Some(child) = child_guard.take() else {
+        return;
+    };
 
     // 先藏起視窗：收 sidecar 最多等 SIDECAR_STOP_TIMEOUT，這段時間視窗不該停在畫面上沒反應。
     // 關視窗、Cmd+Q、系統列 Quit 都走到這裡；主執行緒上的 hide() 是同步執行的
@@ -993,7 +1117,11 @@ fn cleanup_sidecar(app: &AppHandle) {
     #[cfg(unix)]
     {
         let exited = state.exited.clone();
-        if terminate_gracefully(child.pid(), || exited.load(Ordering::SeqCst), SIDECAR_STOP_TIMEOUT) {
+        if terminate_gracefully(
+            child.pid(),
+            || exited.load(Ordering::SeqCst),
+            SIDECAR_STOP_TIMEOUT,
+        ) {
             info!("Sidecar 程序已正常結束");
             return;
         }
@@ -1034,7 +1162,11 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         // 只給 Rust 端的 save_file 用；前端沒有任何 dialog 權限（capabilities 不開）
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![get_session_secret, save_file, get_sidecar_status])
+        .invoke_handler(tauri::generate_handler![
+            get_session_secret,
+            save_file,
+            get_sidecar_status
+        ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {

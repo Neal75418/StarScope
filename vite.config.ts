@@ -30,8 +30,8 @@ export default defineConfig(async () => ({
     target: ["chrome107", "edge107", "firefox104", "safari16"],
     rolldownOptions: {
       output: {
-        // 沿用原本的切法，把 recharts 分成獨立的一塊（Rollup 的 manualChunks 物件寫法 Rolldown 不支援）。
-        // 它跟主程式共用的依賴也會被收進這一塊，所以 index.html 仍會在啟動時預載它（升級前的 Rollup 設定也一樣）
+        // 把 recharts 分成獨立的一塊（Rolldown 不支援 Rollup 的 manualChunks 物件寫法）。
+        // 它跟主程式共用的依賴也會被收進這一塊，所以 index.html 會在啟動時預載它
         codeSplitting: {
           groups: [{ name: "recharts", test: /node_modules[\\/]recharts[\\/]/ }],
         },

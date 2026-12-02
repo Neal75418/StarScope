@@ -73,7 +73,7 @@ jobs:
           sudo apt-get update
           # libdbus-1-dev：tauri 自 2.11 起預設開 dbus feature，tao 在 Linux 直接連 libdbus-1（2.12／tao 0.37 仍是如此）。
           # 在 noble 上它其實會被 libwebkit2gtk-4.1-dev 的依賴鏈間接裝到，但靠間接依賴等於把 release 押在別人的
-          # 套件清單上——明列它（供應鏈審查 RR-D）。rust.yml 裝同一份清單（sidecar/tests/test_github_workflows.py 守住）
+          # 套件清單上——明列它。rust.yml 裝同一份清單（sidecar/tests/test_github_workflows.py 守住）
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
 
       - name: Install frontend dependencies
@@ -99,7 +99,8 @@ jobs:
           # CI=true 時 tauri 打 dmg 會跳過排版（視窗大小、app 與 Applications 的圖示位置），打開 dmg 沒有拖曳安裝的樣子；
           # 這個變數讓它照常排版。只有 macOS 的 dmg 會讀它
           TAURI_BUNDLER_DMG_IGNORE_CI: 'true'
-        run: npm run tauri -- build --target "${{ matrix.target }}"
+        # 第二個 -- 之後的參數 tauri 原樣交給 cargo build：--locked 讓 Cargo.lock 與依賴對不上時失敗
+        run: npm run tauri -- build --target "${{ matrix.target }}" -- --locked
 
       # 從安裝檔取出 sidecar 再跑一次 smoke test，證明使用者實際裝到的那份能跑（Windows、Linux 沒辦法手動測）。
       # 正式發版也要跑：publish 要等四個平台的這一步都過了才會建立 release
@@ -117,7 +118,7 @@ jobs:
           SIDECAR="$(python scripts/extract_bundled_sidecar.py "src-tauri/target/${{ matrix.target }}/release/bundle" "$RUNNER_TEMP/bundled-appimage" appimage)"
           scripts/smoke-test-sidecar.sh "$SIDECAR"
 
-      # 沒有完整的 bundle 簽章時，下載的 app 在 Apple Silicon 上被判「已損毀」，沒有強制打開可按（v1.0.0 就是這樣）
+      # 沒有完整的 bundle 簽章時，下載的 app 在 Apple Silicon 上被判「已損毀」，沒有強制打開可按
       - name: Verify the macOS signature
         if: runner.os == 'macOS'
         run: codesign --verify --deep --strict --verbose=2 "src-tauri/target/${{ matrix.target }}/release/bundle/macos/StarScope.app"

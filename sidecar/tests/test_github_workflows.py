@@ -7,6 +7,7 @@
 
 import os
 import re
+import shlex
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -107,6 +108,28 @@ def test_release_builds_do_not_restore_the_rust_cache():
 def test_dmg_keeps_its_finder_layout_on_ci():
     """CI=true 時 tauri 打 dmg 會跳過排版：打開 dmg 沒有把 app 拖進 Applications 的樣子。"""
     assert _release_step("build", "Build installers")["env"]["TAURI_BUNDLER_DMG_IGNORE_CI"] == "true"
+
+
+def test_installers_are_built_from_the_locked_dependencies():
+    """Cargo.lock 與依賴對不上時打包要失敗，不能邊打包邊改版本。
+
+    `npm run tauri -- build …` 的第一個 -- 給 npm，第二個之後的參數 tauri 原樣交給 cargo build。
+    """
+    tokens = shlex.split(_release_step("build", "Build installers")["run"])
+    separators = [index for index, token in enumerate(tokens) if token == "--"]
+
+    assert tokens[:4] == ["npm", "run", "tauri", "--"], tokens
+    assert len(separators) == 2, tokens
+    assert "--locked" in tokens[separators[1] + 1 :], tokens
+
+
+def test_rust_formatting_is_checked_on_ci():
+    """rust.yml 要跑 rustfmt 的檢查，而且裝 toolchain 時要帶 rustfmt：--profile minimal 不含它。"""
+    document = yaml.safe_load((REPO / ".github" / "workflows" / "rust.yml").read_text(encoding="utf-8"))
+    runs = [str(step.get("run", "")) for step in _steps(document)]
+
+    assert any("--component" in run and "rustfmt" in run for run in runs if "rustup toolchain install" in run)
+    assert any(line.strip() == "cargo fmt --check" for run in runs for line in run.splitlines())
 
 
 def _publish_script() -> str:

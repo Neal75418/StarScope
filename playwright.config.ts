@@ -80,7 +80,7 @@ export default defineConfig({
   // 而且不重用既有 server。理由：reuseExistingServer 會接管開發者正在跑的 sidecar，
   // 那是真實資料庫——測試進到探索頁就會用使用者的真實興趣清單觸發當日 feed 產生，
   // 把當天的 feed 提前用掉（seen_repos 是永久的），配額吃緊時甚至會把縮水的 feed
-  // 鎖成當天結果。改成專屬 port 後，開著 app 也能安全跑 e2e。
+  // 鎖成當天結果。用專屬 port，開著 app 也能安全跑 e2e。
   // sidecar 只連本機的假 GitHub（STARSCOPE_GITHUB_API_BASE），而且一律不帶 token：不打真的 GitHub
   // （CI 的匿名配額是 runner 共用 IP 的，常被別人用光），也不會用到開發者的 token、在 GitHub 上真的按 star
   webServer: process.env.CI
