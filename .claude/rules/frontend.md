@@ -50,9 +50,10 @@ paths:
   `invalidateTrackedRepos` 先 cancel 分類查詢再 invalidate，順序不能換：還在第一次載入時 invalidate 只會併進寫入前的請求。
   刪除分類要 `invalidateTrackedRepos`（categories 沒有 AUTOINCREMENT，新分類會重用 id，留著舊的 `category_ids` 會串到新分類）
 - 背景星標同步（sidecar 啟動時、launchd 收集器）與背景抓取（排程、收集器）都不會通知前端：`useBackgroundStarSync`
-  （WatchlistProvider 掛著）每分鐘讀一次同步狀態，`last_sync_at`、`last_snapshot_at`（最新快照的寫入時間）或
+  （WatchlistProvider 掛著）每分鐘讀一次同步狀態，`last_sync_at`、`last_snapshot_at`（最新快照的寫入時間）、
   `last_context_signal_at`（最新情境訊號〔HN、新版本〕的寫入時間：由另外的排程寫，快照時間不會跟著變；upsert 每次都更新，
-  內容沒變也會觸發一輪）變了才重讀追蹤名單、儀表板與 diagnostics。同步狀態的 key 也在 `repos.all` 底下，它呼叫 `invalidateTrackedRepos` 要帶
+  內容沒變也會觸發一輪）或 `last_signal_detection_at`（早期訊號最近一次偵測完成的時間：一輪抓取裡每個 repo 都剛抓過時
+  快照時間不變、只有偵測做完；每次做完都換新時間，沒有新訊號也會觸發一輪）變了才重讀追蹤名單、儀表板與 diagnostics。同步狀態的 key 也在 `repos.all` 底下，它呼叫 `invalidateTrackedRepos` 要帶
   `exceptSyncStatus`：抓取（排程、收集器、全部重新整理）逐筆寫快照的那幾秒裡，重讀自己會讀到新的值、又觸發一次，
   一路連到寫完。已知成本：app 自己寫快照或同步時間的操作（全部重新整理、單一 repo 重新整理、加入 repo、設定頁手動同步）
   之後用預設的 `invalidateTrackedRepos` 會讀到自己剛寫的值，watcher 當成背景變化再重讀一輪——只多花請求、不影響正確性，不是 bug
