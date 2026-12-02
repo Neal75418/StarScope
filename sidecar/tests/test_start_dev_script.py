@@ -1,4 +1,4 @@
-"""start-dev.sh：清 8008 時只清在上面 LISTEN 的行程；失敗、中斷時結束碼照實回報，並收掉 sidecar。
+"""start-dev.sh：清 8008 時只清在上面 LISTEN 的行程；tauri dev 結束、失敗、中斷時結束碼照實回報，並收掉 sidecar。
 
 在暫存目錄放一份腳本，lsof、kill、curl、npm、python、sleep 都是假的（PATH 最前面），
 所以不會碰到開發者自己在 8008 上跑的 sidecar。lsof 旗標的實際語意另外用真的 lsof
@@ -24,11 +24,13 @@ REPO = Path(__file__).resolve().parents[2]
 REAL_LSOF = shutil.which("lsof")
 BASH = shutil.which("bash") or "/bin/bash"
 # pytest 在忽略 SIGINT 的環境跑時（非互動 shell 的背景工作 `cmd &`），子行程繼承忽略；bash 不能 trap 進來時就被忽略的訊號，
-# 自己也重設不了。先用 Python 設回預設再 exec bash（不用 preexec_fn：TestClient 開的執行緒在時可能死結）
+# 自己也重設不了。先用 Python 設回預設再 exec bash（不用 preexec_fn：TestClient 開的執行緒在時可能死結）。
+# SIGPIPE 也是：Python 自己忽略它、exec 之後照樣忽略，終端機裡跑的腳本卻是預設
 _LAUNCH = (
     "import os, signal, sys\n"
     "signal.signal(signal.SIGINT, signal.SIG_DFL)\n"
     "signal.signal(signal.SIGTERM, signal.SIG_DFL)\n"
+    "signal.signal(signal.SIGPIPE, signal.SIG_DFL)\n"
     "os.execv(sys.argv[1], sys.argv[1:])\n"
 )
 FAKES = ("lsof", "kill", "curl", "npm", "python", "sleep")
@@ -127,7 +129,11 @@ def run(sandbox: Path):
             os.killpg(proc.pid, signal.SIGKILL)
         except OSError:  # 已經沒有行程（ProcessLookupError），或只剩 zombie（macOS 回 EPERM）
             pass
-        proc.communicate()
+        # 測試自己關掉了 stdout（模擬沒人讀的 pipe）時，communicate 會去讀已經關掉的檔
+        if proc.stdout is not None and proc.stdout.closed:
+            proc.wait()
+        else:
+            proc.communicate()
 
 
 def _finish(proc: subprocess.Popen[str]) -> tuple[int, str]:
@@ -251,6 +257,34 @@ def test_sidecar_not_ready_exits_with_failure_and_stops_it(sandbox: Path, run, i
     assert _group_gone(proc.pid)
 
 
+def test_an_inherited_sidecar_pid_is_left_alone(sandbox: Path, run):
+    """環境變數剛好有 SIDECAR_PID、腳本又在啟動 sidecar 之前就結束（例如 venv 不在）時，cleanup 不能去殺那個 PID。"""
+    # 活得比等待上限久：不然負載下腳本拖太久時，它自己結束也會被當成被殺了
+    bystander = subprocess.Popen(["/bin/sleep", "300"])
+    try:
+        shutil.rmtree(sandbox / "sidecar" / ".venv")
+
+        status, _ = _finish(run(SIDECAR_PID=str(bystander.pid)))
+
+        assert status == 1
+        # 腳本結束前 kill 就已經送出：再等一秒還活著＝沒被殺
+        with pytest.raises(subprocess.TimeoutExpired):
+            bystander.wait(timeout=1)
+    finally:
+        bystander.kill()
+        bystander.wait()
+
+
+def test_tauri_exiting_normally_ends_the_script_and_stops_the_sidecar(sandbox: Path, run):
+    """tauri dev 正常結束（例如關掉 app）時，腳本跟著結束並收掉 sidecar，不停下來等它。"""
+    proc = run(FAKE_NPM="0")
+    status, output = _finish(proc)
+
+    assert status == 0
+    assert _group_gone(proc.pid)
+    assert output.count("Shutting down...") == 1
+
+
 def test_tauri_failure_keeps_its_exit_status_and_stops_the_sidecar(sandbox: Path, run):
     proc = run(FAKE_NPM="3")
     status, _ = _finish(proc)
@@ -280,3 +314,19 @@ def test_interrupt_stops_the_sidecar_once_and_reports_the_signal(
     assert status == expected_status
     assert _group_gone(proc.pid)
     assert output.count("Shutting down...") == 1
+
+
+def test_interrupt_stops_the_sidecar_even_when_nobody_reads_the_output(sandbox: Path, run):
+    """輸出接到 pipe（例如 `./start-dev.sh | tee log`）時按 Ctrl+C，tee 先結束：收尾印字碰到沒人讀的 pipe
+    （SIGPIPE），腳本不能在收掉 sidecar 之前就死，結束碼也照樣是 130。"""
+    proc = run(FAKE_NPM="block")
+    try:
+        assert _wait_for(sandbox / "npm-started")
+        assert proc.stdout is not None
+        proc.stdout.close()
+        os.killpg(proc.pid, signal.SIGINT)
+    finally:
+        status = proc.wait(timeout=WAIT_SECONDS)
+
+    assert _group_gone(proc.pid)
+    assert status == 130
