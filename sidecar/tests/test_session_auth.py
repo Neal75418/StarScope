@@ -59,6 +59,17 @@ class TestSessionAuthEnabled:
         resp = client.get("/api/repos", headers={SESSION_SECRET_HEADER: "wrong"})
         assert resp.status_code == 403
 
+    @pytest.mark.parametrize(
+        "raw",
+        [b"caf\xe9", TEST_SECRET.encode() + "é".encode("utf-8")],
+        ids=["latin-1", "correct-secret-plus-utf-8"],
+    )
+    def test_rejects_non_ascii_header_with_403(self, client, raw):
+        # header 裡 0x80 以上的 bytes 會被解成非 ASCII 字元；比對時要照樣拒絕，不能變成 500
+        resp = client.get("/api/repos", headers={SESSION_SECRET_HEADER: raw})
+        assert resp.status_code == 403
+        assert "invalid session secret" in resp.json()["detail"].lower()
+
     def test_accepts_request_with_correct_secret(self, client):
         resp = client.get("/api/repos", headers={SESSION_SECRET_HEADER: TEST_SECRET})
         assert resp.status_code == 200

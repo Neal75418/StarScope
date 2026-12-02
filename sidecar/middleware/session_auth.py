@@ -59,9 +59,10 @@ class SessionAuthMiddleware(BaseHTTPMiddleware):
         if request.method == "OPTIONS":
             return await call_next(request)
 
-        # 驗證 header
+        # 驗證 header。比 bytes：header 裡 0x80 以上的 bytes 會被解成非 ASCII 字元，
+        # compare_digest 拿到這種 str 會丟 TypeError，變成 500 而不是 403
         provided = request.headers.get(SESSION_SECRET_HEADER)
-        if not provided or not hmac.compare_digest(provided, self._secret):
+        if not provided or not hmac.compare_digest(provided.encode(), self._secret.encode()):
             client = request.client
             logger.warning(
                 "[SessionAuth] 拒絕未授權請求: %s %s (from %s)",
