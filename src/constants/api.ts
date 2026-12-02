@@ -48,11 +48,19 @@ export const STAR_WRITE_INTERVAL_MS = 1_000;
 export const BATCH_ADD_TIMEOUT_MS = 300_000;
 
 /**
- * 首次同步把「app 裡有、GitHub 上沒有 star」的推上 GitHub 的逾時（每筆另加 STAR_WRITE_INTERVAL_MS，見 resolveLocalOnly）。
- * 清單沒有筆數上限，每筆先用 github_id 問 GitHub 現在的名稱、再加星（兩次 GitHub 請求），筆數多時 30 秒做不完。
- * 理由同 FETCH_ALL_TIMEOUT_MS：提早放棄只會讓前端顯示失敗，伺服器照樣把它做完。
+ * 首次同步把「app 裡有、GitHub 上沒有 star」的推上 GitHub 時每個請求的逾時（每筆另加 STAR_WRITE_INTERVAL_MS，見 resolveLocalOnly）。
+ * 一個請求最多 RESOLVE_LOCAL_ONLY_CHUNK 筆，每筆先用 github_id 問 GitHub 現在的名稱、再加星（兩次 GitHub 請求），筆數多時 30 秒做不完。
+ * 滿額一批是 300 + 150 秒，比後端同步鎖的期限（10 分鐘）短。理由同 FETCH_ALL_TIMEOUT_MS：提早放棄只會讓前端顯示失敗，伺服器照樣把它做完。
  */
 export const RESOLVE_LOCAL_ONLY_TIMEOUT_MS = 300_000;
+
+/**
+ * 處理首次同步待決清單時每個請求最多送幾筆，不能超過後端的 RESOLVE_MAX_NAMES_PER_REQUEST（超過整個請求回 422；
+ * test_resolve_chunk_within_the_backend_cap 守）。後端處理一批時拿著星標同步的鎖，一批做太久鎖會過期、同步插進來把剛加星的封存，
+ * 上限的算法在後端。一批做完才送下一批：同時送的話後面幾批拿不到鎖、回 409。
+ * 批與批之間同步插進來也不會封存：清單還沒處理完，首次同步不算完成
+ */
+export const RESOLVE_LOCAL_ONLY_CHUNK = 150;
 
 /**
  * 回填 star 歷史的逾時。上限 5000 星時後端要循序打最多 52 次 GitHub 請求（get_repo 加 50 頁 stargazers，剛好 5000 星時再多抓一頁空的確認結尾）再寫入快照，

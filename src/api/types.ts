@@ -740,6 +740,11 @@ export interface SyncStatus {
   last_snapshot_at: string | null;
   /** 最新情境訊號（HN、新版本）的寫入時間：由另外的排程寫，快照時間不會跟著變 */
   last_context_signal_at: string | null;
+  /** 最近一次同步（手動或背景）留下的清單，意思同 SyncResult 的同名欄位。存在後端：背景同步列出的也看得到，
+   *  離開設定頁再回來也還在。首次同步要等待決清單處理完才算完成（之前 last_sync_at 是 null） */
+  pending_local_only: string[];
+  name_held: string[];
+  name_held_by_deleted: string[];
 }
 
 /** 「自上次以來」摘要看到哪：三張來源表各自的最大 id */

@@ -3,18 +3,20 @@
  */
 
 import { useState, useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { safeOpenUrl } from "../utils/url";
 import type { DeviceCodeResponse } from "../api/client";
 import { initiateDeviceFlow, disconnectGitHub } from "../api/client";
 import { describeWriteFailure, failureTone, isRequestTimeout } from "../utils/writeFailure";
 import type { FailureNotice } from "../utils/writeFailure";
-import { keepRefetchingAfterTimeout } from "../lib/react-query";
+import { keepRefetchingAfterTimeout, queryKeys } from "../lib/react-query";
 import type { LoadStatus } from "../lib/react-query";
 import { useI18n } from "../i18n";
 import { useConnectionStatus } from "./useConnectionStatus";
 import { useUserCodeActions } from "./useUserCodeActions";
 import { useDeviceFlowPolling } from "./useDeviceFlowPolling";
 import { logger } from "../utils/logger";
+import { GITHUB_CONNECTION_CHANGED_EVENT } from "../constants/events";
 
 /**
  * 使用者發起、進行中的流程。idle 時卡片照連線狀態的讀取結果顯示；其他時候照流程顯示，
@@ -50,6 +52,13 @@ interface UseGitHubConnectionResult {
 export function useGitHubConnection(): UseGitHubConnectionResult {
   const { t } = useI18n();
   const { status, load, setStatus, refresh } = useConnectionStatus();
+  const queryClient = useQueryClient();
+  // 連結、斷開時後端清掉了星標同步的紀錄與清單（換帳號不能沿用上一個帳號的）：同一頁的星標同步區塊重讀狀態，
+  // 上一次同步的結果（計數、「請先連結」）也清掉
+  const rereadStarSyncStatus = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.repos.syncStatus() });
+    window.dispatchEvent(new Event(GITHUB_CONNECTION_CHANGED_EVENT));
+  }, [queryClient]);
   const [flow, setFlow] = useState<ConnectionFlow>(IDLE);
   const [banner, setBanner] = useState<ConnectionBanner | null>(null);
   const [pollStatus, setPollStatus] = useState<string>("");
@@ -61,8 +70,9 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
     (newStatus: typeof status) => {
       setStatus(newStatus);
       setFlow(IDLE);
+      rereadStarSyncStatus();
     },
-    [setStatus]
+    [setStatus, rereadStarSyncStatus]
   );
 
   const handlePollingError = useCallback(() => {
@@ -139,8 +149,10 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
       if (timedOut) keepRefetchingAfterTimeout(() => void refresh());
     } finally {
       setFlow(IDLE);
+      // 失敗也重讀：逾時時伺服器可能已經斷開
+      rereadStarSyncStatus();
     }
-  }, [t, setStatus, refresh]);
+  }, [t, setStatus, refresh, rereadStarSyncStatus]);
 
   const clearBanner = useCallback(() => setBanner(null), []);
 

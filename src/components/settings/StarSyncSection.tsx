@@ -14,8 +14,17 @@ import { LoadError } from "../LoadError";
 export function StarSyncSection() {
   const { t } = useI18n();
   const copy = t.settings.starSync;
-  const { status, statusLoad, sync, isSyncing, lastResult, failure, resolve, isResolving } =
-    useStarSync();
+  const {
+    status,
+    statusLoad,
+    sync,
+    isSyncing,
+    lastResult,
+    failure,
+    resolve,
+    isResolving,
+    lastResolve,
+  } = useStarSync();
   // 說明照是哪個動作失敗：後端的原字不上畫面；逾時只是不確定有沒有做完，用警告色、role=status
   const failureCopy =
     failure?.kind === "star"
@@ -25,6 +34,14 @@ export function StarSyncSection() {
         : copy.syncFailed;
   const failureMessage = failure ? describeWriteFailure(failure.error, t, failureCopy) : null;
   const warning = failure !== null && failureTone(failure.error) === "warning";
+
+  // 清單從同步狀態讀：後端存著最近一次同步（手動或背景）留下的，背景同步列出的也看得到，離開設定頁也不會不見
+  const pending = status?.pending_local_only ?? [];
+  const nameHeld = status?.name_held ?? [];
+  const nameHeldByDeleted = status?.name_held_by_deleted ?? [];
+  // 上一次清單動作沒處理到的，只說目前清單上還有的：背景同步重算過、已經用新名稱列出的就不再提
+  const notOnGitHub = (lastResolve?.not_on_github ?? []).filter((n) => pending.includes(n));
+  const renamedOrGone = (lastResolve?.not_found ?? []).filter((n) => pending.includes(n));
 
   const skippedMessage =
     lastResult?.skipped_reason != null
@@ -42,7 +59,8 @@ export function StarSyncSection() {
           <button
             className="btn btn-primary"
             data-testid="star-sync-btn"
-            disabled={isSyncing}
+            // 處理清單時也停用：同一把鎖，按了只會說已有一輪在進行（背景收集器的同步由後端的鎖擋）
+            disabled={isSyncing || isResolving}
             onClick={() => void sync().catch(() => undefined)}
           >
             {isSyncing ? copy.syncing : copy.sync}
@@ -66,7 +84,10 @@ export function StarSyncSection() {
         <p className="settings-hint" data-testid="star-sync-stamp">
           {status?.last_sync_at
             ? `${copy.lastSynced} ${formatRelativeTime(status.last_sync_at)}`
-            : copy.never}
+            : // 首次同步跑過、有待決定的就還不算完成：說「尚未同步」的話，追蹤清單明明已經多了一批
+              pending.length > 0
+              ? copy.firstSyncPending
+              : copy.never}
         </p>
       )}
 
@@ -93,33 +114,42 @@ export function StarSyncSection() {
         )
       )}
 
-      {lastResult != null && lastResult.pending_local_only.length > 0 && (
+      {/* 同步進行中按鈕停用：同步拿到 starred 之後清單先被處理完的話，這輪同步會把剛加星的封存
+          （後端用同一把鎖擋，背景收集器的同步就靠那個；這裡讓手動同步時不用撞上 409） */}
+      {pending.length > 0 && (
         <div className="settings-subsection" data-testid="star-sync-pending">
           <h3>{copy.pendingTitle}</h3>
           <p className="settings-description">{copy.pendingHint}</p>
           <ul className="settings-plain-list">
-            {lastResult.pending_local_only.map((fullName) => (
+            {pending.map((fullName) => (
               <li key={fullName}>{fullName}</li>
             ))}
           </ul>
+          {/* 上一次清單動作沒處理到的：說明為什麼還留在清單上，不然看起來像按了沒反應 */}
+          {notOnGitHub.length > 0 && (
+            <p className="settings-description" data-testid="star-sync-pending-not-on-github">
+              {copy.pendingNotOnGitHub} {notOnGitHub.join(", ")}
+            </p>
+          )}
+          {renamedOrGone.length > 0 && (
+            <p className="settings-description" data-testid="star-sync-pending-renamed">
+              {copy.pendingRenamed} {renamedOrGone.join(", ")}
+            </p>
+          )}
           <div className="settings-section-actions">
             <button
               className="btn btn-sm"
               data-testid="star-sync-pending-star"
-              disabled={isResolving}
-              onClick={() =>
-                void resolve("star", lastResult.pending_local_only).catch(() => undefined)
-              }
+              disabled={isResolving || isSyncing}
+              onClick={() => void resolve("star", pending).catch(() => undefined)}
             >
               {copy.pendingStar}
             </button>
             <button
               className="btn btn-sm"
               data-testid="star-sync-pending-archive"
-              disabled={isResolving}
-              onClick={() =>
-                void resolve("archive", lastResult.pending_local_only).catch(() => undefined)
-              }
+              disabled={isResolving || isSyncing}
+              onClick={() => void resolve("archive", pending).catch(() => undefined)}
             >
               {copy.pendingArchive}
             </button>
@@ -129,32 +159,31 @@ export function StarSyncSection() {
 
       {/* 計數只算加入了的：沒列出來的話，看起來像 GitHub 上的都加進來了。兩種的處理方式不同：
           佔名的舊專案 GitHub 上已經刪掉（後端用 id 問過）才叫人永久刪除；其他的下次同步會再試 */}
-      {lastResult != null &&
-        (lastResult.name_held_by_deleted.length > 0 || lastResult.name_held.length > 0) && (
-          <div className="settings-subsection" data-testid="star-sync-name-held">
-            <h3>{copy.nameHeldTitle}</h3>
-            {lastResult.name_held_by_deleted.length > 0 && (
-              <div data-testid="star-sync-name-held-deleted">
-                <p className="settings-description">{copy.nameHeldByDeletedHint}</p>
-                <ul className="settings-plain-list">
-                  {lastResult.name_held_by_deleted.map((fullName) => (
-                    <li key={fullName}>{fullName}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {lastResult.name_held.length > 0 && (
-              <div data-testid="star-sync-name-held-retry">
-                <p className="settings-description">{copy.nameHeldHint}</p>
-                <ul className="settings-plain-list">
-                  {lastResult.name_held.map((fullName) => (
-                    <li key={fullName}>{fullName}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        )}
+      {(nameHeldByDeleted.length > 0 || nameHeld.length > 0) && (
+        <div className="settings-subsection" data-testid="star-sync-name-held">
+          <h3>{copy.nameHeldTitle}</h3>
+          {nameHeldByDeleted.length > 0 && (
+            <div data-testid="star-sync-name-held-deleted">
+              <p className="settings-description">{copy.nameHeldByDeletedHint}</p>
+              <ul className="settings-plain-list">
+                {nameHeldByDeleted.map((fullName) => (
+                  <li key={fullName}>{fullName}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {nameHeld.length > 0 && (
+            <div data-testid="star-sync-name-held-retry">
+              <p className="settings-description">{copy.nameHeldHint}</p>
+              <ul className="settings-plain-list">
+                {nameHeld.map((fullName) => (
+                  <li key={fullName}>{fullName}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

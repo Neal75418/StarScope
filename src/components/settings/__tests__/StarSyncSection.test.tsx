@@ -12,9 +12,13 @@ import type { ReactNode } from "react";
 import { StarSyncSection } from "../StarSyncSection";
 import * as client from "../../../api/client";
 import { queryKeys } from "../../../lib/react-query";
-import { DATA_RESET_EVENT } from "../../../constants/events";
+import { DATA_RESET_EVENT, GITHUB_CONNECTION_CHANGED_EVENT } from "../../../constants/events";
 import { ApiError } from "../../../api/types";
-import { API_ERROR_MESSAGES, BATCH_ADD_FOLLOWUP_INTERVAL_MS } from "../../../constants/api";
+import {
+  API_ERROR_MESSAGES,
+  BATCH_ADD_FOLLOWUP_INTERVAL_MS,
+  RESOLVE_LOCAL_ONLY_CHUNK,
+} from "../../../constants/api";
 import { interpolate } from "../../../i18n";
 import { translations } from "../../../i18n/translations";
 
@@ -36,19 +40,65 @@ const NOTHING: client.SyncResult = {
   name_held_by_deleted: [],
 };
 
+// 假的後端：跟 sidecar 一樣存著最近一次同步留下的清單（STAR_SYNC_OUTCOME），同步狀態讀得到；畫面上的清單從狀態讀
+let server: client.SyncStatus;
+
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(client.getSyncStatus).mockResolvedValue({
+  server = {
     last_sync_at: "2026-08-16T01:00:00Z",
     last_snapshot_at: null,
     last_context_signal_at: null,
     running: false,
-  });
+    pending_local_only: [],
+    name_held: [],
+    name_held_by_deleted: [],
+  };
+  vi.mocked(client.getSyncStatus).mockImplementation(() => Promise.resolve({ ...server }));
 });
+
+function remember(result: client.SyncResult) {
+  // 略過的同步不動後端存的清單（取得失敗、回傳 0 筆時，上一次的清單照樣有效）；沒有待決定的才記上同步時間
+  if (result.skipped_reason == null) {
+    server = {
+      ...server,
+      pending_local_only: result.pending_local_only,
+      name_held: result.name_held,
+      name_held_by_deleted: result.name_held_by_deleted,
+      last_sync_at:
+        result.pending_local_only.length === 0 ? "2026-08-16T02:00:00Z" : server.last_sync_at,
+    };
+  }
+  return result;
+}
+
+/** 同步回傳 result，後端跟著存下它的清單 */
+function syncReturns(result: client.SyncResult) {
+  vi.mocked(client.syncStars).mockImplementation(() => Promise.resolve(remember(result)));
+}
+
+function syncReturnsOnce(result: client.SyncResult) {
+  vi.mocked(client.syncStars).mockImplementationOnce(() => Promise.resolve(remember(result)));
+}
+
+/** 處理待決清單成功：後端把處理過的從清單拿掉；原本有、處理完清空時，首次同步才記成完成 */
+function resolveSucceeds() {
+  vi.mocked(client.resolveLocalOnly).mockImplementation((_action, fullNames) => {
+    const left = server.pending_local_only.filter((n) => !fullNames.includes(n));
+    const finished = server.pending_local_only.length > 0 && left.length === 0;
+    server = {
+      ...server,
+      pending_local_only: left,
+      last_sync_at:
+        finished && server.last_sync_at === null ? "2026-08-16T02:00:00Z" : server.last_sync_at,
+    };
+    return Promise.resolve({ handled: fullNames.length, not_found: [], not_on_github: [] });
+  });
+}
 
 describe("StarSyncSection", () => {
   it("reports what the sync changed", async () => {
-    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, added: 93, archived: 2 });
+    syncReturns({ ...NOTHING, added: 93, archived: 2 });
     renderWithClient(<StarSyncSection />);
 
     fireEvent.click(await screen.findByTestId("star-sync-btn"));
@@ -59,7 +109,7 @@ describe("StarSyncSection", () => {
   });
 
   it("says why nothing happened instead of showing a silent success", async () => {
-    vi.mocked(client.syncStars).mockResolvedValue({
+    syncReturns({
       ...NOTHING,
       skipped_reason: "empty_response",
     });
@@ -82,7 +132,7 @@ describe("StarSyncSection", () => {
       "race_lost",
     ];
     for (const reason of backendReasons) {
-      vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, skipped_reason: reason });
+      syncReturns({ ...NOTHING, skipped_reason: reason });
       const { unmount } = renderWithClient(<StarSyncSection />);
 
       fireEvent.click(await screen.findByTestId("star-sync-btn"));
@@ -94,7 +144,7 @@ describe("StarSyncSection", () => {
   });
 
   it("lists the repos a first sync could not decide about", async () => {
-    vi.mocked(client.syncStars).mockResolvedValue({
+    syncReturns({
       ...NOTHING,
       added: 5,
       pending_local_only: ["a/one", "b/two"],
@@ -108,9 +158,313 @@ describe("StarSyncSection", () => {
     expect(pending).toHaveTextContent("b/two");
   });
 
+  describe("lists the backend kept from the latest sync, background or manual", () => {
+    // 清單存在後端、從同步狀態讀：背景跑的首次同步列出的也看得到，按了同步還沒回來就離開設定頁再回來也還在
+    it("shows a background first sync's pending list without pressing sync, and says the first sync is not done", async () => {
+      server = { ...server, last_sync_at: null, pending_local_only: ["a/one"] };
+      renderWithClient(<StarSyncSection />);
+
+      const pending = await screen.findByTestId("star-sync-pending");
+      expect(pending).toHaveTextContent("a/one");
+      // 追蹤清單已經多了一批，說「尚未同步」的話像是什麼都沒發生
+      expect(screen.getByTestId("star-sync-stamp")).toHaveTextContent(
+        translations.en.settings.starSync.firstSyncPending
+      );
+      expect(client.syncStars).not.toHaveBeenCalled();
+    });
+
+    it("still says it has never synced when there is nothing to decide", async () => {
+      server = { ...server, last_sync_at: null };
+      renderWithClient(<StarSyncSection />);
+
+      expect(await screen.findByTestId("star-sync-stamp")).toHaveTextContent(
+        translations.en.settings.starSync.never
+      );
+    });
+
+    it("shows names a background sync could not add without pressing sync", async () => {
+      server = { ...server, name_held: ["o/x"], name_held_by_deleted: ["a/new"] };
+      renderWithClient(<StarSyncSection />);
+
+      expect(await screen.findByTestId("star-sync-name-held-retry")).toHaveTextContent("o/x");
+      expect(screen.getByTestId("star-sync-name-held-deleted")).toHaveTextContent("a/new");
+    });
+
+    it("keeps the held names after the pending list is handled", async () => {
+      server = { ...server, last_sync_at: null, pending_local_only: ["a/one"], name_held: ["o/x"] };
+      resolveSucceeds();
+      renderWithClient(<StarSyncSection />);
+
+      fireEvent.click(await screen.findByTestId("star-sync-pending-archive"));
+
+      await waitFor(() =>
+        expect(screen.queryByTestId("star-sync-pending")).not.toBeInTheDocument()
+      );
+      expect(screen.getByTestId("star-sync-name-held-retry")).toHaveTextContent("o/x");
+    });
+  });
+
+  it("says when it last synced once the whole pending list is handled", async () => {
+    server = { ...server, last_sync_at: null, pending_local_only: ["a/one"] };
+    resolveSucceeds();
+    renderWithClient(<StarSyncSection />);
+    expect(await screen.findByTestId("star-sync-stamp")).toHaveTextContent(
+      translations.en.settings.starSync.firstSyncPending
+    );
+
+    fireEvent.click(await screen.findByTestId("star-sync-pending-archive"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("star-sync-stamp")).toHaveTextContent(
+        translations.en.settings.starSync.lastSynced
+      )
+    );
+  });
+
+  it("does not offer the pending-list actions while a sync is running", async () => {
+    // 同步拿到 starred 之後清單先被處理完，這輪同步會把剛加星的封存（後端也用同一把鎖擋）
+    server = { ...server, last_sync_at: null, pending_local_only: ["a/one"] };
+    vi.mocked(client.syncStars).mockReturnValue(new Promise(() => {}));
+    renderWithClient(<StarSyncSection />);
+    await screen.findByTestId("star-sync-pending");
+
+    fireEvent.click(screen.getByTestId("star-sync-btn"));
+
+    await waitFor(() => expect(screen.getByTestId("star-sync-pending-star")).toBeDisabled());
+    expect(screen.getByTestId("star-sync-pending-archive")).toBeDisabled();
+  });
+
+  it("sends a long list a chunk at a time and puts the results together", async () => {
+    // 後端一個請求有筆數上限（處理時拿著同步的鎖，一批做太久鎖會過期、同步插進來）：長清單要分批送
+    const names = Array.from({ length: RESOLVE_LOCAL_ONLY_CHUNK * 2 + 100 }, (_, i) => `o/r${i}`);
+    const firstGone = names[10];
+    const lastGone = names[names.length - 10];
+    server = { ...server, last_sync_at: null, pending_local_only: names };
+    vi.mocked(client.resolveLocalOnly).mockImplementation((_action, fullNames) => {
+      const gone = fullNames.filter((n) => n === firstGone || n === lastGone);
+      server = {
+        ...server,
+        pending_local_only: server.pending_local_only.filter(
+          (n) => !fullNames.includes(n) || gone.includes(n)
+        ),
+      };
+      return Promise.resolve({
+        handled: fullNames.length - gone.length,
+        not_found: [],
+        not_on_github: gone,
+      });
+    });
+    renderWithClient(<StarSyncSection />);
+
+    fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+
+    await waitFor(() => expect(client.resolveLocalOnly).toHaveBeenCalledTimes(3));
+    const parts = vi.mocked(client.resolveLocalOnly).mock.calls.map(([, part]) => part);
+    expect(parts.map((part) => part.length)).toEqual([
+      RESOLVE_LOCAL_ONLY_CHUNK,
+      RESOLVE_LOCAL_ONLY_CHUNK,
+      100,
+    ]);
+    // 每一筆都送到、照順序、不重複
+    expect(parts.flat()).toEqual(names);
+    // 不同批的「GitHub 上找不到」合起來說
+    const note = await screen.findByTestId("star-sync-pending-not-on-github");
+    expect(note).toHaveTextContent(firstGone);
+    expect(note).toHaveTextContent(lastGone);
+  });
+
+  it("waits for one chunk to finish before sending the next", async () => {
+    // 同時送的話，後面幾批拿不到後端的鎖、回 409：每按一次只處理一批，而且每次都報錯
+    const names = Array.from({ length: RESOLVE_LOCAL_ONLY_CHUNK + 1 }, (_, i) => `o/r${i}`);
+    server = { ...server, last_sync_at: null, pending_local_only: names };
+    const finishes: Array<() => void> = [];
+    vi.mocked(client.resolveLocalOnly).mockImplementation(
+      (_action, fullNames) =>
+        new Promise((resolve) => {
+          finishes.push(() =>
+            resolve({ handled: fullNames.length, not_found: [], not_on_github: [] })
+          );
+        })
+    );
+    renderWithClient(<StarSyncSection />);
+
+    fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+    await waitFor(() => expect(client.resolveLocalOnly).toHaveBeenCalledTimes(1));
+    // 讓排在後面的工作都跑完：同時送的話，第二個請求這時已經出去了
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    expect(client.resolveLocalOnly).toHaveBeenCalledTimes(1);
+
+    act(() => finishes[0]());
+
+    await waitFor(() => expect(client.resolveLocalOnly).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(client.resolveLocalOnly).mock.calls[1][1]).toEqual(
+      names.slice(RESOLVE_LOCAL_ONLY_CHUNK)
+    );
+  });
+
+  it("stops at the chunk that fails and shows what is left", async () => {
+    // 前面的批已經在後端做完、從清單拿掉。失敗之後不再送（例如被限流時，再送只會多問 GitHub），重讀狀態列出剩下的
+    const names = Array.from({ length: RESOLVE_LOCAL_ONLY_CHUNK * 2 + 1 }, (_, i) => `o/r${i}`);
+    server = { ...server, last_sync_at: null, pending_local_only: names };
+    vi.mocked(client.resolveLocalOnly)
+      .mockImplementationOnce((_action, fullNames) => {
+        server = {
+          ...server,
+          pending_local_only: server.pending_local_only.filter((n) => !fullNames.includes(n)),
+        };
+        return Promise.resolve({ handled: fullNames.length, not_found: [], not_on_github: [] });
+      })
+      .mockRejectedValueOnce(new Error("sidecar down"))
+      .mockResolvedValue({ handled: 1, not_found: [], not_on_github: [] });
+    renderWithClient(<StarSyncSection />);
+
+    fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(client.resolveLocalOnly).toHaveBeenCalledTimes(2);
+    await waitFor(() =>
+      expect(within(screen.getByTestId("star-sync-pending")).queryByText(names[0])).toBeNull()
+    );
+    const list = within(screen.getByTestId("star-sync-pending"));
+    expect(list.getByText(names[RESOLVE_LOCAL_ONLY_CHUNK])).toBeInTheDocument();
+    expect(list.getByText(names[names.length - 1])).toBeInTheDocument();
+  });
+
+  it("does not offer Sync now while the pending list is being handled", async () => {
+    // 同一把鎖：按了只會說已有一輪在進行
+    server = { ...server, last_sync_at: null, pending_local_only: ["a/one"] };
+    vi.mocked(client.resolveLocalOnly).mockReturnValue(new Promise(() => {}));
+    renderWithClient(<StarSyncSection />);
+
+    fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+
+    await waitFor(() => expect(screen.getByTestId("star-sync-btn")).toBeDisabled());
+  });
+
+  it("drops a failed pending-list action once GitHub is connected", async () => {
+    // 沒連結時按「全部加到 GitHub」說還沒連結；接著在同一頁上方連結成功，這句不能留著
+    server = { ...server, last_sync_at: null, pending_local_only: ["a/one"] };
+    vi.mocked(client.resolveLocalOnly).mockRejectedValue(
+      new ApiError(409, "GitHub is not connected", "GITHUB_NOT_CONNECTED")
+    );
+    renderWithClient(<StarSyncSection />);
+    fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+    await screen.findByRole("alert");
+
+    act(() => {
+      window.dispatchEvent(new Event(GITHUB_CONNECTION_CHANGED_EVENT));
+    });
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("drops the last sync's result once GitHub is connected or disconnected", async () => {
+    // 未連結時按同步說要先連結；接著在同一頁上方連結成功，這句與上一個帳號的計數不能留著
+    syncReturns({ ...NOTHING, skipped_reason: "no_token" });
+    renderWithClient(<StarSyncSection />);
+    fireEvent.click(await screen.findByTestId("star-sync-btn"));
+    await screen.findByTestId("star-sync-skipped");
+
+    act(() => {
+      window.dispatchEvent(new Event(GITHUB_CONNECTION_CHANGED_EVENT));
+    });
+
+    await waitFor(() => expect(screen.queryByTestId("star-sync-skipped")).not.toBeInTheDocument());
+  });
+
+  describe("says why some repos are still on the pending list after an action", () => {
+    // 後端沒處理到的留在清單上：不說明的話看起來像按了沒反應
+    const leaves = (result: client.ResolveResult) =>
+      vi.mocked(client.resolveLocalOnly).mockImplementation((_action, fullNames) => {
+        const left = [...result.not_found, ...result.not_on_github];
+        server = {
+          ...server,
+          pending_local_only: server.pending_local_only.filter(
+            (n) => !fullNames.includes(n) || left.includes(n)
+          ),
+        };
+        return Promise.resolve(result);
+      });
+
+    it("names the ones GitHub can no longer find, which can only be archived", async () => {
+      server = { ...server, last_sync_at: null, pending_local_only: ["a/one", "a/gone"] };
+      leaves({ handled: 1, not_found: [], not_on_github: ["a/gone"] });
+      renderWithClient(<StarSyncSection />);
+
+      fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+
+      const note = await screen.findByTestId("star-sync-pending-not-on-github");
+      expect(note).toHaveTextContent("a/gone");
+      expect(note).toHaveTextContent("archive them instead");
+      await waitFor(() =>
+        expect(screen.getByTestId("star-sync-pending")).not.toHaveTextContent("a/one")
+      );
+    });
+
+    it("stops naming the ones a later sync has already listed again", async () => {
+      // 背景同步重算過、已經用新名稱列出的：還說「這幾個改了名」就是過期的提示
+      server = { ...server, last_sync_at: null, pending_local_only: ["a/old-name"] };
+      leaves({ handled: 0, not_found: ["a/old-name"], not_on_github: [] });
+      const { qc } = renderWithClient(<StarSyncSection />);
+      fireEvent.click(await screen.findByTestId("star-sync-pending-archive"));
+      await screen.findByTestId("star-sync-pending-renamed");
+
+      server = { ...server, pending_local_only: ["a/new-name"] };
+      await act(() => qc.invalidateQueries({ queryKey: queryKeys.repos.syncStatus() }));
+
+      await waitFor(() =>
+        expect(screen.getByTestId("star-sync-pending")).toHaveTextContent("a/new-name")
+      );
+      expect(screen.queryByTestId("star-sync-pending-renamed")).not.toBeInTheDocument();
+    });
+
+    it("stops naming the ones GitHub cannot find once they are no longer on the list", async () => {
+      server = { ...server, last_sync_at: null, pending_local_only: ["a/gone"] };
+      leaves({ handled: 0, not_found: [], not_on_github: ["a/gone"] });
+      const { qc } = renderWithClient(<StarSyncSection />);
+      fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+      await screen.findByTestId("star-sync-pending-not-on-github");
+
+      // 使用者到 GitHub 上把它處理掉、背景同步重算之後換成另一個
+      server = { ...server, pending_local_only: ["a/other"] };
+      await act(() => qc.invalidateQueries({ queryKey: queryKeys.repos.syncStatus() }));
+
+      await waitFor(() =>
+        expect(screen.getByTestId("star-sync-pending")).toHaveTextContent("a/other")
+      );
+      expect(screen.queryByTestId("star-sync-pending-not-on-github")).not.toBeInTheDocument();
+    });
+
+    it("names the ones renamed since the list was made", async () => {
+      server = { ...server, last_sync_at: null, pending_local_only: ["a/old-name"] };
+      leaves({ handled: 0, not_found: ["a/old-name"], not_on_github: [] });
+      renderWithClient(<StarSyncSection />);
+
+      fireEvent.click(await screen.findByTestId("star-sync-pending-archive"));
+
+      const note = await screen.findByTestId("star-sync-pending-renamed");
+      expect(note).toHaveTextContent("a/old-name");
+      expect(note).toHaveTextContent("Press Sync now");
+    });
+
+    it("says to connect GitHub first when starring without a connection", async () => {
+      server = { ...server, last_sync_at: null, pending_local_only: ["a/one"] };
+      vi.mocked(client.resolveLocalOnly).mockRejectedValue(
+        new ApiError(409, "GitHub is not connected", "GITHUB_NOT_CONNECTED")
+      );
+      renderWithClient(<StarSyncSection />);
+
+      fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        translations.en.failure.githubNotConnected
+      );
+    });
+  });
+
   // GitHub 上新加星、但名稱被本機另一個專案佔著：這一輪沒加入，只看計數會以為都加了
   it("tells the user to delete the old project when GitHub can no longer find it", async () => {
-    vi.mocked(client.syncStars).mockResolvedValue({
+    syncReturns({
       ...NOTHING,
       added: 2,
       name_held_by_deleted: ["a/new"],
@@ -128,7 +482,7 @@ describe("StarSyncSection", () => {
 
   it("says the next sync tries again when the name is held for another reason", async () => {
     // 佔名的那一列可能是活著、只是改名也被擋著的 repo：不能叫人刪掉它
-    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, name_held: ["o/x"] });
+    syncReturns({ ...NOTHING, name_held: ["o/x"] });
     renderWithClient(<StarSyncSection />);
 
     fireEvent.click(await screen.findByTestId("star-sync-btn"));
@@ -141,7 +495,7 @@ describe("StarSyncSection", () => {
   });
 
   it("shows no held-name list when every starred repo was added", async () => {
-    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, added: 2 });
+    syncReturns({ ...NOTHING, added: 2 });
     renderWithClient(<StarSyncSection />);
 
     fireEvent.click(await screen.findByTestId("star-sync-btn"));
@@ -152,11 +506,11 @@ describe("StarSyncSection", () => {
 
   it("offers a way out of the first sync's pending list", async () => {
     // 只顯示清單而沒有動作，等於讓使用者看到問題卻無從處理
-    vi.mocked(client.syncStars).mockResolvedValue({
+    syncReturns({
       ...NOTHING,
       pending_local_only: ["a/one"],
     });
-    vi.mocked(client.resolveLocalOnly).mockResolvedValue({ handled: 1 });
+    resolveSucceeds();
     renderWithClient(<StarSyncSection />);
     fireEvent.click(await screen.findByTestId("star-sync-btn"));
 
@@ -167,8 +521,8 @@ describe("StarSyncSection", () => {
 
   it("drops the pending list once a pending-list action is done", async () => {
     // 動作做完，同步結果裡的待決清單就過期了
-    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, pending_local_only: ["a/one"] });
-    vi.mocked(client.resolveLocalOnly).mockResolvedValue({ handled: 1 });
+    syncReturns({ ...NOTHING, pending_local_only: ["a/one"] });
+    resolveSucceeds();
     renderWithClient(<StarSyncSection />);
     fireEvent.click(await screen.findByTestId("star-sync-btn"));
 
@@ -181,8 +535,8 @@ describe("StarSyncSection", () => {
   it("refreshes the alert rule list after a sync and after a pending-list action", async () => {
     // 同步會封存或復原 repo，待決清單的「封存」會封存 repo：綁在上面的規則跟著消失或回來，
     // 而規則清單就在同一頁下方
-    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, pending_local_only: ["a/one"] });
-    vi.mocked(client.resolveLocalOnly).mockResolvedValue({ handled: 1 });
+    syncReturns({ ...NOTHING, pending_local_only: ["a/one"] });
+    resolveSucceeds();
     const { qc } = renderWithClient(<StarSyncSection />);
     const rulesInvalidated = () => qc.getQueryState(queryKeys.alertRuleData.rules())?.isInvalidated;
 
@@ -198,7 +552,7 @@ describe("StarSyncSection", () => {
   });
 
   it("surfaces a failed pending-list action instead of leaving the button silent", async () => {
-    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, pending_local_only: ["a/one"] });
+    syncReturns({ ...NOTHING, pending_local_only: ["a/one"] });
     vi.mocked(client.resolveLocalOnly).mockRejectedValue(new Error("sidecar down"));
     renderWithClient(<StarSyncSection />);
     fireEvent.click(await screen.findByTestId("star-sync-btn"));
@@ -209,14 +563,14 @@ describe("StarSyncSection", () => {
   });
 
   it("drops a failed pending-list action when a later sync starts", async () => {
-    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, pending_local_only: ["a/one"] });
+    syncReturns({ ...NOTHING, pending_local_only: ["a/one"] });
     vi.mocked(client.resolveLocalOnly).mockRejectedValue(new Error("sidecar down"));
     renderWithClient(<StarSyncSection />);
     fireEvent.click(await screen.findByTestId("star-sync-btn"));
     fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
     await screen.findByRole("alert");
 
-    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, added: 1 });
+    syncReturns({ ...NOTHING, added: 1 });
     fireEvent.click(screen.getByTestId("star-sync-btn"));
 
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
@@ -224,7 +578,7 @@ describe("StarSyncSection", () => {
 
   it("still reports a pending-list action that fails after a sync was started meanwhile", async () => {
     // 同步鈕在清單動作進行中仍可按：這時不能 reset 那個還在跑的動作，否則它失敗了也不會說
-    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, pending_local_only: ["a/one"] });
+    syncReturns({ ...NOTHING, pending_local_only: ["a/one"] });
     let failResolve: (reason: Error) => void = () => {};
     vi.mocked(client.resolveLocalOnly).mockReturnValue(
       new Promise((_, reject) => {
@@ -245,14 +599,14 @@ describe("StarSyncSection", () => {
 
   it("still reports a sync that fails after a pending-list action finished meanwhile", async () => {
     // 清單動作成功時會清掉同步的結果；同步還在跑就不能清，否則它失敗了也不會說
-    vi.mocked(client.syncStars).mockResolvedValueOnce({
+    syncReturnsOnce({
       ...NOTHING,
       pending_local_only: ["a/one"],
     });
     let finishResolve: () => void = () => {};
     vi.mocked(client.resolveLocalOnly).mockReturnValue(
       new Promise((resolve) => {
-        finishResolve = () => resolve({ handled: 1 });
+        finishResolve = () => resolve({ handled: 1, not_found: [], not_on_github: [] });
       })
     );
     let failSync: (reason: Error) => void = () => {};
@@ -276,23 +630,26 @@ describe("StarSyncSection", () => {
 
   describe("after all data is reset", () => {
     // 重設會刪掉所有 repo：上一次同步的結果講的是已經不在的 repo，按「全部加到 GitHub」後端也找不到它們
-    const resetAllData = () =>
+    // 跟設定頁的重設一樣（DataManagementSection）：後端刪掉 repo、清掉星標同步存的清單，正在用的查詢重設（重讀），再發事件
+    const resetAllData = (qc: QueryClient) =>
       act(() => {
+        server = { ...server, pending_local_only: [], name_held: [], name_held_by_deleted: [] };
+        void qc.resetQueries({ predicate: (query) => query.getObserversCount() > 0 });
         window.dispatchEvent(new Event(DATA_RESET_EVENT));
       });
 
     it("drops the last sync's counts and pending list", async () => {
-      vi.mocked(client.syncStars).mockResolvedValue({
+      syncReturns({
         ...NOTHING,
         added: 5,
         pending_local_only: ["a/one"],
       });
-      renderWithClient(<StarSyncSection />);
+      const { qc } = renderWithClient(<StarSyncSection />);
       fireEvent.click(await screen.findByTestId("star-sync-btn"));
       await screen.findByTestId("star-sync-pending");
       expect(screen.getByTestId("star-sync-result")).toHaveTextContent("5");
 
-      resetAllData();
+      resetAllData(qc);
 
       await waitFor(() => {
         expect(screen.queryByTestId("star-sync-pending")).not.toBeInTheDocument();
@@ -301,14 +658,14 @@ describe("StarSyncSection", () => {
     });
 
     it("drops a failed pending-list action's message", async () => {
-      vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, pending_local_only: ["a/one"] });
+      syncReturns({ ...NOTHING, pending_local_only: ["a/one"] });
       vi.mocked(client.resolveLocalOnly).mockRejectedValue(new Error("sidecar down"));
-      renderWithClient(<StarSyncSection />);
+      const { qc } = renderWithClient(<StarSyncSection />);
       fireEvent.click(await screen.findByTestId("star-sync-btn"));
       fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
       await screen.findByRole("alert");
 
-      resetAllData();
+      resetAllData(qc);
 
       await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     });
@@ -334,7 +691,7 @@ describe("StarSyncSection", () => {
       fireEvent.click(await screen.findByTestId("star-sync-btn"));
       await screen.findByRole("alert");
 
-      resetAllData();
+      resetAllData(qc);
 
       await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     });
@@ -347,30 +704,30 @@ describe("StarSyncSection", () => {
           finishSync = () => resolve({ ...NOTHING, added: 3 });
         })
       );
-      renderWithClient(<StarSyncSection />);
+      const { qc } = renderWithClient(<StarSyncSection />);
       fireEvent.click(await screen.findByTestId("star-sync-btn"));
       await waitFor(() => expect(client.syncStars).toHaveBeenCalledTimes(1));
 
-      resetAllData();
+      resetAllData(qc);
       finishSync();
 
       expect(await screen.findByTestId("star-sync-result")).toHaveTextContent("3");
     });
 
     it("still reports a pending-list action that was running, while dropping the sync's pending list", async () => {
-      vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, pending_local_only: ["a/one"] });
+      syncReturns({ ...NOTHING, pending_local_only: ["a/one"] });
       let failResolve: (reason: Error) => void = () => {};
       vi.mocked(client.resolveLocalOnly).mockReturnValue(
         new Promise((_, reject) => {
           failResolve = reject;
         })
       );
-      renderWithClient(<StarSyncSection />);
+      const { qc } = renderWithClient(<StarSyncSection />);
       fireEvent.click(await screen.findByTestId("star-sync-btn"));
       fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
       await waitFor(() => expect(client.resolveLocalOnly).toHaveBeenCalledTimes(1));
 
-      resetAllData();
+      resetAllData(qc);
       // 清單動作還在跑不影響同步結果：兩個各看各的
       await waitFor(() => {
         expect(screen.queryByTestId("star-sync-pending")).not.toBeInTheDocument();
@@ -513,24 +870,8 @@ describe("StarSyncSection write failures", () => {
     }
   });
 
-  it("says GitHub cannot find a repo when starring the pending ones fails that way", async () => {
-    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, pending_local_only: ["a/one"] });
-    vi.mocked(client.resolveLocalOnly).mockRejectedValue(
-      new ApiError(404, "Resource not found: repositories/12", "GITHUB_NOT_FOUND")
-    );
-    renderWithClient(<StarSyncSection />);
-    fireEvent.click(await screen.findByTestId("star-sync-btn"));
-
-    fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      copy.resolveStarFailed.goneFromGitHub
-    );
-    expect(screen.queryByText(/repositories\/12/)).toBeNull();
-  });
-
   it("says archiving the pending ones did not go through, in the user's words", async () => {
-    vi.mocked(client.syncStars).mockResolvedValue({ ...NOTHING, pending_local_only: ["a/one"] });
+    syncReturns({ ...NOTHING, pending_local_only: ["a/one"] });
     vi.mocked(client.resolveLocalOnly).mockRejectedValue(new ApiError(500, "boom"));
     renderWithClient(
       <>

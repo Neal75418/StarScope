@@ -27,6 +27,9 @@ logger = logging.getLogger(__name__)
 # already_running 且無介面可解除。以「開始時間」記錄並設有效期，讓陳舊的鎖自動失效。
 # 一次同步實際只需一到數次請求，十分鐘遠超過任何正常情況。
 STALE_LOCK_MINUTES = 10
+# 處理首次同步待決清單時一個請求最多幾筆。處理時拿著上面這把鎖，一批要在鎖過期之前做完
+# （假設與沒涵蓋的情況見 test_a_resolve_request_fits_in_the_sync_lock）；更長的清單由前端分批送
+RESOLVE_MAX_NAMES_PER_REQUEST = 150
 
 
 @dataclass
@@ -388,6 +391,7 @@ def try_hold_sync_lock(db: Session) -> str | None:
     """拿星標同步的鎖，回傳寫進去的值（放鎖時用它認出是不是自己的）；別人拿著（沒過期）回 None。
     同步與處理首次同步的待決清單共用這把：兩個交錯的話，同步開始拿 starred 之後（第一頁拿完才加的星不會出現在結果裡）、
     讀「是不是首次同步」之前清單先被處理完，這輪同步會把剛加星的封存。
+    鎖 STALE_LOCK_MINUTES 就算過期：處理清單一個請求最多 RESOLVE_MAX_NAMES_PER_REQUEST 筆，網路正常時一批做得完。
     檢查與寫入不是原子的，兩個行程（App、launchd 收集器）幾乎同時檢查時都會拿到：同步對同步由 race_lost 擋，
     同步對處理清單沒擋，窗口只有幾毫秒"""
     if _lock_is_held(get_setting(AppSettingKey.STAR_SYNC_RUNNING, db)):

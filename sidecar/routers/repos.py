@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -49,6 +49,7 @@ from services.github import (
 from services.queries import build_category_map, build_signal_map, build_snapshot_map
 from services.settings import get_setting, set_setting
 from services.star_sync import (
+    RESOLVE_MAX_NAMES_PER_REQUEST,
     read_star_sync_outcome,
     release_sync_lock,
     save_star_sync_outcome,
@@ -690,7 +691,8 @@ class SyncResultOut(BaseModel):
 
 class ResolvePayload(BaseModel):
     action: Literal["star", "archive"]
-    full_names: list[str]
+    # 處理時拿著同步的鎖，一個請求太長的話鎖過期、同步插進來，把剛加星的封存（見 RESOLVE_MAX_NAMES_PER_REQUEST）
+    full_names: list[str] = Field(max_length=RESOLVE_MAX_NAMES_PER_REQUEST)
 
 
 class SyncStatusOut(BaseModel):

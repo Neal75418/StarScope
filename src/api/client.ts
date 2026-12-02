@@ -279,15 +279,25 @@ export async function syncStars(): Promise<SyncResult> {
   return apiCall<SyncResult>("/repos/sync", { method: "POST" }, { timeoutMs: 120_000, retries: 0 });
 }
 
+/** 處理首次同步待決清單的結果。沒處理的分兩種，畫面給的說法不同 */
+export interface ResolveResult {
+  handled: number;
+  /** 本機用這個名稱找不到（列出之後被改了名、或刪掉了）：按同步用現在的名稱重新列出 */
+  not_found: string[];
+  /** GitHub 上已經找不到（刪掉、或設為私人）：加不了 star，只能封存 */
+  not_on_github: string[];
+}
+
 /**
  * 處理首次同步列出的「本機有、GitHub 沒有」的 repo。
  * star = 推上 GitHub 讓它進入鏡像；archive = 接受它已不在清單裡。
+ * 清單長的話由呼叫端分批（RESOLVE_LOCAL_ONLY_CHUNK），一批一個請求。
  */
 export async function resolveLocalOnly(
   action: "star" | "archive",
   fullNames: string[]
-): Promise<{ handled: number }> {
-  return apiCall<{ handled: number }>(
+): Promise<ResolveResult> {
+  return apiCall<ResolveResult>(
     "/repos/sync/resolve",
     { method: "POST", body: JSON.stringify({ action, full_names: fullNames }) },
     // 後端的加星每筆至少隔 STAR_WRITE_INTERVAL_MS：每筆多給這麼多

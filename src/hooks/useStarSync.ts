@@ -8,7 +8,9 @@
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getSyncStatus, resolveLocalOnly, syncStars } from "../api/client";
-import { DATA_RESET_EVENT } from "../constants/events";
+import type { ResolveResult } from "../api/client";
+import { RESOLVE_LOCAL_ONLY_CHUNK } from "../constants/api";
+import { DATA_RESET_EVENT, GITHUB_CONNECTION_CHANGED_EVENT } from "../constants/events";
 import {
   invalidateTrackedRepos,
   keepRefetchingAfterTimeout,
@@ -57,22 +59,22 @@ export function useStarSync() {
     onError: rereadAfterFailure,
   });
 
-  // 首次同步列出的待決 repo：處理完就從清單消失，所以連同 mutation 結果一起失效
+  // 首次同步列出的待決 repo：清單存在後端、由同步狀態讀，處理完重讀狀態就從清單消失
   const resolve = useMutation({
     mutationKey: resolveKey,
     mutationFn: ({ action, fullNames }: { action: "star" | "archive"; fullNames: string[] }) =>
-      resolveLocalOnly(action, fullNames),
+      resolveInChunks(action, fullNames),
     onSuccess: () => {
-      // 清單動作做完，同步結果裡的待決清單就過期了；同步還在跑就不動（見 resetUnlessRunning）
+      // 清單動作做完，上一次同步的計數就過期了（例如封存數）；同步還在跑就不動（見 resetUnlessRunning）
       resetUnlessRunning(queryClient, syncKey, mutation.reset);
       invalidateTrackedRepos(queryClient);
     },
     onError: rereadAfterFailure,
   });
 
-  // 重設資料之後，上一次同步的計數與待決清單講的是已經刪掉的 repo（按「全部加到 GitHub」後端找不到就跳過）：
-  // 同步與清單動作的結果一併清掉。結果存在 mutation 裡、不在查詢快取，重設時清快取碰不到；
-  // 還在跑的不動（見 resetUnlessRunning）
+  // 重設資料之後，上一次同步的計數、清單動作的結果講的是已經刪掉的 repo；連結或斷開 GitHub 之後，講的是上一個帳號
+  // （例如「請先連結」）：一併清掉。這兩個結果存在 mutation 裡、不在查詢快取，重設時清快取碰不到（清單在同步狀態裡，
+  // 由重讀狀態處理）；還在跑的不動（見 resetUnlessRunning）
   const resetSync = mutation.reset;
   const resetResolve = resolve.reset;
   useEffect(() => {
@@ -81,7 +83,11 @@ export function useStarSync() {
       resetUnlessRunning(queryClient, resolveKey, resetResolve);
     };
     window.addEventListener(DATA_RESET_EVENT, handler);
-    return () => window.removeEventListener(DATA_RESET_EVENT, handler);
+    window.addEventListener(GITHUB_CONNECTION_CHANGED_EVENT, handler);
+    return () => {
+      window.removeEventListener(DATA_RESET_EVENT, handler);
+      window.removeEventListener(GITHUB_CONNECTION_CHANGED_EVENT, handler);
+    };
   }, [queryClient, syncKey, resolveKey, resetSync, resetResolve]);
 
   return {
@@ -90,6 +96,8 @@ export function useStarSync() {
     resolve: (action: "star" | "archive", fullNames: string[]) =>
       resolve.mutateAsync({ action, fullNames }),
     isResolving: resolve.isPending,
+    // 最近一次清單動作沒處理到的（GitHub 上找不到、名稱變了）：畫面說明為什麼還留在清單上
+    lastResolve: resolve.data ?? null,
     sync: () => {
       // 重新同步時丟掉清單動作的舊錯誤（共用同一個錯誤區）
       resetUnlessRunning(queryClient, resolveKey, resolve.reset);
@@ -104,4 +112,25 @@ export function useStarSync() {
         ? { kind: resolve.variables?.action ?? "star", error: resolve.error }
         : null) satisfies StarSyncFailure | null as StarSyncFailure | null,
   };
+}
+
+/**
+ * 一批最多 RESOLVE_LOCAL_ONLY_CHUNK 筆、一批做完才送下一批（理由見那個常數），結果合起來。
+ * 中途某一批失敗就停：前面幾批已經做完（後端已經從清單拿掉），失敗時重讀狀態就看得到剩下的
+ */
+async function resolveInChunks(
+  action: "star" | "archive",
+  fullNames: string[]
+): Promise<ResolveResult> {
+  const total: ResolveResult = { handled: 0, not_found: [], not_on_github: [] };
+  for (let start = 0; start < fullNames.length; start += RESOLVE_LOCAL_ONLY_CHUNK) {
+    const part = await resolveLocalOnly(
+      action,
+      fullNames.slice(start, start + RESOLVE_LOCAL_ONLY_CHUNK)
+    );
+    total.handled += part.handled;
+    total.not_found.push(...part.not_found);
+    total.not_on_github.push(...part.not_on_github);
+  }
+  return total;
 }

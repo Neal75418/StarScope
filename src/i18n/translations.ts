@@ -778,6 +778,8 @@ export const translations = {
         sync: "Sync now",
         syncing: "Syncing…",
         never: "Not synced yet",
+        firstSyncPending:
+          "First sync not finished yet: decide what to do with the repos below first.",
         statusLoadError: "Couldn't load the sync status.",
         statusRefreshFailed: "Couldn't update the sync status. Showing what was loaded earlier.",
         lastSynced: "Last synced",
@@ -792,13 +794,11 @@ export const translations = {
         },
         resolveStarFailed: {
           notDone: "Not all of them were starred on GitHub.",
-          goneFromGitHub:
-            "Not all of them were starred on GitHub. GitHub can't find one of these repositories — it may have been deleted or made private.",
           timedOut:
             "No response yet, so it's unclear whether they were starred. Your watchlist will update on its own over the next few minutes.",
         },
         resolveArchiveFailed: {
-          notDone: "Not archived.",
+          notDone: "Not all of them were archived.",
           timedOut:
             "No response yet, so it's unclear whether they were archived. Your watchlist will update on its own over the next few minutes.",
         },
@@ -807,6 +807,10 @@ export const translations = {
           "The first sync leaves these alone. Star them on GitHub, or archive them here.",
         pendingStar: "Star all on GitHub",
         pendingArchive: "Archive all",
+        pendingNotOnGitHub:
+          "These can no longer be found on GitHub (deleted, or made private), so they can't be starred — archive them instead:",
+        pendingRenamed:
+          "These were renamed or deleted since the list was made. Press Sync now to list them again:",
         nameHeldTitle: "Starred on GitHub but not added",
         nameHeldHint:
           "Another project in the app still uses the same name, so these weren't added this time. The next sync tries again.",
@@ -1164,6 +1168,9 @@ export const translations = {
       githubForbidden:
         "GitHub refused this action — it may be a permissions problem or too many requests in a short time. Try again in a minute; if it keeps happening, check the GitHub connection in Settings.",
       githubUnavailable: "GitHub returned an error or couldn't be reached. Try again later.",
+      githubNotConnected: "GitHub isn't connected. Connect GitHub in Settings, then try again.",
+      starSyncRunning:
+        "A star sync, or the last action on the pending list, is still running. Try again once it finishes.",
       engineUnreachable: "The data engine can't be reached.",
       nameHeld:
         "Another project in your watchlist or archive still uses this name — most likely an old one GitHub no longer has. Stop tracking it if it is in your watchlist, then permanently delete it in Settings → Archived, and add this one again.",
@@ -2090,6 +2097,7 @@ export const translations = {
         sync: "立即同步",
         syncing: "同步中…",
         never: "尚未同步",
+        firstSyncPending: "第一次同步還沒完成：先決定下面這些要怎麼處理。",
         statusLoadError: "同步狀態載入失敗。",
         statusRefreshFailed: "同步狀態沒有更新成功，顯示的是之前讀到的內容。",
         lastSynced: "上次同步",
@@ -2103,18 +2111,19 @@ export const translations = {
         },
         resolveStarFailed: {
           notDone: "沒有全部加到 GitHub。",
-          goneFromGitHub:
-            "沒有全部加到 GitHub。GitHub 上找不到其中一個儲存庫，可能已被刪除或設為私人。",
           timedOut: "還沒有回應，不確定有沒有加星。追蹤清單接下來幾分鐘會自己更新。",
         },
         resolveArchiveFailed: {
-          notDone: "沒有封存。",
+          notDone: "沒有全部封存。",
           timedOut: "還沒有回應，不確定有沒有封存。追蹤清單接下來幾分鐘會自己更新。",
         },
         pendingTitle: "app 裡有、GitHub 上沒有 star",
         pendingHint: "首次同步不會動它們。你可以到 GitHub 加 star，或在這裡封存。",
         pendingStar: "全部加到 GitHub",
         pendingArchive: "全部封存",
+        pendingNotOnGitHub:
+          "這幾個在 GitHub 上已經找不到（刪除或設為私人），加不了 star，只能封存：",
+        pendingRenamed: "這幾個在列出之後改了名或刪掉了，按「立即同步」重新列出：",
         nameHeldTitle: "GitHub 上有加星、但沒有加入",
         nameHeldHint: "app 裡另一個專案還用著同樣的名稱，這次沒有加入，下次同步會再試。",
         nameHeldByDeletedHint:
@@ -2453,6 +2462,8 @@ export const translations = {
       githubForbidden:
         "GitHub 拒絕了這個操作，可能是權限不足，或短時間內操作太多次。過一分鐘再試；還是不行就到設定頁檢查 GitHub 連結。",
       githubUnavailable: "GitHub 回了錯誤或連不上，稍後再試。",
+      githubNotConnected: "還沒連結 GitHub，到設定頁連結之後再試。",
+      starSyncRunning: "星標同步或上一次的清單處理還在進行，等它跑完再試。",
       engineUnreachable: "連不上資料引擎。",
       nameHeld:
         "追蹤清單或已封存裡有另一個專案還用著這個名稱，多半是 GitHub 上已經不在的舊專案。它在追蹤清單的話先取消追蹤，再到設定頁的「已封存」永久刪除，就能加入這一個。",

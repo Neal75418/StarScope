@@ -339,6 +339,9 @@ describe("useDigest", () => {
       running: false,
       last_snapshot_at: null,
       last_context_signal_at,
+      pending_local_only: [],
+      name_held: [],
+      name_held_by_deleted: [],
     });
 
     function withClient() {
@@ -417,6 +420,9 @@ describe("useDigest", () => {
       running: false,
       last_snapshot_at,
       last_context_signal_at,
+      pending_local_only: [],
+      name_held: [],
+      name_held_by_deleted: [],
     });
     const settle = () =>
       act(async () => {

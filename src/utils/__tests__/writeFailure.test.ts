@@ -59,6 +59,23 @@ describe("describeWriteFailure", () => {
     );
   });
 
+  it("says to connect GitHub first when there is no connection to write with", () => {
+    // 要寫 GitHub 卻沒有 token：重試不會好，不能說「再試一次」
+    const error = new ApiError(409, "GitHub is not connected", "GITHUB_NOT_CONNECTED");
+
+    expect(describeFailure(error)).toBe(
+      "Not added to your watchlist. GitHub isn't connected. Connect GitHub in Settings, then try again."
+    );
+  });
+
+  it("says to wait for a star sync that is running", () => {
+    const error = new ApiError(409, "A star sync is running", "STAR_SYNC_RUNNING");
+
+    expect(describeFailure(error)).toBe(
+      "Not added to your watchlist. A star sync, or the last action on the pending list, is still running. Try again once it finishes."
+    );
+  });
+
   it("says what to clear first when another project still holds the name", () => {
     // 本機另一列（多半是 GitHub 上已經不在的舊專案）佔著名稱、讓不開：重試永遠不會好，不能說「再試一次」
     const error = new ApiError(

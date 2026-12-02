@@ -318,6 +318,43 @@ def test_handling_the_list_while_a_sync_runs_is_refused(client, test_db):
     assert _status(client)["pending_local_only"] == ["a/one"]
 
 
+def test_a_resolve_request_fits_in_the_sync_lock():
+    """處理清單時拿著同步的鎖，鎖 STALE_LOCK_MINUTES 就算過期：一個請求做太久的話同步插進來，把剛加星的封存。
+
+    加星一筆最多兩次 GitHub 請求：用 github_id 問現在的名稱、加星。寫入間隔從上一筆寫入結束算起，問名稱那次跟它重疊，
+    所以一筆約是「寫入間隔＋一次請求」。這裡假設網路慢時一次請求 1 秒，滿額的一批要在鎖期限的一半之內做完。
+    沒涵蓋：請求平均超過約 2 秒（每筆 4 秒時 150 筆正好用完整個期限）、同一個行程裡其他加星流程跟它搶寫入間隔、
+    SQLite 等鎖（每次 commit 最多 30 秒）、中途系統睡眠（鎖用牆上時間算，睡著時照樣過期）。
+    超過了也要剛好是清空清單的那一批（做完不替接手的人放鎖，下一批拿不到：見 test_handling_that_outlived_its_lock_…），
+    在插進來的同步開始拿 starred 之後、讀「是不是首次同步」之前記下完成，才會封存
+    """
+    from services.github import STAR_WRITE_MIN_INTERVAL_SECONDS
+    from services.star_sync import RESOLVE_MAX_NAMES_PER_REQUEST, STALE_LOCK_MINUTES
+
+    assumed_seconds_per_item = STAR_WRITE_MIN_INTERVAL_SECONDS + 1.0
+    assert RESOLVE_MAX_NAMES_PER_REQUEST * assumed_seconds_per_item <= STALE_LOCK_MINUTES * 60 / 2
+
+
+def test_a_longer_list_in_one_request_is_refused(client, test_db):
+    """一個請求超過上限就整個拒絕、什麼都不動（也不拿鎖）：長清單由前端分批送"""
+    from services.star_sync import RESOLVE_MAX_NAMES_PER_REQUEST
+
+    _tracked(test_db, 1, "a/one")
+    _sync_via_settings_page(client, FakeGitHub(stars=[_star(3, "a/remote")]))
+
+    too_many = ["a/one"] + [f"o/r{i}" for i in range(RESOLVE_MAX_NAMES_PER_REQUEST)]
+    response = _resolve_response(client, FakeGitHub(), "archive", too_many)
+
+    assert response.status_code == 422
+    row = test_db.query(Repo).filter(Repo.full_name == "a/one").one()
+    assert row.unstarred_at is None
+    status = _status(client)
+    assert status["pending_local_only"] == ["a/one"]
+    assert status["running"] is False
+    # 剛好上限是收的
+    assert _resolve_response(client, FakeGitHub(), "archive", too_many[:RESOLVE_MAX_NAMES_PER_REQUEST]).status_code == 200
+
+
 def test_a_sync_started_while_the_list_is_handled_waits_its_turn(client, test_db):
     from tests.test_star_push import FakeGitHub as StarringGitHub
 

@@ -63,6 +63,9 @@ const status = (
   running: false,
   last_snapshot_at,
   last_context_signal_at,
+  pending_local_only: [],
+  name_held: [],
+  name_held_by_deleted: [],
 });
 const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 20)));
 

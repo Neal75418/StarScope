@@ -3,12 +3,14 @@
  * 卡片怎麼顯示由 GitHubConnection 的測試守。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import type { Mock } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { createTestQueryClient } from "../../lib/react-query";
+import { createTestQueryClient, queryKeys } from "../../lib/react-query";
 import type { DeviceCodeResponse } from "../../api/types";
+import { GITHUB_CONNECTION_CHANGED_EVENT } from "../../constants/events";
 
 vi.mock("../../api/client", () => ({
   getGitHubConnectionStatus: vi.fn(),
@@ -22,7 +24,12 @@ vi.mock("../../utils/url", () => ({
 }));
 vi.mock("../useOnlineStatus", () => ({ useOnlineStatus: () => true }));
 
-import { getGitHubConnectionStatus, initiateDeviceFlow, pollAuthorization } from "../../api/client";
+import {
+  disconnectGitHub,
+  getGitHubConnectionStatus,
+  initiateDeviceFlow,
+  pollAuthorization,
+} from "../../api/client";
 import { useGitHubConnection } from "../useGitHubConnection";
 
 const DEVICE_CODE: DeviceCodeResponse = {
@@ -35,10 +42,13 @@ const DEVICE_CODE: DeviceCodeResponse = {
 
 function renderConnection() {
   const client = createTestQueryClient();
-  return renderHook(() => useGitHubConnection(), {
-    wrapper: ({ children }: { children: ReactNode }) =>
-      createElement(QueryClientProvider, { client }, children),
-  });
+  return {
+    client,
+    ...renderHook(() => useGitHubConnection(), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children),
+    }),
+  };
 }
 
 describe("useGitHubConnection", () => {
@@ -83,5 +93,58 @@ describe("useGitHubConnection", () => {
 
     expect(pollAuthorization).toHaveBeenCalled();
     expect(result.current.flow.kind).toBe("awaiting_auth");
+  });
+
+  describe("rereads the star sync status, which the backend cleared for the new connection", () => {
+    // 連結、斷開時後端清掉了星標同步的紀錄與清單（換帳號不能沿用上一個帳號的）：同一頁的星標同步區塊要跟著重讀，
+    // 否則上一個帳號的待決清單還留在畫面上
+    const rereadsSyncStatus = (client: ReturnType<typeof createTestQueryClient>) =>
+      vi.spyOn(client, "invalidateQueries");
+    // 上一次同步的結果（計數、「請先連結」）存在 useStarSync 的 mutation 裡：靠這個事件清掉
+    let announced: Mock<(event: Event) => void>;
+    beforeEach(() => {
+      announced = vi.fn<(event: Event) => void>();
+      window.addEventListener(GITHUB_CONNECTION_CHANGED_EVENT, announced);
+    });
+    afterEach(() => {
+      window.removeEventListener(GITHUB_CONNECTION_CHANGED_EVENT, announced);
+    });
+
+    it("after connecting", async () => {
+      vi.mocked(pollAuthorization).mockResolvedValue({ status: "success", username: "someone" });
+      const { result, client } = renderConnection();
+      const invalidate = rereadsSyncStatus(client);
+      await act(async () => {
+        await result.current.startDeviceFlow();
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+
+      expect(result.current.flow.kind).toBe("idle");
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.repos.syncStatus() });
+      expect(announced).toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "succeeds",
+        () => vi.mocked(disconnectGitHub).mockResolvedValue({ success: true, message: "ok" }),
+      ],
+      // 逾時或失敗時伺服器可能已經斷開
+      ["fails", () => vi.mocked(disconnectGitHub).mockRejectedValue(new Error("sidecar down"))],
+    ])("after disconnecting, whether it %s", async (_label, arrange) => {
+      arrange();
+      const { result, client } = renderConnection();
+      const invalidate = rereadsSyncStatus(client);
+
+      await act(async () => {
+        await result.current.handleDisconnect();
+      });
+
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.repos.syncStatus() });
+      expect(announced).toHaveBeenCalled();
+    });
   });
 });

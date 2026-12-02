@@ -87,6 +87,14 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
   if (error.status === 409 && error.code === "NAME_HELD") {
     return t.failure.nameHeld;
   }
+  // 要寫 GitHub 卻沒有 token（例如這次啟動沒帶到環境變數的 token）：重試不會好，要說先連結
+  if (error.status === 409 && error.code === "GITHUB_NOT_CONNECTED") {
+    return t.failure.githubNotConnected;
+  }
+  // 星標同步（可能是背景收集器那個行程的）拿著鎖：等它跑完再試就好
+  if (error.status === 409 && error.code === "STAR_SYNC_RUNNING") {
+    return t.failure.starSyncRunning;
+  }
   return null;
 }
 
