@@ -8,18 +8,31 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SIDECAR_DIR="$SCRIPT_DIR/sidecar"
 
 # Cleanup function to kill sidecar when script exits
+# 結束碼照實留下：失敗照原本的碼，中斷是 130／143。訊號的 trap 直接呼叫、不靠 exit 再觸發 EXIT：
+# bash 3.2 在訊號 trap 裡 exit 時偶爾不跑 EXIT trap（負載下 Ctrl+C 實測約 3%），sidecar 就沒人收
+# 先清空：環境變數剛好有同名的值時，cleanup 會以為已經在收、直接 return
+_cleanup_started=
 cleanup() {
+    local status=${1:-$?}
+    # 只收一次：從訊號的 trap 進來時，下面的 exit 不要再觸發 EXIT
+    trap - EXIT
+    # 先走 EXIT（set -e 看到 npm 被訊號殺掉）、訊號的 trap 晚到時會在收的途中再進來一次：
+    # 用 return 交回外層把 sidecar 收完，不在這裡 exit
+    [ -z "$_cleanup_started" ] || return 0
+    _cleanup_started=1
     echo ""
     echo "Shutting down..."
     if [ -n "$SIDECAR_PID" ]; then
         kill $SIDECAR_PID 2>/dev/null || true
     fi
-    exit 0
+    exit "$status"
 }
-trap cleanup SIGINT SIGTERM EXIT
+trap cleanup EXIT
+trap 'cleanup 130' INT
+trap 'cleanup 143' TERM
 
-# Kill any existing process on port 8008
-lsof -ti:8008 | xargs kill -9 2>/dev/null || true
+# Kill any existing process listening on port 8008（只選 LISTEN：連到 8008 的瀏覽器、app 不能被 kill -9）
+lsof -tiTCP:8008 -sTCP:LISTEN | xargs kill -9 2>/dev/null || true
 
 echo "=== Starting StarScope Development Environment ==="
 

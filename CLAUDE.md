@@ -125,7 +125,7 @@ CI 的 e2e 也只連假 GitHub（理由見 test.yml）。sidecar log 有 `上游
 ⚠️ 開發前先關掉安裝版：兩者都用 8008。`start-dev.sh` 會 `kill -9` 佔著 8008 的行程，也就是安裝版的 sidecar；
 安裝版開著時直接跑 `tauri dev`，dev 前端會連到安裝版的 sidecar，session secret 對不上，整片 403。
 
-手動兩個終端機的話要自己清 port（上次沒關乾淨會直接撞埠）：`lsof -ti:8008 | xargs kill -9`，然後
+手動兩個終端機的話要自己清 port（上次沒關乾淨會直接撞埠）：`lsof -tiTCP:8008 -sTCP:LISTEN | xargs kill -9`，然後
 `cd sidecar && .venv/bin/python main.py`（終端機 1）與 `npm run tauri dev`（終端機 2）。
 
 ---
