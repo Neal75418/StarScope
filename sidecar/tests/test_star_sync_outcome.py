@@ -414,6 +414,44 @@ def test_handling_that_outlived_its_lock_writes_nothing_and_leaves_the_next_hold
     assert _resolve_response(client, FakeGitHub(), "archive", ["a/two"]).status_code == 409
 
 
+async def test_handling_cancelled_partway_writes_nothing(test_db):
+    """處理到一半被取消（例如 uvicorn 被強制結束）：asyncio.CancelledError 不是 Exception 的子類，沒先 rollback 的話，
+    放鎖的 commit 會把前面幾筆做到一半的改動（改名、復原）一起寫進去。鎖照樣要放掉"""
+    import asyncio
+    from routers.repos import ResolvePayload, resolve_local_only
+    from db.soft_delete import include_archived
+    from tests.test_star_push import FakeGitHub as StarringGitHub
+    from utils.time import utc_now
+
+    first = _tracked(test_db, 1, "a/one")
+    _tracked(test_db, 2, "a/two")
+    await sync_starred_repos(test_db, FakeGitHub(stars=[_star(3, "a/remote")]))
+    # 列進清單之後被封存了：加星時會跟著復原（只在記憶體）
+    first.unstarred_at = utc_now()
+    test_db.commit()
+
+    class CancelledOnTheSecond(StarringGitHub):
+        async def star_repo(self, owner: str, name: str) -> None:
+            if self.starred:
+                raise asyncio.CancelledError()
+            await super().star_repo(owner, name)
+
+    starring = CancelledOnTheSecond()
+    # a/one 在 GitHub 上已經改名成 a/one-new：加星之後這一列會跟著改名（只在記憶體）
+    starring.ids = {"a/one-new": 1, "a/two": 2}
+
+    with patch("routers.repos.get_github_service", return_value=starring), pytest.raises(asyncio.CancelledError):
+        await resolve_local_only(ResolvePayload(action="star", full_names=["a/one", "a/two"]), test_db)
+
+    assert starring.starred == [("a", "one-new")], "前提：第一筆做完、第二筆被取消"
+    test_db.rollback()
+    test_db.expire_all()
+    stored = include_archived(test_db.query(Repo)).filter(Repo.github_id == 1).one()
+    assert stored.full_name == "a/one"
+    assert stored.unstarred_at is not None
+    assert not get_setting(AppSettingKey.STAR_SYNC_RUNNING, test_db)
+
+
 async def test_a_sync_that_outlived_its_lock_writes_nothing_and_leaves_the_next_holder_alone(test_db, caplog):
     """同一把鎖、同一個理由：同步做太久、處理清單的請求接手並記下首次同步完成時，這輪拿到的 starred 是它加星之前的，
     照自己的判斷寫下去會把剛加星的封存。所以什麼都不寫，也不替拿走鎖的人放掉；兩邊重疊過要留下紀錄"""

@@ -807,8 +807,10 @@ async def resolve_local_only(payload: ResolvePayload,
             set_setting(AppSettingKey.LAST_STAR_SYNC_AT, utc_now().isoformat() + "Z", db)
         db.commit()
         return success_response({"handled": len(handled_names), "not_found": not_found, "not_on_github": not_on_github})
-    except Exception:
-        # 放鎖（release_sync_lock）會 commit 這個 session：先丟掉做到一半的改動（GitHub 上已經加的，下一輪同步重算時就不在清單裡）
+    except BaseException:
+        # 放鎖（release_sync_lock）會 commit 這個 session：先丟掉做到一半的改動（GitHub 上已經加的，下一輪同步重算時就不在清單裡）。
+        # 被取消也一樣（asyncio.CancelledError 不是 Exception）：例如 uvicorn 被強制結束（連送兩次 SIGINT）時，收尾會取消
+        # 還沒做完的請求，加星迴圈裡前幾筆已經改名、復原
         db.rollback()
         raise
     finally:

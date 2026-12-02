@@ -389,7 +389,9 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
         # flush、確認鎖或 commit 失敗（例如另一個行程正在寫、SQLite 回 database is locked）時 session 卡在失敗的交易裡：
         # 不先 rollback，下面解鎖就撞上 PendingRollbackError，蓋掉這個錯誤、鎖也留在資料庫（之後 10 分鐘都說已經在同步）。
         # 不是資料庫的錯誤也要 rollback：改名已經 flush 了，解鎖的 commit 會把做到一半的這一輪一起寫進去。
-        # IntegrityError 那條已經自己 rollback，再一次無害
+        # IntegrityError 那條已經自己 rollback，再一次無害。
+        # 被取消（asyncio.CancelledError 不是 Exception）時不經過這裡：拿鎖之後的 await 都在任何改動之前（抓 starred、
+        # _move_stale_holders_aside 先全部問完才改名），解鎖的 commit 只寫放鎖。在改動之後加 await 的話，這裡要改接 BaseException
         db.rollback()
         raise
     finally:
