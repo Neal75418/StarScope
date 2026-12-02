@@ -1068,3 +1068,77 @@ class TestConcurrentAddsOfTheSameRepo:
 
         with pytest.raises(IntegrityError):
             self._add_while_another_row_appears(db_file, **row_fields)
+
+
+class TestMovingAsideDoesNotHoldTheWriteLockOverTheNetwork:
+    """加入時名稱被本機一列佔著（那一列是別的 repo，名稱過期）：先把它改回它現在的名稱讓出來，再到 GitHub 加星、建新列。
+    改名 flush 了才去等 GitHub 的話，SQLite 的寫入鎖一路拿著：這段時間別的寫入都要等（timeout 30 秒），
+    那個寫入若在 event loop 上，持鎖的這個請求也回不來"""
+
+    @pytest.fixture
+    def db_path(self, tmp_path):
+        return tmp_path / "repos.db"
+
+    @pytest.fixture
+    def db_file(self, db_path):
+        from sqlalchemy.orm import sessionmaker
+        from db.database import create_app_engine, sqlite_url
+        from db.models import Base
+
+        engine = create_app_engine(sqlite_url(db_path))
+        Base.metadata.create_all(engine)
+        yield sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        engine.dispose()
+
+    def test_another_writer_is_not_blocked_while_starring(self, db_file, db_path):
+        import sqlite3
+
+        from db.models import Repo
+        from db.soft_delete import include_archived
+        from routers.repos import _add_or_restore_repo
+
+        db = db_file()
+        # acme/rocket 這個名稱現在是 777 的；本機佔著它的是封存的 111（封存的列不會被抓取，名稱停在改名前），
+        # 111 在 GitHub 上已經改名成 acme/rocket-legacy
+        db.add(Repo(owner="acme", name="rocket", full_name="acme/rocket", url="https://github.com/acme/rocket",
+                    github_id=111, unstarred_at=datetime(2026, 1, 1)))
+        db.commit()
+        blocked: list[str] = []
+        probed: list[bool] = []
+
+        class GitHubWithAnotherWriter:
+            can_write = True
+
+            async def get_repo(self, _owner: str, _name: str) -> dict:
+                return {**_github_payload("acme", "rocket"), "id": 777}
+
+            async def get_repo_by_id(self, github_id: int) -> dict:
+                assert github_id == 111
+                return {"id": 111, "full_name": "acme/rocket-legacy", "name": "rocket-legacy",
+                        "owner": {"login": "acme"}}
+
+            async def star_repo(self, _owner: str, _name: str) -> None:
+                # 等 GitHub 回應的這段時間，另一條連線要寫（例如背景抓取寫快照）
+                # BEGIN IMMEDIATE 直接要寫入鎖（不改 schema、呼叫幾次都一樣）
+                other = sqlite3.connect(db_path, timeout=0.2)
+                try:
+                    other.execute("BEGIN IMMEDIATE")
+                    other.rollback()
+                except sqlite3.OperationalError as e:
+                    blocked.append(str(e))
+                finally:
+                    other.close()
+                    probed.append(True)
+
+        try:
+            github = cast(GitHubService, GitHubWithAnotherWriter())
+            repo, outcome = asyncio.run(_add_or_restore_repo("acme", "rocket", github, db))
+            names = sorted(r.full_name for r in include_archived(db.query(Repo)))
+        finally:
+            db.close()
+
+        assert probed == [True]  # 探測真的跑到了，下面的 blocked == [] 才有意義
+        assert blocked == []
+        assert outcome == "created"
+        assert repo.github_id == 777
+        assert names == ["acme/rocket", "acme/rocket-legacy"]

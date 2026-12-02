@@ -282,7 +282,8 @@ async def _move_aside(repo: Repo, github: GitHubService, db: Session) -> None:
     """名稱過期、佔著別的 repo 名稱的那一列：用 github_id 問它現在叫什麼，改過去讓出名稱。
 
     問不到（GitHub 上已經刪掉）或改不過去時丟 RepoNameHeldError，什麼都不寫：讓出不了名稱就建不了新列，
-    而把它當成要加的那個 repo 復原，會 star 到別人的 repo。改名只 flush（後面建新列要它先讓出名稱），
+    而把它當成要加的那個 repo 復原，會 star 到別人的 repo。改名只在記憶體裡（session 不 autoflush），
+    呼叫端到 GitHub 加星之後、建新列之前才 flush：flush 了 SQLite 就拿著寫入鎖，不能帶著它等網路。
     之後的 star 失敗時由呼叫端 rollback 丟掉
     """
     try:
@@ -291,7 +292,6 @@ async def _move_aside(repo: Repo, github: GitHubService, db: Session) -> None:
         current = None
     if current is None or not rename_to_github(repo, current, db):
         raise RepoNameHeldError(repo.full_name)
-    db.flush()
 
 
 async def _current_name_on_github(repo: Repo, github: GitHubService) -> tuple[str, str, dict | None]:
@@ -312,8 +312,8 @@ async def _add_or_restore_repo(
 
     單筆與批次加入共用這一份。各寫一份時復原只補在單筆那邊，批次加入遇到封存的
     repo 只會略過——探索頁把它當成沒追蹤、可以勾選，卻永遠加不回來。
-    GitHub 例外與 RepoNameHeldError 往外拋、由呼叫端回報；拋出時本機的改動都還沒 commit（讓開名稱的改名
-    只 flush），呼叫端 rollback 或請求結束時丟掉。
+    GitHub 例外與 RepoNameHeldError 往外拋、由呼叫端回報；拋出時本機的改動都還沒送出（讓開名稱的改名
+    只在記憶體），呼叫端 rollback 或請求結束時丟掉。
     """
     existing = _find_tracked_or_archived(db, f"{owner}/{name}")
     if existing is not None and existing.unstarred_at is None:
@@ -364,8 +364,10 @@ async def _add_or_restore_repo(
         # 下次同步會用 GitHub 的值覆蓋。留 NULL 的話，使用者若馬上又取消追蹤，
         # 那一列就永遠沒有收藏日期——而那是判斷去留的依據。
         repo.starred_at = utc_now()
-    db.add(repo)
     try:
+        # 先送出讓位的改名（_move_aside 只在記憶體改）再 INSERT：新列要用它讓出的名稱，不依賴 flush 內部的排序
+        db.flush()
+        db.add(repo)
         db.flush()
     except IntegrityError:
         # 同一個 repo 的另一個加入請求（等不到回應後再送一次、star 同步同時建列）兩邊都先查到沒有，在我們等 GitHub 加星時先建好了：
