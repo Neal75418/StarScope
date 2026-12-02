@@ -26,6 +26,7 @@ from constants import APP_VERSION, DEFAULT_SNAPSHOT_RETENTION_DAYS
 from services.digest import clear_cursor
 from services.settings import delete_setting, get_setting, set_setting
 from services.snapshot import latest_snapshot_written_at
+from utils.home_path import mask_home_dir
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 logger = logging.getLogger(__name__)
@@ -238,9 +239,8 @@ def get_diagnostics(db: Annotated[Session, Depends(get_db)]) -> dict:
     from sqlalchemy.engine import make_url
     db_path_abs = make_url(DATABASE_URL).database or ""
     db_size = os.path.getsize(db_path_abs) / (1024 * 1024) if os.path.exists(db_path_abs) else 0
-    # 顯示相對路徑（隱藏使用者名稱）
-    home = os.path.expanduser("~")
-    db_path_display = db_path_abs.replace(home, "~") if db_path_abs.startswith(home) else db_path_abs
+    # 家目錄換成 ~（隱藏使用者名稱）
+    db_path_display = mask_home_dir(db_path_abs)
 
     total_repos = db.query(func.count(Repo.id)).scalar() or 0
     total_snapshots = db.query(func.count(RepoSnapshot.id)).scalar() or 0
@@ -317,9 +317,11 @@ def get_recent_logs() -> dict:
         return success_response(data={"logs": "", "success": False, "reason": "no_file"})
 
     try:
-        with open(log_file, "r", errors="ignore") as f:
+        # 照寫入的編碼讀（logging_config 的 RotatingFileHandler 用 UTF-8）：不指定就用平台預設，Windows 上中文全變亂碼
+        with open(log_file, "r", encoding="utf-8", errors="ignore") as f:
             lines = f.readlines()
-        recent = "".join(lines[-200:])
+        # 使用者會把匯出的日誌貼給別人看：路徑裡的家目錄換成 ~
+        recent = mask_home_dir("".join(lines[-200:]))
         return success_response(data={"logs": recent, "success": True})
     except OSError as e:
         logger.exception(f"[設定] 日誌讀取失敗: {e}")
