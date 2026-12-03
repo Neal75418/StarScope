@@ -237,6 +237,36 @@ describe("AddRepoDialog", () => {
     expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
   });
 
+  it("moves focus to the input when opened", () => {
+    const { rerender } = render(
+      <AddRepoDialog isOpen={false} onClose={mockOnClose} onAdd={mockOnAdd} />
+    );
+
+    rerender(<AddRepoDialog isOpen={true} onClose={mockOnClose} onAdd={mockOnAdd} />);
+
+    expect(screen.getByPlaceholderText("owner/repo or GitHub URL")).toHaveFocus();
+  });
+
+  it("returns focus to the button that opened it when closed", () => {
+    // 輸入框搶在 trap 記下「先前的焦點」之前聚焦的話，記到的是輸入框自己；關閉後它不在了，焦點掉到 body
+    const trigger = document.createElement("button");
+    document.body.appendChild(trigger);
+    trigger.focus();
+    try {
+      const { rerender } = render(
+        <AddRepoDialog isOpen={false} onClose={mockOnClose} onAdd={mockOnAdd} />
+      );
+      rerender(<AddRepoDialog isOpen={true} onClose={mockOnClose} onAdd={mockOnAdd} />);
+      expect(trigger).not.toHaveFocus();
+
+      rerender(<AddRepoDialog isOpen={false} onClose={mockOnClose} onAdd={mockOnAdd} />);
+
+      expect(trigger).toHaveFocus();
+    } finally {
+      trigger.remove();
+    }
+  });
+
   it("does not close on ESC while an input method is composing in the input", () => {
     // 注音、日文等輸入法組字到一半按 Esc 是取消組字，對話框與已經打的字要留著
     render(<AddRepoDialog isOpen={true} onClose={mockOnClose} onAdd={mockOnAdd} />);

@@ -2,7 +2,7 @@
  * 新增 repo 到 watchlist 的 dialog。
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../i18n";
@@ -24,6 +24,13 @@ export function AddRepoDialog({ isOpen, onClose, onAdd, isLoading, error }: AddR
   const { t } = useI18n();
   const [input, setInput] = useState("");
   const focusTrapRef = useFocusTrap(isOpen, false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // 打開時焦點放在輸入框。不用 autoFocus 屬性：React 會搶在 useFocusTrap 記下「先前的焦點」之前聚焦，
+  // 關閉時焦點就回不到打開它的按鈕。這個 effect 要排在 useFocusTrap 之後
+  useEffect(() => {
+    if (isOpen) inputRef.current?.focus();
+  }, [isOpen]);
 
   // dialog 開啟時清空輸入（上次成功關閉後重新進入）
   useEffect(() => {
@@ -84,13 +91,13 @@ export function AddRepoDialog({ isOpen, onClose, onAdd, isLoading, error }: AddR
               {t.dialog.addRepo.placeholder}
             </label>
             <input
+              ref={inputRef}
               id="add-repo-input"
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={t.dialog.addRepo.placeholder}
               className="input"
-              autoFocus
               disabled={isLoading}
               aria-describedby={error ? "add-repo-error" : undefined}
             />

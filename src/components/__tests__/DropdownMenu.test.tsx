@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { DropdownMenu } from "../DropdownMenu";
 
@@ -11,9 +11,9 @@ vi.mock("../../utils/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
-function renderMenu() {
+function renderMenu(onClose?: () => void) {
   return render(
-    <DropdownMenu label="Export" buttonTestId="trigger" menuTestId="menu">
+    <DropdownMenu label="Export" buttonTestId="trigger" menuTestId="menu" onClose={onClose}>
       {(close) => (
         <>
           {/* eslint-disable-next-line jsx-a11y/anchor-is-valid */}
@@ -120,6 +120,53 @@ describe("DropdownMenu", () => {
     // 初始 focus 在 JSON (first)
     await userEvent.keyboard("{ArrowUp}");
     expect(screen.getByText("CSV")).toHaveFocus();
+  });
+
+  it("returns focus to its button when an option is chosen from the keyboard", async () => {
+    // 選項跟著選單消失：不拉回按鈕的話焦點掉到 body，鍵盤使用者得從頭 Tab 回來
+    renderMenu();
+    await userEvent.click(screen.getByTestId("trigger"));
+    expect(screen.getByText("JSON")).toHaveFocus();
+
+    await userEvent.keyboard("{Enter}");
+
+    expect(screen.queryByTestId("menu")).not.toBeInTheDocument();
+    expect(screen.getByTestId("trigger")).toHaveFocus();
+  });
+
+  it("closes on a press outside", async () => {
+    const onClose = vi.fn();
+    renderMenu(onClose);
+    await userEvent.click(screen.getByTestId("trigger"));
+    expect(screen.getByTestId("menu")).toBeInTheDocument();
+
+    fireEvent.mouseDown(document.body);
+
+    expect(screen.queryByTestId("menu")).not.toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes without pulling focus back when the user tabs out of it", async () => {
+    // 只在外面按下滑鼠時關的話，Tab 出去之後選單還開著；關的時候也不能把焦點拉回按鈕，使用者是要往下走
+    const onClose = vi.fn();
+    renderMenu(onClose);
+    // 排在選單後面：Tab 從最後一個選項出去會停在這裡
+    const after = document.createElement("button");
+    after.textContent = "After the menu";
+    document.body.appendChild(after);
+    try {
+      await userEvent.click(screen.getByTestId("trigger"));
+      expect(screen.getByText("JSON")).toHaveFocus();
+
+      await userEvent.tab();
+      await userEvent.tab();
+
+      expect(screen.queryByTestId("menu")).not.toBeInTheDocument();
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(after).toHaveFocus();
+    } finally {
+      after.remove();
+    }
   });
 
   it("clicking menuitem closes the menu", async () => {

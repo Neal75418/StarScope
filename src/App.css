@@ -714,7 +714,8 @@ body {
   transition: all 0.15s ease;
 }
 
-.notification-item:hover .notification-clear {
+.notification-item:hover .notification-clear,
+.notification-item:focus-within .notification-clear {
   opacity: 1;
 }
 
@@ -2338,6 +2339,9 @@ body {
 }
 
 .category-item {
+  /* 刪除鈕藏著時（position: absolute）以這一列為定位基準：清單捲動時（.category-list 設了 overflow-y: auto）
+     它才會跟著列捲動、被清單裁掉，不會停在別處擋住點擊 */
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2402,10 +2406,15 @@ body {
   flex-shrink: 0;
 }
 
+/* 刪除鈕平常藏著，滑鼠滑過或鍵盤焦點進到這一列時才出現。不用 display: none：確認框開著時遮罩蓋著這一列、
+   焦點在框裡，它是藏著的；display: none 的元素接不住焦點，確認框關閉時焦點就還不回來。
+   藏著時移出版面，不佔分類名稱的寬度 */
 .category-delete-btn {
+  position: absolute;
+  opacity: 0;
   width: 18px;
   height: 18px;
-  display: none;
+  display: flex;
   align-items: center;
   justify-content: center;
   border: none;
@@ -2416,15 +2425,16 @@ body {
   flex-shrink: 0;
 }
 
-.category-item:hover .category-delete-btn {
-  display: flex;
+.category-item:hover .category-delete-btn,
+.category-item:focus-within .category-delete-btn {
+  position: static;
+  opacity: 1;
 }
 .category-delete-btn:hover {
   color: var(--danger-fg);
 }
 
-/* 編輯鈕一直顯示，不像刪除鈕只在滑過時出現：編輯對話框關閉後焦點要回到它，
-   display: none 的元素接不住焦點 */
+/* 編輯鈕一直顯示：編輯對話框關閉後焦點要回到它，display: none 的元素接不住焦點 */
 .category-edit-btn {
   width: 18px;
   height: 18px;
@@ -2512,7 +2522,8 @@ body {
   transition: opacity 0.15s ease;
 }
 
-.category-drag-wrapper:hover .category-drag-handle {
+.category-drag-wrapper:hover .category-drag-handle,
+.category-drag-wrapper:focus-within .category-drag-handle {
   opacity: 1;
 }
 

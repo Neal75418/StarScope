@@ -82,11 +82,15 @@ paths:
 ## 對話框、提示與失敗訊息
 
 - 新對話框：`createPortal` 到 `document.body`、沿用 `.dialog-overlay`／`.dialog`，掛 `useFocusTrap`＋`useEscapeKey`＋
-  `useOverlayDismiss`；初始焦點用 effect 設（排在 `useFocusTrap` 之後，見 `CategoryEditModal`），不用 `autoFocus` 屬性
-  （它比 trap 記下先前的焦點早，關閉後焦點回不去——`AddRepoDialog` 還在用 `autoFocus`、有這個問題，那一行不要照抄）。
+  `useOverlayDismiss`；初始焦點用 effect 設（排在 `useFocusTrap` 之後，見 `CategoryEditModal`、`AddRepoDialog`），不用 `autoFocus` 屬性
+  （它比 trap 記下先前的焦點早，關閉後焦點回不去）。
   自己設焦點時 trap 要寫 `useFocusTrap(isOpen, false)`（不給 `false` 它會先聚焦框內第一個可聚焦的元素）；`.dialog` 上掛
   `onKeyDown={(e) => e.stopPropagation()}`（頁面的快捷鍵才收不到框內的按鍵；Esc 與 Tab 的處理掛在 capture 階段就是以此為前提）；
-  `role="dialog"`、`aria-modal`、`aria-labelledby` 照 `CategoryEditModal`
+  頁面層掛在 document 的快捷鍵另外要在有 `[aria-modal="true"]` 時不動作：點了框內的文字，焦點會落在框外（遮罩或 body），
+  按鍵不經過 `.dialog`（見 `Discovery` 的「/」）；`role="dialog"`、`aria-modal`、`aria-labelledby` 照 `CategoryEditModal`
+- 只在滑過時出現的按鈕，同一條規則要一併寫 `:focus-within`，不然 Tab 到時是隱形的；藏的方式不用 `display: none`
+  （對話框開著時它是藏著的，display: none 的元素接不住焦點，關閉時焦點就還不回來）。前者由
+  `src/__tests__/hoverRevealedControls.test.ts` 擋
 - 寫入失敗的 toast 用 `describeWriteFailure(err, t, copy)`（`utils/writeFailure.ts`）：依後端的狀態碼與 `code` 給原因；
   逾時要說「不確定有沒有完成」，這時用 warning 不用 error（探索頁的逾時仍用 error，不要照抄那裡）；任何失敗後都重讀
   受影響的資料，逾時再用 `keepRefetchingAfterTimeout` 定期重讀一陣子，範例見 `CategorySidebar` 與 `useCategoryTree`；

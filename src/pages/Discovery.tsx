@@ -59,6 +59,8 @@ export function Discovery() {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // 對話框開著時不動作：點了框內的文字，焦點會落在框外（遮罩或 body），按鍵不經過對話框、一路傳到這裡
+      if (document.querySelector('[aria-modal="true"]')) return;
       if (e.key === "/") {
         e.preventDefault();
         searchInputRef.current?.focus();

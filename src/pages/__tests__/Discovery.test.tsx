@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 import { userEvent } from "@testing-library/user-event";
 import { Discovery } from "../Discovery";
 import { ToastProvider } from "../../components/Toast";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ApiError } from "../../api/types";
 import { BATCH_ADD_FOLLOWUP_INTERVAL_MS, BATCH_ADD_TIMEOUT_MS } from "../../constants/api";
 
@@ -843,6 +844,28 @@ describe("Discovery", () => {
 
       expect(document.activeElement).toBe(otherInput);
       expect(document.activeElement).not.toBe(searchInput);
+    });
+
+    it("does not jump to the search box while a dialog is open", async () => {
+      // 點框內的文字時焦點落到遮罩，按鍵不經過對話框擋 keydown 的那層，會一路傳到 document
+      const user = userEvent.setup();
+      render(
+        <ToastProvider>
+          <Discovery />
+          <ConfirmDialog
+            isOpen={true}
+            title="Remove repository"
+            message="Stop tracking this repository?"
+            onConfirm={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </ToastProvider>
+      );
+      await user.click(screen.getByText("Stop tracking this repository?"));
+
+      await user.keyboard("/");
+
+      expect(screen.getByTestId("search-bar")).not.toHaveFocus();
     });
 
     it("does not focus search when modifier key is held", () => {

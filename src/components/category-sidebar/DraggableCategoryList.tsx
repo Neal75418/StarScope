@@ -61,6 +61,7 @@ function SortableCategoryNode({
       <div className="category-drag-wrapper">
         <button
           className="category-drag-handle"
+          data-testid="category-drag-handle"
           {...listeners}
           aria-label={t.categories.dragToReorder}
           title={t.categories.dragToReorder}

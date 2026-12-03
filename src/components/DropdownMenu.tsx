@@ -39,13 +39,19 @@ export function DropdownMenu({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const close = useCallback(() => {
+  // 在外面按下滑鼠、或 Tab 出去時只收起來，不把焦點拉回按鈕：Tab 出去是要往下走；
+  // 按下滑鼠時拉回也留不住，瀏覽器接著會照按到的地方重新決定焦點
+  const dismiss = useCallback(() => {
     setOpen(false);
     onClose?.();
-    buttonRef.current?.focus();
   }, [onClose]);
 
-  useClickOutside(containerRef, close, open);
+  const close = useCallback(() => {
+    dismiss();
+    buttonRef.current?.focus();
+  }, [dismiss]);
+
+  useClickOutside(containerRef, dismiss, open);
   useEscapeKey(close, open);
 
   // 開啟時自動 focus 第一個 menuitem

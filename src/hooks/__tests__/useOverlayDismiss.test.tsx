@@ -29,6 +29,31 @@ describe("useOverlayDismiss", () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
+  it("dismisses on a single click, which real mice report as the first click", () => {
+    const onDismiss = vi.fn();
+    render(<Overlay onDismiss={onDismiss} />);
+    const overlay = screen.getByTestId("overlay");
+
+    fireEvent.mouseDown(overlay, { detail: 1 });
+    fireEvent.mouseUp(overlay, { detail: 1 });
+    fireEvent.click(overlay, { detail: 1 });
+
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores the second click of a double-click", () => {
+    // 連點會打開對話框的按鈕：第一下打開，第二下的按下、放開、click 全落在剛蓋上來的遮罩上
+    const onDismiss = vi.fn();
+    render(<Overlay onDismiss={onDismiss} />);
+    const overlay = screen.getByTestId("overlay");
+
+    fireEvent.mouseDown(overlay, { detail: 2 });
+    fireEvent.mouseUp(overlay, { detail: 2 });
+    fireEvent.click(overlay, { detail: 2 });
+
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
   it("ignores a click on the overlay when the press started on a child", () => {
     const onDismiss = vi.fn();
     render(<Overlay onDismiss={onDismiss} />);

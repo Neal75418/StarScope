@@ -25,7 +25,9 @@ export function useOverlayDismiss(onDismiss: () => void, enabled = true): Overla
 
   return {
     onMouseDown: (event) => {
-      stage.current = event.target === event.currentTarget ? "pressed" : "none";
+      // 連點的第二下（detail 2 起）不算：連點會打開對話框的按鈕時，第一下打開，第二下就落在剛蓋上來的遮罩上
+      const firstClick = event.detail <= 1;
+      stage.current = firstClick && event.target === event.currentTarget ? "pressed" : "none";
     },
     onMouseUp: (event) => {
       // 放開只算給它前面那一次按下

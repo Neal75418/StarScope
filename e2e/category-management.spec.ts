@@ -96,7 +96,7 @@ test.describe("Category Management", () => {
       await page.reload();
       const node = page.locator(".category-sidebar .category-node", { hasText: uniqueName });
       await expect(node).toBeVisible({ timeout: 10000 });
-      const editBtn = node.locator(".category-edit-btn");
+      const editBtn = node.getByTestId("category-edit-btn");
       // 用鍵盤開：最後要驗關閉後焦點回到編輯鈕，而 macOS 的 WebKit 用滑鼠點按鈕不會讓它取得焦點
       await editBtn.focus();
       await page.keyboard.press("Enter");
@@ -154,6 +154,102 @@ test.describe("Category Management", () => {
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
       await expect(editBtn).toBeFocused();
+    } finally {
+      await removeCategoryByName(request, uniqueName);
+    }
+  });
+
+  test("the delete button can be reached from the keyboard and gets focus back when its dialog closes", async ({
+    page,
+    request,
+    browserName,
+  }) => {
+    const uniqueName = `E2E-Delete-${browserName}-${Date.now()}`;
+    const created = await request.post(`${SIDECAR}/api/categories`, {
+      data: { name: uniqueName },
+    });
+    expect(created.ok()).toBe(true);
+
+    try {
+      await page.reload();
+      const node = page.locator(".category-sidebar .category-node", { hasText: uniqueName });
+      await expect(node).toBeVisible({ timeout: 10000 });
+      const row = node.locator(".category-item");
+      const editBtn = node.getByTestId("category-edit-btn");
+      const deleteBtn = node.getByTestId("category-delete-btn");
+      // 畫面上看不看得到：toBeVisible 把 opacity 0 也當看得到，這裡三種藏法都算
+      const deleteShown = () =>
+        deleteBtn.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return (
+            style.display !== "none" &&
+            style.visibility !== "hidden" &&
+            parseFloat(style.opacity) > 0
+          );
+        });
+
+      // 滑鼠不在列上、焦點也不在時藏著，而且不佔位置：編輯鈕貼著列的右邊界，不佔分類名稱的寬度
+      expect(await deleteShown()).toBe(false);
+      const gapAfterEdit = await row.evaluate((el) => {
+        const edit = el.querySelector('[data-testid="category-edit-btn"]');
+        if (!edit) return null;
+        const style = getComputedStyle(el);
+        const rowBox = el.getBoundingClientRect();
+        return rowBox.right - parseFloat(style.paddingRight) - edit.getBoundingClientRect().right;
+      });
+      expect(gapAfterEdit).not.toBeNull();
+      expect(Math.abs(gapAfterEdit ?? Infinity)).toBeLessThan(1);
+
+      await editBtn.focus();
+      // WebKit 的 Tab 預設只停在文字欄位，Option+Tab 才會停在按鈕上
+      await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+      await expect(deleteBtn).toBeFocused();
+      expect(await deleteShown()).toBe(true);
+      // 同一類：拖曳把手也是滑過才出現，焦點在這一列時一樣要看得到
+      const dragHandle = page
+        .locator(".category-drag-wrapper", { hasText: uniqueName })
+        .getByTestId("category-drag-handle");
+      // 它有 0.15 秒的淡入：用會重試的斷言等它到 1
+      await expect(dragHandle).toHaveCSS("opacity", "1");
+
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+
+      // 焦點回到刪除鈕，而且看得到：藏起來的方式是 display: none 的話，它接不住焦點，焦點掉到 body
+      await expect(deleteBtn).toBeFocused();
+      expect(await deleteShown()).toBe(true);
+    } finally {
+      await removeCategoryByName(request, uniqueName);
+    }
+  });
+
+  test("double-clicking the delete button leaves its dialog open", async ({
+    page,
+    request,
+    browserName,
+  }) => {
+    // 第一下打開確認框，第二下的按下、放開、click 全落在剛蓋上來的遮罩上，不能當成點了遮罩
+    const uniqueName = `E2E-DblClick-${browserName}-${Date.now()}`;
+    const created = await request.post(`${SIDECAR}/api/categories`, {
+      data: { name: uniqueName },
+    });
+    expect(created.ok()).toBe(true);
+
+    try {
+      await page.reload();
+      const node = page.locator(".category-sidebar .category-node", { hasText: uniqueName });
+      await expect(node).toBeVisible({ timeout: 10000 });
+      await node.locator(".category-item").hover();
+
+      await node.getByTestId("category-delete-btn").dblclick();
+
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
     } finally {
       await removeCategoryByName(request, uniqueName);
     }
