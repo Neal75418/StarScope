@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "../../i18n";
 import { getSnapshotRetention, updateSnapshotRetention } from "../../api/client";
-import { loadStatus, queryKeys } from "../../lib/react-query";
+import { loadStatus, queryKeys, replaceWithWriteResult } from "../../lib/react-query";
 import { LoadError } from "../LoadError";
 import { Skeleton } from "../Skeleton";
 
@@ -31,8 +31,8 @@ export function SnapshotRetentionSection({ onToast }: SnapshotRetentionSectionPr
 
   const mutation = useMutation({
     mutationFn: (days: number) => updateSnapshotRetention(days),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.settings.snapshotRetention() });
+    onSuccess: async (result) => {
+      await replaceWithWriteResult(queryClient, queryKeys.settings.snapshotRetention(), result);
       setInputDays(null);
       onToast(t.settings.snapshotRetention.toast.saved, "success");
     },

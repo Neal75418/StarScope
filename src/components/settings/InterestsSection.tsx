@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { interpolate, useI18n } from "../../i18n";
 import { useInterests } from "../../hooks/useInterests";
+import { useInFlight } from "../../hooks/useInFlight";
 import type { InterestKind } from "../../api/types";
 import { LoadError } from "../LoadError";
 import { Skeleton } from "../Skeleton";
@@ -29,6 +30,11 @@ function isExcludeTermRejected(err: unknown): boolean {
 /** 後端接受的長度上限（InterestCreate／ExcludeTermCreate 的 max_length） */
 const TERM_MAX_LENGTH = 100;
 
+// 送出的詞做成之後清空輸入框：送出中輸入框還能打，打成別的就是還沒送出的，留著
+function clearIfStill(sent: string) {
+  return (current: string) => (current.trim() === sent ? "" : current);
+}
+
 export function InterestsSection({ onToast }: InterestsSectionProps) {
   const { t } = useI18n();
   const {
@@ -47,6 +53,8 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
   const [kind, setKind] = useState<InterestKind>("topic");
   const [weight, setWeight] = useState(2);
   const [excludeTerm, setExcludeTerm] = useState("");
+  // 送出中再按不重送：重送的那次會碰上第一次剛做完的，跟「已加入」「已移除」一起說已經在、已經不在
+  const { run, isBusy } = useInFlight();
 
   const copy = t.settings.interests;
   const weightLabel = (value: number) =>
@@ -60,7 +68,7 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
     if (!trimmed) return;
     try {
       await create({ term: trimmed, kind, weight });
-      setTerm("");
+      setTerm(clearIfStill(trimmed));
       onToast(copy.toast.added, "success");
     } catch (err) {
       if (hasStatus(err, 409)) {
@@ -74,7 +82,7 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
           );
           return;
         }
-        setTerm("");
+        setTerm(clearIfStill(trimmed));
         onToast(copy.alreadyAdded, "info");
         return;
       }
@@ -101,11 +109,11 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
     if (!trimmed) return;
     try {
       await addExclude(trimmed);
-      setExcludeTerm("");
+      setExcludeTerm(clearIfStill(trimmed));
       onToast(copy.toast.added, "success");
     } catch (err) {
       if (hasStatus(err, 409)) {
-        setExcludeTerm("");
+        setExcludeTerm(clearIfStill(trimmed));
         onToast(copy.excludeAlreadyAdded, "info");
         return;
       }
@@ -151,7 +159,7 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
               value={term}
               placeholder={t.settings.interests.addPlaceholder}
               onChange={(e) => setTerm(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void handleAdd()}
+              onKeyDown={(e) => e.key === "Enter" && void run("interest-add", handleAdd)}
             />
             <select
               className="settings-select"
@@ -176,7 +184,8 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
             <button
               className="btn btn-primary"
               data-testid="interest-add-btn"
-              onClick={() => void handleAdd()}
+              aria-disabled={isBusy("interest-add")}
+              onClick={() => void run("interest-add", handleAdd)}
             >
               {t.settings.interests.add}
             </button>
@@ -218,7 +227,8 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
                     className="btn btn-sm btn-danger"
                     data-testid={`interest-remove-${i.id}`}
                     aria-label={`${t.settings.interests.remove} ${i.term}`}
-                    onClick={() => void handleRemove(i.id)}
+                    aria-disabled={isBusy(`interest-remove:${i.id}`)}
+                    onClick={() => void run(`interest-remove:${i.id}`, () => handleRemove(i.id))}
                   >
                     {t.settings.interests.remove}
                   </button>
@@ -256,12 +266,13 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
                 value={excludeTerm}
                 placeholder={t.settings.interests.addPlaceholder}
                 onChange={(e) => setExcludeTerm(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && void handleAddExclude()}
+                onKeyDown={(e) => e.key === "Enter" && void run("exclusion-add", handleAddExclude)}
               />
               <button
                 className="btn"
                 data-testid="exclude-add-btn"
-                onClick={() => void handleAddExclude()}
+                aria-disabled={isBusy("exclusion-add")}
+                onClick={() => void run("exclusion-add", handleAddExclude)}
               >
                 {t.settings.interests.add}
               </button>
@@ -292,7 +303,10 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
                       className="btn btn-sm btn-danger"
                       data-testid={`exclude-remove-${e.id}`}
                       aria-label={`${t.settings.interests.remove} ${e.term}`}
-                      onClick={() => void handleRemoveExclude(e.id)}
+                      aria-disabled={isBusy(`exclusion-remove:${e.id}`)}
+                      onClick={() =>
+                        void run(`exclusion-remove:${e.id}`, () => handleRemoveExclude(e.id))
+                      }
                     >
                       {t.settings.interests.remove}
                     </button>

@@ -22,7 +22,7 @@ from db.models import (
     SimilarRepo, RepoCategory, Category,
 )
 from schemas.response import ApiResponse, success_response
-from constants import APP_VERSION, DEFAULT_SNAPSHOT_RETENTION_DAYS
+from constants import APP_VERSION, DEFAULT_FETCH_INTERVAL_MINUTES, DEFAULT_SNAPSHOT_RETENTION_DAYS
 from services.digest import clear_cursor
 from services.settings import delete_setting, get_setting, set_setting
 from services.snapshot import latest_snapshot_written_at
@@ -34,8 +34,6 @@ _START_TIME = _time.monotonic()
 
 # 允許的排程間隔（分鐘）
 ALLOWED_FETCH_INTERVALS = {60, 360, 720, 1440}
-# UI 預設排程間隔（60 分鐘），不同於排程器啟動預設 DEFAULT_FETCH_INTERVAL_MINUTES（30 分鐘）
-DEFAULT_FETCH_INTERVAL = 60
 
 
 # --- Schema 定義 ---
@@ -115,7 +113,7 @@ class ResetDataResponse(BaseModel):
 def get_fetch_interval(db: Annotated[Session, Depends(get_db)]) -> dict:
     """取得目前的資料抓取間隔（分鐘）。"""
     value = get_setting(AppSettingKey.FETCH_INTERVAL_MINUTES, db)
-    interval = int(value) if value else DEFAULT_FETCH_INTERVAL
+    interval = int(value) if value else DEFAULT_FETCH_INTERVAL_MINUTES
     return success_response(data=FetchIntervalResponse(interval_minutes=interval))
 
 

@@ -65,8 +65,8 @@ async def initiate_device_flow() -> dict:
     2. 在瀏覽器中開啟 verification_uri
     3. 開始以 device_code 輪詢 /poll 端點
 
-    GitHub 回了錯誤、連不上時由 main.py 回 502，前端說是 GitHub 那端。GitHub 沒回應時後端至少等 30 秒才算逾時，
-    前端的 30 秒（送出前就開始算）先到，說的是等不到回應
+    GitHub 回了錯誤、連不上時由 main.py 回 502，前端說是 GitHub 那端。GitHub 沒回應時也是：後端等滿
+    _DEVICE_CODE_DEADLINE_SECONDS 就放棄（見 services/github_auth.py），比前端等這個請求的 30 秒早
     """
     auth_service = get_github_auth_service()
     result = await auth_service.initiate_device_flow()

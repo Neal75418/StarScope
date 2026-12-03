@@ -207,6 +207,37 @@ describe("GitHubConnection loading", () => {
     expect(screen.queryByRole("button", { name: copy.connect })).toBeNull();
   });
 
+  it("offers to disconnect when GitHub refuses the check, and shows the disconnected card once done", async () => {
+    // 帳號被 GitHub 限制時一直是 403：重試沒有用，同一個帳號重新連結拿到的新 token 也被拒。斷開只刪本機的 token、
+    // 不用連 GitHub，斷開之後才能改連其他帳號
+    vi.mocked(getGitHubConnectionStatus).mockRejectedValue(
+      new ApiError(502, "GitHub API error: Unexpected status: 403", "GITHUB_FORBIDDEN")
+    );
+    vi.mocked(disconnectGitHub).mockResolvedValueOnce({ success: true, message: "ok" });
+    renderCard();
+    await screen.findByTestId("github-status-load-error");
+    expect(screen.getByText(copy.forbiddenWayOut)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: copy.disconnect }));
+
+    expect(await screen.findByRole("button", { name: copy.connect })).toBeInTheDocument();
+    expect(disconnectGitHub).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("github-status-load-error")).toBeNull();
+  });
+
+  it("does not offer to disconnect when GitHub could not be reached: connecting again needs GitHub too", async () => {
+    vi.mocked(getGitHubConnectionStatus).mockRejectedValueOnce(
+      new ApiError(502, "Upstream service unreachable")
+    );
+    renderCard();
+
+    expect(await screen.findByTestId("github-status-load-error")).toHaveTextContent(
+      withCause(copy.loadFailed, t.failure.githubUnavailable)
+    );
+    expect(screen.queryByRole("button", { name: copy.disconnect })).toBeNull();
+    expect(screen.queryByText(copy.forbiddenWayOut)).toBeNull();
+  });
+
   it("says the data engine is not responding even when the last answer was a 502", async () => {
     // 資料引擎沒回應是更根本的原因：先說它
     mockLevel = "sidecar-down";
@@ -218,6 +249,20 @@ describe("GitHubConnection loading", () => {
     expect(await screen.findByTestId("github-status-load-error")).toHaveTextContent(
       withCause(copy.loadFailed, t.status.sidecarDown)
     );
+  });
+
+  it("does not offer to disconnect while the data engine is not responding, even after a 403", async () => {
+    // 斷開也要資料引擎：這時按了只會再失敗一次
+    mockLevel = "sidecar-down";
+    vi.mocked(getGitHubConnectionStatus).mockRejectedValueOnce(
+      new ApiError(502, "GitHub API error: Unexpected status: 403", "GITHUB_FORBIDDEN")
+    );
+    renderCard();
+
+    expect(await screen.findByTestId("github-status-load-error")).toHaveTextContent(
+      withCause(copy.loadFailed, t.status.sidecarDown)
+    );
+    expect(screen.queryByRole("button", { name: copy.disconnect })).toBeNull();
   });
 
   it("says the data engine is not responding when that is why the status could not be read", async () => {

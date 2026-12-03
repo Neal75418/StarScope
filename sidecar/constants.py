@@ -8,8 +8,8 @@ from enum import StrEnum
 # 應用程式版本
 APP_VERSION = "1.1.1"
 
-# 排程器設定
-DEFAULT_FETCH_INTERVAL_MINUTES = 30
+# 沒設過時的抓取間隔（分鐘）：排程器用它，設定頁也顯示它，要是設定頁可選的值之一（app_settings 的 ALLOWED_FETCH_INTERVALS）
+DEFAULT_FETCH_INTERVAL_MINUTES = 60
 
 # 警報設定
 ALERT_COOLDOWN_SECONDS = 3600  # 重複警報間隔 1 小時

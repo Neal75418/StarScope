@@ -58,25 +58,40 @@ export function GitHubConnection() {
       // 不給「連接 GitHub」，說是 GitHub 那端。其中 GitHub 拒絕（403）可能是短時間內請求太多，也可能是 token 已失效、
       // 而 GitHub 暫時擋下這個帳號的所有驗證：擋的期間同一個帳號重新連結拿到的新 token 一樣被拒；解除之後檢查拿到 401 的話，
       // 後端清掉 token，卡片就換成未連線
-      return load.failed ? (
-        <LoadError
-          testId="github-status-load-error"
-          message={interpolate(t.failure.withCause, {
-            outcome: t.githubConnection.loadFailed,
-            cause:
-              level === "sidecar-down"
+      if (!load.failed) return <ConnectionLoading />;
+      const sidecarDown = level === "sidecar-down";
+      const upstream = loadError instanceof ApiError && loadError.status === 502;
+      const forbidden = upstream && loadError.code === "GITHUB_FORBIDDEN";
+      return (
+        <>
+          <LoadError
+            testId="github-status-load-error"
+            message={interpolate(t.failure.withCause, {
+              outcome: t.githubConnection.loadFailed,
+              cause: sidecarDown
                 ? t.status.sidecarDown
-                : loadError instanceof ApiError && loadError.status === 502
-                  ? loadError.code === "GITHUB_FORBIDDEN"
-                    ? t.githubConnection.statusForbidden
-                    : t.failure.githubUnavailable
-                  : t.failure.retry,
-          })}
-          onRetry={load.retry}
-          isRetrying={load.inProgress}
-        />
-      ) : (
-        <ConnectionLoading />
+                : forbidden
+                  ? t.githubConnection.statusForbidden
+                  : upstream
+                    ? t.failure.githubUnavailable
+                    : t.failure.retry,
+            })}
+            onRetry={load.retry}
+            isRetrying={load.inProgress}
+          />
+          {/* 一直被拒絕（例如帳號被 GitHub 限制）時重試沒有用，要改連其他帳號得先斷開：斷開只刪本機的 token、不用連 GitHub。
+              GitHub 連不上時不給：重新連結一樣要 GitHub；資料引擎沒回應時也不給：斷開也要它 */}
+          {forbidden && !sidecarDown && (
+            <div className="github-status" data-testid="github-status-forbidden-way-out">
+              <div className="status-content">
+                <div className="status-hint">{t.githubConnection.forbiddenWayOut}</div>
+              </div>
+              <button onClick={() => void handleDisconnect()} className="btn btn-danger">
+                {t.githubConnection.disconnect}
+              </button>
+            </div>
+          )}
+        </>
       );
     }
     return (

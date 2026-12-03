@@ -118,7 +118,7 @@ describe("CategorySidebar", () => {
       />
     );
 
-    expect(screen.getByText("Failed to load categories")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't load the categories.")).toBeInTheDocument();
   });
 
   it("displays All Repositories option", () => {

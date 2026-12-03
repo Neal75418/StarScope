@@ -724,7 +724,7 @@ def _register_feed_job(scheduler) -> None:
     )
 
 
-def start_scheduler(fetch_interval_minutes: int = 60) -> None:
+def start_scheduler(fetch_interval_minutes: int) -> None:
     """
     啟動背景排程器。
     若 DB 中有儲存的排程間隔設定，優先使用 DB 值。

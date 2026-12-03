@@ -8,7 +8,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "../../i18n";
 import { getSignalThresholds, updateSignalThresholds } from "../../api/client";
 import type { SignalThresholdsResponse } from "../../api/types";
-import { loadStatus, queryKeys } from "../../lib/react-query";
+import { loadStatus, queryKeys, replaceWithWriteResult } from "../../lib/react-query";
 import { LoadError } from "../LoadError";
 import { Skeleton } from "../Skeleton";
 
@@ -41,6 +41,9 @@ export function SignalThresholdsSection({ onToast }: SignalThresholdsSectionProp
 
   const mutation = useMutation({
     mutationFn: (updates: Partial<SignalThresholdsResponse>) => updateSignalThresholds(updates),
+    // 存檔與恢復預設都回完整的門檻：在 hook 這層寫進快取，畫面已經換頁也照樣寫（呼叫時帶的 onSuccess 只在畫面還在時跑）
+    onSuccess: (result) =>
+      replaceWithWriteResult(queryClient, queryKeys.settings.signalThresholds(), result),
     onError: () => {
       onToast(t.settings.signalThresholds.toast.error, "error");
     },
@@ -49,7 +52,6 @@ export function SignalThresholdsSection({ onToast }: SignalThresholdsSectionProp
   const handleReset = () => {
     mutation.mutate(DEFAULTS, {
       onSuccess: () => {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.settings.signalThresholds() });
         setDraft({});
         onToast(t.settings.signalThresholds.toast.reset, "success");
       },
@@ -70,7 +72,6 @@ export function SignalThresholdsSection({ onToast }: SignalThresholdsSectionProp
     if (Object.keys(updates).length > 0) {
       mutation.mutate(updates, {
         onSuccess: () => {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.settings.signalThresholds() });
           setDraft({});
           onToast(t.settings.signalThresholds.toast.saved, "success");
         },

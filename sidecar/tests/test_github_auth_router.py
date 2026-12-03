@@ -2,6 +2,7 @@
 Tests for GitHub auth router endpoints.
 """
 
+import asyncio
 from unittest.mock import patch, AsyncMock, MagicMock
 from dataclasses import dataclass
 from typing import Optional
@@ -65,6 +66,45 @@ class TestDeviceFlow:
         with patch("services.github_auth.httpx.AsyncClient") as mock_client_class:
             mock_client = AsyncMock()
             mock_client.post.return_value = github_says
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+
+            response = client.post("/api/github-auth/device-code")
+
+        assert response.status_code == 502
+        assert "code" not in response.json()
+
+    @pytest.mark.parametrize(
+        "no_answer",
+        [httpx.ConnectTimeout("timed out"), httpx.ReadTimeout("timed out")],
+        ids=["連不上", "連上了不回"],
+    )
+    def test_github_not_answering_is_an_upstream_error_without_a_code(self, client, no_answer):
+        # 後端在前端逾時之前放棄（見 test_device_code_timeout_within_the_frontend_timeout），這個 502 才到得了畫面
+        with patch("services.github_auth.httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.post.side_effect = no_answer
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+
+            response = client.post("/api/github-auth/device-code")
+
+        assert response.status_code == 502
+        assert "code" not in response.json()
+
+    def test_github_answering_too_slowly_is_an_upstream_error_without_a_code(self, client):
+        # 回應一點一點來時，httpx 每一次讀取都沒超過它的逾時、整個請求卻可以拖很久：期限要套在整個請求上
+        async def answers_after_the_deadline(*_args, **_kwargs):
+            await asyncio.sleep(2)
+            github_says = MagicMock(status_code=200, text="")
+            github_says.json.return_value = {
+                "device_code": "dc", "user_code": "ABCD-1234",
+                "verification_uri": "https://github.com/login/device", "expires_in": 900, "interval": 5,
+            }
+            return github_says
+
+        with patch("services.github_auth._DEVICE_CODE_DEADLINE_SECONDS", 0.05), \
+             patch("services.github_auth.httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.post.side_effect = answers_after_the_deadline
             mock_client_class.return_value.__aenter__.return_value = mock_client
 
             response = client.post("/api/github-auth/device-code")

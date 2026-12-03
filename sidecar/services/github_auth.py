@@ -3,6 +3,7 @@ GitHub Device Flow 驗證服務。
 處理桌面應用程式的 OAuth device flow。
 """
 
+import asyncio
 import logging
 import os
 import threading
@@ -22,6 +23,14 @@ GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code"
 GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token"
 GITHUB_USER_URL = "https://api.github.com/user"
 GITHUB_RATE_LIMIT_URL = "https://api.github.com/rate_limit"
+
+# 開始連結時最多等 GitHub 幾秒。前端等這個請求 30 秒（DEFAULT_TIMEOUT_MS），從送出就開始算：後端要比它早放棄，GitHub 沒回應時
+# 回的 502（說是 GitHub 那端）才到得了畫面，不然畫面只能說等不到回應。期限套在整個請求上：httpx 的逾時是每一次連線、
+# TLS 握手、讀、寫各算一次，回應一點一點來時加起來沒有上限
+_DEVICE_CODE_DEADLINE_SECONDS = 25.0
+# 連線與 TLS 握手各算一次 connect：兩次加起來比上面的期限短，卡在這兩段時由 httpx 自己放棄。期限在 TLS 握手中途打斷的話，
+# httpcore 不會關掉已經連上的 socket（只留給 GC）
+_DEVICE_CODE_CLIENT_TIMEOUT = httpx.Timeout(GITHUB_API_TIMEOUT_SECONDS, connect=10.0)
 
 # Device Flow 用的 OAuth App。client ID 不是秘密（Device Flow 不使用 client secret），所以內建在
 # 程式碼裡：從 Releases 安裝的版本沒有 .env，也不會有人替它設環境變數。環境變數有值時以它為準
@@ -75,20 +84,27 @@ class GitHubAuthService:
         回傳 device code 與 user code 供使用者在 GitHub 上輸入。
 
         Raises:
-            httpx.TransportError: 逾時或連不上（main.py 回 502）
+            httpx.TransportError: 逾時（含等滿 _DEVICE_CODE_DEADLINE_SECONDS）或連不上（main.py 回 502）
             GitHubAPIError: GitHub 回了 200 以外的狀態、回了錯誤、或回應不完整（main.py 回 502）。不帶狀態：
                 這時使用者還沒授權，GitHub 回 401／403 也不是授權失效或被拒絕，帶了的話 main.py 會加上
                 GITHUB_AUTH_FAILED／GITHUB_FORBIDDEN，前端說成要重新連結、或權限不足
         """
-        async with httpx.AsyncClient(timeout=GITHUB_API_TIMEOUT_SECONDS) as client:
-            response = await client.post(
-                GITHUB_DEVICE_CODE_URL,
-                data={
-                    "client_id": self.client_id,
-                    "scope": GITHUB_OAUTH_SCOPES,
-                },
-                headers={"Accept": "application/json"},
-            )
+        async with httpx.AsyncClient(timeout=_DEVICE_CODE_CLIENT_TIMEOUT) as client:
+            try:
+                async with asyncio.timeout(_DEVICE_CODE_DEADLINE_SECONDS):
+                    response = await client.post(
+                        GITHUB_DEVICE_CODE_URL,
+                        data={
+                            "client_id": self.client_id,
+                            "scope": GITHUB_OAUTH_SCOPES,
+                        },
+                        headers={"Accept": "application/json"},
+                    )
+            except TimeoutError:
+                # 跟 httpx 自己逾時同一條路（main.py 回 502）
+                raise httpx.TimeoutException(
+                    f"GitHub did not answer the device flow request within {_DEVICE_CODE_DEADLINE_SECONDS:g} s"
+                ) from None
 
             if response.status_code != 200:
                 logger.error(f"[GitHub 驗證] Device flow 啟動失敗: HTTP {response.status_code} {response.text}")

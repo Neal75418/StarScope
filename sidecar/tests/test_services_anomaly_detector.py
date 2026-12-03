@@ -424,7 +424,7 @@ class TestDetectAllBatchPath:
     """生產路徑（detect_all 批次預載）必須與逐 repo fallback 路徑得到相同結果。
 
     背景：所有偵測器都有「預載 map」與「逐筆查 DB」雙實作，先前測試只走 fallback，
-    批次路徑（生產每 30 分鐘實際在跑的那條）處於覆蓋假象。
+    批次路徑（生產每輪排程抓取實際在跑的那條）處於覆蓋假象。
     """
 
     @pytest.fixture

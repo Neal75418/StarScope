@@ -35,6 +35,13 @@ class TestGetFetchInterval:
         assert resp.status_code == 200
         assert resp.json()["data"]["interval_minutes"] == 60
 
+    def test_default_is_the_interval_the_scheduler_starts_with(self, client, inert_lifespan):
+        """沒設過時設定頁顯示的，就是排程器實際用的間隔：兩邊各寫一份預設值時，排程器可以照另一個間隔跑"""
+        shown = client.get("/api/settings/fetch-interval").json()["data"]["interval_minutes"]
+
+        inert_lifespan.start_scheduler.assert_called_once()
+        assert inert_lifespan.start_scheduler.call_args.kwargs["fetch_interval_minutes"] == shown
+
     def test_returns_stored_value(self, client, test_db):
         setting = AppSetting(key=AppSettingKey.FETCH_INTERVAL_MINUTES, value="360")
         test_db.add(setting)

@@ -5,6 +5,7 @@
  */
 
 import { QueryClient, matchQuery } from "@tanstack/react-query";
+import type { QueryKey } from "@tanstack/react-query";
 import { BATCH_ADD_FOLLOWUP_INTERVAL_MS, BATCH_ADD_TIMEOUT_MS } from "../constants/api";
 import { nextRequestSeq } from "../utils/requestSeq";
 
@@ -399,6 +400,20 @@ export function combineLoadStatus(parts: LoadStatus[]): LoadStatus {
       for (const part of failedParts) part.retry();
     },
   };
+}
+
+/**
+ * 寫入成功後，把伺服器回的結果直接放進快取，不靠再讀一次：那次重讀失敗的話，畫面會停在寫入前的值，還說沒有更新成功。
+ * 先取消還在路上的讀取再寫：它可能在寫入之前就讀了，晚一步回來會把剛寫的值蓋回去（要 await，理由見
+ * useConnectionStatus 的 setStatus）
+ */
+export async function replaceWithWriteResult(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  result: unknown
+): Promise<void> {
+  await queryClient.cancelQueries({ queryKey });
+  queryClient.setQueryData(queryKey, result);
 }
 
 declare const instanceMutationKey: unique symbol;

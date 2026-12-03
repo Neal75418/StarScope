@@ -11,6 +11,7 @@
  */
 import { useI18n } from "../../i18n";
 import { useTrendingTopics } from "../../hooks/useTrendingTopics";
+import { useInFlight } from "../../hooks/useInFlight";
 import { formatRelativeTime } from "../../utils/format";
 import { describeWriteFailure, failureTone } from "../../utils/writeFailure";
 import { LoadError } from "../LoadError";
@@ -67,6 +68,7 @@ export function TrendingTopics({ onAdd }: TrendingTopicsProps) {
   const { topics, computedAt, load, isRefreshing, progress, refreshError, refresh } =
     useTrendingTopics();
   const copy = t.settings.interests.trending;
+  const adding = useInFlight();
   const refreshWarning = refreshError != null && failureTone(refreshError) === "warning";
 
   return (
@@ -139,8 +141,10 @@ export function TrendingTopics({ onAdd }: TrendingTopicsProps) {
                 className="btn btn-sm"
                 data-testid={`trending-add-${item.topic}`}
                 disabled={item.already_added}
+                // 送出中再按不重送；aria-disabled 而不是 disabled，焦點留在按鈕上（見 useInFlight）
+                aria-disabled={adding.isBusy(item.topic)}
                 aria-label={`${copy.addThis}: ${item.topic}`}
-                onClick={() => void onAdd(item.topic)}
+                onClick={() => void adding.run(item.topic, () => onAdd(item.topic))}
               >
                 {item.already_added ? copy.added : "+"}
               </button>

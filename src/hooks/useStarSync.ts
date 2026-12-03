@@ -112,8 +112,10 @@ export function useStarSync() {
     },
     isSyncing: mutation.isPending,
     lastResult: mutation.data ?? null,
-    // 處理「只在本機」清單的動作失敗也要說：畫面上共用同一個錯誤區，否則按了沒反應。帶著是哪個動作，說法才分得開
-    failure: (mutation.error != null
+    // 處理「只在本機」清單的動作失敗也要說：畫面上共用同一個錯誤區，否則按了沒反應。帶著是哪個動作，說法才分得開。
+    // 兩個都失敗時說較晚送出的那個：同步失敗之後清單照樣在（從同步狀態讀），接著處理清單也失敗時，要說的是清單
+    failure: (mutation.error != null &&
+    (resolve.error == null || mutation.submittedAt > resolve.submittedAt)
       ? { kind: "sync", error: mutation.error }
       : resolve.error != null
         ? { kind: resolve.variables?.action ?? "star", error: resolve.error }

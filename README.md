@@ -95,7 +95,7 @@ graph TB
         direction TB
         API["FastAPI :8008"]
         Services["Core Services<br/>GitHub Fetcher<br/>Signal Analyzer<br/>Anomaly Detector<br/>Context Fetcher<br/>Recommender<br/>Feed Generator"]
-        Sched["APScheduler<br/>抓取 30min · Feed 每日 07:30 · 備份 02:00"]
+        Sched["APScheduler<br/>抓取 預設每小時 · Feed 每日 07:30 · 備份 02:00"]
         DB[("SQLite")]
         API --> Services
         Sched -.-> Services

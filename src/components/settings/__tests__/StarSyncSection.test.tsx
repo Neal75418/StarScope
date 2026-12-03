@@ -941,6 +941,46 @@ describe("StarSyncSection write failures", () => {
     }
   });
 
+  it("says the pending-list action did not go through when it fails after a failed sync", async () => {
+    // 背景同步列出的清單：同步按鈕失敗之後清單照樣在，可以接著處理。錯誤區要說最近那一次，不是先前的同步
+    server = { ...server, last_sync_at: null, pending_local_only: ["a/one"] };
+    vi.mocked(client.syncStars).mockRejectedValue(new ApiError(500, "boom"));
+    vi.mocked(client.resolveLocalOnly).mockRejectedValue(new ApiError(500, "boom"));
+    renderWithClient(<StarSyncSection />);
+
+    fireEvent.click(await screen.findByTestId("star-sync-btn"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      withCause(copy.syncFailed.notDone, t.failure.retry)
+    );
+
+    fireEvent.click(screen.getByTestId("star-sync-pending-archive"));
+    await waitFor(() => expect(client.resolveLocalOnly).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        withCause(copy.resolveArchiveFailed.notDone, t.failure.retry)
+      )
+    );
+  });
+
+  it("keeps saying the sync failed while a pending-list action after it is still running", async () => {
+    server = { ...server, last_sync_at: null, pending_local_only: ["a/one"] };
+    vi.mocked(client.syncStars).mockRejectedValue(new ApiError(500, "boom"));
+    vi.mocked(client.resolveLocalOnly).mockReturnValue(new Promise(() => {}));
+    renderWithClient(<StarSyncSection />);
+
+    fireEvent.click(await screen.findByTestId("star-sync-btn"));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByTestId("star-sync-pending-archive"));
+    await waitFor(() => expect(client.resolveLocalOnly).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      withCause(copy.syncFailed.notDone, t.failure.retry)
+    );
+  });
+
   it("says archiving the pending ones did not go through, in the user's words", async () => {
     syncReturns({ ...NOTHING, pending_local_only: ["a/one"] });
     vi.mocked(client.resolveLocalOnly).mockRejectedValue(new ApiError(500, "boom"));

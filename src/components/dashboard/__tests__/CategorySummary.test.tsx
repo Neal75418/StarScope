@@ -112,7 +112,7 @@ describe("CategorySummary", () => {
     // React Query 以 setTimeout(0) 才通知畫面：等這一拍，畫面才是失敗之後的樣子
     await act(() => new Promise<void>((r) => setTimeout(r, 20)));
     expect(screen.getByText("AI")).toBeInTheDocument();
-    expect(screen.queryByText("Failed to load categories")).toBeNull();
+    expect(screen.queryByText("Couldn't load the categories.")).toBeNull();
   });
 
   describe("讀取狀態照 loadStatus", () => {
@@ -132,14 +132,14 @@ describe("CategorySummary", () => {
 
       renderWithClient(<CategorySummary />);
       await waitFor(() =>
-        expect(screen.getByRole("alert")).toHaveTextContent("Failed to load categories")
+        expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load the categories.")
       );
 
       await user.click(screen.getByRole("button", { name: "Retry" }));
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "Retrying…" })).toBeInTheDocument()
       );
-      expect(screen.getByRole("alert")).toHaveTextContent("Failed to load categories");
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load the categories.");
 
       await act(async () => {
         answerRetry({ tree: [AI], total: 1 });
@@ -190,7 +190,7 @@ describe("CategorySummary", () => {
 
       renderWithClient(<CategorySummary />, client);
       await waitFor(() =>
-        expect(screen.getByRole("alert")).toHaveTextContent("Failed to load categories")
+        expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load the categories.")
       );
 
       onlineManager.setOnline(false);
@@ -199,7 +199,7 @@ describe("CategorySummary", () => {
         await settle();
         expect(client.getQueryState(queryKeys.repos.categoryTree())?.fetchStatus).toBe("paused");
         expect(screen.getByRole("button", { name: "Retrying…" })).toBeInTheDocument();
-        expect(screen.getByRole("alert")).toHaveTextContent("Failed to load categories");
+        expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load the categories.");
       } finally {
         onlineManager.setOnline(true);
       }

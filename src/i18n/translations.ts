@@ -153,7 +153,7 @@ export const translations = {
         title: "Category Summary",
         empty: "No categories with repos yet",
         emptyCta: "Set up categories in the watchlist",
-        loadError: "Failed to load categories",
+        loadError: "Couldn't load the categories.",
         refreshFailed: "Couldn't update the categories. Showing what was loaded earlier.",
         repos: "repos",
       },
@@ -1236,6 +1236,8 @@ export const translations = {
       loadFailed: "Couldn't check the GitHub connection.",
       statusForbidden:
         "GitHub refused the check — possibly too many requests in a short time. Try again in a minute.",
+      forbiddenWayOut:
+        "If GitHub keeps refusing (for example, this account is restricted), you can disconnect and connect another account.",
       refreshFailed:
         "Couldn't update the GitHub connection status. Showing what was loaded earlier.",
       dismiss: "Dismiss",
@@ -1260,7 +1262,7 @@ export const translations = {
     categories: {
       title: "Categories",
       loading: "Loading...",
-      loadError: "Failed to load categories",
+      loadError: "Couldn't load the categories.",
       refreshFailed: "Couldn't update the categories. Showing what was loaded earlier.",
       addCategory: "Add category",
       editCategory: "Edit category",
@@ -1538,7 +1540,7 @@ export const translations = {
         title: "分類摘要",
         empty: "尚無含 repo 的分類",
         emptyCta: "到追蹤清單建立分類",
-        loadError: "載入分類失敗",
+        loadError: "讀不到分類。",
         refreshFailed: "分類沒有更新成功，顯示的是之前讀到的內容。",
         repos: "個 repo",
       },
@@ -2557,6 +2559,7 @@ export const translations = {
       disconnect: "中斷連線",
       loadFailed: "讀不到 GitHub 連線狀態。",
       statusForbidden: "GitHub 拒絕了這次檢查，可能是短時間內請求太多次。過一分鐘再試。",
+      forbiddenWayOut: "一直被拒絕的話（例如這個帳號被 GitHub 限制），可以中斷連線、改連其他帳號。",
       refreshFailed: "GitHub 連線狀態沒有更新成功，顯示的是之前讀到的內容。",
       dismiss: "關閉",
       errors: {
@@ -2579,7 +2582,7 @@ export const translations = {
     categories: {
       title: "分類",
       loading: "載入中...",
-      loadError: "載入分類失敗",
+      loadError: "讀不到分類。",
       refreshFailed: "分類沒有更新成功，顯示的是之前讀到的內容。",
       addCategory: "新增分類",
       editCategory: "編輯分類",
