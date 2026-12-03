@@ -7,6 +7,7 @@ import logging
 import re
 from datetime import datetime
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 from typing import Annotated, Literal
@@ -37,6 +38,7 @@ from schemas import (
     BatchRepoCreate,
     BatchImportResult,
 )
+from schemas.repo import BatchAddFailure
 from schemas.response import ApiResponse, success_response
 from services.github import (
     GitHubAPIError,
@@ -45,6 +47,7 @@ from services.github import (
     GitHubService,
     get_github_service,
     get_repo_by_name_or_id,
+    github_rejection_code,
 )
 from services.queries import build_category_map, build_signal_map, build_snapshot_map
 from services.settings import get_setting, set_setting
@@ -485,25 +488,25 @@ async def batch_add_repos(
 
     success = 0
     skipped = 0
-    failed = 0
-    errors: list[str] = []
+    failures: list[BatchAddFailure] = []
     rate_limited = False
 
     for repo_input in batch.repos:
         try:
             owner, name = repo_input.get_owner_name()
-        except ValueError as e:
-            failed += 1
-            errors.append(f"無效的 repo 輸入: {e}")
+        except ValueError:
+            # schema 已經要求 owner＋name 或 GitHub 網址，正常走不到；名稱就用拿得到的那幾段
+            raw = repo_input.url or "/".join(p for p in (repo_input.owner, repo_input.name) if p)
+            failures.append(BatchAddFailure(full_name=raw, code="INVALID_NAME"))
             continue
 
         full_name = f"{owner}/{name}"
 
         try:
             _validate_github_identifier(owner, name)
-        except HTTPException as e:
-            failed += 1
-            errors.append(f"{full_name}: {e.detail}")
+        except HTTPException:
+            # 網址只驗了形狀，裡面的 owner／name 到這裡才驗
+            failures.append(BatchAddFailure(full_name=full_name, code="INVALID_NAME"))
             continue
 
         if rate_limited:
@@ -511,36 +514,37 @@ async def batch_add_repos(
             if existing is not None and existing.unstarred_at is None:
                 skipped += 1
             else:
-                failed += 1
-                errors.append(f"{full_name}: GitHub 限流，沒有送出")
+                failures.append(BatchAddFailure(full_name=full_name, code="GITHUB_RATE_LIMIT"))
             continue
 
         try:
             _, outcome = await _add_or_restore_repo(owner, name, github, db)
         except RepoNameHeldError:
-            failed += 1
-            errors.append(f"{full_name}: 本機另一個 repo 還用著這個名稱（多半是 GitHub 上已經不在的舊專案）")
+            failures.append(BatchAddFailure(full_name=full_name, code="NAME_HELD"))
             db.rollback()
             continue
         except GitHubNotFoundError:
-            failed += 1
-            errors.append(f"{full_name}: 在 GitHub 上找不到")
+            failures.append(BatchAddFailure(full_name=full_name, code="GITHUB_NOT_FOUND"))
             db.rollback()
             continue
         except GitHubRateLimitError:
             rate_limited = True
-            failed += 1
-            errors.append(f"{full_name}: GitHub 限流")
+            failures.append(BatchAddFailure(full_name=full_name, code="GITHUB_RATE_LIMIT"))
             db.rollback()
             continue
         except GitHubAPIError as e:
-            failed += 1
-            errors.append(f"{full_name}: GitHub API 錯誤 - {e}")
+            logger.warning(f"[批次加入] {full_name} GitHub 失敗: {e}")
+            failures.append(BatchAddFailure(full_name=full_name, code=github_rejection_code(e) or "GITHUB_UNAVAILABLE"))
             db.rollback()
             continue
-        except Exception as e:
-            failed += 1
-            errors.append(f"{full_name}: 未預期錯誤 - {e}")
+        except httpx.TransportError as e:
+            logger.warning(f"[批次加入] {full_name} 連不上 GitHub: {e!r}")
+            failures.append(BatchAddFailure(full_name=full_name, code="GITHUB_UNAVAILABLE"))
+            db.rollback()
+            continue
+        except Exception:
+            logger.exception(f"[批次加入] {full_name} 未預期錯誤")
+            failures.append(BatchAddFailure(full_name=full_name, code="UNEXPECTED"))
             db.rollback()
             continue
 
@@ -554,8 +558,8 @@ async def batch_add_repos(
             total=len(batch.repos),
             success=success,
             skipped=skipped,
-            failed=failed,
-            errors=errors,
+            failed=len(failures),
+            failures=failures,
             rate_limited=rate_limited,
         ),
     )

@@ -10,8 +10,14 @@ import { useViewMode } from "../hooks/useViewMode";
 import { useWatchlistState, useWatchlistActions } from "../contexts/WatchlistContext";
 import { useToast } from "../components/Toast";
 import { AnimatedPage } from "../components/motion";
+import { LoadError } from "../components/LoadError";
 import { normalizeRepoName } from "../utils/format";
-import { describeWriteFailure, isGoneLocally, isRequestTimeout } from "../utils/writeFailure";
+import {
+  describeWriteFailure,
+  failureTone,
+  isGoneLocally,
+  isRequestTimeout,
+} from "../utils/writeFailure";
 import { keepRefetchingAfterTimeout } from "../lib/react-query";
 import { addRepo, unstarRepo, DiscoveryRepo } from "../api/client";
 import { ApiError } from "../api/types";
@@ -35,7 +41,7 @@ export function Discovery() {
   const { setKeyword, setPeriod, filters: discoveryFilters, reset: resetDiscovery } = discovery;
   const selection = useSelectionMode();
   const { viewMode, setViewMode } = useViewMode();
-  const { repos: watchlist } = useWatchlistState();
+  const { repos: watchlist, reposLoad: watchlistLoad } = useWatchlistState();
   const { invalidateRepos } = useWatchlistActions();
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -166,6 +172,14 @@ export function Discovery() {
     resetDiscovery();
   }, [resetDiscovery]);
 
+  // 加入、取消追蹤沒做成（或本來就是那個狀態）時的提示跟卡片分開顯示（toast），前面寫是哪一個儲存庫：
+  // 連著兩個失敗時分得出來，也不會被 toast 的「同類型同一句只留一則」合併成一則
+  const aboutRepo = useCallback(
+    (fullName: string, message: string) =>
+      interpolate(t.toast.aboutRepo, { name: fullName, message }),
+    [t]
+  );
+
   // 加入失敗的共同處理。回傳「結果是不是使用者要的」：後端說已經在追蹤清單時不算失敗
   const reportAddFailure = useCallback(
     (err: unknown, fullName: string, githubId: number | null): boolean => {
@@ -173,15 +187,19 @@ export function Discovery() {
       invalidateRepos();
       if (err instanceof ApiError && err.code === "ALREADY_TRACKED") {
         rememberAdded(fullName, githubId);
-        toast.info(t.discovery.addFailed.alreadyTracked);
+        toast.info(aboutRepo(fullName, t.discovery.addFailed.alreadyTracked));
         return true;
       }
       // 逾時的提示說清單會自己更新：伺服器可能晚一點才做完，接下來一陣子定期重讀
       if (isRequestTimeout(err)) keepRefetchingAfterTimeout(invalidateRepos);
-      toast.error(describeWriteFailure(err, t, t.discovery.addFailed));
+      // 逾時只是不確定有沒有加入：warning，不是 error
+      toast.addToast(
+        failureTone(err),
+        aboutRepo(fullName, describeWriteFailure(err, t, t.discovery.addFailed))
+      );
       return false;
     },
-    [invalidateRepos, toast, t, rememberAdded]
+    [invalidateRepos, toast, t, rememberAdded, aboutRepo]
   );
 
   // 將 repo 加入 watchlist（共用邏輯）。githubId 是卡片上的 GitHub id（推薦區的是本機 id，傳 null）
@@ -254,10 +272,13 @@ export function Discovery() {
       if (repoId === undefined) {
         // 通常是「剛加入、watchlist 還沒重取」的短暫空窗：請求沒有送出，重取之後再按就行
         toast.error(
-          interpolate(t.failure.withCause, {
-            outcome: t.discovery.unstarFailed.notDone,
-            cause: t.failure.retry,
-          })
+          aboutRepo(
+            item.full_name,
+            interpolate(t.failure.withCause, {
+              outcome: t.discovery.unstarFailed.notDone,
+              cause: t.failure.retry,
+            })
+          )
         );
         return false;
       }
@@ -277,15 +298,18 @@ export function Discovery() {
         // 不帶 GITHUB_NOT_FOUND 的 404＝本機已經沒有這一列（連按兩次、或背景同步先封存了）：
         // 它已經不在追蹤清單，結果就是使用者要的
         if (isGoneLocally(err)) {
-          toast.info(t.discovery.unstarFailed.alreadyRemoved);
+          toast.info(aboutRepo(item.full_name, t.discovery.unstarFailed.alreadyRemoved));
           return true;
         }
         if (isRequestTimeout(err)) keepRefetchingAfterTimeout(invalidateRepos);
-        toast.error(describeWriteFailure(err, t, t.discovery.unstarFailed));
+        toast.addToast(
+          failureTone(err),
+          aboutRepo(item.full_name, describeWriteFailure(err, t, t.discovery.unstarFailed))
+        );
         return false;
       }
     },
-    [watchlistIdByGithubId, watchlistIdByName, toast, t, invalidateRepos]
+    [watchlistIdByGithubId, watchlistIdByName, toast, t, invalidateRepos, aboutRepo]
   );
 
   // 是否「仍在」瀏覽使用者主動點選的 trending：以 period 目前是否還有值作為衍生條件，
@@ -336,6 +360,17 @@ export function Discovery() {
         <h1 data-testid="page-title">{t.discovery.title}</h1>
         <p className="subtitle">{t.discovery.subtitle}</p>
       </header>
+
+      {/* 追蹤清單一次都沒讀到：手上是空陣列，結果全部標成沒追蹤，要說清楚並給重試。讀到過、只是重讀失敗時
+          不說：標記是上一次讀到的，跟追蹤清單頁顯示的一樣（那一頁會說沒有更新成功） */}
+      {watchlistLoad.failed && !watchlistLoad.ready && (
+        <LoadError
+          testId="discovery-watchlist-load-error"
+          message={t.discovery.watchlistLoadError}
+          isRetrying={watchlistLoad.inProgress}
+          onRetry={watchlistLoad.retry}
+        />
+      )}
 
       <RecommendedForYou
         watchlistFullNames={watchlistFullNames}

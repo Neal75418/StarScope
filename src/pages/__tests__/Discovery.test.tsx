@@ -1,12 +1,19 @@
 import type { ReactNode, RefObject } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { Discovery } from "../Discovery";
 import { ToastProvider } from "../../components/Toast";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ApiError } from "../../api/types";
 import { BATCH_ADD_FOLLOWUP_INTERVAL_MS, BATCH_ADD_TIMEOUT_MS } from "../../constants/api";
+
+/** 畫面上某一類 toast 的文字；沒有這類 toast 時是空陣列 */
+function shownToasts(type: "success" | "warning" | "error" | "info"): string[] {
+  return [...document.querySelectorAll(`.toast-${type} .toast-message`)].map(
+    (el) => el.textContent ?? ""
+  );
+}
 
 // 用真的 ToastProvider：mock 掉 useToast 只能驗「有呼叫」，看不出訊息有沒有出現在畫面上
 function renderDiscovery() {
@@ -24,6 +31,7 @@ const mockUnstarRepo = vi.fn();
 
 let mockDiscoveryReturn: Record<string, unknown>;
 let mockWatchlistRepos: { id: number; full_name: string; github_id?: number | null }[];
+let mockReposLoad: { ready: boolean; failed: boolean; inProgress: boolean; retry: () => void };
 
 // noinspection JSUnusedGlobalSymbols
 vi.mock("../../hooks/useDiscovery", () => ({
@@ -33,6 +41,7 @@ vi.mock("../../hooks/useDiscovery", () => ({
 vi.mock("../../contexts/WatchlistContext", () => ({
   useWatchlistState: () => ({
     repos: mockWatchlistRepos,
+    reposLoad: mockReposLoad,
     loadingState: { type: "idle" },
     error: null,
     isConnected: true,
@@ -245,6 +254,7 @@ describe("Discovery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockWatchlistRepos = [];
+    mockReposLoad = { ready: true, failed: false, inProgress: false, retry: vi.fn() };
     mockDiscoveryReturn = {
       repos: [],
       totalCount: 0,
@@ -423,6 +433,182 @@ describe("Discovery", () => {
     expect(mockDiscoveryReturn.reset).toHaveBeenCalled();
   });
 
+  // toast 跟卡片分開顯示、同類型同一句只留一則：句子要寫是哪一個儲存庫，連著兩個失敗才不會只剩一則
+  describe("add and unstar messages name the repository", () => {
+    const twoResults = () => {
+      mockDiscoveryReturn.keyword = "react";
+      mockDiscoveryReturn.hasSearched = true;
+      mockDiscoveryReturn.repos = [
+        { id: 1, full_name: "facebook/react", owner: "facebook", name: "react" },
+        { id: 2, full_name: "vercel/next.js", owner: "vercel", name: "next.js" },
+      ];
+    };
+
+    it("a failed add says which repository was not added", async () => {
+      twoResults();
+      mockAddRepo.mockRejectedValueOnce(new ApiError(500, "Internal Server Error"));
+      renderDiscovery();
+
+      await userEvent.setup().click(screen.getByTestId("add-btn-1"));
+
+      await waitFor(() =>
+        expect(shownToasts("error")).toEqual([
+          "facebook/react: Not added to your watchlist. Try again.",
+        ])
+      );
+    });
+
+    it("two adds failing for the same reason leave two messages", async () => {
+      twoResults();
+      // 用 Once：vi.clearAllMocks() 不清實作，持續的 mockRejectedValue 會漏到後面的測試
+      mockAddRepo
+        .mockRejectedValueOnce(new ApiError(500, "Internal Server Error"))
+        .mockRejectedValueOnce(new ApiError(500, "Internal Server Error"));
+      renderDiscovery();
+      const user = userEvent.setup();
+
+      await user.click(screen.getByTestId("add-btn-1"));
+      await user.click(screen.getByTestId("add-btn-2"));
+
+      await waitFor(() =>
+        expect(shownToasts("error")).toEqual([
+          "facebook/react: Not added to your watchlist. Try again.",
+          "vercel/next.js: Not added to your watchlist. Try again.",
+        ])
+      );
+    });
+
+    it("says which repository was already tracked", async () => {
+      twoResults();
+      mockAddRepo.mockRejectedValueOnce(
+        new ApiError(
+          400,
+          "Repository facebook/react is already in your watchlist",
+          "ALREADY_TRACKED"
+        )
+      );
+      renderDiscovery();
+
+      await userEvent.setup().click(screen.getByTestId("add-btn-1"));
+
+      await waitFor(() =>
+        expect(shownToasts("info")).toEqual(["facebook/react: Already on your watchlist."])
+      );
+    });
+
+    it("a failed unstar from the feed says which repository was not removed", async () => {
+      mockWatchlistRepos = [{ id: 7, full_name: "a/one" }];
+      mockUnstarRepo.mockRejectedValueOnce(new ApiError(502, "Upstream service unreachable"));
+      renderDiscovery();
+
+      fireEvent.click(screen.getByTestId("stub-feed-unstar"));
+
+      await waitFor(() =>
+        expect(shownToasts("error")).toEqual([
+          "a/one: Not removed from your watchlist. GitHub returned an error or couldn't be reached. Try again later.",
+        ])
+      );
+    });
+
+    it("says which repository was already off the watchlist", async () => {
+      mockWatchlistRepos = [{ id: 7, full_name: "a/one" }];
+      mockUnstarRepo.mockRejectedValueOnce(new ApiError(404, "Repository not found"));
+      renderDiscovery();
+
+      fireEvent.click(screen.getByTestId("stub-feed-unstar"));
+
+      await waitFor(() =>
+        expect(shownToasts("info")).toEqual(["a/one: Already off your watchlist."])
+      );
+    });
+
+    it("says which repository could not be unstarred before the watchlist has it", async () => {
+      mockWatchlistRepos = [];
+      renderDiscovery();
+
+      fireEvent.click(screen.getByTestId("stub-feed-unstar"));
+
+      await waitFor(() =>
+        expect(shownToasts("error")).toEqual(["a/one: Not removed from your watchlist. Try again."])
+      );
+    });
+
+    it("a timed-out add is a warning, not an error: it may still have gone through", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        twoResults();
+        mockAddRepo.mockRejectedValueOnce(new ApiError(0, "Request timed out"));
+        renderDiscovery();
+
+        await userEvent
+          .setup({ advanceTimers: vi.advanceTimersByTime })
+          .click(screen.getByTestId("add-btn-1"));
+
+        await waitFor(() => expect(shownToasts("warning")).toHaveLength(1));
+        expect(shownToasts("error")).toEqual([]);
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a timed-out unstar is a warning, not an error", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mockWatchlistRepos = [{ id: 7, full_name: "a/one" }];
+        mockUnstarRepo.mockRejectedValueOnce(new ApiError(0, "Request timed out"));
+        renderDiscovery();
+
+        fireEvent.click(screen.getByTestId("stub-feed-unstar"));
+
+        await waitFor(() => expect(shownToasts("warning")).toHaveLength(1));
+        expect(shownToasts("error")).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  // 追蹤清單讀不到時手上是空陣列：結果全部標成沒追蹤。要說清楚，並給重試
+  describe("when the watchlist could not be read", () => {
+    it("says it can't tell which results are tracked, with a retry, when it was never read", async () => {
+      const retry = vi.fn();
+      mockReposLoad = { ready: false, failed: true, inProgress: false, retry };
+      renderDiscovery();
+
+      const banner = screen.getByTestId("discovery-watchlist-load-error");
+      expect(banner).toHaveTextContent(
+        "Couldn't load your watchlist, so it isn't clear which results you already track."
+      );
+      await userEvent.setup().click(within(banner).getByRole("button", { name: "Retry" }));
+      expect(retry).toHaveBeenCalledTimes(1);
+    });
+
+    it("says it is retrying while the watchlist is read again", () => {
+      mockReposLoad = { ready: false, failed: true, inProgress: true, retry: vi.fn() };
+      renderDiscovery();
+
+      // 看按鈕的名稱，不看整塊的文字：LoadError 把另一個狀態的字藏在 aria-hidden 的佔位裡，「Retrying」一直都在文字裡
+      expect(
+        within(screen.getByTestId("discovery-watchlist-load-error")).getByRole("button", {
+          name: "Retrying…",
+        })
+      ).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it.each([
+      ["it was read and is up to date", { ready: true, failed: false }],
+      // 讀到過、只是重讀失敗：標記是上一次讀到的，跟追蹤清單頁顯示的一樣
+      ["it was read before and only the reread failed", { ready: true, failed: true }],
+      ["it is still being read for the first time", { ready: false, failed: false }],
+    ])("says nothing when %s", (_label, load) => {
+      mockReposLoad = { ...load, inProgress: false, retry: vi.fn() };
+      renderDiscovery();
+
+      expect(screen.queryByTestId("discovery-watchlist-load-error")).not.toBeInTheDocument();
+    });
+  });
+
   it("adds repo to watchlist successfully", async () => {
     const user = userEvent.setup();
     mockDiscoveryReturn.keyword = "react";
@@ -535,8 +721,10 @@ describe("Discovery", () => {
 
       await user.click(screen.getByTestId("add-btn-1"));
       // 逾時的情境都在 fake timers 底下跑：後續的定期重讀是真的計時器的話，會留在 worker 裡干擾後面的測試
-      expect(await screen.findByRole("alert")).toHaveTextContent(
-        "No response yet, so it's unclear whether it was added. Your watchlist will update on its own over the next few minutes."
+      await waitFor(() =>
+        expect(shownToasts("warning")).toEqual([
+          "facebook/react: No response yet, so it's unclear whether it was added. Your watchlist will update on its own over the next few minutes.",
+        ])
       );
       const rightAfter = mockInvalidateRepos.mock.calls.length;
 
@@ -981,8 +1169,10 @@ describe("Discovery", () => {
         renderDiscovery();
 
         fireEvent.click(screen.getByTestId("stub-feed-unstar"));
-        expect(await screen.findByRole("alert")).toHaveTextContent(
-          "No response yet, so it's unclear whether it was removed. Your watchlist will update on its own over the next few minutes."
+        await waitFor(() =>
+          expect(shownToasts("warning")).toEqual([
+            "a/one: No response yet, so it's unclear whether it was removed. Your watchlist will update on its own over the next few minutes.",
+          ])
         );
         const rightAfter = mockInvalidateRepos.mock.calls.length;
 

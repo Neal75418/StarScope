@@ -938,7 +938,7 @@ class TestArchivedRowsAreIdentifiedByGithubIdBeforeWritingGitHub:
 
         data = response.json()["data"]
         assert data["failed"] == 1
-        assert "未預期" not in data["errors"][0]
+        assert data["failures"] == [{"full_name": "a/old", "code": "NAME_HELD"}]
         github.star_repo.assert_not_called()
 
     def test_resolving_a_local_only_repo_stars_the_current_name_found_by_github_id(self, client, test_db):

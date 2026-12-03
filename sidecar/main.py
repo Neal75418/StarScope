@@ -48,7 +48,9 @@ from middleware import (
 )
 from middleware.rate_limit import limiter
 from routers import health, repos, alerts, trends, context, charts, recommendations, categories, early_signals, export, github_auth, discovery, star_history, weekly_summary, comparison, app_settings, interests, feed, digest
-from services.github import GitHubAPIError, GitHubNotFoundError, GitHubRateLimitError, close_github_service
+from services.github import (
+    GitHubAPIError, GitHubNotFoundError, GitHubRateLimitError, close_github_service, github_rejection_code,
+)
 from services.hacker_news import close_hn_service
 from services.scheduler import start_scheduler, stop_scheduler, trigger_fetch_now
 from utils.parent_watchdog import parent_pid_from_env, start_parent_watchdog
@@ -322,6 +324,14 @@ async def repo_name_held_handler(_request: Request, exc: repos.RepoNameHeldError
     return JSONResponse(status_code=409, content={"detail": str(exc), "code": "NAME_HELD"})
 
 
+@app.exception_handler(discovery.SearchQueryRejectedError)
+async def search_query_rejected_handler(_request: Request, _exc: discovery.SearchQueryRejectedError):
+    return JSONResponse(
+        status_code=400,
+        content={"detail": "GitHub rejected the search query", "code": "SEARCH_QUERY_REJECTED"},
+    )
+
+
 @app.exception_handler(alerts.AlertRuleNotFoundError)
 async def alert_rule_not_found_handler(_request: Request, _exc: alerts.AlertRuleNotFoundError):
     return JSONResponse(
@@ -352,12 +362,6 @@ async def github_rate_limit_handler(_request: Request, exc: GitHubRateLimitError
     )
 
 
-# GitHub 明確拒絕這次請求的兩種情況，前端要給不同於「稍後再試」的說法；其餘的上游失敗不帶 code。
-# 401 是授權失效，等再久也不會好。403 是 _check_github_errors 判定不是限流的那些：多半是權限不足或被封鎖，
-# 但次級限流沒帶限流標頭、訊息也沒寫 secondary rate 時（完整訊息沒量過）仍會落在這裡，所以前端的說法兩種都要涵蓋
-_GITHUB_REJECTION_CODES = {401: "GITHUB_AUTH_FAILED", 403: "GITHUB_FORBIDDEN"}
-
-
 @app.exception_handler(GitHubAPIError)
 async def github_api_error_handler(request: Request, exc: GitHubAPIError):
     # 記下是哪個端點、上游說了什麼。只回 502 不留痕跡的話，日誌只有「POST /api/repos 502」，
@@ -365,7 +369,7 @@ async def github_api_error_handler(request: Request, exc: GitHubAPIError):
     # exception handler 不在 except 語法內：把例外物件明確交給 exc_info，不靠 sys.exc_info()
     logger.error(f"[GitHub API] {request.method} {request.url.path} 上游失敗: {exc}", exc_info=exc)
     content = {"detail": f"GitHub API error: {exc}"}
-    code = _GITHUB_REJECTION_CODES.get(exc.status_code) if exc.status_code is not None else None
+    code = github_rejection_code(exc)
     if code is not None:
         content["code"] = code
     return JSONResponse(status_code=502, content=content)

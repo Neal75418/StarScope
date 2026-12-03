@@ -52,12 +52,27 @@ export interface RepoCreate {
   url?: string;
 }
 
+/**
+ * 批次加入裡一筆沒加入的原因。GitHub 那端的四種跟單筆加入回應的 code 同名；GITHUB_UNAVAILABLE 是其餘的
+ * GitHub 錯誤與連不上，INVALID_NAME 是名稱不是合法的 GitHub 名稱，UNEXPECTED 是沒預期到的錯誤
+ */
+export type BatchFailureCode =
+  | "INVALID_NAME"
+  | "NAME_HELD"
+  | "GITHUB_NOT_FOUND"
+  | "GITHUB_RATE_LIMIT"
+  | "GITHUB_AUTH_FAILED"
+  | "GITHUB_FORBIDDEN"
+  | "GITHUB_UNAVAILABLE"
+  | "UNEXPECTED";
+
 export interface BatchImportResult {
   total: number;
   success: number;
   skipped: number;
   failed: number;
-  errors: string[];
+  /** 沒加入的每一筆與原因 */
+  failures: { full_name: string; code: BatchFailureCode }[];
   /** GitHub 說限流之後就停止送出：後面沒有送出的也算在 failed 裡 */
   rate_limited: boolean;
 }

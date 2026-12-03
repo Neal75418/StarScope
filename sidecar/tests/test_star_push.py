@@ -5,6 +5,7 @@
 """
 from datetime import datetime
 
+import httpx
 import pytest
 
 from db.models import AlertRule, Category, Repo, RepoCategory, RepoSnapshot
@@ -333,7 +334,8 @@ def test_batch_stops_sending_to_github_after_a_rate_limit(client, test_db, monke
     assert gh.starred == [("a", "one")]
     assert (data["success"], data["skipped"], data["failed"]) == (1, 1, 3)
     assert data["rate_limited"] is True
-    assert len(data["errors"]) == 3
+    # 撞上限流的那一個與後面沒送出的都是同一個原因
+    assert data["failures"] == [{"full_name": n, "code": "GITHUB_RATE_LIMIT"} for n in ("b/two", "e/five", "d/four")]
     assert _rows(test_db, "b/two") == []
     assert _rows(test_db, "d/four") == []
     assert _rows(test_db, "e/five")[0].unstarred_at is not None, "封存的沒有復原"
@@ -351,8 +353,8 @@ def test_an_archived_repo_stays_archived_when_the_star_fails(client, test_db, mo
     else:
         resp = client.post("/api/repos/batch", json={"repos": [{"owner": "a", "name": "one"}]})
         assert resp.json()["data"]["failed"] == 1
-        # 失敗的原因是 star：不是別的原因（例如認不出同一個 repo）剛好也算成失敗
-        assert "GitHub API" in resp.json()["data"]["errors"][0]
+        # 失敗的原因是 star（FakeGitHub 的 403）：不是別的原因（例如認不出同一個 repo）剛好也算成失敗
+        assert resp.json()["data"]["failures"] == [{"full_name": "a/one", "code": "GITHUB_FORBIDDEN"}]
 
     assert _rows(test_db, "a/one")[0].unstarred_at is not None
 
@@ -372,3 +374,50 @@ def test_batch_restores_without_a_token(client, test_db, monkeypatch):
 
     assert resp.json()["data"]["success"] == 1
     assert _rows(test_db, "a/one")[0].unstarred_at is None
+
+
+@pytest.mark.parametrize(
+    ("failing_call", "error", "code"),
+    [
+        ("get_repo", GitHubNotFoundError("gone", status_code=404), "GITHUB_NOT_FOUND"),
+        ("star_repo", GitHubAPIError("bad credentials", status_code=401), "GITHUB_AUTH_FAILED"),
+        ("star_repo", GitHubAPIError("forbidden", status_code=403), "GITHUB_FORBIDDEN"),
+        ("get_repo", GitHubAPIError("HTTP 502", status_code=502), "GITHUB_UNAVAILABLE"),
+        ("get_repo", GitHubAPIError("no status"), "GITHUB_UNAVAILABLE"),
+        ("get_repo", httpx.ConnectError("unreachable"), "GITHUB_UNAVAILABLE"),
+        ("star_repo", RuntimeError("boom"), "UNEXPECTED"),
+    ],
+)
+def test_batch_reports_why_each_repo_was_not_added(client, test_db, monkeypatch, failing_call, error, code):
+    """每一筆沒加入的原因用 code 回：前端依原因說要重新連結、檢查權限，還是稍後再試；不回寫死的中文句子"""
+    class FailOne(FakeGitHub):
+        async def get_repo(self, owner: str, name: str) -> dict:
+            if failing_call == "get_repo" and owner == "x":
+                raise error
+            return await super().get_repo(owner, name)
+
+        async def star_repo(self, owner: str, name: str) -> None:
+            if failing_call == "star_repo" and owner == "x":
+                raise error
+            await super().star_repo(owner, name)
+
+    monkeypatch.setattr("routers.repos.get_github_service", lambda: FailOne())
+
+    resp = client.post("/api/repos/batch",
+                       json={"repos": [{"owner": "a", "name": "one"}, {"owner": "x", "name": "bad"}]})
+
+    data = resp.json()["data"]
+    assert (data["success"], data["failed"]) == (1, 1)
+    assert data["failures"] == [{"full_name": "x/bad", "code": code}]
+    assert "errors" not in data
+
+
+def test_batch_reports_an_unusable_entry_as_an_invalid_name(client, test_db, fake_github):
+    """網址裡的 owner 不是合法的 GitHub 名稱（schema 只驗網址的形狀，名稱在逐筆處理時才驗）：
+    照樣算沒加入，原因是名稱不對，其餘照常加入"""
+    resp = client.post("/api/repos/batch",
+                       json={"repos": [{"url": "https://github.com/-bad-/b"}, {"owner": "a", "name": "one"}]})
+
+    data = resp.json()["data"]
+    assert (data["success"], data["failed"]) == (1, 1)
+    assert data["failures"] == [{"full_name": "-bad-/b", "code": "INVALID_NAME"}]

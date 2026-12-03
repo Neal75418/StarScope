@@ -7,8 +7,15 @@ import type { ReactElement } from "react";
 import { userEvent } from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient, queryKeys } from "../../../lib/react-query";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { ApiError } from "../../../api/types";
-import { BATCH_ADD_FOLLOWUP_INTERVAL_MS, BATCH_ADD_TIMEOUT_MS } from "../../../constants/api";
+import type { BatchFailureCode, BatchImportResult } from "../../../api/types";
+import {
+  BATCH_ADD_FOLLOWUP_INTERVAL_MS,
+  BATCH_ADD_MAX_REPOS,
+  BATCH_ADD_TIMEOUT_MS,
+} from "../../../constants/api";
 import { BatchAddBar } from "../BatchAddBar";
 import { ToastProvider } from "../../Toast";
 
@@ -22,23 +29,32 @@ const repos = [
   { owner: "c", name: "d" },
 ];
 
-/** 批次結果；沒寫到的欄位是 0，總數預設是選取的兩筆 */
+/** 批次結果；沒寫到的欄位是 0，總數預設是選取的兩筆。failures 預設每一個沒加入的都是 UNEXPECTED */
 function batchResult(counts: {
   success?: number;
   skipped?: number;
   failed?: number;
   total?: number;
   rate_limited?: boolean;
-}) {
+  failures?: BatchImportResult["failures"];
+}): BatchImportResult {
+  const failed = counts.failed ?? counts.failures?.length ?? 0;
   return {
     total: repos.length,
     success: 0,
     skipped: 0,
-    failed: 0,
-    errors: [],
     rate_limited: false,
     ...counts,
+    failed,
+    failures:
+      counts.failures ??
+      Array.from({ length: failed }, (_, i) => ({ full_name: `x/${i}`, code: "UNEXPECTED" })),
   };
+}
+
+/** 每一個沒加入的都是同一個原因 */
+function failuresOf(code: BatchFailureCode, count: number): BatchImportResult["failures"] {
+  return Array.from({ length: count }, (_, i) => ({ full_name: `x/${i}`, code }));
 }
 
 function renderBar(
@@ -225,7 +241,9 @@ describe("BatchAddBar", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
 
     await waitFor(() =>
-      expect(shownToasts("error")).toEqual(["Nothing was added (2 selected). Try again later."])
+      expect(shownToasts("error")).toEqual([
+        "Nothing was added (2 selected). Press the button again to retry.",
+      ])
     );
     expect(onDone).not.toHaveBeenCalled();
     expect(shownToasts("success")).toEqual([]);
@@ -245,11 +263,13 @@ describe("BatchAddBar", () => {
       .setup({ advanceTimers: vi.advanceTimersByTime })
       .click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
 
+    // 不確定有沒有做完：跟其他寫入逾時一樣是 warning（留 10 秒；info 4 秒就消失）
     await waitFor(() =>
-      expect(shownToasts("info")).toEqual([
+      expect(shownToasts("warning")).toEqual([
         "Still adding — your watchlist will update over the next few minutes",
       ])
     );
+    expect(shownToasts("info")).toEqual([]);
     expect(shownToasts("error")).toEqual([]);
     expect(invalidate).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: queryKeys.repos.all })
@@ -272,7 +292,7 @@ describe("BatchAddBar", () => {
     await userEvent
       .setup({ advanceTimers: vi.advanceTimersByTime })
       .click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
-    await waitFor(() => expect(shownToasts("info")).toHaveLength(1));
+    await waitFor(() => expect(shownToasts("warning")).toHaveLength(1));
     expect(repoRefetches()).toBe(1);
     unmount();
 
@@ -303,7 +323,7 @@ describe("BatchAddBar", () => {
         "The batch didn't complete, so it's unclear how many were added. The data engine can't be reached.",
       ])
     );
-    expect(shownToasts("info")).toEqual([]);
+    expect(shownToasts("warning")).toEqual([]);
     expect(invalidate).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: queryKeys.repos.all })
     );
@@ -324,8 +344,9 @@ describe("BatchAddBar", () => {
   });
 
   it("rejected as invalid before anything was processed: says nothing was added", async () => {
+    // 超過上限的那種 422 送不出去（按鈕停用，見「more than the limit selected」）；這裡用名單裡有一筆格式不對當例子
     mockBatchAddRepos.mockRejectedValue(
-      new ApiError(422, "repos: List should have at most 100 items", "VALIDATION_ERROR")
+      new ApiError(422, "repos.0.owner: String should match pattern", "VALIDATION_ERROR")
     );
     renderBar();
 
@@ -362,6 +383,173 @@ describe("BatchAddBar", () => {
     await waitFor(() => expect(shownToasts("error")).toHaveLength(1));
     expect(onDone).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Add 2 to Watchlist" })).toBeEnabled();
+  });
+
+  // 每一個沒加入的原因後端用 code 回：原因只有一種時說那個原因（重試不會好的要說該怎麼辦），不只一種時請他逐一加入看原因
+  it.each<[string, BatchFailureCode, string]>([
+    [
+      "GitHub can't find them",
+      "GITHUB_NOT_FOUND",
+      "GitHub can't find the ones not added — they may have been deleted, renamed or made private.",
+    ],
+    [
+      "another project holds their names",
+      "NAME_HELD",
+      "The names of the ones not added are still used by other projects in your watchlist or archive — most likely old ones GitHub no longer has. Stop tracking those if they're in your watchlist, then permanently delete them in Settings → Archived, and try again.",
+    ],
+    [
+      "GitHub rejects the saved sign-in",
+      "GITHUB_AUTH_FAILED",
+      "GitHub rejected the saved sign-in — it may have expired or been revoked. Reconnect GitHub in Settings.",
+    ],
+    [
+      "GitHub refuses",
+      "GITHUB_FORBIDDEN",
+      "GitHub refused this action — it may be a permissions problem or too many requests in a short time. Try again in a minute; if it keeps happening, check the GitHub connection in Settings.",
+    ],
+    [
+      "GitHub errors or can't be reached",
+      "GITHUB_UNAVAILABLE",
+      "GitHub returned an error or couldn't be reached. Try again later.",
+    ],
+    ["something unexpected happens", "UNEXPECTED", "Press the button again to retry."],
+  ])("some fail because %s: says that reason", async (_label, code, cause) => {
+    mockBatchAddRepos.mockResolvedValue(batchResult({ success: 1, failures: failuresOf(code, 1) }));
+    renderBar();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+    await waitFor(() => expect(shownToasts("warning")).toEqual([`Added 1; 1 not added. ${cause}`]));
+  });
+
+  it("all fail for the same reason: an error toast with that reason", async () => {
+    mockBatchAddRepos.mockResolvedValue(
+      batchResult({ failures: failuresOf("GITHUB_AUTH_FAILED", 2) })
+    );
+    renderBar();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+    await waitFor(() =>
+      expect(shownToasts("error")).toEqual([
+        "Nothing was added (2 selected). GitHub rejected the saved sign-in — it may have expired or been revoked. Reconnect GitHub in Settings.",
+      ])
+    );
+  });
+
+  it("some added, some already tracked, the rest not found: says the counts and why", async () => {
+    mockBatchAddRepos.mockResolvedValue(
+      batchResult({ success: 1, skipped: 1, total: 3, failures: failuresOf("GITHUB_NOT_FOUND", 1) })
+    );
+    renderBar();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+    await waitFor(() =>
+      expect(shownToasts("warning")).toEqual([
+        "Added: 1. Already on your watchlist: 1. Not added: 1. GitHub can't find the ones not added — they may have been deleted, renamed or made private.",
+      ])
+    );
+  });
+
+  it("fails for different reasons: says to add them one at a time to see each reason", async () => {
+    mockBatchAddRepos.mockResolvedValue(
+      batchResult({
+        total: 3,
+        success: 1,
+        failures: [
+          { full_name: "x/gone", code: "GITHUB_NOT_FOUND" },
+          { full_name: "x/held", code: "NAME_HELD" },
+        ],
+      })
+    );
+    renderBar();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+    await waitFor(() =>
+      expect(shownToasts("warning")).toEqual([
+        "Added 1; 2 not added. They failed for different reasons — add them one at a time from their cards to see each reason.",
+      ])
+    );
+  });
+
+  it("failures reported without reasons: says to press the button again", async () => {
+    mockBatchAddRepos.mockResolvedValue({
+      ...batchResult({ success: 1, failed: 1 }),
+      failures: [],
+    });
+    renderBar();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+    await waitFor(() =>
+      expect(shownToasts("warning")).toEqual([
+        "Added 1; 1 not added. Press the button again to retry.",
+      ])
+    );
+  });
+
+  it("reasons that both come down to trying again are one reason", async () => {
+    // 名稱不對與未預期的錯誤都沒有專門的說法（探索頁的名稱來自 GitHub，前者走不到）：都說再按一次
+    mockBatchAddRepos.mockResolvedValue(
+      batchResult({
+        failures: [
+          { full_name: "x/a", code: "INVALID_NAME" },
+          { full_name: "x/b", code: "UNEXPECTED" },
+        ],
+      })
+    );
+    renderBar();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+    await waitFor(() =>
+      expect(shownToasts("error")).toEqual([
+        "Nothing was added (2 selected). Press the button again to retry.",
+      ])
+    );
+  });
+
+  // 後端一次最多收 BATCH_ADD_MAX_REPOS 個，多的整批回 422；探索頁沒有全選，要一個一個勾才會超過
+  it("more than the limit selected: the button is off and says how many can go at once", async () => {
+    const many = Array.from({ length: BATCH_ADD_MAX_REPOS + 1 }, (_, i) => ({
+      owner: "o",
+      name: `r${i}`,
+    }));
+    renderBar({ selectedRepos: many, selectedCount: many.length });
+
+    const button = screen.getByRole("button", { name: `Add ${many.length} to Watchlist` });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(
+      `You can add up to ${BATCH_ADD_MAX_REPOS} at a time — deselect a few.`
+    );
+    await userEvent.setup().click(button);
+    expect(mockBatchAddRepos).not.toHaveBeenCalled();
+  });
+
+  it("exactly the limit selected: can be sent", async () => {
+    const most = Array.from({ length: BATCH_ADD_MAX_REPOS }, (_, i) => ({
+      owner: "o",
+      name: `r${i}`,
+    }));
+    mockBatchAddRepos.mockResolvedValue(batchResult({ success: most.length, total: most.length }));
+    renderBar({ selectedRepos: most, selectedCount: most.length });
+
+    const button = screen.getByRole("button", { name: `Add ${most.length} to Watchlist` });
+    expect(button).toBeEnabled();
+    expect(screen.queryByText(/at a time/)).not.toBeInTheDocument();
+    await userEvent.setup().click(button);
+    expect(mockBatchAddRepos).toHaveBeenCalledWith(most);
+  });
+
+  it("uses the same limit as the engine", () => {
+    // 上限寫在兩邊：sidecar 的 BatchRepoCreate 與這裡。只改一邊的話，不是多擋就是又回 422
+    const schema = readFileSync(resolve(process.cwd(), "sidecar/schemas/repo.py"), "utf8");
+    const limits = [
+      ...schema.matchAll(/repos: list\[RepoCreate\] = Field\(\.\.\., max_length=(\d+)\)/g),
+    ].map((m) => Number(m[1]));
+    expect(limits).toEqual([BATCH_ADD_MAX_REPOS]);
   });
 
   it("disables the button and shows progress while adding", async () => {

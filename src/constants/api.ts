@@ -47,6 +47,9 @@ export const STAR_WRITE_INTERVAL_MS = 1_000;
  */
 export const BATCH_ADD_TIMEOUT_MS = 300_000;
 
+/** 批次加入一次最多幾個：sidecar 的 BatchRepoCreate 收到更多時整批回 422（兩邊的數字由 BatchAddBar 的測試對齊） */
+export const BATCH_ADD_MAX_REPOS = 100;
+
 /**
  * 首次同步把「app 裡有、GitHub 上沒有 star」的推上 GitHub 時每個請求的逾時（每筆另加 STAR_WRITE_INTERVAL_MS，見 resolveLocalOnly）。
  * 一個請求最多 RESOLVE_LOCAL_ONLY_CHUNK 筆，每筆先用 github_id 問 GitHub 現在的名稱、再加星（兩次 GitHub 請求），筆數多時 30 秒做不完。

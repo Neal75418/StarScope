@@ -70,9 +70,10 @@ class SessionAuthMiddleware(BaseHTTPMiddleware):
                 request.url.path,
                 client.host if client else "unknown",
             )
+            # 拿的是別的 secret（多半是連到另一個 app 的 sidecar），重試永遠不會好：code 讓前端說要重新開啟 app
             return JSONResponse(
                 status_code=403,
-                content={"detail": "Forbidden: invalid session secret"},
+                content={"detail": "Forbidden: invalid session secret", "code": "SESSION_REJECTED"},
             )
 
         return await call_next(request)

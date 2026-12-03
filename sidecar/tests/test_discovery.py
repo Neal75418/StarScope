@@ -2,6 +2,7 @@
 Tests for discovery (GitHub search) endpoints.
 """
 
+import time
 from typing import Any
 
 from unittest.mock import patch, AsyncMock
@@ -167,33 +168,72 @@ class TestDiscoverySearch:
             assert has_more(last_page) is False
             assert has_more(last_page - 1) is True
 
-    def test_search_rate_limit_returns_429(self, client):
-        """Test that GitHub rate limit error returns 429."""
+    def test_search_rate_limit_returns_429_with_the_code_and_retry_after(self, client):
+        """跟其他端點一樣由全域 handler 回：前端靠 code 分出 GitHub 限流與本機節流，Retry-After 說要等多久"""
         mock_service = AsyncMock()
         mock_service.search_repos = AsyncMock(
-            side_effect=GitHubRateLimitError("Rate limit exceeded", status_code=429)
+            side_effect=GitHubRateLimitError("Rate limit exceeded", status_code=429, reset_at=int(time.time()) + 60)
         )
 
         with patch("routers.discovery.get_github_service", return_value=mock_service):
             response = client.get("/api/discovery/search?q=python")
 
         assert response.status_code == 429
-        data = response.json()
-        assert "rate limit" in data["detail"].lower()
+        assert response.json()["code"] == "GITHUB_RATE_LIMIT"
+        assert 0 < int(response.headers["Retry-After"]) <= 60
 
-    def test_search_api_error_returns_502(self, client):
-        """Test that GitHub API error returns 502."""
+    @pytest.mark.parametrize(
+        ("github_status", "code"),
+        [(401, "GITHUB_AUTH_FAILED"), (403, "GITHUB_FORBIDDEN"), (500, None), (None, None)],
+    )
+    def test_search_github_failure_returns_502_with_the_same_code_as_other_endpoints(
+        self, client, github_status, code
+    ):
+        """授權失效、被拒絕要帶 code，前端才說得出「重新連結」「檢查權限」，不是「稍後再試」"""
         mock_service = AsyncMock()
         mock_service.search_repos = AsyncMock(
-            side_effect=GitHubAPIError("Internal server error", status_code=500)
+            side_effect=GitHubAPIError("failed", status_code=github_status)
         )
 
         with patch("routers.discovery.get_github_service", return_value=mock_service):
             response = client.get("/api/discovery/search?q=python")
 
         assert response.status_code == 502
-        data = response.json()
-        assert data["detail"] == "GitHub API request failed. Please try again later."
+        assert response.json().get("code") == code
+
+    def test_search_query_github_rejects_is_a_4xx_with_its_own_code(self, client):
+        """GitHub 不收的查詢（太長、AND／OR／NOT 超過五個、不存在的使用者、篩選值不對）回 422，重試永遠不會好：
+        要回 4xx（前端對讀取的 5xx 會自動重試）並帶 code，前端才說得出要改搜尋條件"""
+        mock_service = AsyncMock()
+        mock_service.search_repos = AsyncMock(
+            side_effect=GitHubAPIError("HTTP 422", status_code=422)
+        )
+
+        with patch("routers.discovery.get_github_service", return_value=mock_service):
+            response = client.get("/api/discovery/search?q=python")
+
+        assert response.status_code == 400
+        assert response.json()["code"] == "SEARCH_QUERY_REJECTED"
+
+    @pytest.mark.asyncio
+    async def test_github_validation_failure_reaches_the_router_as_422(self):
+        """上面那條的前提：GitHub 對查詢回的 422（匿名實測的回應）經過 search_repos 會變成帶 status_code 422 的 GitHubAPIError"""
+        from tests.test_github_service import _make_response, _mock_http_client
+        from services.github import GitHubService
+
+        body = {
+            "message": "Validation Failed",
+            "errors": [{"message": "The search is longer than 256 characters.", "resource": "Search",
+                        "field": "q", "code": "invalid"}],
+            "documentation_url": "https://docs.github.com/v3/search/",
+            "status": "422",
+        }
+        with _mock_http_client(_make_response(422, body)):
+            with pytest.raises(GitHubAPIError) as caught:
+                await GitHubService(token="test-token").search_repos(query="a" * 300)
+
+        assert type(caught.value) is GitHubAPIError
+        assert caught.value.status_code == 422
 
     def test_search_with_new_filters(self, client):
         """Test search with license, max_stars, order, and hide_archived filters."""

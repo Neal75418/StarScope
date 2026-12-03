@@ -52,4 +52,6 @@ class LocalRequestGuardMiddleware(BaseHTTPMiddleware):
     def _reject(request: Request, reason: str) -> Response:
         logger.warning("[LocalRequestGuard] 拒絕 %s %s：%s",
                        request.method, request.url.path, reason)
+        # 不帶 code（session_auth 的 403 有）：Host 被擋的 403 前端讀得到，但我們的前端連的是 127.0.0.1（預設值；
+        # e2e、CI 與 .env.example 也是），走不到；Origin 不在清單時最外層的 CORS 不給 header，瀏覽器讀不到這個 403，前端看到的是連不上
         return JSONResponse(status_code=403, content={"detail": "Forbidden: non-local request"})

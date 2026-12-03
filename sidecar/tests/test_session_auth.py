@@ -54,6 +54,8 @@ class TestSessionAuthEnabled:
         resp = client.get("/api/repos")
         assert resp.status_code == 403
         assert "invalid session secret" in resp.json()["detail"].lower()
+        # 重試永遠不會好（拿的是別的 secret）：code 讓前端說要重新開啟 app，而不是「請再試一次」
+        assert resp.json()["code"] == "SESSION_REJECTED"
 
     def test_rejects_request_with_wrong_secret(self, client):
         resp = client.get("/api/repos", headers={SESSION_SECRET_HEADER: "wrong"})

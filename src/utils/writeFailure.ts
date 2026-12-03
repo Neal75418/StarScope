@@ -83,6 +83,14 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
   if (isEngineUnreachable(error)) {
     return t.failure.engineUnreachable;
   }
+  // 資料引擎認不得這個視窗（session secret 對不上，多半是連到另一個 app 的資料引擎）：重試不會好，要重新開啟 app
+  if (error.status === 403 && error.code === "SESSION_REJECTED") {
+    return t.failure.sessionRejected;
+  }
+  // GitHub 不收這組搜尋條件（太長、AND／OR／NOT 超過五個、user: 不存在…）：再搜一次不會好，要改條件
+  if (error.status === 400 && error.code === "SEARCH_QUERY_REJECTED") {
+    return t.failure.searchQueryRejected;
+  }
   // 名稱被本機另一列佔著、讓不開：重試不會好，要說先處理那一列
   if (error.status === 409 && error.code === "NAME_HELD") {
     return t.failure.nameHeld;

@@ -89,6 +89,29 @@ describe("describeWriteFailure", () => {
     );
   });
 
+  it("says to change the search when GitHub rejects the query itself", () => {
+    // GitHub 對查詢回 422（太長、AND／OR／NOT 超過五個、不存在的使用者、篩選值不對）：再搜一次永遠不會好
+    const error = new ApiError(400, "GitHub rejected the search query", "SEARCH_QUERY_REJECTED");
+
+    expect(
+      describeWriteFailure(error, t, {
+        notDone: t.discovery.error.searchFailed,
+        timedOut: t.discovery.error.searchTimedOut,
+      })
+    ).toBe(
+      "The search didn't go through. GitHub didn't accept this search: the keywords may be over 256 characters, use more than five AND / OR / NOT, or include a qualifier GitHub can't use (such as user: followed by a name that doesn't exist). Change the search and try again."
+    );
+  });
+
+  it("says to reopen the app when the data engine refuses requests from this window", () => {
+    // session secret 對不上（連到另一個 app 的資料引擎）：重試永遠不會好
+    const error = new ApiError(403, "Forbidden: invalid session secret", "SESSION_REJECTED");
+
+    expect(describeFailure(error)).toBe(
+      "Not added to your watchlist. The data engine is refusing requests from this window. Quit StarScope and open it again."
+    );
+  });
+
   it("says the repository can't be found on GitHub when GitHub is the one that can't find it", () => {
     const error = new ApiError(404, "Resource not found: PUT star a/one", "GITHUB_NOT_FOUND");
 
@@ -131,6 +154,7 @@ describe("describeWriteFailure", () => {
   it.each([
     ["a server error", new ApiError(500, "Internal Server Error")],
     ["a rejected input", new ApiError(400, "Invalid repository name")],
+    ["a 403 without a code", new ApiError(403, "Forbidden: non-local request")],
     ["a cancelled request", new ApiError(0, API_ERROR_MESSAGES.CANCELLED)],
     ["something that is not an API error", new Error("boom")],
     ["a thrown string", "boom"],

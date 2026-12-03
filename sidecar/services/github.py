@@ -135,6 +135,18 @@ class GitHubNotFoundError(GitHubAPIError):
     pass
 
 
+# GitHub 明確拒絕這次請求的兩種情況，前端要給不同於「稍後再試」的說法；其餘的上游失敗不帶 code。
+# 401 是授權失效，等再久也不會好。403 是 _check_github_errors 判定不是限流的那些：多半是權限不足或被封鎖，
+# 但次級限流沒帶限流標頭、訊息也沒寫 secondary rate 時（完整訊息沒量過）仍會落在這裡，所以前端的說法兩種都要涵蓋
+GitHubRejectionCode = Literal["GITHUB_AUTH_FAILED", "GITHUB_FORBIDDEN"]
+_GITHUB_REJECTION_CODES: dict[int, GitHubRejectionCode] = {401: "GITHUB_AUTH_FAILED", 403: "GITHUB_FORBIDDEN"}
+
+
+def github_rejection_code(exc: GitHubAPIError) -> GitHubRejectionCode | None:
+    """GitHub 授權失效（401）或拒絕（不是限流的 403）時給前端的 code；其餘的上游失敗回 None"""
+    return _GITHUB_REJECTION_CODES.get(exc.status_code) if exc.status_code is not None else None
+
+
 # GitHub API 請求的共用工具
 def build_github_headers(token: str | None = None) -> dict:
     """建立標準 GitHub API headers。"""

@@ -6,14 +6,10 @@ import logging
 from enum import Enum
 from typing import Annotated
 
-from fastapi import APIRouter, Query, HTTPException, Request
+from fastapi import APIRouter, Query, Request
 
 from middleware.rate_limit import limiter
-from services.github import (
-    get_github_service,
-    GitHubAPIError,
-    GitHubRateLimitError,
-)
+from services.github import get_github_service, GitHubAPIError
 from schemas.discovery import DiscoveryRepo, SearchResponse
 from schemas.response import ApiResponse, success_response
 
@@ -37,6 +33,12 @@ class OrderDirection(str, Enum):
 GITHUB_SEARCH_RESULT_LIMIT = 1000
 
 router = APIRouter(prefix="/api/discovery", tags=["discovery"])
+
+
+class SearchQueryRejectedError(Exception):
+    """GitHub 不收這組搜尋條件（回 422）：超過 256 字、AND／OR／NOT 超過五個、user: 指定的使用者不存在、篩選值不對等。
+    重試永遠不會好，要改搜尋條件。main.py 轉成 400＋code（HTTPException 帶不了 code）：4xx 前端才不會自動重試。
+    起點超過前 1000 筆的頁 GitHub 也回 422，但 has_more 不讓前端要到那一頁（見 GITHUB_SEARCH_RESULT_LIMIT）"""
 
 
 @router.get("/search", response_model=ApiResponse[SearchResponse])
@@ -81,17 +83,13 @@ async def search_repos(
             page=page,
             per_page=per_page,
         )
-    except GitHubRateLimitError:
-        raise HTTPException(
-            status_code=429,
-            detail="GitHub API rate limit exceeded. Please try again later.",
-        )
     except GitHubAPIError as e:
-        logger.exception(f"[探索] GitHub Search API 錯誤: {e}")
-        raise HTTPException(
-            status_code=502,
-            detail="GitHub API request failed. Please try again later.",
-        )
+        # 其餘的（限流、授權失效、被拒絕、GitHub 自己的錯誤）照常往外拋，由 main.py 的全域 handler 回應，跟其他端點一樣：
+        # 限流、授權失效、被拒絕帶 code，限流另帶 Retry-After（GitHub 沒說要等多久時給一分鐘）
+        if e.status_code == 422:
+            logger.warning(f"[探索] GitHub 不收這組搜尋條件: {e}")
+            raise SearchQueryRejectedError() from e
+        raise
 
     # 將 GitHub API 回應轉換為我們的 schema
     repos = [
@@ -125,7 +123,8 @@ async def search_repos(
         page=page,
         per_page=per_page,
         # 起點在前 1000 筆以外的頁 GitHub 不給（見 GITHUB_SEARCH_RESULT_LIMIT）：超過時 total_count 仍是全部的數量，
-        # 照它算的話前端會去要那一頁：GitHub 回 422、這裡轉成 502，一個永遠重試不好的錯誤
+        # 照它算的話前端會去要那一頁、GitHub 回 422。上面把搜尋的 422 一律當成條件被拒（SearchQueryRejectedError），
+        # 靠的就是這裡不讓前端要到那一頁
         has_more=page * per_page < min(total_count, GITHUB_SEARCH_RESULT_LIMIT),
     )
 

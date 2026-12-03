@@ -170,6 +170,8 @@ export const translations = {
       licenseUnknown: "Unrecognized",
       title: "Discover",
       subtitle: "Search and explore GitHub repositories",
+      watchlistLoadError:
+        "Couldn't load your watchlist, so it isn't clear which results you already track.",
       searchPlaceholder: "Search repositories... (Press /)",
       searching: "Searching...",
       addToWatchlist: "+ Watchlist",
@@ -250,10 +252,19 @@ export const translations = {
         added: "Added {count} to your watchlist",
         addedSomeTracked: "Added {count}. Already on your watchlist: {skipped}.",
         allTracked: "Everything you selected is already on your watchlist",
-        partial: "Added {count}; {failed} not added. Press the button again to retry.",
+        partial: "Added {count}; {failed} not added.",
         partialSomeTracked:
-          "Added: {count}. Already on your watchlist: {skipped}. Not added: {failed}. Press the button again to retry.",
-        allFailed: "Nothing was added ({count} selected). Try again later.",
+          "Added: {count}. Already on your watchlist: {skipped}. Not added: {failed}.",
+        allFailed: "Nothing was added ({count} selected).",
+        // 沒加入的原因（接在上面三句後面）。原因只有一種時用它（GitHub 授權、拒絕、連不上沿用 failure 的說法）
+        retry: "Press the button again to retry.",
+        notFound:
+          "GitHub can't find the ones not added — they may have been deleted, renamed or made private.",
+        nameHeld:
+          "The names of the ones not added are still used by other projects in your watchlist or archive — most likely old ones GitHub no longer has. Stop tracking those if they're in your watchlist, then permanently delete them in Settings → Archived, and try again.",
+        mixedCauses:
+          "They failed for different reasons — add them one at a time from their cards to see each reason.",
+        overLimit: "You can add up to {max} at a time — deselect a few.",
         rateLimited:
           "Added {count}; {failed} not added because GitHub's API quota is used up. Try again later.",
         rateLimitedSomeTracked:
@@ -1156,6 +1167,8 @@ export const translations = {
     toast: {
       repoAdded: "Repository added to watchlist",
       repoRemoved: "Repository removed from watchlist",
+      // 跟卡片分開顯示的訊息前面寫是哪一個儲存庫：連著兩個失敗時才分得出來，也不會被「同一句只留一則」合併
+      aboutRepo: "{name}: {message}",
       refreshPartial: "Refreshed {ok}, {failed} failed — data for those repos is stale",
       refreshed: "Data refreshed",
       copied: "Copied to clipboard",
@@ -1175,6 +1188,10 @@ export const translations = {
       starSyncRunning:
         "A star sync, or the last action on the pending list, is still running. Try again once it finishes.",
       engineUnreachable: "The data engine can't be reached.",
+      sessionRejected:
+        "The data engine is refusing requests from this window. Quit StarScope and open it again.",
+      searchQueryRejected:
+        "GitHub didn't accept this search: the keywords may be over 256 characters, use more than five AND / OR / NOT, or include a qualifier GitHub can't use (such as user: followed by a name that doesn't exist). Change the search and try again.",
       nameHeld:
         "Another project in your watchlist or archive still uses this name — most likely an old one GitHub no longer has. Stop tracking it if it is in your watchlist, then permanently delete it in Settings → Archived, and add this one again.",
       retry: "Try again.",
@@ -1523,6 +1540,7 @@ export const translations = {
       licenseUnknown: "未辨識",
       title: "探索",
       subtitle: "搜尋和探索 GitHub 儲存庫",
+      watchlistLoadError: "讀不到追蹤清單，看不出哪些結果已經在追蹤。",
       searchPlaceholder: "搜尋儲存庫... (按 /)",
       searching: "搜尋中...",
       addToWatchlist: "+ 追蹤",
@@ -1602,10 +1620,16 @@ export const translations = {
         added: "已加入 {count} 個儲存庫",
         addedSomeTracked: "已加入 {count} 個，另外 {skipped} 個本來就在追蹤清單",
         allTracked: "選取的儲存庫都已經在追蹤清單",
-        partial: "已加入 {count} 個，{failed} 個沒有加入。再按一次可以重試。",
+        partial: "已加入 {count} 個，{failed} 個沒有加入。",
         partialSomeTracked:
-          "新加入 {count} 個，本來就在追蹤清單 {skipped} 個，沒有加入 {failed} 個。再按一次可以重試。",
-        allFailed: "選取的 {count} 個都沒有加入，稍後再試",
+          "新加入 {count} 個，本來就在追蹤清單 {skipped} 個，沒有加入 {failed} 個。",
+        allFailed: "選取的 {count} 個都沒有加入。",
+        retry: "再按一次可以重試。",
+        notFound: "沒有加入的在 GitHub 上找不到，可能已被刪除、改名或設為私人。",
+        nameHeld:
+          "沒有加入的名稱還被追蹤清單或已封存裡的別的專案用著，多半是 GitHub 上已經不在的舊專案。它們在追蹤清單的話先取消追蹤，再到設定頁的「已封存」永久刪除，然後再試一次。",
+        mixedCauses: "原因不只一種，在卡片上逐一加入可以看到各自的原因。",
+        overLimit: "一次最多加入 {max} 個，先取消勾選幾個。",
         rateLimited: "已加入 {count} 個，{failed} 個沒有加入：GitHub API 配額用完了，稍後再試。",
         rateLimitedSomeTracked:
           "新加入 {count} 個，本來就在追蹤清單 {skipped} 個，沒有加入 {failed} 個：GitHub API 配額用完了，稍後再試。",
@@ -2458,6 +2482,7 @@ export const translations = {
     toast: {
       repoAdded: "儲存庫已加入追蹤清單",
       repoRemoved: "儲存庫已從追蹤清單移除",
+      aboutRepo: "{name}：{message}",
       refreshPartial: "已更新 {ok} 個、{failed} 個失敗——失敗那些顯示的仍是舊資料",
       refreshed: "資料已重新整理",
       copied: "已複製到剪貼簿",
@@ -2473,6 +2498,9 @@ export const translations = {
       githubNotConnected: "還沒連結 GitHub，到設定頁連結之後再試。",
       starSyncRunning: "星標同步或上一次的清單處理還在進行，等它跑完再試。",
       engineUnreachable: "連不上資料引擎。",
+      sessionRejected: "資料引擎不接受這個視窗的請求，關掉 StarScope 再重新開啟。",
+      searchQueryRejected:
+        "GitHub 不接受這組搜尋條件：關鍵字可能超過 256 個字、用了超過五個 AND／OR／NOT，或寫了 GitHub 用不了的限定詞（例如 user: 後面是不存在的使用者）。改一下搜尋條件再試。",
       nameHeld:
         "追蹤清單或已封存裡有另一個專案還用著這個名稱，多半是 GitHub 上已經不在的舊專案。它在追蹤清單的話先取消追蹤，再到設定頁的「已封存」永久刪除，就能加入這一個。",
       retry: "請再試一次。",

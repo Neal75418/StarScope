@@ -1,6 +1,8 @@
 """Repo 相關 API 端點的 Pydantic schemas。"""
 
 import re
+from typing import Literal
+
 from schemas.time import UtcDateTime
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -148,12 +150,27 @@ class BatchRepoCreate(BaseModel):
     repos: list[RepoCreate] = Field(..., max_length=100)
 
 
+# 沒加入的原因。GitHub 那端的四種跟單筆加入回應的 code 同名；GITHUB_UNAVAILABLE 是其餘的 GitHub 錯誤與連不上，
+# INVALID_NAME 是名稱不是合法的 GitHub 名稱，UNEXPECTED 是沒預期到的例外
+BatchFailureCode = Literal[
+    "INVALID_NAME", "NAME_HELD", "GITHUB_NOT_FOUND", "GITHUB_RATE_LIMIT",
+    "GITHUB_AUTH_FAILED", "GITHUB_FORBIDDEN", "GITHUB_UNAVAILABLE", "UNEXPECTED",
+]
+
+
+class BatchAddFailure(BaseModel):
+    """批次加入裡沒加入的一筆。"""
+    full_name: str
+    code: BatchFailureCode
+
+
 class BatchImportResult(BaseModel):
     """批次匯入結果。"""
     total: int
     success: int
     skipped: int
     failed: int
-    errors: list[str] = []
+    # 原因用 code、不寫句子：畫面上的說法由前端依語系決定
+    failures: list[BatchAddFailure] = []
     # GitHub 說限流之後就停止送出：後面沒有送出的也算在 failed 裡
     rate_limited: bool = False
