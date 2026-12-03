@@ -8,8 +8,17 @@ import type { FailureNotice } from "../utils/writeFailure";
 
 // 型別定義
 
+/**
+ * 逾時的說明另外記著怎麼確認伺服器後來做完了（重讀追蹤清單時比對，見 isNoticeSettled）：
+ * 取消追蹤＝那個 repo 不在清單上了；重新整理（單一或全部）＝按下去時在清單上、現在還在的每一個上次抓取時間都變了
+ * （至少要還有一個在）
+ */
+export type NoticeSettlesWhen =
+  | { kind: "removed"; repoId: number }
+  | { kind: "fetched"; before: { repoId: number; lastFetched: string | null }[] };
+
 /** 寫入失敗的說明。逾時（不確定有沒有做完）用 warning，其他失敗是 error */
-export type WatchlistNotice = FailureNotice;
+export type WatchlistNotice = FailureNotice & { settlesWhen?: NoticeSettlesWhen };
 
 /**
  * State Machine Pattern - 使用 Discriminated Unions 消除不可能狀態
@@ -92,6 +101,8 @@ export type WatchlistAction =
 
   // 錯誤處理
   | { type: "CLEAR_ERROR" }
+  /** 逾時的說明確認做完了：只清這一則 */
+  | { type: "SETTLE_ERROR"; payload: { error: WatchlistNotice } }
 
   // 全域重置（data reset 後清除 in-memory 篩選狀態）
   | { type: "RESET_FILTERS" };
@@ -390,6 +401,10 @@ export function watchlistReducer(
         error: null,
       };
 
+    // 之間換成別的說明的話，那是另一件事，不清
+    case "SETTLE_ERROR":
+      return state.error === action.payload.error ? { ...state, error: null } : state;
+
     // 全域重置 — data reset 後清除 in-memory 篩選與 UI 狀態
     case "RESET_FILTERS":
       return {
@@ -401,4 +416,27 @@ export function watchlistReducer(
     default:
       return state;
   }
+}
+
+/**
+ * 讀到的追蹤清單看得出逾時的那次寫入要的結果已經成立了。還沒讀到清單、說明沒記怎麼確認的，都不算。
+ * 重新整理看的是上次抓取時間：排程、收集器的背景抓取做完也算（畫面上的已經是抓過的）；回填星數歷史補上比最新快照
+ * 還晚的日期時也會換時間。按下去時讀到的值可能已經過期（上一次逾時的在重讀之前做完了），那時讀到上一次的結果也會
+ * 收起來，畫面上的同樣已經是新的。一直抓不到的（例如 GitHub 上已經刪掉、還沒被同步封存）時間不會變，
+ * 全部重新整理的說明就一直留著
+ */
+export function isNoticeSettled(
+  notice: WatchlistNotice | null,
+  repos: RepoWithSignals[] | undefined
+): boolean {
+  const settles = notice?.settlesWhen;
+  if (settles === undefined || repos === undefined) return false;
+  if (settles.kind === "removed") return !repos.some((repo) => repo.id === settles.repoId);
+  // 按下去時在清單上、現在還在的每一個都抓過了。之間離開清單的不用等；一個都不在了就沒得比，分不出有沒有抓到
+  const listed = new Map(repos.map((repo) => [repo.id, repo]));
+  const stillListed = settles.before.filter(({ repoId }) => listed.has(repoId));
+  return (
+    stillListed.length > 0 &&
+    stillListed.every(({ repoId, lastFetched }) => listed.get(repoId)?.last_fetched !== lastFetched)
+  );
 }

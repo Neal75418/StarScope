@@ -33,6 +33,9 @@ const IDLE: ConnectionFlow = { kind: "idle" };
 /** 寫入失敗的說明。逾時（不確定有沒有做完）用 warning */
 export type ConnectionBanner = FailureNotice;
 
+/** 中斷連結逾時的說明另外記著：之後讀到已經未連線就清掉 */
+type BannerState = ConnectionBanner & { clearsOnceDisconnected?: true };
+
 interface UseGitHubConnectionResult {
   flow: ConnectionFlow;
   status: ReturnType<typeof useConnectionStatus>["status"];
@@ -61,7 +64,10 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
     window.dispatchEvent(new Event(GITHUB_CONNECTION_CHANGED_EVENT));
   }, [queryClient]);
   const [flow, setFlow] = useState<ConnectionFlow>(IDLE);
-  const [banner, setBanner] = useState<ConnectionBanner | null>(null);
+  const [banner, setBanner] = useState<BannerState | null>(null);
+  // 中斷連結逾時之後讀到已經未連線＝伺服器後來斷開了：「不確定有沒有斷開」清掉（畫上去之前）。
+  // 清掉而不是只藏起來：之後又讀到連著（在別處又連上了）也不會又冒出來
+  if (banner?.clearsOnceDisconnected && load.ready && !status?.connected) setBanner(null);
   const [pollStatus, setPollStatus] = useState<string>("");
   const deviceCode = flow.kind === "awaiting_auth" ? flow.deviceCode : null;
   // 卡片還在不在（開始連結要等後端拿代碼，這段時間可能離開設定頁）
@@ -161,6 +167,7 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
           timedOut: t.githubConnection.errors.disconnectTimedOut,
         }),
         tone: failureTone(err),
+        ...(timedOut && { clearsOnceDisconnected: true }),
       });
       void refresh();
       if (timedOut) keepRefetchingAfterTimeout(() => void refresh());

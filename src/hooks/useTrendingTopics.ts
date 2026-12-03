@@ -9,13 +9,16 @@
  * 所以進度另外走一條輪詢——沒有它，等待期間對使用者就是黑箱，
  * 分不出「還在跑」與「卡住了」。
  */
-import { useCallback } from "react";
+import { useCallback, useLayoutEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getTrendingProgress, getTrendingTopics, refreshTrendingTopics } from "../api/client";
 import { keepRefetchingAfterTimeout, loadStatus, queryKeys } from "../lib/react-query";
 import { isRequestTimeout } from "../utils/writeFailure";
 
 const PROGRESS_POLL_MS = 1500;
+
+/** 按下重算時讀到的上次查詢時間；還沒讀到上次的結果時是 undefined */
+type ComputedAtWhenPressed = string | null | undefined;
 
 export function useTrendingTopics() {
   const queryClient = useQueryClient();
@@ -26,7 +29,7 @@ export function useTrendingTopics() {
   });
 
   const refreshMutation = useMutation({
-    mutationFn: () => refreshTrendingTopics(),
+    mutationFn: (_before: ComputedAtWhenPressed) => refreshTrendingTopics(),
     onSuccess: (data) => {
       // 直接寫入結果，省一次往返
       queryClient.setQueryData(queryKeys.interests.trending(), data);
@@ -56,11 +59,30 @@ export function useTrendingTopics() {
     gcTime: 0,
   });
 
-  const refresh = useCallback(() => refreshMutation.mutateAsync(), [refreshMutation]);
+  const computedAt = query.data?.computed_at;
+  const refresh = useCallback(
+    () => refreshMutation.mutateAsync(computedAt),
+    [refreshMutation, computedAt]
+  );
+
+  // 逾時後重讀到的查詢時間跟按下去時不一樣＝伺服器後來算完存下了：「不確定有沒有做完」清掉。
+  // 在畫上去之前清（不會跟新的結果一起閃一下），清掉之後查詢時間再變回去也不會又冒出來。
+  // 按下去時還沒讀到上次的結果的話，分不出讀到的是不是這次算的，照舊說不確定。按下去時讀到的值可能已經過期
+  // （上一次逾時的在重讀之前算完了），那時讀到上一次的結果也會收起來：畫面上的同樣已經是新的
+  const before = refreshMutation.variables;
+  const finishedAfterTimeout =
+    isRequestTimeout(refreshMutation.error) &&
+    before !== undefined &&
+    query.data !== undefined &&
+    query.data.computed_at !== before;
+  const { reset } = refreshMutation;
+  useLayoutEffect(() => {
+    if (finishedAfterTimeout) reset();
+  }, [finishedAfterTimeout, reset]);
 
   return {
     topics: query.data?.topics ?? [],
-    computedAt: query.data?.computed_at ?? null,
+    computedAt: computedAt ?? null,
     /** 上次存下來的結果讀到了沒（重算是另一回事，看 isRefreshing／refreshError） */
     load: loadStatus(query),
     isRefreshing,

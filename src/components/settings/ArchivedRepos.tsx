@@ -5,7 +5,7 @@
  * 警示規則一起 cascade 掉。所以只有後者要二次確認，而且文案必須點名警示規則：
  * 快照與訊號使用者猜得到會一起消失，自己設定的警示規則猜不到。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "../../i18n";
 import { deleteArchivedRepo, getArchivedRepos, restarRepo } from "../../api/client";
@@ -87,6 +87,25 @@ export function ArchivedRepos() {
     // 回 400 的話它已經回到追蹤清單，清掉快取也只是下次顯示時多讀一次，不會顯示錯的
     onSettled: (_data, _error, repoId) => forgetRepo(queryClient, repoId),
   });
+  // 逾時後重讀，按下去的那一列已經不在封存清單裡＝伺服器後來做完了（重新追蹤的回到追蹤清單、刪掉的就沒了）：
+  // 「不確定有沒有做完」清掉。在畫上去之前清；清掉之後那一列又回到封存清單（重新追蹤之後又取消 star）也不會又冒出來。
+  // 伺服器明說的失敗（刪除回 400、重新追蹤回 404）重讀後那一列也會離開，照樣說。
+  // 刪除的話，離開封存清單也可能是同一段時間在 GitHub 上重新加了星、被同步復原（這次刪除其實會回 400）：
+  // 要使用者在逾時前後那幾分鐘裡自己做相反的事，不另外分辨（分辨要等追蹤清單也重讀回來，兩份清單回來的先後不一定）
+  const leftArchiveAfterTimeout = (err: unknown, repoId: number | undefined) =>
+    isRequestTimeout(err) &&
+    query.data !== undefined &&
+    !query.data.repos.some((repo) => repo.id === repoId);
+  const restarDone = leftArchiveAfterTimeout(restar.error, restar.variables);
+  const purgeDone = leftArchiveAfterTimeout(purge.error, purge.variables);
+  const resetRestar = restar.reset;
+  const resetPurge = purge.reset;
+  useLayoutEffect(() => {
+    if (restarDone) resetRestar();
+  }, [restarDone, resetRestar]);
+  useLayoutEffect(() => {
+    if (purgeDone) resetPurge();
+  }, [purgeDone, resetPurge]);
   // 寫入在 sidecar 連不上時會立刻失敗（lib/react-query.ts 的 mutations.networkMode）：
   // 一定要說出來，否則使用者只看到按鈕轉一下又恢復。只顯示最近一次操作的錯誤；
   // 後端的原始訊息是英文內部用語，不直接給使用者看
@@ -116,8 +135,6 @@ export function ArchivedRepos() {
   }
   // 重設資料之後清單重讀成空，上一次操作的錯誤講的是已經刪掉的 repo：一併清掉。錯誤存在 mutation 裡，
   // 重設時清快取碰不到；還在跑的不動（見 resetUnlessRunning）
-  const resetRestar = restar.reset;
-  const resetPurge = purge.reset;
   useEffect(() => {
     const handler = () => {
       resetUnlessRunning(queryClient, restarKey, resetRestar);

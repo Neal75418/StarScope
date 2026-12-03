@@ -812,3 +812,110 @@ describe("ArchivedRepos", () => {
     expect(await screen.findByText("a/one")).toBeInTheDocument();
   });
 });
+
+const SECOND = { ...ROW, id: 8, name: "two", full_name: "a/two", url: "https://github.com/a/two" };
+
+async function confirmDelete(id: number) {
+  fireEvent.click(await screen.findByTestId(`archived-delete-${id}`));
+  const dialog = await screen.findByRole("alertdialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: /永久刪除|Delete permanently/i }));
+}
+
+const archivedCopy = translations.en.settings.archived;
+
+const unanswered: {
+  name: string;
+  write: () => ReturnType<typeof vi.fn>;
+  press: (id: number) => Promise<void>;
+  timedOut: string;
+}[] = [
+  {
+    name: "restore",
+    write: () => vi.mocked(client.restarRepo) as unknown as ReturnType<typeof vi.fn>,
+    press: async (id) => {
+      fireEvent.click(await screen.findByTestId(`archived-restar-${id}`));
+    },
+    timedOut: archivedCopy.restarFailed.timedOut,
+  },
+  {
+    name: "delete",
+    write: () => vi.mocked(client.deleteArchivedRepo) as unknown as ReturnType<typeof vi.fn>,
+    press: confirmDelete,
+    timedOut: archivedCopy.deleteFailed.timedOut,
+  },
+];
+
+describe.each(unanswered)("ArchivedRepos: a $name that got no response", (a) => {
+  beforeEach(() => {
+    a.write().mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT));
+  });
+
+  it("stops saying it is unclear once reading again shows the repo has left the archive", async () => {
+    // 伺服器後來做完了：重新追蹤的回到追蹤清單、刪掉的就沒了，兩種都不在封存清單裡
+    vi.mocked(client.getArchivedRepos)
+      .mockResolvedValueOnce({ repos: [ROW, SECOND], total: 2 })
+      .mockResolvedValue({ repos: [SECOND], total: 1 });
+    renderWithClient(<ArchivedRepos />);
+    await a.press(7);
+
+    await waitFor(() => expect(screen.queryByText("a/one")).toBeNull());
+    expect(screen.queryByText(a.timedOut)).toBeNull();
+  });
+
+  it("does not say it is unclear again when the repo returns to the archive later", async () => {
+    // 重新追蹤之後又在 GitHub 取消 star：同一列回到封存清單，講的還是早就做完的那一次
+    vi.mocked(client.getArchivedRepos)
+      .mockResolvedValueOnce({ repos: [ROW, SECOND], total: 2 })
+      .mockResolvedValueOnce({ repos: [SECOND], total: 1 })
+      .mockResolvedValue({ repos: [ROW, SECOND], total: 2 });
+    const { qc } = renderWithClient(<ArchivedRepos />);
+    await a.press(7);
+    await waitFor(() => expect(screen.queryByText("a/one")).toBeNull());
+
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: queryKeys.repos.archived() });
+    });
+    expect(await screen.findByText("a/one")).toBeInTheDocument();
+    expect(screen.queryByText(a.timedOut)).toBeNull();
+  });
+
+  it("keeps saying it is unclear when it is another repo that has left the archive", async () => {
+    vi.mocked(client.getArchivedRepos)
+      .mockResolvedValueOnce({ repos: [ROW, SECOND], total: 2 })
+      .mockResolvedValue({ repos: [ROW], total: 1 });
+    renderWithClient(<ArchivedRepos />);
+    await a.press(7);
+
+    await waitFor(() => expect(screen.queryByText("a/two")).toBeNull());
+    expect(screen.getByRole("status")).toHaveTextContent(a.timedOut);
+  });
+});
+
+describe("ArchivedRepos: a failure the server explained, once the repo has left the archive", () => {
+  // 失敗也會重讀：伺服器明說的原因本來就會讓那一列離開封存清單，說明要留著解釋它去了哪裡
+  beforeEach(() => {
+    vi.mocked(client.getArchivedRepos)
+      .mockResolvedValueOnce({ repos: [ROW, SECOND], total: 2 })
+      .mockResolvedValue({ repos: [SECOND], total: 1 });
+  });
+
+  it("still says a repo back on the watchlist was not deleted", async () => {
+    vi.mocked(client.deleteArchivedRepo).mockRejectedValue(
+      new ApiError(400, "Repository is still tracked; unstar it before deleting")
+    );
+    renderWithClient(<ArchivedRepos />);
+    await confirmDelete(7);
+
+    await waitFor(() => expect(screen.queryByText("a/one")).toBeNull());
+    expect(screen.getByRole("alert")).toHaveTextContent(archivedCopy.deleteFailed.backOnWatchlist);
+  });
+
+  it("still says a repo deleted elsewhere is no longer archived", async () => {
+    vi.mocked(client.restarRepo).mockRejectedValue(new ApiError(404, "Repository not found"));
+    renderWithClient(<ArchivedRepos />);
+    fireEvent.click(await screen.findByTestId("archived-restar-7"));
+
+    await waitFor(() => expect(screen.queryByText("a/one")).toBeNull());
+    expect(screen.getByRole("alert")).toHaveTextContent(archivedCopy.restarFailed.gone);
+  });
+});

@@ -5,7 +5,7 @@
  * 前端再自動打一次只會拿到 already_running。這顆按鈕是給「剛在 github.com 上
  * 改了 star、不想關掉 app」的情況用的。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getSyncStatus, resolveLocalOnly, syncStars } from "../api/client";
 import type { ResolveResult } from "../api/client";
@@ -50,7 +50,8 @@ export function useStarSync() {
 
   const mutation = useMutation({
     mutationKey: syncKey,
-    mutationFn: () => syncStars(),
+    // 帶著按下去時讀到的上次同步時間（還沒讀到狀態時是 undefined）：逾時之後比對用，見下面的 syncDone
+    mutationFn: (_lastSyncAtWhenPressed: string | null | undefined) => syncStars(),
     onSuccess: () => {
       // 同步會新增、封存與復原 repo，追蹤清單與封存清單都要重取（repos.all 前綴一次涵蓋，
       // 避免日後新增查詢時漏掉），綁在封存 repo 上的警報規則也跟著消失或回來
@@ -96,8 +97,35 @@ export function useStarSync() {
     };
   }, [queryClient, syncKey, resolveKey, resetSync, resetResolve]);
 
+  // 逾時之後重讀，確認伺服器後來做完了：「不確定有沒有做完」清掉。在畫上去之前清；清掉之後狀態再變也不會又冒出來。
+  // 同步：有上次同步時間、而且跟按下去時不一樣（背景同步做完也算，畫面上已經是同步後的樣子）。按下去時還沒讀到狀態、
+  // 首次同步列出了待決清單時（清單處理完才寫時間）確認不了，照舊；時間變成沒有是後端刪了同步紀錄（檢查 GitHub 連線拿到 401），
+  // 不是同步做完。清單動作：記上了首次同步完成。待決清單只在首次同步時有（那時沒有上次同步時間），畫面送出的是整份，
+  // 清單處理到空了後端才記上（處理清單時，或之後的同步沒有再列出待決的：沒有了，或 starred 清單被截斷而不列）；
+  // 同步紀錄被刪時清單也會變空，但不會記上。
+  // GitHub 上找不到、改了名的會留在清單上，分批時後面幾批沒送的也還在，這些都記不上，照舊說不確定
+  const status = statusQuery.data;
+  const syncDone =
+    isRequestTimeout(mutation.error) &&
+    mutation.variables !== undefined &&
+    status !== undefined &&
+    status.last_sync_at !== null &&
+    status.last_sync_at !== mutation.variables;
+  const resolveDone =
+    isRequestTimeout(resolve.error) && status !== undefined && status.last_sync_at !== null;
+  useLayoutEffect(() => {
+    if (syncDone) resetSync();
+  }, [syncDone, resetSync]);
+  useLayoutEffect(() => {
+    if (!resolveDone) return;
+    resetResolve();
+    // 跟直接做完一樣（見 onSuccess）：上一次同步的計數過期了。同步的錯誤一定比這次舊：送出同步時會先清掉清單動作的錯誤，
+    // 兩顆按鈕也互相停用
+    resetUnlessRunning(queryClient, syncKey, resetSync);
+  }, [resolveDone, resetResolve, queryClient, syncKey, resetSync]);
+
   return {
-    status: statusQuery.data ?? null,
+    status: status ?? null,
     statusLoad: loadStatus(statusQuery),
     resolve: (action: "star" | "archive", fullNames: string[]) =>
       resolve.mutateAsync({ action, fullNames }),
@@ -108,7 +136,7 @@ export function useStarSync() {
     sync: () => {
       // 重新同步時丟掉清單動作的舊錯誤（共用同一個錯誤區）
       resetUnlessRunning(queryClient, resolveKey, resolve.reset);
-      return mutation.mutateAsync();
+      return mutation.mutateAsync(status?.last_sync_at);
     },
     isSyncing: mutation.isPending,
     lastResult: mutation.data ?? null,

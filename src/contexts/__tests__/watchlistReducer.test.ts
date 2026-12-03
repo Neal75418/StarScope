@@ -40,6 +40,26 @@ function reduce(
 }
 
 describe("watchlistReducer", () => {
+  describe("SETTLE_ERROR", () => {
+    // 逾時的說明確認做完了才清：只清同一則，之間換成別的說明的話，那是另一件事
+    const unclear = { message: "unclear", tone: "warning" as const };
+    const failed = { message: "failed", tone: "error" as const };
+
+    it("clears the notice it was given", () => {
+      const state = { ...initialState, error: unclear };
+      expect(
+        watchlistReducer(state, { type: "SETTLE_ERROR", payload: { error: unclear } }).error
+      ).toBeNull();
+    });
+
+    it("leaves a different notice alone", () => {
+      const state = { ...initialState, error: failed };
+      expect(watchlistReducer(state, { type: "SETTLE_ERROR", payload: { error: unclear } })).toBe(
+        state
+      );
+    });
+  });
+
   // ==================== Repo 操作 ====================
 
   describe("add repo", () => {

@@ -15,6 +15,7 @@ import { WatchlistProvider, useWatchlistActions, useWatchlistState } from "../Wa
 import { ToastProvider } from "../../components/Toast";
 import { translations } from "../../i18n/translations";
 import { API_ERROR_MESSAGES, BATCH_ADD_FOLLOWUP_INTERVAL_MS } from "../../constants/api";
+import type { RepoWithSignals } from "../../api/client";
 
 const mockAddRepo = vi.fn();
 const mockUnstarRepo = vi.fn();
@@ -491,7 +492,8 @@ describe("WatchlistContext actions", () => {
             else await result.current.actions.refreshAll();
           });
 
-          expect(result.current.state.error).toEqual({
+          // 另外帶著之後怎麼確認做完了（見本檔「a write that got no response」那一組）
+          expect(result.current.state.error).toMatchObject({
             message: en.watchlist[copy].timedOut,
             tone: "warning",
           });
@@ -775,5 +777,207 @@ describe("WatchlistContext 追蹤清單讀不到時", () => {
     rerender();
 
     expect(result.current.state).toBe(first);
+  });
+});
+
+describe("WatchlistContext: a write that got no response, once reading the watchlist again shows it was done", () => {
+  const en = translations.en;
+  const REPO = { id: 1, full_name: "o/n", last_fetched: "2026-08-15T10:00:00Z" } as RepoWithSignals;
+  const OTHER = {
+    id: 2,
+    full_name: "o/m",
+    last_fetched: "2026-08-15T10:00:00Z",
+  } as RepoWithSignals;
+  /** 讀到的追蹤清單（mock 的 useReposQuery 每次 render 讀它） */
+  const listed = (...repos: RepoWithSignals[]) => {
+    mockReposQueryState = { data: repos };
+  };
+  const timedOut = () => new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUnstarRepo.mockRejectedValue(timedOut());
+    mockFetchRepo.mockRejectedValue(timedOut());
+  });
+  afterEach(() => {
+    mockReposQueryState = null;
+  });
+
+  async function untrack(result: ReturnType<typeof renderCtx>["result"], repoId: number) {
+    act(() => result.current.actions.openRemoveConfirm(repoId, "o/n"));
+    await act(async () => {
+      await result.current.actions.confirmRemove();
+    });
+  }
+
+  describe("untracking", () => {
+    it("stops saying it is unclear once the repo is no longer on the watchlist", async () => {
+      listed(REPO, OTHER);
+      const { result, rerender } = renderCtx();
+      await untrack(result, 1);
+      expect(result.current.state.error?.message).toBe(en.discovery.unstarFailed.timedOut);
+
+      listed(OTHER);
+      rerender();
+
+      expect(result.current.state.error).toBeNull();
+    });
+
+    it("keeps saying it is unclear while the repo is still on the watchlist", async () => {
+      listed(REPO, OTHER);
+      const { result, rerender } = renderCtx();
+      await untrack(result, 1);
+
+      listed(REPO);
+      rerender();
+
+      expect(result.current.state.error?.message).toBe(en.discovery.unstarFailed.timedOut);
+    });
+
+    it("keeps saying it is unclear when the repo was not on the watchlist when pressed", async () => {
+      // 按下去時就不在：讀到不在也說明不了什麼
+      listed(OTHER);
+      const { result, rerender } = renderCtx();
+      await untrack(result, 1);
+
+      rerender();
+
+      expect(result.current.state.error?.message).toBe(en.discovery.unstarFailed.timedOut);
+    });
+
+    it("does not say it is unclear again when the repo comes back on the watchlist later", async () => {
+      // 從封存清單重新追蹤：同一列回來，講的還是早就做完的那一次
+      listed(REPO, OTHER);
+      const { result, rerender } = renderCtx();
+      await untrack(result, 1);
+      listed(OTHER);
+      rerender();
+
+      listed(REPO, OTHER);
+      rerender();
+
+      expect(result.current.state.error).toBeNull();
+    });
+
+    it("keeps saying it did not go through when the repo leaves the watchlist some other way", async () => {
+      // 自己收起來的只有「不確定」：伺服器明說沒做成的那一次，就是沒做成
+      mockUnstarRepo.mockRejectedValue(new ApiError(502, "Upstream service unreachable"));
+      listed(REPO, OTHER);
+      const { result, rerender } = renderCtx();
+      await untrack(result, 1);
+
+      listed(OTHER);
+      rerender();
+
+      expect(result.current.state.error?.tone).toBe("error");
+    });
+  });
+
+  describe("refreshing one repo", () => {
+    it("stops saying it is unclear once the repo shows a newer fetch", async () => {
+      listed(REPO, OTHER);
+      const { result, rerender } = renderCtx();
+      await act(async () => {
+        await result.current.actions.fetchRepo(1);
+      });
+      expect(result.current.state.error?.message).toBe(en.watchlist.fetchFailed.timedOut);
+
+      listed({ ...REPO, last_fetched: "2026-08-15T11:00:00Z" }, OTHER);
+      rerender();
+
+      expect(result.current.state.error).toBeNull();
+    });
+
+    it("keeps saying it is unclear when only another repo shows a newer fetch", async () => {
+      listed(REPO, OTHER);
+      const { result, rerender } = renderCtx();
+      await act(async () => {
+        await result.current.actions.fetchRepo(1);
+      });
+
+      listed(REPO, { ...OTHER, last_fetched: "2026-08-15T11:00:00Z" });
+      rerender();
+
+      expect(result.current.state.error?.message).toBe(en.watchlist.fetchFailed.timedOut);
+    });
+
+    it("keeps saying it is unclear once the repo has left the watchlist", async () => {
+      // 沒有上次抓取時間可以比：分不出有沒有抓到
+      listed(REPO, OTHER);
+      const { result, rerender } = renderCtx();
+      await act(async () => {
+        await result.current.actions.fetchRepo(1);
+      });
+
+      listed(OTHER);
+      rerender();
+
+      expect(result.current.state.error?.message).toBe(en.watchlist.fetchFailed.timedOut);
+    });
+
+    it("keeps saying it did not go through when a background fetch updates the repo afterwards", async () => {
+      mockFetchRepo.mockRejectedValue(new ApiError(500, "Internal server error"));
+      listed(REPO, OTHER);
+      const { result, rerender } = renderCtx();
+      await act(async () => {
+        await result.current.actions.fetchRepo(1);
+      });
+
+      listed({ ...REPO, last_fetched: "2026-08-15T11:00:00Z" }, OTHER);
+      rerender();
+
+      expect(result.current.state.error?.tone).toBe("error");
+    });
+  });
+
+  describe("refreshing all", () => {
+    beforeEach(() => {
+      mockFetchAllRepos.mockRejectedValue(timedOut());
+    });
+    async function refreshAll(result: ReturnType<typeof renderCtx>["result"]) {
+      await act(async () => {
+        await result.current.actions.refreshAll();
+      });
+    }
+    const fetchedAgain = (repo: RepoWithSignals) => ({
+      ...repo,
+      last_fetched: "2026-08-15T11:00:00Z",
+    });
+
+    it("stops saying it is unclear once every repo shows a newer fetch", async () => {
+      // 背景抓取做完也算：畫面上的已經都是抓過的
+      listed(REPO, OTHER);
+      const { result, rerender } = renderCtx();
+      await refreshAll(result);
+      expect(result.current.state.error?.message).toBe(en.watchlist.refreshAllFailed.timedOut);
+
+      listed(fetchedAgain(REPO), fetchedAgain(OTHER));
+      rerender();
+
+      expect(result.current.state.error).toBeNull();
+    });
+
+    it("keeps saying it is unclear while some repo has not been fetched since", async () => {
+      // 抓到一半失敗、或碰到限流停下：沒抓到的那幾個時間不變
+      listed(REPO, OTHER);
+      const { result, rerender } = renderCtx();
+      await refreshAll(result);
+
+      listed(fetchedAgain(REPO), OTHER);
+      rerender();
+
+      expect(result.current.state.error?.message).toBe(en.watchlist.refreshAllFailed.timedOut);
+    });
+
+    it("does not wait for repos that have left the watchlist meanwhile", async () => {
+      listed(REPO, OTHER);
+      const { result, rerender } = renderCtx();
+      await refreshAll(result);
+
+      listed(fetchedAgain(REPO));
+      rerender();
+
+      expect(result.current.state.error).toBeNull();
+    });
   });
 });

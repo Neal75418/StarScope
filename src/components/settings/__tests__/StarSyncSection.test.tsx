@@ -1004,3 +1004,248 @@ describe("StarSyncSection write failures", () => {
     await waitFor(() => expect(client.getArchivedRepos).toHaveBeenCalledTimes(3));
   });
 });
+
+const syncCopy = translations.en.settings.starSync;
+const TIMED_OUT = () => new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT);
+/** 讀完、畫面也跟上了（逾時之後的重讀在失敗時就送出） */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+
+describe("StarSyncSection: a sync that got no response", () => {
+  it("stops saying it is unclear once reading again shows a sync has finished since pressing", async () => {
+    // 伺服器後來做完了：上次同步時間換了，畫面已經是同步後的樣子
+    vi.mocked(client.syncStars).mockImplementation(() => {
+      server = { ...server, last_sync_at: "2026-08-16T03:00:00Z" };
+      return Promise.reject(TIMED_OUT());
+    });
+    renderWithClient(<StarSyncSection />);
+    await screen.findByTestId("star-sync-stamp");
+    fireEvent.click(screen.getByTestId("star-sync-btn"));
+
+    await waitFor(() => expect(client.getSyncStatus).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(screen.queryByText(syncCopy.syncFailed.timedOut)).toBeNull();
+  });
+
+  it("stops saying it is unclear once a first sync with nothing to decide turns out done", async () => {
+    // 首次同步沒有列出待決的（或 starred 清單被截斷而不列），做完就寫上時間：按下去時讀到的是「還沒同步過」
+    server = { ...server, last_sync_at: null };
+    vi.mocked(client.syncStars).mockImplementation(() => {
+      server = { ...server, last_sync_at: "2026-08-16T03:00:00Z" };
+      return Promise.reject(TIMED_OUT());
+    });
+    renderWithClient(<StarSyncSection />);
+    await waitFor(() =>
+      expect(screen.getByTestId("star-sync-stamp")).toHaveTextContent(syncCopy.never)
+    );
+    fireEvent.click(screen.getByTestId("star-sync-btn"));
+
+    await waitFor(() => expect(client.getSyncStatus).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(screen.queryByText(syncCopy.syncFailed.timedOut)).toBeNull();
+  });
+
+  it("keeps saying it is unclear while the last sync is still the one from before pressing", async () => {
+    vi.mocked(client.syncStars).mockRejectedValue(TIMED_OUT());
+    renderWithClient(<StarSyncSection />);
+    await screen.findByTestId("star-sync-stamp");
+    fireEvent.click(screen.getByTestId("star-sync-btn"));
+
+    await waitFor(() => expect(client.getSyncStatus).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(syncCopy.syncFailed.timedOut);
+  });
+
+  it("keeps saying it is unclear when the status had not been read before pressing", async () => {
+    // 不知道按下去之前是哪一次，讀到什麼時間都分不出是不是這次之後的
+    let firstRead!: (status: client.SyncStatus) => void;
+    vi.mocked(client.getSyncStatus).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          firstRead = resolve;
+        })
+    );
+    vi.mocked(client.syncStars).mockRejectedValue(TIMED_OUT());
+    renderWithClient(<StarSyncSection />);
+    fireEvent.click(screen.getByTestId("star-sync-btn"));
+    await screen.findByText(syncCopy.syncFailed.timedOut);
+
+    await act(async () => {
+      firstRead({ ...server });
+    });
+    await screen.findByTestId("star-sync-stamp");
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(syncCopy.syncFailed.timedOut);
+  });
+
+  it("does not say it is unclear again once it has been settled", async () => {
+    vi.mocked(client.syncStars).mockImplementation(() => {
+      server = { ...server, last_sync_at: "2026-08-16T03:00:00Z" };
+      return Promise.reject(TIMED_OUT());
+    });
+    const before = { ...server };
+    const { qc } = renderWithClient(<StarSyncSection />);
+    await screen.findByTestId("star-sync-stamp");
+    fireEvent.click(screen.getByTestId("star-sync-btn"));
+    await waitFor(() => expect(client.getSyncStatus).toHaveBeenCalledTimes(2));
+    await settle();
+
+    act(() => {
+      qc.setQueryData(queryKeys.repos.syncStatus(), before);
+    });
+    await settle();
+    expect(screen.queryByText(syncCopy.syncFailed.timedOut)).toBeNull();
+  });
+
+  it("keeps saying it is unclear when the sync record has been dropped meanwhile", async () => {
+    // 檢查 GitHub 連線拿到 401 時後端會刪掉同步紀錄：上次同步時間變成沒有，不是有一輪同步做完了
+    vi.mocked(client.syncStars).mockImplementation(() => {
+      server = { ...server, last_sync_at: null };
+      return Promise.reject(TIMED_OUT());
+    });
+    renderWithClient(<StarSyncSection />);
+    await screen.findByTestId("star-sync-stamp");
+    fireEvent.click(screen.getByTestId("star-sync-btn"));
+
+    await waitFor(() => expect(client.getSyncStatus).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(syncCopy.syncFailed.timedOut);
+  });
+
+  it("keeps saying the sync did not go through when a background sync finishes afterwards", async () => {
+    // 自己收起來的只有「不確定」：伺服器明說沒做成的那一次，就是沒做成
+    vi.mocked(client.syncStars).mockImplementation(() => {
+      server = { ...server, last_sync_at: "2026-08-16T03:00:00Z" };
+      return Promise.reject(new ApiError(500, "boom"));
+    });
+    renderWithClient(<StarSyncSection />);
+    await screen.findByTestId("star-sync-stamp");
+    fireEvent.click(screen.getByTestId("star-sync-btn"));
+
+    await waitFor(() => expect(client.getSyncStatus).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(screen.getByRole("alert")).toHaveTextContent(syncCopy.syncFailed.notDone);
+  });
+});
+
+describe("StarSyncSection: a pending-list action that got no response", () => {
+  beforeEach(() => {
+    server = { ...server, last_sync_at: null, pending_local_only: ["a/one", "b/two"] };
+  });
+
+  /** 伺服器後來做完了：跟後端一樣，清單處理完才記上首次同步完成 */
+  function resolveFinishesAfterTimingOut() {
+    vi.mocked(client.resolveLocalOnly).mockImplementation(() => {
+      server = { ...server, pending_local_only: [], last_sync_at: "2026-08-16T02:00:00Z" };
+      return Promise.reject(TIMED_OUT());
+    });
+  }
+
+  it("stops saying it is unclear once the list is handled and the first sync is recorded as done", async () => {
+    resolveFinishesAfterTimingOut();
+    renderWithClient(<StarSyncSection />);
+    fireEvent.click(await screen.findByTestId("star-sync-pending-archive"));
+
+    await waitFor(() => expect(screen.queryByTestId("star-sync-pending")).toBeNull());
+    await settle();
+    expect(screen.queryByText(syncCopy.resolveArchiveFailed.timedOut)).toBeNull();
+  });
+
+  it("keeps saying it is unclear while names are left and the first sync is not recorded as done", async () => {
+    vi.mocked(client.resolveLocalOnly).mockImplementation(() => {
+      server = { ...server, pending_local_only: ["b/two"] };
+      return Promise.reject(TIMED_OUT());
+    });
+    renderWithClient(<StarSyncSection />);
+    fireEvent.click(await screen.findByTestId("star-sync-pending-archive"));
+
+    await waitFor(() =>
+      expect(within(screen.getByTestId("star-sync-pending")).queryByText("a/one")).toBeNull()
+    );
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(syncCopy.resolveArchiveFailed.timedOut);
+  });
+
+  it("keeps saying it is unclear when the list is gone because the sync record was dropped", async () => {
+    // 檢查 GitHub 連線拿到 401 時後端會刪掉同步紀錄，清單跟著沒了：處理完的話會記上首次同步完成
+    vi.mocked(client.resolveLocalOnly).mockImplementation(() => {
+      server = { ...server, pending_local_only: [] };
+      return Promise.reject(TIMED_OUT());
+    });
+    renderWithClient(<StarSyncSection />);
+    fireEvent.click(await screen.findByTestId("star-sync-pending-archive"));
+
+    await waitFor(() => expect(screen.queryByTestId("star-sync-pending")).toBeNull());
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent(syncCopy.resolveArchiveFailed.timedOut);
+  });
+
+  it("drops the last sync's counts once it turns out done, like an action that finished", async () => {
+    // 清單動作做完，上一次同步的計數就過期了（例如封存數）：直接做完時也是這樣
+    server = { ...server, last_sync_at: null };
+    syncReturns({ ...NOTHING, added: 3, pending_local_only: ["a/one", "b/two"] });
+    resolveFinishesAfterTimingOut();
+    renderWithClient(<StarSyncSection />);
+    fireEvent.click(await screen.findByTestId("star-sync-btn"));
+    expect(await screen.findByTestId("star-sync-result")).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByTestId("star-sync-pending-archive"));
+
+    await waitFor(() => expect(screen.queryByTestId("star-sync-pending")).toBeNull());
+    await settle();
+    expect(screen.queryByTestId("star-sync-result")).toBeNull();
+    expect(screen.queryByText(syncCopy.resolveArchiveFailed.timedOut)).toBeNull();
+  });
+
+  it("does not bring back an earlier failed sync once it turns out done", async () => {
+    // 直接做完時，先前同步的失敗也不再說：處理完清單之後那則講的已經過去了
+    vi.mocked(client.syncStars).mockRejectedValue(new ApiError(500, "boom"));
+    resolveFinishesAfterTimingOut();
+    renderWithClient(<StarSyncSection />);
+    fireEvent.click(await screen.findByTestId("star-sync-btn"));
+    await screen.findByRole("alert");
+
+    fireEvent.click(screen.getByTestId("star-sync-pending-archive"));
+
+    await waitFor(() => expect(screen.queryByTestId("star-sync-pending")).toBeNull());
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("does not say it is unclear again when the sync record is dropped later", async () => {
+    resolveFinishesAfterTimingOut();
+    const { qc } = renderWithClient(<StarSyncSection />);
+    fireEvent.click(await screen.findByTestId("star-sync-pending-archive"));
+    await waitFor(() => expect(screen.queryByTestId("star-sync-pending")).toBeNull());
+    await settle();
+
+    // 檢查 GitHub 連線拿到 401、同步紀錄被刪（還沒重新連結）：確認的條件不再成立，收掉的也不能冒回來。
+    // 在 app 裡重新連結會整個重設，冒不回來；這裡是它之前的那段
+    server = { ...server, last_sync_at: null, pending_local_only: [] };
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: queryKeys.repos.syncStatus() });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("star-sync-stamp")).toHaveTextContent(syncCopy.never)
+    );
+    expect(screen.queryByText(syncCopy.resolveArchiveFailed.timedOut)).toBeNull();
+  });
+
+  it("keeps saying it did not go through when the names leave the list some other way", async () => {
+    // 例如背景同步發現它們又在 GitHub 上加了星：伺服器明說沒做成的那一次，就是沒做成
+    vi.mocked(client.resolveLocalOnly).mockImplementation(() => {
+      server = { ...server, pending_local_only: [] };
+      return Promise.reject(new ApiError(500, "boom"));
+    });
+    renderWithClient(<StarSyncSection />);
+    fireEvent.click(await screen.findByTestId("star-sync-pending-archive"));
+
+    await waitFor(() => expect(screen.queryByTestId("star-sync-pending")).toBeNull());
+    await settle();
+    expect(screen.getByRole("alert")).toHaveTextContent(syncCopy.resolveArchiveFailed.notDone);
+  });
+});

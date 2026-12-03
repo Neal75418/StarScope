@@ -368,7 +368,9 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
         save_star_sync_outcome(StarSyncOutcome(
             pending_local_only=pending, name_held=name_held, name_held_by_deleted=name_held_by_deleted), db)
         # 首次同步列出「app 有、GitHub 沒有」的讓使用者決定，之後的同步才自動封存。有待決定的就還不算完成：
-        # 不管是背景還是手動跑的，使用者沒處理（resolve 端點）之前記成完成的話，下一輪就把它們封存。加入照做
+        # 不管是背景還是手動跑的，使用者沒處理（resolve 端點）之前記成完成的話，下一輪就把它們封存。加入照做。
+        # 前端靠「有待決清單時沒有上次同步時間」判斷逾時的清單動作後來做完了沒（useStarSync 的 resolveDone）：
+        # 改成之後的同步也列待決清單的話，那邊要一起改
         first_sync_done = not (is_first_sync and pending)
         if first_sync_done:
             set_setting(AppSettingKey.LAST_STAR_SYNC_AT, utc_now().isoformat() + "Z", db)

@@ -442,6 +442,93 @@ describe("GitHubConnection writes", () => {
     expect(keepRefetchingAfterTimeout).toHaveBeenCalledTimes(1);
   });
 
+  describe("after disconnecting got no response", () => {
+    const DISCONNECTED: GitHubConnectionStatus = { connected: false };
+    beforeEach(() => {
+      vi.mocked(disconnectGitHub).mockRejectedValueOnce(
+        new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
+      );
+    });
+
+    it("stops saying it is unclear once reading again shows it disconnected", async () => {
+      // 伺服器後來斷開了：卡片換成未連線，不確定的說明收起來
+      vi.mocked(getGitHubConnectionStatus)
+        .mockResolvedValueOnce(CONNECTED)
+        .mockResolvedValue(DISCONNECTED);
+      renderCard();
+      await connectedLine();
+
+      fireEvent.click(screen.getByRole("button", { name: copy.disconnect }));
+
+      expect(await screen.findByRole("button", { name: copy.connect })).toBeInTheDocument();
+      expect(screen.queryByText(copy.errors.disconnectTimedOut)).toBeNull();
+    });
+
+    it("keeps saying it is unclear while reading again still shows it connected", async () => {
+      vi.mocked(getGitHubConnectionStatus).mockResolvedValue(CONNECTED);
+      renderCard();
+      await connectedLine();
+
+      fireEvent.click(screen.getByRole("button", { name: copy.disconnect }));
+
+      await waitFor(() => expect(getGitHubConnectionStatus).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(screen.getByRole("status")).toHaveTextContent(copy.errors.disconnectTimedOut);
+    });
+
+    it("keeps saying it is unclear while the status still cannot be read", async () => {
+      // GitHub 一直拒絕檢查時從說明旁的按鈕斷開：一次都沒讀到，不知道是不是斷開了
+      vi.mocked(getGitHubConnectionStatus).mockRejectedValue(
+        new ApiError(502, "GitHub API error: Unexpected status: 403", "GITHUB_FORBIDDEN")
+      );
+      renderCard();
+      await screen.findByTestId("github-status-forbidden-way-out");
+
+      fireEvent.click(screen.getByRole("button", { name: copy.disconnect }));
+
+      await waitFor(() => expect(getGitHubConnectionStatus).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(screen.getByRole("status")).toHaveTextContent(copy.errors.disconnectTimedOut);
+    });
+
+    it("does not say it is unclear again when it reads as connected later", async () => {
+      // 收起來之後又讀到連著（例如在別處又連上了）：講的還是早就做完的那一次
+      vi.mocked(getGitHubConnectionStatus)
+        .mockResolvedValueOnce(CONNECTED)
+        .mockResolvedValueOnce(DISCONNECTED)
+        .mockResolvedValue(CONNECTED);
+      const client = renderCard();
+      await connectedLine();
+      fireEvent.click(screen.getByRole("button", { name: copy.disconnect }));
+      await screen.findByRole("button", { name: copy.connect });
+
+      await act(async () => {
+        await client.refetchQueries({ queryKey: queryKeys.connection.status() });
+      });
+      expect(await connectedLine()).toBeInTheDocument();
+      expect(screen.queryByText(copy.errors.disconnectTimedOut)).toBeNull();
+    });
+  });
+
+  it("keeps saying disconnecting did not happen until it is dismissed, even once it reads as disconnected", async () => {
+    // 自己收起來的只有「不確定」：伺服器明說沒做成的，留給使用者關
+    vi.mocked(getGitHubConnectionStatus)
+      .mockResolvedValueOnce(CONNECTED)
+      .mockResolvedValue({ connected: false });
+    vi.mocked(disconnectGitHub).mockRejectedValueOnce(new ApiError(500, "Internal server error"));
+    renderCard();
+    await connectedLine();
+
+    fireEvent.click(screen.getByRole("button", { name: copy.disconnect }));
+
+    expect(await screen.findByRole("button", { name: copy.connect })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(copy.errors.disconnectFailed);
+  });
+
   it("says it is starting the connection while the device code is on its way", async () => {
     vi.mocked(getGitHubConnectionStatus).mockResolvedValue({ connected: false });
     vi.mocked(initiateDeviceFlow).mockReturnValueOnce(new Promise(() => {}));

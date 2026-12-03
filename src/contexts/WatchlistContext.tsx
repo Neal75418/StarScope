@@ -13,6 +13,7 @@ import {
   useRef,
   useCallback,
   useEffect,
+  useLayoutEffect,
 } from "react";
 import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -48,6 +49,8 @@ import { DATA_RESET_EVENT } from "../constants/events";
 import {
   watchlistReducer,
   initialState,
+  isNoticeSettled,
+  type NoticeSettlesWhen,
   type WatchlistReducerState,
   type WatchlistActions,
   type WatchlistNotice,
@@ -69,6 +72,15 @@ export interface WatchlistState extends WatchlistReducerState {
 const WatchlistStateContext = createContext<WatchlistState | undefined>(undefined);
 
 const WatchlistActionsContext = createContext<WatchlistActions | undefined>(undefined);
+
+// 逾時時記著之後怎麼確認做完了（見 isNoticeSettled）；給 null 的是按下去時就確認不了的
+function settleOnTimeout(
+  err: unknown,
+  notice: WatchlistNotice,
+  settlesWhen: NoticeSettlesWhen | null
+): WatchlistNotice {
+  return isRequestTimeout(err) && settlesWhen !== null ? { ...notice, settlesWhen } : notice;
+}
 
 // Provider 元件
 
@@ -139,6 +151,14 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
     reposRetrying,
     refetchRepos,
   ]);
+
+  // 逾時的說明確認做完了就清掉：在畫上去之前清；清掉之後清單再變回去（例如從封存清單重新追蹤）也不會又冒出來
+  const settledError = isNoticeSettled(reducerState.error, reposQuery.data)
+    ? reducerState.error
+    : null;
+  useLayoutEffect(() => {
+    if (settledError) dispatch({ type: "SETTLE_ERROR", payload: { error: settledError } });
+  }, [settledError]);
 
   // 用 ref 持有最新 state，讓 actions 不依賴 state 變化
   const stateRef = useRef(state);
@@ -215,6 +235,8 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
       },
 
       fetchRepo: async (repoId: number) => {
+        // 按下去時的上次抓取時間：逾時之後跟重讀到的比
+        const pressed = stateRef.current.repos.find((r) => r.id === repoId);
         dispatch({ type: "FETCH_REPO_START", payload: { repoId } });
 
         try {
@@ -230,7 +252,13 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
             showToastFn("info", t.watchlist.fetchFailed.alreadyGone);
             return;
           }
-          const error = failureNotice(err, t.watchlist.fetchFailed);
+          const error = settleOnTimeout(
+            err,
+            failureNotice(err, t.watchlist.fetchFailed),
+            pressed
+              ? { kind: "fetched", before: [{ repoId, lastFetched: pressed.last_fetched }] }
+              : null
+          );
           dispatch({
             type: "FETCH_REPO_FAILURE",
             payload: { repoId, error },
@@ -240,6 +268,11 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
 
       refreshAll: async () => {
         const repoIds = stateRef.current.repos.map((r) => r.id);
+        // 按下去時每一個的上次抓取時間：逾時之後跟重讀到的比
+        const before = stateRef.current.repos.map((r) => ({
+          repoId: r.id,
+          lastFetched: r.last_fetched,
+        }));
         dispatch({ type: "REFRESH_ALL_START", payload: { repoIds } });
 
         try {
@@ -268,7 +301,10 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
           }
           // 抓到一半失敗時，前面的 repo 已經寫了快照
           rereadAfterFailure(err);
-          const error = failureNotice(err, t.watchlist.refreshAllFailed);
+          const error = settleOnTimeout(err, failureNotice(err, t.watchlist.refreshAllFailed), {
+            kind: "fetched",
+            before,
+          });
           dispatch({ type: "REFRESH_ALL_FAILURE", payload: { error } });
           // state.error 只有追蹤清單頁的 ErrorBanner 會顯示：從儀表板或系統匣觸發時，當下的頁面要靠 toast 才看得到
           showToastFn(error.tone, error.message);
@@ -303,6 +339,8 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
       confirmRemove: async () => {
         const { repoId } = stateRef.current.ui.removeConfirm;
         if (repoId === null) return;
+        // 按下去時就不在清單上的話，逾時之後讀到不在也說明不了什麼
+        const wasListed = stateRef.current.repos.some((r) => r.id === repoId);
 
         dispatch({ type: "REMOVE_REPO_START", payload: { repoId } });
 
@@ -319,7 +357,11 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
             showToastFn("info", t.discovery.unstarFailed.alreadyRemoved);
             return;
           }
-          const error = failureNotice(err, t.discovery.unstarFailed);
+          const error = settleOnTimeout(
+            err,
+            failureNotice(err, t.discovery.unstarFailed),
+            wasListed ? { kind: "removed", repoId } : null
+          );
           dispatch({ type: "REMOVE_REPO_FAILURE", payload: { error } });
         }
       },

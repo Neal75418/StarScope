@@ -133,7 +133,123 @@ describe("TrendingTopics", () => {
       vi.useRealTimers();
     }
   });
+
+  it("stops saying it is unclear once reading again shows the refresh finished", async () => {
+    // 逾時之後伺服器算完存下了：重讀到的是新的結果，上次查詢時間與清單已經是做完的樣子
+    vi.mocked(client.refreshTrendingTopics).mockRejectedValue(
+      new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
+    );
+    vi.mocked(client.getTrendingTopics)
+      .mockResolvedValueOnce({ topics: [TOPIC], computed_at: "2026-08-15T10:00:00Z" })
+      .mockResolvedValue({
+        topics: [{ ...TOPIC, topic: "tauri" }],
+        computed_at: "2026-08-15T11:00:00Z",
+      });
+    renderWith(<TrendingTopics onAdd={vi.fn()} />);
+    await screen.findByText("local-first");
+    fireEvent.click(screen.getByTestId("trending-refresh-btn"));
+
+    expect(await screen.findByText("tauri")).toBeInTheDocument();
+    expect(
+      screen.queryByText(translations.en.settings.interests.trending.refreshFailed.timedOut)
+    ).toBeNull();
+  });
+
+  it("does not bring the unclear refresh back once it has been settled", async () => {
+    // 確認做完時是把錯誤清掉、不是每次重新比對：之後查詢時間不管變成什麼（目前沒有路徑會變回去）都不會又冒出來
+    vi.mocked(client.refreshTrendingTopics).mockRejectedValue(
+      new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
+    );
+    vi.mocked(client.getTrendingTopics)
+      .mockResolvedValueOnce({ topics: [TOPIC], computed_at: "2026-08-15T10:00:00Z" })
+      .mockResolvedValue({
+        topics: [{ ...TOPIC, topic: "tauri" }],
+        computed_at: "2026-08-15T11:00:00Z",
+      });
+    const { qc } = renderWith(<TrendingTopics onAdd={vi.fn()} />);
+    await screen.findByText("local-first");
+    fireEvent.click(screen.getByTestId("trending-refresh-btn"));
+    await screen.findByText("tauri");
+
+    act(() => {
+      qc.setQueryData(queryKeys.interests.trending(), {
+        topics: [TOPIC],
+        computed_at: "2026-08-15T10:00:00Z",
+      });
+    });
+    await screen.findByText("local-first");
+    expect(
+      screen.queryByText(translations.en.settings.interests.trending.refreshFailed.timedOut)
+    ).toBeNull();
+  });
+
+  it("keeps saying the refresh was not done when newer results show up from elsewhere", async () => {
+    // 伺服器明說沒做成，就是這次沒做成；清單後來換成別處算的結果，也不能把這句收起來
+    vi.mocked(client.refreshTrendingTopics).mockRejectedValue(
+      new ApiError(500, "Internal server error")
+    );
+    const { qc } = renderWith(<TrendingTopics onAdd={vi.fn()} />);
+    await screen.findByText("local-first");
+    fireEvent.click(screen.getByTestId("trending-refresh-btn"));
+    const notice = await screen.findByRole("alert");
+
+    act(() => {
+      qc.setQueryData(queryKeys.interests.trending(), {
+        topics: [{ ...TOPIC, topic: "tauri" }],
+        computed_at: "2026-08-15T11:00:00Z",
+      });
+    });
+    await screen.findByText("tauri");
+    expect(notice).toBeInTheDocument();
+  });
+
+  it("keeps saying it is unclear while reading again still shows the earlier results", async () => {
+    vi.mocked(client.refreshTrendingTopics).mockRejectedValue(
+      new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
+    );
+    renderWith(<TrendingTopics onAdd={vi.fn()} />);
+    await screen.findByText("local-first");
+    fireEvent.click(screen.getByTestId("trending-refresh-btn"));
+
+    await waitFor(() => expect(client.getTrendingTopics).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(
+      screen.getByText(translations.en.settings.interests.trending.refreshFailed.timedOut)
+    ).toBeInTheDocument();
+  });
+
+  it("keeps saying it is unclear when the earlier results had not been read before pressing", async () => {
+    // 按下去時還沒讀到上次的結果：不知道之前是哪一次，重讀到什麼都分不出是不是這次算的
+    const firstRead = deferredRead();
+    vi.mocked(client.getTrendingTopics).mockReturnValueOnce(firstRead.promise);
+    vi.mocked(client.refreshTrendingTopics).mockRejectedValue(
+      new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
+    );
+    renderWith(<TrendingTopics onAdd={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("trending-refresh-btn"));
+    await screen.findByText(translations.en.settings.interests.trending.refreshFailed.timedOut);
+
+    // 按下去之前送出的那次讀取現在才回來：是上次的結果
+    firstRead.resolve({ topics: [TOPIC], computed_at: "2026-08-15T10:00:00Z" });
+    await screen.findByText("local-first");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(
+      screen.getByText(translations.en.settings.interests.trending.refreshFailed.timedOut)
+    ).toBeInTheDocument();
+  });
 });
+
+function deferredRead() {
+  let resolve!: (value: Awaited<ReturnType<typeof client.getTrendingTopics>>) => void;
+  const promise = new Promise<Awaited<ReturnType<typeof client.getTrendingTopics>>>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 describe("TrendingTopics 進行中的回饋", () => {
   it("shows progress instead of the empty prompt while refreshing", async () => {

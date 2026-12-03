@@ -811,6 +811,7 @@ async def resolve_local_only(payload: ResolvePayload,
         had_pending = bool(outcome.pending_local_only)
         outcome.pending_local_only = [n for n in outcome.pending_local_only if n not in handled_names]
         save_star_sync_outcome(outcome, db)  # 連同上面的改動一起 commit
+        # 記上首次同步完成也是前端判斷逾時的清單動作後來做完了沒的依據（useStarSync 的 resolveDone）
         if had_pending and not outcome.pending_local_only and get_setting(AppSettingKey.LAST_STAR_SYNC_AT, db) is None:
             set_setting(AppSettingKey.LAST_STAR_SYNC_AT, utc_now().isoformat() + "Z", db)
         db.commit()
