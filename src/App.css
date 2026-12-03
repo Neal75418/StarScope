@@ -2349,6 +2349,11 @@ body {
   color: var(--danger-fg);
 }
 
+/* 逾時：不確定有沒有建好，不是失敗 */
+.category-add-error.warning {
+  color: var(--warning-fg);
+}
+
 .category-add-form input {
   flex: 1;
   /* 輸入框預設不會縮到比內建寬度窄：側欄排在左邊時，輸入框加兩顆按鈕一行放不下，取消鈕會被擠到第二行 */

@@ -29,7 +29,7 @@ import { useWatchlistBatchActions } from "../hooks/useWatchlistBatchActions";
 import { STORAGE_KEYS } from "../constants/storage";
 import { LoadingState } from "./watchlist/LoadingState";
 import { ConnectionError } from "./watchlist/ConnectionError";
-import { ErrorBanner } from "./watchlist/ErrorBanner";
+import { ErrorBannerSlot } from "./watchlist/ErrorBanner";
 import { LoadError } from "../components/LoadError";
 import { Toolbar } from "./watchlist/Toolbar";
 import { EmptyStateView } from "./watchlist/EmptyStateView";
@@ -38,6 +38,7 @@ import { RepoGrid } from "./watchlist/RepoGrid";
 import { SummaryPanel } from "./watchlist/SummaryPanel";
 import { BatchActionBar } from "./watchlist/BatchActionBar";
 import { useRepoCardLoadProblems } from "../hooks/useRepoCardLoadProblems";
+import type { FailureTone } from "../utils/writeFailure";
 
 // Watchlist 主元件
 export function Watchlist() {
@@ -104,17 +105,10 @@ export function Watchlist() {
   }, [selection, actions, t.watchlist.batch.done]);
 
   const handleBatchError = useCallback(
-    (msg: string) => {
-      actions.error(msg);
+    (msg: string, tone: FailureTone = "error") => {
+      actions.showToast(tone, msg);
     },
     [actions]
-  );
-
-  const handlePruneSelection = useCallback(
-    (keepIds: number[]) => {
-      selection.selectAll(keepIds);
-    },
-    [selection]
   );
 
   // 分類樹：提升到頁面層，讓 CategorySidebar 和 BatchActionBar 共用
@@ -207,7 +201,11 @@ export function Watchlist() {
             selectedCount={selection.selectedCount}
           />
 
-          {state.error && <ErrorBanner notice={state.error} onClear={actions.clearError} />}
+          <ErrorBannerSlot
+            notice={state.error}
+            onClear={actions.clearError}
+            register={actions.registerErrorBanner}
+          />
 
           {state.reposLoad.failed && (
             <LoadError
@@ -289,7 +287,7 @@ export function Watchlist() {
               onBatchAddToCategory={batchActions.batchAddToCategory}
               onBatchRefresh={batchActions.batchRefresh}
               onBatchRemove={batchActions.batchRemove}
-              onPruneSelection={handlePruneSelection}
+              onDeselect={selection.deselect}
               onDone={handleBatchDone}
               onError={handleBatchError}
               categoryTree={categoryTree.tree}

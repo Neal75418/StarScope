@@ -287,6 +287,10 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
         # 撞上唯一鍵讓整輪同步回滾。SQLAlchemy 目前的 flush 順序剛好正確，但正確性
         # 不該依賴我們沒有選擇的排序。
         renames = _renames_that_fit(local, diff.renamed)
+        # 連結跟著 GitHub 現在的名稱改，名稱這一輪改不了的也一樣（同 rename_to_github）：url 不是唯一鍵、只拿來開頁面，
+        # 留著舊名的話舊名可能已經被別的 repo 拿去用
+        for repo, star in diff.renamed:
+            repo.url = star.payload.get("html_url") or f"https://github.com/{star.full_name}"
         if len(renames) > 1:
             # 先全部改成暫時的名稱再改成正式的：UPDATE 照主鍵順序送，連鎖改名（o/lib-next → o/lib、
             # o/lib → o/lib-legacy）或互換名稱時，主鍵小的那列先改就撞上另一列還沒讓出的名稱。暫名含空白，不會是 GitHub 名稱
@@ -295,7 +299,6 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
             db.flush()
         for repo, star in renames:
             repo.full_name, repo.owner, repo.name = star.full_name, star.owner, star.name
-            repo.url = star.payload.get("html_url") or f"https://github.com/{star.full_name}"
         if renames:
             db.flush()
 

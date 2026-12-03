@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useCategoryTree } from "../useCategoryTree";
+import type { CategoryWriteResult } from "../useCategoryTree";
 import * as apiClient from "../../api/client";
 import { invalidateTrackedRepos, queryKeys } from "../../lib/react-query";
 import { ApiError } from "../../api/types";
@@ -128,29 +129,32 @@ describe("useCategoryTree", () => {
     const { result } = renderTree();
     await waitFor(() => expect(result.current.load.ready).toBe(true));
 
-    let success = false;
+    let outcome: CategoryWriteResult | undefined;
     await act(async () => {
-      success = await result.current.handleCreateCategory("Backend");
+      outcome = await result.current.handleCreateCategory("Backend");
     });
 
-    expect(success).toBe(true);
+    expect(outcome).toEqual({ ok: true });
     expect(apiClient.createCategory).toHaveBeenCalledWith({ name: "Backend" });
     await waitFor(() => expect(apiClient.getCategoryTree).toHaveBeenCalledTimes(2));
   });
 
-  it("handles create category error", async () => {
+  it("hands back the error when creating fails, and reloads the tree", async () => {
+    // 怎麼說（原因、逾時）由表單決定；失敗也可能是伺服器其實做完了，樹要重讀
+    const error = new ApiError(500, "Internal server error");
     vi.mocked(apiClient.getCategoryTree).mockResolvedValue({ tree: mockTree, total: 1 });
-    vi.mocked(apiClient.createCategory).mockRejectedValue(new Error("Create failed"));
+    vi.mocked(apiClient.createCategory).mockRejectedValue(error);
 
     const { result } = renderTree();
     await waitFor(() => expect(result.current.load.ready).toBe(true));
 
-    let success = true;
+    let outcome: CategoryWriteResult | undefined;
     await act(async () => {
-      success = await result.current.handleCreateCategory("Backend");
+      outcome = await result.current.handleCreateCategory("Backend");
     });
 
-    expect(success).toBe(false);
+    expect(outcome).toEqual({ ok: false, error });
+    await waitFor(() => expect(apiClient.getCategoryTree).toHaveBeenCalledTimes(2));
   });
 
   it("updates a category and reloads the tree", async () => {
@@ -286,6 +290,26 @@ describe("useCategoryTree", () => {
       }
     });
 
+    it("keeps reloading the tree for a while after a create times out", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.mocked(apiClient.getCategoryTree).mockResolvedValue({ tree: mockTree, total: 1 });
+        vi.mocked(apiClient.createCategory).mockRejectedValue(timedOut());
+        const { result } = renderTree();
+        await waitFor(() => expect(result.current.load.ready).toBe(true));
+
+        await act(async () => {
+          await result.current.handleCreateCategory("Backend");
+        });
+        await waitFor(() => expect(apiClient.getCategoryTree).toHaveBeenCalledTimes(2));
+
+        await vi.advanceTimersByTimeAsync(BATCH_ADD_FOLLOWUP_INTERVAL_MS);
+        await waitFor(() => expect(apiClient.getCategoryTree).toHaveBeenCalledTimes(3));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("keeps reloading the tracked repos for a while after a delete times out", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
@@ -328,7 +352,7 @@ describe("useCategoryTree", () => {
     });
   });
 
-  it("create returns true even when post-mutation reload fails", async () => {
+  it("create says it was done even when the reload after it fails", async () => {
     vi.mocked(apiClient.getCategoryTree)
       .mockResolvedValueOnce({ tree: mockTree, total: 1 })
       .mockRejectedValueOnce(new Error("Reload failed"));
@@ -337,12 +361,12 @@ describe("useCategoryTree", () => {
     const { result } = renderTree();
     await waitFor(() => expect(result.current.load.ready).toBe(true));
 
-    let success = false;
+    let outcome: CategoryWriteResult | undefined;
     await act(async () => {
-      success = await result.current.handleCreateCategory("Backend");
+      outcome = await result.current.handleCreateCategory("Backend");
     });
 
-    expect(success).toBe(true);
+    expect(outcome).toEqual({ ok: true });
     expect(apiClient.createCategory).toHaveBeenCalled();
   });
 

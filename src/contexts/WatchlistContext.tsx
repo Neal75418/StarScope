@@ -174,6 +174,9 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
     [toast]
   );
 
+  // 顯示 state.error 的橫幅位置掛著幾個（見 registerErrorBanner）
+  const errorBannersShown = useRef(0);
+
   // invalidate repos cache 的便利函式：分類樹、訊號、警報規則也會一起重讀（見 invalidateTrackedRepos）
   const invalidateRepos = useCallback(() => {
     invalidateTrackedRepos(qc);
@@ -306,8 +309,10 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
             before,
           });
           dispatch({ type: "REFRESH_ALL_FAILURE", payload: { error } });
-          // state.error 只有追蹤清單頁的 ErrorBanner 會顯示：從儀表板或系統匣觸發時，當下的頁面要靠 toast 才看得到
-          showToastFn(error.tone, error.message);
+          // state.error 只有追蹤清單頁的 ErrorBanner 會顯示：從儀表板或系統匣觸發、或按了之後切到別頁時，
+          // 當下的頁面要靠 toast 才看得到。追蹤清單頁開著（橫幅的位置掛著）就不再跳，免得同一句講兩次；
+          // 橫幅在頁面上方，捲到下面時要捲回去才看得到
+          if (errorBannersShown.current === 0) showToastFn(error.tone, error.message);
         }
       },
 
@@ -385,6 +390,12 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
 
       // 錯誤處理
       clearError: () => dispatch({ type: "CLEAR_ERROR" }),
+      registerErrorBanner: () => {
+        errorBannersShown.current++;
+        return () => {
+          errorBannersShown.current--;
+        };
+      },
 
       // 輕量同步 — 僅 invalidate React Query cache，不重抓 GitHub
       invalidateRepos,

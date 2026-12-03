@@ -31,7 +31,7 @@ export interface CategoryTreeData {
   tree: CategoryTreeNode[];
   load: LoadStatus;
   fetchCategories: () => Promise<void>;
-  handleCreateCategory: (name: string) => Promise<boolean>;
+  handleCreateCategory: (name: string) => Promise<CategoryWriteResult>;
   handleUpdateCategory: (categoryId: number, data: CategoryUpdate) => Promise<CategoryWriteResult>;
   handleDeleteCategory: (categoryId: number) => Promise<CategoryWriteResult>;
 }
@@ -105,7 +105,7 @@ export const CategorySidebar = memo(function CategorySidebar({
   const { reorder } = useCategoryReorder(tree, fetchCategories, handleReorderError);
 
   const handleCreate = useCallback(
-    async (name: string): Promise<boolean> => {
+    async (name: string): Promise<CategoryWriteResult> => {
       setIsAddingCategory(true);
       try {
         return await handleCreateCategory(name);

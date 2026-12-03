@@ -34,6 +34,17 @@ export function useSelectionMode() {
     setSelectedIds(new Set(ids));
   }, []);
 
+  /**
+   * 從當下的選取拿掉這幾個（批次做完的）。不用按下時的那一份整組換掉：處理中使用者可能又選了別的、或離開了選取模式
+   */
+  const deselect = useCallback((ids: number[]) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) next.delete(id);
+      return next;
+    });
+  }, []);
+
   const clearSelection = useCallback(() => {
     setSelectedIds(new Set());
   }, []);
@@ -57,6 +68,7 @@ export function useSelectionMode() {
     exit,
     toggleSelection,
     selectAll,
+    deselect,
     clearSelection,
     reconcile,
   };

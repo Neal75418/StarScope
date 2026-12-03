@@ -11,28 +11,47 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { CategoryTreeNode } from "../../api/client";
 import type { LoadStatus } from "../../lib/react-query";
 import { LoadError } from "../../components/LoadError";
+import type { BatchFailures } from "../../hooks/useWatchlistBatchActions";
+import type { TranslationKeys } from "../../i18n";
+import { causeOfFailure } from "../../utils/writeFailure";
+import type { FailureTone } from "../../utils/writeFailure";
 
 interface BatchResult {
   success: number;
   failed: number;
   total: number;
-  /** GitHub 說限流之後就停止送出（刷新與移除會打 GitHub） */
-  rateLimited?: boolean;
 }
 
-interface DetailedBatchResult extends BatchResult {
-  failedIds: number[];
+/** 重新整理與取消追蹤（會打 GitHub）：沒做成的照原因分開數 */
+interface GitHubBatchResult extends BatchResult {
+  /** 做完的：從選取拿掉，沒做成的留著 */
+  doneIds: number[];
+  failures: BatchFailures;
+  /** 算在 failures.other 的那幾個錯誤 */
+  otherErrors: unknown[];
+}
+
+/**
+ * 「其他」那幾個的原因：只有一種時說它（說不出原因的說再試一次）；不只一種時請使用者逐一操作，
+ * 單一的重新整理與取消追蹤會說各自的原因（同探索頁批次加入）
+ */
+function otherCause(errors: unknown[], t: TranslationKeys): string {
+  const causes = new Set(errors.map((err) => causeOfFailure(err, t) ?? t.failure.retry));
+  if (causes.size > 1) return t.watchlist.batch.reasons.mixedCauses;
+  return [...causes][0] ?? t.failure.retry;
 }
 
 interface BatchActionBarProps {
   selectedCount: number;
   isProcessing: boolean;
-  onBatchAddToCategory: (categoryId: number) => Promise<DetailedBatchResult>;
-  onBatchRefresh: () => Promise<BatchResult>;
-  onBatchRemove: () => Promise<DetailedBatchResult>;
-  onPruneSelection: (keepIds: number[]) => void;
+  onBatchAddToCategory: (categoryId: number) => Promise<BatchResult & { doneIds: number[] }>;
+  onBatchRefresh: () => Promise<GitHubBatchResult>;
+  onBatchRemove: () => Promise<GitHubBatchResult>;
+  /** 從當下的選取拿掉做完的（處理中使用者改過的選取照樣留著） */
+  onDeselect: (doneIds: number[]) => void;
   onDone: () => void;
-  onError: (msg: string) => void;
+  /** 沒做完的說明；逾時只是不確定有沒有做完，用 warning */
+  onError: (msg: string, tone?: FailureTone) => void;
   categoryTree: CategoryTreeNode[];
   /** 分類樹的讀取狀態：沒有分類可選時，選單裡說是讀不到、還在讀，還是真的沒有 */
   categoryLoad: LoadStatus;
@@ -44,7 +63,7 @@ export const BatchActionBar = memo(function BatchActionBar({
   onBatchAddToCategory,
   onBatchRefresh,
   onBatchRemove,
-  onPruneSelection,
+  onDeselect,
   onDone,
   onError,
   categoryTree,
@@ -70,27 +89,46 @@ export const BatchActionBar = memo(function BatchActionBar({
   useClickOutside(pickerRef, closePicker, showCategoryPicker);
   useEscapeKey(closePickerAndRefocus, showCategoryPicker);
 
-  // 被 GitHub 限流停下時說配額用完、稍後再試：「部分項目失敗」會讓人馬上再按，又撞上同一個限制
-  const failureMessage = useCallback(
-    (result: BatchResult) => {
-      const counts = { success: result.success, total: result.total };
-      if (result.rateLimited) return interpolate(t.watchlist.batch.rateLimited, counts);
-      if (result.success > 0) return interpolate(t.watchlist.batch.partial, counts);
-      return t.watchlist.batch.error;
+  // 先說完成幾個，再一種原因一句：被 GitHub 限流停下的說配額用完、稍後再試（「部分項目失敗」會讓人馬上再按，
+  // 又撞上同一個限制）；限流之前因為別的原因沒做成的分開說，不一起算成配額
+  const reportFailures = useCallback(
+    (result: GitHubBatchResult) => {
+      const { failures } = result;
+      const reasons = t.watchlist.batch.reasons;
+      const sentences = [
+        interpolate(t.watchlist.batch.summary, { success: result.success, total: result.total }),
+      ];
+      for (const reason of ["quota", "goneFromGitHub", "timedOut"] as const) {
+        if (failures[reason] > 0) {
+          sentences.push(interpolate(reasons[reason], { count: failures[reason] }));
+        }
+      }
+      if (failures.other > 0) {
+        sentences.push(
+          interpolate(reasons.other, { count: failures.other }),
+          otherCause(result.otherErrors, t)
+        );
+      }
+      const message = sentences.reduce((outcome, cause) =>
+        interpolate(t.failure.withCause, { outcome, cause })
+      );
+      // 沒做成的都只是等不到回應：不確定有沒有做完，不是失敗
+      const onlyUnclear = failures.timedOut === result.total - result.success;
+      onError(message, onlyUnclear ? "warning" : "error");
     },
-    [t]
+    [onError, t]
   );
 
-  const handleResult = useCallback(
-    (result: BatchResult) => {
-      if (result.success === result.total) {
-        onDone();
-      } else {
-        onError(failureMessage(result));
-      }
-    },
-    [onDone, onError, failureMessage]
-  );
+  const handleRefresh = useCallback(async () => {
+    const result = await onBatchRefresh();
+    if (result.success === result.total) {
+      onDone();
+    } else {
+      // 做完的從選取拿掉、沒做成的留著（同取消追蹤）：原因不只一種時要逐一試，才分得出是哪幾個
+      onDeselect(result.doneIds);
+      reportFailures(result);
+    }
+  }, [onBatchRefresh, onDone, onDeselect, reportFailures]);
 
   const handleAddToCategory = useCallback(
     async (categoryId: number) => {
@@ -99,7 +137,7 @@ export const BatchActionBar = memo(function BatchActionBar({
       if (result.success === result.total) {
         onDone();
       } else if (result.success > 0) {
-        onPruneSelection(result.failedIds);
+        onDeselect(result.doneIds);
         onError(
           interpolate(t.watchlist.batch.partial, {
             success: result.success,
@@ -110,13 +148,8 @@ export const BatchActionBar = memo(function BatchActionBar({
         onError(t.watchlist.batch.error);
       }
     },
-    [closePicker, onBatchAddToCategory, onPruneSelection, onDone, onError, t]
+    [closePicker, onBatchAddToCategory, onDeselect, onDone, onError, t]
   );
-
-  const handleRefresh = useCallback(async () => {
-    const result = await onBatchRefresh();
-    handleResult(result);
-  }, [onBatchRefresh, handleResult]);
 
   const handleRemoveClick = useCallback(() => setShowRemoveConfirm(true), []);
   const closeRemoveConfirm = useCallback(() => setShowRemoveConfirm(false), []);
@@ -129,13 +162,13 @@ export const BatchActionBar = memo(function BatchActionBar({
         setShowRemoveConfirm(false);
         onDone();
       } else if (result.success > 0) {
-        // 部分成功 — 關閉對話框，選取只留下失敗的 IDs 供重試
+        // 部分成功 — 關閉對話框，做完的從選取拿掉、沒做成的留著供重試
         setShowRemoveConfirm(false);
-        onPruneSelection(result.failedIds);
-        onError(failureMessage(result));
+        onDeselect(result.doneIds);
+        reportFailures(result);
       } else {
         // 全部失敗 — 保持對話框開啟供重試
-        onError(failureMessage(result));
+        reportFailures(result);
       }
     } catch {
       // 非預期錯誤 — 保持對話框開啟供重試
@@ -143,7 +176,7 @@ export const BatchActionBar = memo(function BatchActionBar({
     } finally {
       setIsRemoving(false);
     }
-  }, [onBatchRemove, onPruneSelection, onDone, onError, failureMessage, t]);
+  }, [onBatchRemove, onDeselect, onDone, onError, reportFailures, t]);
 
   // 攤平所有分類（包含子分類），memoize 避免每次 render 重建
   const flatCategories = useMemo(() => {
@@ -164,7 +197,13 @@ export const BatchActionBar = memo(function BatchActionBar({
     showCategoryPicker && flatCategories.length > 0
   );
 
-  if (selectedCount === 0) return null;
+  // 選取變成 0（例如重讀之後選的都不在清單上了）時這一列不畫，開著的確認框與選單一起收掉：
+  // 狀態留著的話，之後一選到東西又跳出來
+  if (selectedCount === 0) {
+    if (showRemoveConfirm) setShowRemoveConfirm(false);
+    if (showCategoryPicker) setShowCategoryPicker(false);
+    return null;
+  }
 
   return (
     <div className="batch-action-bar" data-testid="batch-action-bar">
@@ -209,25 +248,30 @@ export const BatchActionBar = memo(function BatchActionBar({
                 )}
               </div>
             ) : (
-              <div
-                ref={menuRef}
-                className="batch-category-picker"
-                id={pickerId}
-                role="menu"
-                data-testid="batch-category-picker"
-                onKeyDown={handleMenuKeyDown}
-              >
-                {flatCategories.map((cat) => (
-                  <button
-                    key={cat.id}
-                    role="menuitem"
-                    className="batch-category-option"
-                    style={{ paddingLeft: `${8 + cat.depth * 16}px` }}
-                    onClick={() => handleAddToCategory(cat.id)}
-                  >
-                    {cat.name}
-                  </button>
-                ))}
+              <div className="batch-category-picker" data-testid="batch-category-picker">
+                {/* 重讀失敗時列的是上次讀到的：照樣能加，但要說（側欄的同一句可能在畫面外）。
+                    說明與重試鈕放在選單外：role=menu 裡只能放 menuitem。按鈕說它是選單（aria-haspopup），
+                    aria-controls 指的就要是 role=menu 那一層 */}
+                {categoryLoad.failed && (
+                  <LoadError
+                    message={t.categories.refreshFailed}
+                    onRetry={categoryLoad.retry}
+                    isRetrying={categoryLoad.inProgress}
+                  />
+                )}
+                <div ref={menuRef} id={pickerId} role="menu" onKeyDown={handleMenuKeyDown}>
+                  {flatCategories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      role="menuitem"
+                      className="batch-category-option"
+                      style={{ paddingLeft: `${8 + cat.depth * 16}px` }}
+                      onClick={() => handleAddToCategory(cat.id)}
+                    >
+                      {cat.name}
+                    </button>
+                  ))}
+                </div>
               </div>
             ))}
         </div>

@@ -70,6 +70,20 @@ vi.mock("../AppStatusContext", () => ({
   useAppStatus: () => ({ isSidecarUp: true, level: "online" }),
 }));
 
+/**
+ * 逾時之後會定期重讀一陣子（keepRefetchingAfterTimeout 的 30 秒 setInterval）：在假的計時器底下跑、結束時清掉。
+ * 用真的計時器的話，interval 留在 worker 裡，之後的測試跑久一點就會被它打中
+ */
+async function withFakeTimers(run: () => Promise<void>) {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await run();
+  } finally {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  }
+}
+
 function wrapper({ children }: { children: ReactNode }) {
   const client = createTestQueryClient();
   return (
@@ -159,6 +173,30 @@ describe("WatchlistContext actions", () => {
       ).toBeInTheDocument();
       // 後端的原字不上畫面
       expect(screen.queryByText("Refresh failed")).not.toBeInTheDocument();
+    });
+
+    it("does not also pop up a toast while the watchlist page shows the same notice", async () => {
+      // 追蹤清單頁的橫幅已經說了：再跳一個 toast 是同一句講兩次。離開那一頁之後失敗，照樣要跳
+      mockFetchAllRepos.mockRejectedValue(new ApiError(500, "Refresh failed"));
+      const { result } = renderCtx();
+      const en = translations.en;
+      const said = `${en.watchlist.refreshAllFailed.notDone} ${en.failure.retry}`;
+
+      let unregister: () => void = () => undefined;
+      act(() => {
+        unregister = result.current.actions.registerErrorBanner();
+      });
+      await act(async () => {
+        await result.current.actions.refreshAll();
+      });
+      expect(result.current.state.error?.message).toBe(said);
+      expect(screen.queryByText(said)).toBeNull();
+
+      act(() => unregister());
+      await act(async () => {
+        await result.current.actions.refreshAll();
+      });
+      expect(await screen.findByText(said)).toBeInTheDocument();
     });
 
     it("shows a refresh that got no response as a warning toast, not as a red alert", async () => {
@@ -254,19 +292,21 @@ describe("WatchlistContext actions", () => {
     });
 
     it("says it is unclear whether it was added when there was no response", async () => {
-      mockAddRepo.mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT));
-      const { result } = renderCtx();
-      let ret: { success: boolean; error?: string } | undefined;
+      await withFakeTimers(async () => {
+        mockAddRepo.mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT));
+        const { result } = renderCtx();
+        let ret: { success: boolean; error?: string } | undefined;
 
-      await act(async () => {
-        ret = await result.current.actions.addRepo("o/n");
-      });
+        await act(async () => {
+          ret = await result.current.actions.addRepo("o/n");
+        });
 
-      expect(ret?.error).toBe(translations.en.discovery.addFailed.timedOut);
-      // 對話框裡的說明用 warning：不確定有沒有加入，不是確定沒有
-      expect(result.current.state.ui.dialog.error).toEqual({
-        message: translations.en.discovery.addFailed.timedOut,
-        tone: "warning",
+        expect(ret?.error).toBe(translations.en.discovery.addFailed.timedOut);
+        // 對話框裡的說明用 warning：不確定有沒有加入，不是確定沒有
+        expect(result.current.state.ui.dialog.error).toEqual({
+          message: translations.en.discovery.addFailed.timedOut,
+          tone: "warning",
+        });
       });
     });
   });
@@ -629,18 +669,20 @@ describe("WatchlistContext actions", () => {
     });
 
     it("says it is unclear whether it was untracked when there was no response", async () => {
-      mockUnstarRepo.mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT));
-      const { result } = renderCtx();
-      act(() => result.current.actions.openRemoveConfirm(1, "o/n"));
+      await withFakeTimers(async () => {
+        mockUnstarRepo.mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT));
+        const { result } = renderCtx();
+        act(() => result.current.actions.openRemoveConfirm(1, "o/n"));
 
-      await act(async () => {
-        await result.current.actions.confirmRemove();
-      });
+        await act(async () => {
+          await result.current.actions.confirmRemove();
+        });
 
-      // 逾時不確定有沒有做完：用 warning，不用紅色的 alert
-      expect(result.current.state.error).toEqual({
-        message: translations.en.discovery.unstarFailed.timedOut,
-        tone: "warning",
+        // 逾時不確定有沒有做完：用 warning，不用紅色的 alert
+        expect(result.current.state.error).toEqual({
+          message: translations.en.discovery.unstarFailed.timedOut,
+          tone: "warning",
+        });
       });
     });
 
@@ -798,9 +840,13 @@ describe("WatchlistContext: a write that got no response, once reading the watch
     vi.clearAllMocks();
     mockUnstarRepo.mockRejectedValue(timedOut());
     mockFetchRepo.mockRejectedValue(timedOut());
+    // 逾時之後會定期重讀（見 withFakeTimers）
+    vi.useFakeTimers({ shouldAdvanceTime: true });
   });
   afterEach(() => {
     mockReposQueryState = null;
+    vi.clearAllTimers();
+    vi.useRealTimers();
   });
 
   async function untrack(result: ReturnType<typeof renderCtx>["result"], repoId: number) {

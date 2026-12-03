@@ -84,11 +84,16 @@ def create_or_update_snapshot(repo: Repo, github_data: dict, db: Session) -> Non
 def rename_to_github(repo: Repo, github_data: dict, db: Session) -> bool:
     """把這一列改成 GitHub 上現在的名稱（連同連結）。回傳改完之後這一列的名稱是不是 GitHub 上的那個。
 
-    名稱被另一列佔著（full_name 是唯一鍵）時不改、回 False：那一列多半是名稱過期的舊列，
+    名稱被另一列佔著（full_name 是唯一鍵）時名稱不改、回 False：那一列多半是名稱過期的舊列，
     或舊版本留下的重複列（同一個 github_id），改了會撞鍵——手動抓取回 500、排程每一輪都算這一列失敗。
+    連結照樣改：url 不是唯一鍵、只拿來開頁面，留著舊名的話舊名可能已經被別的 repo 拿去用，點了開的是那個 repo。
     """
     full_name = github_data.get("full_name")
-    if not full_name or full_name == repo.full_name:
+    if not full_name:
+        return True
+    # 名稱沒變也要改：上一次名稱被佔著時連結跟著新名改了，GitHub 上又改回來的話要跟著改回來
+    repo.url = f"https://github.com/{full_name}"
+    if full_name == repo.full_name:
         return True
     taken = (
         include_archived(db.query(Repo.id))
@@ -96,12 +101,11 @@ def rename_to_github(repo: Repo, github_data: dict, db: Session) -> bool:
         .first()
     )
     if taken is not None:
-        logger.warning(f"[Repo] {repo.full_name} 在 GitHub 上叫 {full_name}，但這個名稱被本機另一列佔著，先不改名")
+        logger.warning(f"[Repo] {repo.full_name} 在 GitHub 上叫 {full_name}，但這個名稱被本機另一列佔著，先不改名（連結已改）")
         return False
     repo.owner = (github_data.get("owner") or {}).get("login") or repo.owner
     repo.name = github_data.get("name") or repo.name
     repo.full_name = full_name
-    repo.url = f"https://github.com/{full_name}"
     return True
 
 

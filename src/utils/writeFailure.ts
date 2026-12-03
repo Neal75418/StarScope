@@ -111,6 +111,14 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
 }
 
 /**
+ * 原因與下一步，給自己組句子的呼叫端（例如批次操作把同一種原因的幾個合起來說）。
+ * 說不出原因的回 null：不是伺服器回的錯誤，或不在 knownCause 認得的幾種裡
+ */
+export function causeOfFailure(error: unknown, t: TranslationKeys): string | null {
+  return error instanceof ApiError ? knownCause(error, t) : null;
+}
+
+/**
  * 匯出失敗：取檔失敗（sidecar 回的 ApiError）照 describeWriteFailure；存檔失敗（Tauri 的檔案系統錯誤，
  * 英文、帶完整路徑）說沒有存起來、請換個位置再試
  */

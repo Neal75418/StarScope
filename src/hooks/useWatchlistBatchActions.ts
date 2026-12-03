@@ -6,8 +6,10 @@
 
 import { useState, useCallback } from "react";
 import { addRepoToCategory, unstarRepo, fetchRepo } from "../api/client";
+import { ApiError } from "../api/types";
 import type { WatchlistActions } from "../contexts/watchlistReducer";
-import { isGitHubQuotaExhausted, isGoneLocally } from "../utils/writeFailure";
+import { keepRefetchingAfterTimeout } from "../lib/react-query";
+import { isGitHubQuotaExhausted, isGoneLocally, isRequestTimeout } from "../utils/writeFailure";
 
 interface BatchResult {
   success: number;
@@ -15,113 +17,148 @@ interface BatchResult {
   total: number;
 }
 
+/** 沒做成的，照原因分開數：說明要分開講（限流之前因為別的原因沒做成的，不能一起說成配額） */
+export interface BatchFailures {
+  /** 等不到回應：伺服器可能做完了，不能說沒做成 */
+  timedOut: number;
+  /** GitHub 那端找不到（刪了、改名、設為私人）：再試也一樣 */
+  goneFromGitHub: number;
+  /** GitHub 說限流的那一個，加上之後沒送出的 */
+  quota: number;
+  /** 其餘：這一次沒做成。原因不一定一樣，錯誤本身放在 otherErrors */
+  other: number;
+}
+
 interface GitHubBatchResult extends BatchResult {
+  /** 做完的（含本機已經不在的），從選取拿掉；沒做成的（含限流後沒送出的）留著。success 就是它的長度 */
+  doneIds: number[];
   /** GitHub 說限流之後就停止送出，後面沒有送出的也算在 failed */
   rateLimited: boolean;
+  failures: BatchFailures;
+  /** 算在 failures.other 的那幾個錯誤，照順序：說明要看它們是不是同一種原因（授權失效再試也不會好） */
+  otherErrors: unknown[];
+}
+
+function reasonOf(err: unknown): keyof BatchFailures {
+  if (isRequestTimeout(err)) return "timedOut";
+  if (err instanceof ApiError && err.status === 404 && err.code === "GITHUB_NOT_FOUND") {
+    return "goneFromGitHub";
+  }
+  if (isGitHubQuotaExhausted(err)) return "quota";
+  return "other";
+}
+
+/**
+ * 逐一送出會打 GitHub 的請求（重新整理、取消追蹤）。GitHub 說限流之後不再送：後面的算配額、留在選取裡。
+ * 本機已經沒有這一列＝不在追蹤清單上了，算完成：重新整理沒有要更新的（同單一重新整理說的已經不在），
+ * 取消追蹤的結果就是使用者要的（同確認對話框的取消追蹤）；重讀之後它就不見了
+ */
+async function sendEach(
+  ids: number[],
+  send: (repoId: number) => Promise<unknown>
+): Promise<GitHubBatchResult> {
+  const failures: BatchFailures = { timedOut: 0, goneFromGitHub: 0, quota: 0, other: 0 };
+  const otherErrors: unknown[] = [];
+  const doneIds: number[] = [];
+  let rateLimited = false;
+
+  for (const repoId of ids) {
+    if (rateLimited) {
+      failures.quota++;
+      continue;
+    }
+    try {
+      await send(repoId);
+      doneIds.push(repoId);
+    } catch (err) {
+      if (isGoneLocally(err)) {
+        doneIds.push(repoId);
+        continue;
+      }
+      const reason = reasonOf(err);
+      failures[reason]++;
+      // 歸到「其他」的連錯誤一起留著：說明要看它們是不是同一種原因
+      if (reason === "other") otherErrors.push(err);
+      if (reason === "quota") rateLimited = true;
+    }
+  }
+  return {
+    success: doneIds.length,
+    failed: ids.length - doneIds.length,
+    total: ids.length,
+    doneIds,
+    rateLimited,
+    failures,
+    otherErrors,
+  };
 }
 
 export function useWatchlistBatchActions(selectedIds: Set<number>, actions: WatchlistActions) {
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const batchAddToCategory = useCallback(
-    async (categoryId: number): Promise<BatchResult & { failedIds: number[] }> => {
-      const ids = Array.from(selectedIds);
-      if (ids.length === 0) return { success: 0, failed: 0, total: 0, failedIds: [] };
+  // 做完重讀追蹤清單；有等不到回應的話伺服器可能還在做，接下來一陣子定期重讀（同單一動作）
+  const rereadAfter = useCallback(
+    (failures?: BatchFailures) => {
+      actions.invalidateRepos();
+      if (failures && failures.timedOut > 0) keepRefetchingAfterTimeout(actions.invalidateRepos);
+    },
+    [actions]
+  );
 
+  const batchAddToCategory = useCallback(
+    async (categoryId: number): Promise<BatchResult & { doneIds: number[] }> => {
+      const ids = Array.from(selectedIds);
+      if (ids.length === 0) return { success: 0, failed: 0, total: 0, doneIds: [] };
+
+      // 先前失敗留下的橫幅講的是那一次，這一批的結果另外說（toast）
+      actions.clearError();
       setIsProcessing(true);
-      let success = 0;
-      let failed = 0;
-      const failedIds: number[] = [];
+      const doneIds: number[] = [];
 
       try {
         for (const repoId of ids) {
           try {
             await addRepoToCategory(categoryId, repoId);
-            success++;
+            doneIds.push(repoId);
           } catch {
-            failed++;
-            failedIds.push(repoId);
+            // 沒加入的留在選取裡
           }
         }
-        actions.invalidateRepos();
+        rereadAfter();
       } finally {
         setIsProcessing(false);
       }
-      return { success, failed, total: ids.length, failedIds };
+      return {
+        success: doneIds.length,
+        failed: ids.length - doneIds.length,
+        total: ids.length,
+        doneIds,
+      };
     },
-    [selectedIds, actions]
+    [selectedIds, actions, rereadAfter]
   );
 
-  const batchRefresh = useCallback(async (): Promise<GitHubBatchResult> => {
-    const ids = Array.from(selectedIds);
-    if (ids.length === 0) return { success: 0, failed: 0, total: 0, rateLimited: false };
+  // 重新整理與取消追蹤：沒有選取的不清說明、不顯示處理中；做完重讀
+  const runGitHubBatch = useCallback(
+    async (send: (repoId: number) => Promise<unknown>): Promise<GitHubBatchResult> => {
+      const ids = Array.from(selectedIds);
+      if (ids.length === 0) return sendEach(ids, send);
 
-    setIsProcessing(true);
-    let success = 0;
-    let failed = 0;
-    let rateLimited = false;
-
-    try {
-      for (const repoId of ids) {
-        if (rateLimited) {
-          failed++;
-          continue;
-        }
-        try {
-          await fetchRepo(repoId);
-          success++;
-        } catch (err) {
-          failed++;
-          if (isGitHubQuotaExhausted(err)) rateLimited = true;
-        }
+      actions.clearError();
+      setIsProcessing(true);
+      try {
+        const result = await sendEach(ids, send);
+        rereadAfter(result.failures);
+        return result;
+      } finally {
+        setIsProcessing(false);
       }
-      actions.invalidateRepos();
-    } finally {
-      setIsProcessing(false);
-    }
-    return { success, failed, total: ids.length, rateLimited };
-  }, [selectedIds, actions]);
+    },
+    [selectedIds, actions, rereadAfter]
+  );
 
-  const batchRemove = useCallback(async (): Promise<
-    GitHubBatchResult & { failedIds: number[] }
-  > => {
-    const ids = Array.from(selectedIds);
-    if (ids.length === 0)
-      return { success: 0, failed: 0, total: 0, failedIds: [], rateLimited: false };
-
-    setIsProcessing(true);
-    let success = 0;
-    let failed = 0;
-    const failedIds: number[] = [];
-    let rateLimited = false;
-
-    try {
-      for (const repoId of ids) {
-        if (rateLimited) {
-          failed++;
-          failedIds.push(repoId);
-          continue;
-        }
-        try {
-          await unstarRepo(repoId);
-          success++;
-        } catch (err) {
-          // 本機已經沒有這一列＝已經不在追蹤清單，結果就是使用者要的（同確認對話框的取消追蹤）
-          if (isGoneLocally(err)) {
-            success++;
-            continue;
-          }
-          failed++;
-          failedIds.push(repoId);
-          if (isGitHubQuotaExhausted(err)) rateLimited = true;
-        }
-      }
-      actions.invalidateRepos();
-    } finally {
-      setIsProcessing(false);
-    }
-    return { success, failed, total: ids.length, failedIds, rateLimited };
-  }, [selectedIds, actions]);
+  const batchRefresh = useCallback(() => runGitHubBatch(fetchRepo), [runGitHubBatch]);
+  const batchRemove = useCallback(() => runGitHubBatch(unstarRepo), [runGitHubBatch]);
 
   return {
     batchAddToCategory,

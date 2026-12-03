@@ -434,8 +434,18 @@ export const translations = {
         processing: "Processing...",
         done: "Batch operation completed",
         partial: "Completed {success} of {total} — some items failed",
-        rateLimited:
-          "Completed {success} of {total} — GitHub's API quota is used up, so the rest weren't done. Try again later.",
+        // 重新整理與取消追蹤沒做完時：先說完成幾個，再一種原因一句（用 failure.withCause 接起來）
+        summary: "Completed {success} of {total}.",
+        reasons: {
+          quota: "{count} not done: GitHub's API quota is used up. Try again later.",
+          goneFromGitHub: "{count} can't be found on GitHub (deleted, renamed or made private).",
+          timedOut:
+            "{count} unconfirmed: no response yet. Your watchlist will update on its own over the next few minutes.",
+          // 原因接在後面：只有一種時說它，不只一種時用 mixedCauses
+          other: "{count} failed.",
+          mixedCauses:
+            "They failed for different reasons — try them one at a time to see each reason.",
+        },
         error: "Batch operation failed",
       },
       connection: {
@@ -1277,6 +1287,11 @@ export const translations = {
         "Delete \"{name}\"? Repositories in it stay on your watchlist — they just won't belong to this category. This can't be undone.",
       deleteCategory: "Delete category",
       // 失敗的原因由 describeWriteFailure 接在 notDone 後面
+      createFailed: {
+        notDone: '"{name}" was not added.',
+        timedOut:
+          'No response yet, so it\'s unclear whether "{name}" was added. The category list will update on its own over the next few minutes.',
+      },
       updateFailed: {
         notDone: 'Changes to "{name}" were not saved.',
         timedOut:
@@ -1804,7 +1819,14 @@ export const translations = {
         processing: "處理中...",
         done: "批次操作完成",
         partial: "完成 {success}/{total} — 部分項目失敗",
-        rateLimited: "完成 {success}/{total} — GitHub API 配額用完了，其餘沒有完成，稍後再試。",
+        summary: "完成 {success}/{total}。",
+        reasons: {
+          quota: "{count} 個沒有做：GitHub API 配額用完了，稍後再試。",
+          goneFromGitHub: "{count} 個在 GitHub 上找不到（可能已刪除、改名或設為私人）。",
+          timedOut: "{count} 個沒有回應，不確定有沒有完成。追蹤清單接下來幾分鐘會自己更新。",
+          other: "{count} 個失敗。",
+          mixedCauses: "失敗的原因不只一種，逐一操作可以看到各自的原因。",
+        },
         error: "批次操作失敗",
       },
       connection: {
@@ -2596,6 +2618,10 @@ export const translations = {
       deleteConfirm:
         "要刪除「{name}」嗎？分類裡的儲存庫會留在追蹤清單，只是不再屬於這個分類。刪除後無法復原。",
       deleteCategory: "刪除分類",
+      createFailed: {
+        notDone: "「{name}」沒有新增。",
+        timedOut: "還沒有回應，不確定「{name}」有沒有新增。分類清單接下來幾分鐘會自己更新。",
+      },
       updateFailed: {
         notDone: "「{name}」的變更沒有儲存。",
         timedOut: "還沒有回應，不確定「{name}」的變更有沒有儲存。分類清單接下來幾分鐘會自己更新。",

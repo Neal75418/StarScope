@@ -63,6 +63,8 @@ const mockInfo = vi.fn();
 
 let mockState: WatchlistState;
 let mockActions: WatchlistActions;
+const mockRegisterErrorBanner = vi.fn();
+const mockUnregisterErrorBanner = vi.fn();
 let mockSelectors: MockSelectors;
 
 const mockNavigateTo = vi.fn();
@@ -112,15 +114,21 @@ vi.mock("../../hooks/useWatchlistSort", () => ({
   }),
 }));
 
+/** 選取模式：預設沒有開；批次列的測試在 beforeEach 之後改這裡 */
+const selectionState = { isActive: false, selectedIds: new Set<number>(), selectedCount: 0 };
+const mockExitSelection = vi.fn();
+const mockSelectAll = vi.fn();
+const mockDeselect = vi.fn();
+const mockBatchRefresh = vi.fn();
+
 vi.mock("../../hooks/useSelectionMode", () => ({
   useSelectionMode: () => ({
-    isActive: false,
-    selectedIds: new Set(),
-    selectedCount: 0,
+    ...selectionState,
     enter: vi.fn(),
-    exit: vi.fn(),
+    exit: mockExitSelection,
     toggleSelection: vi.fn(),
-    selectAll: vi.fn(),
+    selectAll: mockSelectAll,
+    deselect: mockDeselect,
     clearSelection: vi.fn(),
     reconcile: vi.fn(),
   }),
@@ -129,7 +137,7 @@ vi.mock("../../hooks/useSelectionMode", () => ({
 vi.mock("../../hooks/useWatchlistBatchActions", () => ({
   useWatchlistBatchActions: () => ({
     batchAddToCategory: vi.fn(),
-    batchRefresh: vi.fn(),
+    batchRefresh: mockBatchRefresh,
     batchRemove: vi.fn(),
     isProcessing: false,
   }),
@@ -319,6 +327,7 @@ describe("Watchlist", () => {
     categoryOpsArgs.removed = true;
     mockLevel = "online";
     signalSummary.value = signalSummaryQuery({ data: { repos_with_signals: 0 } });
+    Object.assign(selectionState, { isActive: false, selectedIds: new Set(), selectedCount: 0 });
     vi.clearAllMocks();
 
     mockState = {
@@ -365,6 +374,7 @@ describe("Watchlist", () => {
       warning: vi.fn(),
       clearError: mockClearError,
       retry: mockHandleRetry,
+      registerErrorBanner: mockRegisterErrorBanner.mockReturnValue(mockUnregisterErrorBanner),
     } as unknown as WatchlistActions;
 
     mockSelectors = {
@@ -642,6 +652,56 @@ describe("Watchlist", () => {
     expect(screen.getByRole("alert")).not.toHaveClass("warning");
     await user.click(screen.getByLabelText("Close"));
     expect(mockClearError).toHaveBeenCalled();
+  });
+
+  it("tells the watchlist where its notices show while the page is on screen", () => {
+    // 全部重新整理失敗時就不另外跳 toast（同一句講兩次）；離開這一頁要取消，不然別頁就看不到
+    const { unmount } = render(<Watchlist />);
+    expect(mockRegisterErrorBanner).toHaveBeenCalledTimes(1);
+    expect(mockUnregisterErrorBanner).not.toHaveBeenCalled();
+    unmount();
+    expect(mockUnregisterErrorBanner).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["still loading", { isInitializing: true }, {}],
+    ["cannot reach the engine", {}, { isConnected: false }],
+  ])("does not claim its notices show while it is %s", (_name, selectors, state) => {
+    // 這兩種畫面沒有橫幅：登記了的話，全部重新整理失敗就哪裡都沒說
+    mockSelectors = { ...mockSelectors, ...selectors };
+    mockState = { ...mockState, ...state };
+    render(<Watchlist />);
+    expect(mockRegisterErrorBanner).not.toHaveBeenCalled();
+  });
+
+  it("takes what a partly finished batch did out of the current selection", async () => {
+    // 接到 useSelectionMode.deselect（從當下的選取拿掉）：接成 selectAll 的話選取會被整組換掉，
+    // 處理中又選的被吃掉、離開了選取模式的卡片還留著外框
+    const user = userEvent.setup();
+    const repos = [makeRepo({ id: 1 }), makeRepo({ id: 2, name: "vue", full_name: "vuejs/vue" })];
+    mockState.repos = repos;
+    mockSelectors.displayedRepos = repos;
+    Object.assign(selectionState, {
+      isActive: true,
+      selectedIds: new Set([1, 2]),
+      selectedCount: 2,
+    });
+    mockBatchRefresh.mockResolvedValue({
+      success: 1,
+      failed: 1,
+      total: 2,
+      doneIds: [1],
+      rateLimited: false,
+      failures: { timedOut: 0, goneFromGitHub: 0, quota: 0, other: 1 },
+      otherErrors: [new Error("boom")],
+    });
+    render(<Watchlist />);
+
+    await user.click(screen.getByTestId("batch-refresh"));
+
+    await waitFor(() => expect(mockDeselect).toHaveBeenCalledWith([1]));
+    expect(mockSelectAll).not.toHaveBeenCalled();
+    expect(mockExitSelection).not.toHaveBeenCalled();
   });
 
   it("shows a timeout in the banner as a warning, not as a red alert", () => {

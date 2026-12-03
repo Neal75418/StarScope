@@ -273,6 +273,19 @@ async def test_a_rename_into_a_name_an_unrelated_row_holds_does_not_fail_the_syn
 
 
 @pytest.mark.asyncio
+async def test_a_skipped_rename_still_points_the_link_at_the_current_name(test_db):
+    """名稱被佔著先不改（唯一鍵），連結卻要跟著 GitHub 走（同抓取時的 rename_to_github）：url 不是唯一鍵、
+    只拿來開頁面，留著舊名的話舊名可能已經被別的 repo 拿去用，卡片上點名稱開的會是那個 repo"""
+    _archived(test_db, 5, "a/new")
+    kept = _tracked(test_db, 1, "a/old")
+
+    await sync_starred_repos(test_db, FakeGitHub(stars=[_star(1, "a/new")]))
+
+    test_db.expire_all()
+    assert (kept.full_name, kept.url) == ("a/old", "https://github.com/a/new")
+
+
+@pytest.mark.asyncio
 async def test_a_skipped_rename_keeps_its_old_name_and_can_block_another(test_db):
     """b 要改成 a/z，但 a/z 被已封存的另一列佔著 → 跳過，b 就不會讓出 a/y；
     a 要改成 a/y 也只能跟著跳過，否則 flush 撞鍵。不相干的改名照做，連結也跟著改"""
@@ -292,6 +305,7 @@ async def test_a_skipped_rename_keeps_its_old_name_and_can_block_another(test_db
     assert result.skipped_reason is None
     test_db.expire_all()
     assert (first.full_name, second.full_name) == ("a/x", "a/y")
+    assert (first.url, second.url) == ("https://github.com/a/y", "https://github.com/a/z")
     assert (other.full_name, other.url) == ("d/new", "https://github.com/d/new")
     assert result.renamed == 1
 

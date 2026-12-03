@@ -156,6 +156,48 @@ describe("useSelectionMode", () => {
     expect(result.current.selectedIds).toBe(prevIds);
   });
 
+  // 批次做完時從當下的選取拿掉做完的：處理中使用者改過的選取（加選、離開選取模式）不能被按下時的那一份蓋掉
+  it("deselect takes only the given IDs out of the current selection", () => {
+    const { result } = renderHook(() => useSelectionMode());
+
+    act(() => {
+      result.current.enter();
+      result.current.toggleSelection(1);
+      result.current.toggleSelection(2);
+      result.current.toggleSelection(3);
+    });
+    // 批次開始之後才選的
+    act(() => {
+      result.current.toggleSelection(4);
+    });
+
+    act(() => {
+      result.current.deselect([1, 2]);
+    });
+
+    expect([...result.current.selectedIds].sort()).toEqual([3, 4]);
+  });
+
+  it("deselect leaves the selection empty when the user has left selection mode meanwhile", () => {
+    const { result } = renderHook(() => useSelectionMode());
+
+    act(() => {
+      result.current.enter();
+      result.current.toggleSelection(1);
+      result.current.toggleSelection(2);
+    });
+    act(() => {
+      result.current.exit();
+    });
+
+    act(() => {
+      result.current.deselect([1]);
+    });
+
+    expect(result.current.isActive).toBe(false);
+    expect(result.current.selectedCount).toBe(0);
+  });
+
   it("enter clears any previous selections", () => {
     const { result } = renderHook(() => useSelectionMode());
 

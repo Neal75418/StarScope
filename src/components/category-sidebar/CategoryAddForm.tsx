@@ -4,10 +4,13 @@
 
 import { useState } from "react";
 import type { SyntheticEvent } from "react";
-import { useI18n } from "../../i18n";
+import { interpolate, useI18n } from "../../i18n";
+import type { CategoryWriteResult } from "../../hooks/useCategoryTree";
+import { describeWriteFailure, failureTone } from "../../utils/writeFailure";
+import type { FailureNotice } from "../../utils/writeFailure";
 
 interface CategoryAddFormProps {
-  onSubmit: (name: string) => Promise<boolean>;
+  onSubmit: (name: string) => Promise<CategoryWriteResult>;
   onCancel: () => void;
 }
 
@@ -15,24 +18,36 @@ export function CategoryAddForm({ onSubmit, onCancel }: CategoryAddFormProps) {
   const { t } = useI18n();
   const [name, setName] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState(false);
+  const [failure, setFailure] = useState<FailureNotice | null>(null);
 
   const handleSubmit = async (e: SyntheticEvent) => {
     e.preventDefault();
-    if (isSubmitting || !name.trim()) return;
+    const trimmed = name.trim();
+    if (isSubmitting || !trimmed) return;
 
     setIsSubmitting(true);
-    setError(false);
+    setFailure(null);
+    // 說沒加入、為什麼；逾時只是不確定（伺服器可能已經建好了，再按會多一個同名的），用警告
+    const describe = (error: unknown) => {
+      const copy = t.categories.createFailed;
+      setFailure({
+        message: describeWriteFailure(error, t, {
+          notDone: interpolate(copy.notDone, { name: trimmed }),
+          timedOut: interpolate(copy.timedOut, { name: trimmed }),
+        }),
+        tone: failureTone(error),
+      });
+    };
     try {
-      const success = await onSubmit(name.trim());
-      if (success) {
+      const result = await onSubmit(trimmed);
+      if (result.ok) {
         setName("");
         onCancel();
       } else {
-        setError(true);
+        describe(result.error);
       }
-    } catch {
-      setError(true);
+    } catch (err) {
+      describe(err);
     } finally {
       setIsSubmitting(false);
     }
@@ -42,6 +57,8 @@ export function CategoryAddForm({ onSubmit, onCancel }: CategoryAddFormProps) {
     setName("");
     onCancel();
   };
+
+  const warning = failure?.tone === "warning";
 
   return (
     <form className="category-add-form" onSubmit={handleSubmit}>
@@ -63,9 +80,12 @@ export function CategoryAddForm({ onSubmit, onCancel }: CategoryAddFormProps) {
       <button type="button" className="btn btn-sm" onClick={handleCancel} disabled={isSubmitting}>
         {t.categories.cancel}
       </button>
-      {error && (
-        <span className="category-add-error" role="alert">
-          {t.common.error}
+      {failure && (
+        <span
+          className={warning ? "category-add-error warning" : "category-add-error"}
+          role={warning ? "status" : "alert"}
+        >
+          {failure.message}
         </span>
       )}
     </form>

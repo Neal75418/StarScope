@@ -116,6 +116,36 @@ def test_a_rename_updates_the_link_too(test_db):
     assert repo.url == "https://github.com/a/new"
 
 
+def test_a_rename_into_a_held_name_still_points_the_link_at_the_current_name(test_db):
+    """名稱被本機另一列佔著時名稱先不改（唯一鍵），連結卻要跟著 GitHub 走：舊名可能已經被別的 repo 拿去用，
+    卡片上點名稱開的會是那個 repo 的頁面"""
+    repo = _tracked(test_db)
+    test_db.add(Repo(owner="a", name="new", full_name="a/new", url="https://github.com/a/new", github_id=222))
+    test_db.commit()
+
+    update_repo_from_github(repo, _renamed_to("a/new"), test_db)
+
+    test_db.expire_all()
+    assert repo.full_name == "a/old"
+    assert repo.url == "https://github.com/a/new"
+
+
+def test_a_repo_renamed_back_to_its_held_name_points_the_link_at_that_name_again(test_db):
+    """名稱被佔著時連結先跟著新名；GitHub 上又改回本機記著的名稱時，連結也要跟著改回來，
+    不能因為名稱沒變就停在中間那個名稱（那個名稱可能已經被別的 repo 拿去用）"""
+    repo = _tracked(test_db)
+    test_db.add(Repo(owner="a", name="new", full_name="a/new", url="https://github.com/a/new", github_id=222))
+    test_db.commit()
+    update_repo_from_github(repo, _renamed_to("a/new"), test_db)
+    test_db.commit()
+
+    update_repo_from_github(repo, _renamed_to("a/old"), test_db)
+
+    test_db.expire_all()
+    assert repo.full_name == "a/old"
+    assert repo.url == "https://github.com/a/old"
+
+
 def test_a_missing_github_id_is_filled_in(test_db):
     """沒有 github_id 的舊列：補上之後，加入與同步才認得出它（改名後用新名加入、id 比對）"""
     repo = _tracked(test_db)

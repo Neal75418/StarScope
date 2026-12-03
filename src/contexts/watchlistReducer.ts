@@ -146,6 +146,11 @@ export interface WatchlistActions {
 
   // 錯誤處理
   clearError: () => void;
+  /**
+   * 追蹤清單頁顯示 state.error 的位置：掛上時登記、回傳取消登記。整次重新整理失敗時，追蹤清單頁開著就只在
+   * 橫幅說（橫幅在頁面上方，捲到下面時要捲回去才看得到），沒開著的話（在別頁觸發、或之後切走了）跳 toast
+   */
+  registerErrorBanner: () => () => void;
 
   // 連線重試
   retry: () => Promise<void>;

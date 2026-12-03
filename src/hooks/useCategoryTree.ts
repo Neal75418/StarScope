@@ -31,7 +31,7 @@ interface UseCategoryTreeResult {
    */
   load: LoadStatus;
   fetchCategories: () => Promise<void>;
-  handleCreateCategory: (name: string) => Promise<boolean>;
+  handleCreateCategory: (name: string) => Promise<CategoryWriteResult>;
   handleUpdateCategory: (categoryId: number, data: CategoryUpdate) => Promise<CategoryWriteResult>;
   handleDeleteCategory: (categoryId: number) => Promise<CategoryWriteResult>;
 }
@@ -66,14 +66,16 @@ export function useCategoryTree(): UseCategoryTreeResult {
   }, [qc]);
 
   const handleCreateCategory = useCallback(
-    async (name: string): Promise<boolean> => {
+    async (name: string): Promise<CategoryWriteResult> => {
       try {
         await createCategory({ name });
         reloadTree();
-        return true;
+        return { ok: true };
       } catch (err) {
         logger.error("[CategoryTree] 分類建立失敗:", err);
-        return false;
+        // 逾時的話伺服器可能已經建好了：樹接下來一陣子定期重讀，才看得到（新增不改任何 repo 屬於哪些分類，只讀樹）
+        reloadAfterFailure(err, reloadTree);
+        return { ok: false, error: err };
       }
     },
     [reloadTree]

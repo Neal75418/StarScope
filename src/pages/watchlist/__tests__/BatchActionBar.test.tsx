@@ -2,6 +2,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { BatchActionBar } from "../BatchActionBar";
+import { translations } from "../../../i18n/translations";
+import { ApiError } from "../../../api/types";
+
+const t = translations.en;
+const NO_FAILURES = { timedOut: 0, goneFromGitHub: 0, quota: 0, other: 0 };
+/** 後端分不出原因的失敗 */
+const serverError = () => new ApiError(500, "Internal error");
+const authFailed = () => new ApiError(502, "GitHub authentication failed", "GITHUB_AUTH_FAILED");
 
 describe("BatchActionBar", () => {
   const mockCategoryTree = [
@@ -43,10 +51,24 @@ describe("BatchActionBar", () => {
     isProcessing: false,
     onBatchAddToCategory: vi
       .fn()
-      .mockResolvedValue({ success: 3, failed: 0, total: 3, failedIds: [] }),
-    onBatchRefresh: vi.fn().mockResolvedValue({ success: 3, failed: 0, total: 3 }),
-    onBatchRemove: vi.fn().mockResolvedValue({ success: 3, failed: 0, total: 3, failedIds: [] }),
-    onPruneSelection: vi.fn(),
+      .mockResolvedValue({ success: 3, failed: 0, total: 3, doneIds: [1, 2, 3] }),
+    onBatchRefresh: vi.fn().mockResolvedValue({
+      success: 3,
+      failed: 0,
+      total: 3,
+      doneIds: [1, 2, 3],
+      failures: NO_FAILURES,
+      otherErrors: [],
+    }),
+    onBatchRemove: vi.fn().mockResolvedValue({
+      success: 3,
+      failed: 0,
+      total: 3,
+      doneIds: [1, 2, 3],
+      failures: NO_FAILURES,
+      otherErrors: [],
+    }),
+    onDeselect: vi.fn(),
     onDone: vi.fn(),
     onError: vi.fn(),
     categoryTree: mockCategoryTree,
@@ -110,7 +132,12 @@ describe("BatchActionBar", () => {
     await user.click(button);
 
     expect(screen.queryAllByRole("menu")).toHaveLength(menus);
-    expect(button).toHaveAttribute("aria-controls", screen.getByTestId("batch-category-picker").id);
+    // 是選單時指向 role=menu 那一層（重讀失敗的說明在它外面）；只是說明時指向那段說明
+    const controlled = menus
+      ? screen.getByRole("menu")
+      : screen.getByTestId("batch-category-picker");
+    expect(controlled.id).not.toBe("");
+    expect(button).toHaveAttribute("aria-controls", controlled.id);
   });
 
   it("shows Retrying… in the picker while the categories are read again", async () => {
@@ -180,17 +207,56 @@ describe("BatchActionBar", () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it("still lists the categories already on screen when reading them again fails", async () => {
-    // 重讀失敗時手上的分類樹還在：照樣能加（側欄另外說沒有更新成功）
+  it("still lists the categories already on screen when reading them again fails, and says so", async () => {
+    // 重讀失敗時手上的分類樹還在：照樣能加。列的是上次讀到的，選單裡也要說（側欄可能在畫面外），並給重試
     const user = userEvent.setup();
+    const retry = vi.fn();
     render(
       <BatchActionBar
         {...defaultProps}
-        categoryLoad={{ ready: true, failed: true, inProgress: false, retry: vi.fn() }}
+        categoryLoad={{ ready: true, failed: true, inProgress: false, retry }}
       />
     );
     await user.click(screen.getByTestId("batch-add-to-category"));
     expect(screen.getAllByRole("menuitem")).toHaveLength(3);
+    const picker = screen.getByTestId("batch-category-picker");
+    expect(picker).toHaveTextContent(t.categories.refreshFailed);
+    // 說明與重試鈕不在選單裡：role=menu 裡只能放 menuitem
+    expect(within(screen.getByRole("menu")).queryByRole("button")).toBeNull();
+    await user.click(within(picker).getByRole("button", { name: t.common.retry }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not say the categories are out of date when reading them again worked", async () => {
+    const user = userEvent.setup();
+    render(<BatchActionBar {...defaultProps} />);
+    await user.click(screen.getByTestId("batch-add-to-category"));
+    expect(screen.getByTestId("batch-category-picker")).not.toHaveTextContent(
+      t.categories.refreshFailed
+    );
+  });
+
+  // 選取變成 0 時這一列不畫：開著的確認框與選單不收的話，之後一選到東西又跳出來
+  it("does not bring the remove confirmation back after the selection became empty", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<BatchActionBar {...defaultProps} />);
+    await user.click(screen.getByTestId("batch-remove"));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    rerender(<BatchActionBar {...defaultProps} selectedCount={0} />);
+    rerender(<BatchActionBar {...defaultProps} selectedCount={2} />);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("does not bring the category menu back after the selection became empty", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<BatchActionBar {...defaultProps} />);
+    await user.click(screen.getByTestId("batch-add-to-category"));
+    expect(screen.getByTestId("batch-category-picker")).toBeInTheDocument();
+
+    rerender(<BatchActionBar {...defaultProps} selectedCount={0} />);
+    rerender(<BatchActionBar {...defaultProps} selectedCount={2} />);
+    expect(screen.queryByTestId("batch-category-picker")).toBeNull();
   });
 
   it("does not render when selectedCount is 0", () => {
@@ -344,20 +410,36 @@ describe("BatchActionBar", () => {
     const user = userEvent.setup();
     const props = {
       ...defaultProps,
-      onBatchRefresh: vi.fn().mockResolvedValue({ success: 1, failed: 2, total: 3 }),
+      onBatchRefresh: vi.fn().mockResolvedValue({
+        success: 1,
+        failed: 2,
+        total: 3,
+        doneIds: [1],
+        failures: { ...NO_FAILURES, other: 2 },
+        otherErrors: [serverError(), serverError()],
+      }),
     };
     render(<BatchActionBar {...props} />);
 
     await user.click(screen.getByTestId("batch-refresh"));
     expect(props.onDone).not.toHaveBeenCalled();
-    expect(props.onError).toHaveBeenCalledWith(expect.stringContaining("1"));
+    // 做完的從選取拿掉、沒做成的留著（同取消追蹤）：說明叫人逐一試時才分得出是哪幾個
+    expect(props.onDeselect).toHaveBeenCalledWith([1]);
+    expect(props.onError).toHaveBeenCalledWith("Completed 1 of 3. 2 failed. Try again.", "error");
   });
 
-  it("prunes selection to failed IDs on partial remove", async () => {
+  it("takes the removed ones out of the selection on partial remove", async () => {
     const user = userEvent.setup();
     const props = {
       ...defaultProps,
-      onBatchRemove: vi.fn().mockResolvedValue({ success: 2, failed: 1, total: 3, failedIds: [3] }),
+      onBatchRemove: vi.fn().mockResolvedValue({
+        success: 2,
+        failed: 1,
+        total: 3,
+        doneIds: [1, 2],
+        failures: { ...NO_FAILURES, other: 1 },
+        otherErrors: [serverError()],
+      }),
     };
     render(<BatchActionBar {...props} />);
 
@@ -365,7 +447,7 @@ describe("BatchActionBar", () => {
     const confirmBtn = screen.getByRole("button", { name: "Confirm" });
     await user.click(confirmBtn);
 
-    expect(props.onPruneSelection).toHaveBeenCalledWith([3]);
+    expect(props.onDeselect).toHaveBeenCalledWith([1, 2]);
     expect(props.onDone).not.toHaveBeenCalled();
     expect(props.onError).toHaveBeenCalled();
   });
@@ -386,20 +468,20 @@ describe("BatchActionBar", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
-  it("prunes selection to failed IDs on partial add-to-category", async () => {
+  it("takes the added ones out of the selection on partial add-to-category", async () => {
     const user = userEvent.setup();
     const props = {
       ...defaultProps,
       onBatchAddToCategory: vi
         .fn()
-        .mockResolvedValue({ success: 2, failed: 1, total: 3, failedIds: [3] }),
+        .mockResolvedValue({ success: 2, failed: 1, total: 3, doneIds: [1, 2] }),
     };
     render(<BatchActionBar {...props} />);
 
     await user.click(screen.getByTestId("batch-add-to-category"));
     await user.click(screen.getByText("Frontend"));
 
-    expect(props.onPruneSelection).toHaveBeenCalledWith([3]);
+    expect(props.onDeselect).toHaveBeenCalledWith([1, 2]);
     expect(props.onDone).not.toHaveBeenCalled();
     expect(props.onError).toHaveBeenCalled();
   });
@@ -408,9 +490,14 @@ describe("BatchActionBar", () => {
     const user = userEvent.setup();
     const props = {
       ...defaultProps,
-      onBatchRemove: vi
-        .fn()
-        .mockResolvedValue({ success: 0, failed: 3, total: 3, failedIds: [1, 2, 3] }),
+      onBatchRemove: vi.fn().mockResolvedValue({
+        success: 0,
+        failed: 3,
+        total: 3,
+        doneIds: [],
+        failures: { ...NO_FAILURES, other: 3 },
+        otherErrors: [serverError(), serverError(), serverError()],
+      }),
     };
     render(<BatchActionBar {...props} />);
 
@@ -430,8 +517,10 @@ describe("BatchActionBar", () => {
         success: 1,
         failed: 2,
         total: 3,
-        failedIds: [2, 3],
+        doneIds: [1],
         rateLimited: true,
+        failures: { ...NO_FAILURES, quota: 2 },
+        otherErrors: [],
       }),
     };
     render(<BatchActionBar {...props} />);
@@ -439,22 +528,26 @@ describe("BatchActionBar", () => {
     await user.click(screen.getByTestId("batch-remove"));
     await user.click(screen.getByRole("button", { name: "Confirm" }));
 
-    expect(props.onPruneSelection).toHaveBeenCalledWith([2, 3]);
+    expect(props.onDeselect).toHaveBeenCalledWith([1]);
     expect(props.onError).toHaveBeenCalledWith(
-      "Completed 1 of 3 — GitHub's API quota is used up, so the rest weren't done. Try again later."
+      "Completed 1 of 3. 2 not done: GitHub's API quota is used up. Try again later.",
+      "error"
     );
   });
 
-  it("says GitHub's quota stopped the batch (remove, nothing done)", async () => {
+  it("says each reason the rest were not removed", async () => {
     const user = userEvent.setup();
     const props = {
       ...defaultProps,
+      selectedCount: 6,
       onBatchRemove: vi.fn().mockResolvedValue({
-        success: 0,
-        failed: 3,
-        total: 3,
-        failedIds: [1, 2, 3],
+        success: 1,
+        failed: 5,
+        total: 6,
+        doneIds: [4],
         rateLimited: true,
+        failures: { timedOut: 1, goneFromGitHub: 1, quota: 2, other: 1 },
+        otherErrors: [serverError()],
       }),
     };
     render(<BatchActionBar {...props} />);
@@ -463,7 +556,36 @@ describe("BatchActionBar", () => {
     await user.click(screen.getByRole("button", { name: "Confirm" }));
 
     expect(props.onError).toHaveBeenCalledWith(
-      "Completed 0 of 3 — GitHub's API quota is used up, so the rest weren't done. Try again later."
+      "Completed 1 of 6. 2 not done: GitHub's API quota is used up. Try again later. " +
+        "1 can't be found on GitHub (deleted, renamed or made private). " +
+        "1 unconfirmed: no response yet. Your watchlist will update on its own over the next few minutes. " +
+        "1 failed. Try again.",
+      "error"
+    );
+  });
+
+  it("uses a warning when the only ones not done got no response (refresh)", async () => {
+    // 逾時只是不確定有沒有做完，不是失敗（同單一動作）
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      onBatchRefresh: vi.fn().mockResolvedValue({
+        success: 1,
+        failed: 2,
+        total: 3,
+        doneIds: [1],
+        rateLimited: false,
+        failures: { ...NO_FAILURES, timedOut: 2 },
+        otherErrors: [],
+      }),
+    };
+    render(<BatchActionBar {...props} />);
+
+    await user.click(screen.getByTestId("batch-refresh"));
+
+    expect(props.onError).toHaveBeenCalledWith(
+      "Completed 1 of 3. 2 unconfirmed: no response yet. Your watchlist will update on its own over the next few minutes.",
+      "warning"
     );
   });
 
@@ -471,16 +593,73 @@ describe("BatchActionBar", () => {
     const user = userEvent.setup();
     const props = {
       ...defaultProps,
-      onBatchRefresh: vi
-        .fn()
-        .mockResolvedValue({ success: 2, failed: 1, total: 3, rateLimited: true }),
+      onBatchRefresh: vi.fn().mockResolvedValue({
+        success: 2,
+        failed: 1,
+        total: 3,
+        doneIds: [1, 2],
+        rateLimited: true,
+        failures: { ...NO_FAILURES, quota: 1 },
+        otherErrors: [],
+      }),
     };
     render(<BatchActionBar {...props} />);
 
     await user.click(screen.getByTestId("batch-refresh"));
 
     expect(props.onError).toHaveBeenCalledWith(
-      "Completed 2 of 3 — GitHub's API quota is used up, so the rest weren't done. Try again later."
+      "Completed 2 of 3. 1 not done: GitHub's API quota is used up. Try again later.",
+      "error"
+    );
+  });
+  // 「其他」不一定再試就好（授權失效要重新連結）：原因只有一種時說它
+  it("says why the rest failed when they all failed for the same known reason (refresh)", async () => {
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      onBatchRefresh: vi.fn().mockResolvedValue({
+        success: 1,
+        failed: 2,
+        total: 3,
+        doneIds: [1],
+        rateLimited: false,
+        failures: { ...NO_FAILURES, other: 2 },
+        otherErrors: [authFailed(), authFailed()],
+      }),
+    };
+    render(<BatchActionBar {...props} />);
+
+    await user.click(screen.getByTestId("batch-refresh"));
+
+    expect(props.onError).toHaveBeenCalledWith(
+      "Completed 1 of 3. 2 failed. GitHub rejected the saved sign-in — it may have expired or been revoked. Reconnect GitHub in Settings.",
+      "error"
+    );
+  });
+
+  it("asks to try them one at a time when the rest failed for different reasons (remove)", async () => {
+    // 一個是授權失效、一個說不出原因：兩種都不能說成對方的
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      onBatchRemove: vi.fn().mockResolvedValue({
+        success: 1,
+        failed: 2,
+        total: 3,
+        doneIds: [1],
+        rateLimited: false,
+        failures: { ...NO_FAILURES, other: 2 },
+        otherErrors: [authFailed(), serverError()],
+      }),
+    };
+    render(<BatchActionBar {...props} />);
+
+    await user.click(screen.getByTestId("batch-remove"));
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(props.onError).toHaveBeenCalledWith(
+      "Completed 1 of 3. 2 failed. They failed for different reasons — try them one at a time to see each reason.",
+      "error"
     );
   });
 });

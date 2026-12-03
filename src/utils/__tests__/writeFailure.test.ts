@@ -3,7 +3,12 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { describeWriteFailure, isEngineUnreachable, isRequestTimeout } from "../writeFailure";
+import {
+  causeOfFailure,
+  describeWriteFailure,
+  isEngineUnreachable,
+  isRequestTimeout,
+} from "../writeFailure";
 import { ApiError } from "../../api/types";
 import { API_ERROR_MESSAGES } from "../../constants/api";
 import { getTranslations } from "../../i18n";
@@ -223,5 +228,21 @@ describe("isRequestTimeout", () => {
     expect(isRequestTimeout(new ApiError(0, "Network error: Failed to fetch"))).toBe(false);
     expect(isRequestTimeout(new ApiError(504, API_ERROR_MESSAGES.TIMED_OUT))).toBe(false);
     expect(isRequestTimeout(new Error(API_ERROR_MESSAGES.TIMED_OUT))).toBe(false);
+  });
+});
+
+describe("causeOfFailure", () => {
+  it("gives the reason and next step for a failure the backend tells apart", () => {
+    const error = new ApiError(502, "GitHub authentication failed", "GITHUB_AUTH_FAILED");
+
+    expect(causeOfFailure(error, t)).toBe(t.failure.githubAuth);
+  });
+
+  it("has nothing to say about a server error it can't tell apart", () => {
+    expect(causeOfFailure(new ApiError(500, "Internal error"), t)).toBeNull();
+  });
+
+  it("has nothing to say about an error that did not come from the server", () => {
+    expect(causeOfFailure(new Error("boom"), t)).toBeNull();
   });
 });

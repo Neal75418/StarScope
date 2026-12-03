@@ -70,7 +70,7 @@ function makeCategoryTreeData(overrides: Partial<CategoryTreeData> = {}): Catego
     tree: mockTree,
     load: READY,
     fetchCategories: vi.fn().mockResolvedValue(undefined),
-    handleCreateCategory: vi.fn().mockResolvedValue(true),
+    handleCreateCategory: vi.fn().mockResolvedValue({ ok: true }),
     handleUpdateCategory: vi.fn().mockResolvedValue({ ok: true }),
     handleDeleteCategory: vi.fn().mockResolvedValue({ ok: true }),
     ...overrides,
@@ -180,7 +180,7 @@ describe("CategorySidebar", () => {
 
   it("creates new category", async () => {
     const user = userEvent.setup();
-    const mockCreate = vi.fn().mockResolvedValue(true);
+    const mockCreate = vi.fn().mockResolvedValue({ ok: true });
 
     render(
       <CategorySidebar
