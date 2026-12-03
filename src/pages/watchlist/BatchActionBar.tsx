@@ -6,6 +6,7 @@ import { useState, useCallback, useId, useMemo, useRef, memo } from "react";
 import { useI18n, interpolate } from "../../i18n";
 import { useClickOutside } from "../../hooks/useClickOutside";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { useMenuNavigation } from "../../hooks/useMenuNavigation";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { CategoryTreeNode } from "../../api/client";
 import type { LoadStatus } from "../../lib/react-query";
@@ -55,10 +56,19 @@ export const BatchActionBar = memo(function BatchActionBar({
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const pickerId = useId();
+  // 在外面按下滑鼠、或 Tab 出去時只收起來：焦點已經往別處去了（同 DropdownMenu）
   const closePicker = useCallback(() => setShowCategoryPicker(false), []);
+  // 按 Esc 時焦點在選單裡，選單一收起來焦點就會掉到 body：交回打開它的按鈕。
+  // 選了分類時不交回：接著處理中按鈕是停用的，交回去也留不住（瀏覽器會把焦點移到 body）
+  const closePickerAndRefocus = useCallback(() => {
+    setShowCategoryPicker(false);
+    triggerRef.current?.focus();
+  }, []);
   useClickOutside(pickerRef, closePicker, showCategoryPicker);
-  useEscapeKey(closePicker, showCategoryPicker);
+  useEscapeKey(closePickerAndRefocus, showCategoryPicker);
 
   // 被 GitHub 限流停下時說配額用完、稍後再試：「部分項目失敗」會讓人馬上再按，又撞上同一個限制
   const failureMessage = useCallback(
@@ -84,7 +94,7 @@ export const BatchActionBar = memo(function BatchActionBar({
 
   const handleAddToCategory = useCallback(
     async (categoryId: number) => {
-      setShowCategoryPicker(false);
+      closePicker();
       const result = await onBatchAddToCategory(categoryId);
       if (result.success === result.total) {
         onDone();
@@ -100,7 +110,7 @@ export const BatchActionBar = memo(function BatchActionBar({
         onError(t.watchlist.batch.error);
       }
     },
-    [onBatchAddToCategory, onPruneSelection, onDone, onError, t]
+    [closePicker, onBatchAddToCategory, onPruneSelection, onDone, onError, t]
   );
 
   const handleRefresh = useCallback(async () => {
@@ -148,6 +158,12 @@ export const BatchActionBar = memo(function BatchActionBar({
     return result;
   }, [tree]);
 
+  // 沒有分類時打開的只是一段說明、不是選單
+  const handleMenuKeyDown = useMenuNavigation(
+    menuRef,
+    showCategoryPicker && flatCategories.length > 0
+  );
+
   if (selectedCount === 0) return null;
 
   return (
@@ -159,6 +175,7 @@ export const BatchActionBar = memo(function BatchActionBar({
       <div className="batch-actions">
         <div className="batch-category-wrapper" ref={pickerRef}>
           <button
+            ref={triggerRef}
             className="btn btn-sm"
             onClick={() => setShowCategoryPicker((prev) => !prev)}
             // 沒有分類可選時也能打開：選單裡說是讀不到、還在讀，還是真的沒有（停用的話看不出原因）
@@ -193,10 +210,12 @@ export const BatchActionBar = memo(function BatchActionBar({
               </div>
             ) : (
               <div
+                ref={menuRef}
                 className="batch-category-picker"
                 id={pickerId}
                 role="menu"
                 data-testid="batch-category-picker"
+                onKeyDown={handleMenuKeyDown}
               >
                 {flatCategories.map((cat) => (
                   <button

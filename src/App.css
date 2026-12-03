@@ -1688,17 +1688,19 @@ body {
   outline-offset: -2px;
 }
 
-.repo-card-checkbox {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 5;
-  cursor: pointer;
+/* 選取模式的勾選框排在名稱前面（RepoCardHeader），不疊在卡片上（position: absolute）：
+   疊上去的元素不佔位置，名稱不會讓位，18 px 的勾選框會蓋住名稱的開頭 */
+.repo-select-and-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.repo-card-checkbox input[type="checkbox"] {
+.repo-card-checkbox {
+  flex: none;
   width: 18px;
   height: 18px;
+  margin: 0;
   cursor: pointer;
 }
 

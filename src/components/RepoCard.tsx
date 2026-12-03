@@ -118,6 +118,11 @@ export const RepoCard = memo(function RepoCard({
     .filter(Boolean)
     .join(" ");
 
+  const handleToggleSelected = useCallback(
+    () => onToggleSelection?.(repo.id),
+    [onToggleSelection, repo.id]
+  );
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       // 只處理焦點在卡片本身時的按鍵（焦點在勾選框、按鈕、連結上時由它們自己處理）；按住不放的重複不算
@@ -139,18 +144,12 @@ export const RepoCard = memo(function RepoCard({
             onKeyDown: handleKeyDown,
             role: "button" as const,
             tabIndex: 0,
+            // 沒給名稱的話，名稱是卡片裡所有文字串起來；選取與否用 aria-pressed 說（同分類列）
+            "aria-label": repo.full_name,
+            "aria-pressed": isSelected ?? false,
           }
         : {})}
     >
-      {isSelectionMode && (
-        <input
-          type="checkbox"
-          className="repo-card-checkbox"
-          checked={isSelected ?? false}
-          onChange={() => onToggleSelection?.(repo.id)}
-          data-testid={`repo-select-${repo.id}`}
-        />
-      )}
       <RepoCardHeader
         repo={repo}
         showChart={showChart}
@@ -161,6 +160,9 @@ export const RepoCard = memo(function RepoCard({
         onFetch={handleFetch}
         onRemove={handleRemove}
         onRemoveFromCategory={stableOnRemoveFromCategory}
+        selectable={isSelectionMode}
+        selected={isSelected ?? false}
+        onToggleSelected={handleToggleSelected}
       />
 
       <RepoCardContent

@@ -19,6 +19,10 @@ export interface RepoCardHeaderProps {
   onFetch: () => void;
   onRemove: () => void;
   onRemoveFromCategory?: () => void;
+  /** 選取模式：名稱前面多一個勾選框 */
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelected?: () => void;
 }
 
 export const RepoCardHeader = memo(function RepoCardHeader({
@@ -31,6 +35,9 @@ export const RepoCardHeader = memo(function RepoCardHeader({
   onFetch,
   onRemove,
   onRemoveFromCategory,
+  selectable = false,
+  selected = false,
+  onToggleSelected,
 }: RepoCardHeaderProps) {
   const { t } = useI18n();
 
@@ -39,13 +46,32 @@ export const RepoCardHeader = memo(function RepoCardHeader({
     await safeOpenUrl(repo.url);
   };
 
+  const nameLink = (
+    <a href={repo.url} onClick={handleLinkClick} className="repo-name">
+      {repo.full_name}
+      <LinkExternalIcon size={14} />
+    </a>
+  );
+
   return (
     <div className="repo-header">
       <div className="repo-info">
-        <a href={repo.url} onClick={handleLinkClick} className="repo-name">
-          {repo.full_name}
-          <LinkExternalIcon size={14} />
-        </a>
+        {selectable ? (
+          // 勾選框和名稱包在一起：.repo-info 會換行，分開放的話，窄卡片上勾選框會自己留在上一行
+          <span className="repo-select-and-name">
+            <input
+              type="checkbox"
+              className="repo-card-checkbox"
+              aria-label={interpolate(t.common.selectItem, { name: repo.full_name })}
+              checked={selected}
+              onChange={onToggleSelected}
+              data-testid={`repo-select-${repo.id}`}
+            />
+            {nameLink}
+          </span>
+        ) : (
+          nameLink
+        )}
         {activeSignalCount > 0 && (
           <span
             className="signal-badge"

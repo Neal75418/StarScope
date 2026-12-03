@@ -73,6 +73,16 @@ function Selectable({
 }
 
 describe("RepoCard selection", () => {
+  it("names the checkbox and the card, and says whether the card is selected", async () => {
+    render(<Selectable onToggle={vi.fn()} />);
+    expect(screen.getByRole("checkbox", { name: "Select facebook/react" })).not.toBeChecked();
+    const card = screen.getByRole("button", { name: "facebook/react", pressed: false });
+
+    await userEvent.setup().click(card);
+
+    expect(screen.getByRole("button", { name: "facebook/react", pressed: true })).toBe(card);
+  });
+
   it("clicking the checkbox selects the card once", async () => {
     // 勾選框切換一次、click 冒泡到卡片又切換一次，最後等於沒勾
     const onToggle = vi.fn();

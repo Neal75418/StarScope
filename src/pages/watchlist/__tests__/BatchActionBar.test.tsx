@@ -249,6 +249,82 @@ describe("BatchActionBar", () => {
     expect(defaultProps.onBatchAddToCategory).toHaveBeenCalledWith(1);
   });
 
+  describe("category menu from the keyboard", () => {
+    const menuItem = (name: string) => screen.getByRole("menuitem", { name });
+
+    it("moves focus to the first category when it opens", async () => {
+      const user = userEvent.setup();
+      render(<BatchActionBar {...defaultProps} />);
+
+      await user.click(screen.getByTestId("batch-add-to-category"));
+
+      expect(menuItem("Frontend")).toHaveFocus();
+    });
+
+    it("moves between the categories with the arrow keys, Home and End", async () => {
+      const user = userEvent.setup();
+      render(<BatchActionBar {...defaultProps} />);
+      await user.click(screen.getByTestId("batch-add-to-category"));
+
+      await user.keyboard("{ArrowDown}");
+      expect(menuItem("Backend")).toHaveFocus();
+      await user.keyboard("{ArrowDown}{ArrowDown}");
+      expect(menuItem("Frontend")).toHaveFocus();
+      await user.keyboard("{ArrowUp}");
+      expect(menuItem("API")).toHaveFocus();
+      await user.keyboard("{Home}");
+      expect(menuItem("Frontend")).toHaveFocus();
+      await user.keyboard("{End}");
+      expect(menuItem("API")).toHaveFocus();
+    });
+
+    it("moves focus into the menu when the categories arrive while it is open", async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<BatchActionBar {...defaultProps} categoryTree={[]} />);
+      await user.click(screen.getByTestId("batch-add-to-category"));
+      expect(screen.getByTestId("batch-add-to-category")).toHaveFocus();
+
+      rerender(<BatchActionBar {...defaultProps} />);
+
+      expect(menuItem("Frontend")).toHaveFocus();
+    });
+
+    it("closes on Esc and returns focus to its button", async () => {
+      const user = userEvent.setup();
+      render(<BatchActionBar {...defaultProps} />);
+      await user.click(screen.getByTestId("batch-add-to-category"));
+
+      await user.keyboard("{Escape}");
+
+      expect(screen.queryByTestId("batch-category-picker")).not.toBeInTheDocument();
+      expect(screen.getByTestId("batch-add-to-category")).toHaveFocus();
+    });
+
+    it("adds to the category chosen from the keyboard and closes", async () => {
+      const user = userEvent.setup();
+      render(<BatchActionBar {...defaultProps} />);
+      await user.click(screen.getByTestId("batch-add-to-category"));
+
+      await user.keyboard("{ArrowDown}{Enter}");
+
+      expect(defaultProps.onBatchAddToCategory).toHaveBeenCalledWith(2);
+      expect(screen.queryByTestId("batch-category-picker")).not.toBeInTheDocument();
+    });
+
+    it("closes when the user tabs out of it, leaving focus where it went", async () => {
+      // 以前 Tab 到「刷新」按 Enter 時選單還開著，處理中也還點得到分類
+      const user = userEvent.setup();
+      render(<BatchActionBar {...defaultProps} />);
+      await user.click(screen.getByTestId("batch-add-to-category"));
+      menuItem("API").focus();
+
+      await user.tab();
+
+      expect(screen.queryByTestId("batch-category-picker")).not.toBeInTheDocument();
+      expect(screen.getByTestId("batch-refresh")).toHaveFocus();
+    });
+  });
+
   it("disables buttons when processing", () => {
     render(<BatchActionBar {...defaultProps} isProcessing={true} />);
     expect(screen.getByTestId("batch-refresh")).toBeDisabled();

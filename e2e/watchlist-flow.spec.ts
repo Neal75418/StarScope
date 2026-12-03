@@ -181,6 +181,28 @@ test.describe("Watchlist batch actions", () => {
     );
   });
 
+  test("the selection checkboxes are 18 px and do not cover the repository names", async ({
+    page,
+  }) => {
+    // 兩種檢視都量：格狀用的是精簡卡片，標題列的排法不同
+    for (const view of ["List view", "Grid view"]) {
+      await page.getByRole("button", { name: view }).click();
+      for (const repo of sampleRepos.slice(0, 3)) {
+        const checkbox = await page.getByTestId(`repo-select-${repo.id}`).boundingBox();
+        const name = await page
+          .getByRole("link", { name: repo.full_name, exact: true })
+          .boundingBox();
+        expect(checkbox, view).toMatchObject({ width: 18, height: 18 });
+        const apart =
+          checkbox!.x + checkbox!.width <= name!.x || checkbox!.y + checkbox!.height <= name!.y;
+        expect(
+          apart,
+          `${view}: checkbox ${JSON.stringify(checkbox)} vs name ${JSON.stringify(name)}`
+        ).toBe(true);
+      }
+    }
+  });
+
   test("a toast does not cover the batch action buttons", async ({ page }) => {
     for (const testId of ["batch-add-to-category", "batch-refresh", "batch-remove"]) {
       const target = await clickTargetAt(page.locator(`[data-testid="${testId}"]`));
