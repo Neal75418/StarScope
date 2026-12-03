@@ -6,7 +6,10 @@ import { render, screen, fireEvent, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { ForYouFeed } from "../ForYouFeed";
+import { ToastProvider } from "../../Toast";
 import * as client from "../../../api/client";
+import { ApiError } from "../../../api/types";
+import { API_ERROR_MESSAGES } from "../../../constants/api";
 
 vi.mock("../../../api/client");
 vi.mock("../../../utils/url", () => ({ safeOpenUrl: vi.fn() }));
@@ -16,7 +19,17 @@ vi.mock("../../../contexts/AppStatusContext", () => ({
 
 function renderWithClient(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+  return render(
+    <QueryClientProvider client={qc}>
+      <ToastProvider>{ui}</ToastProvider>
+    </QueryClientProvider>
+  );
+}
+
+function shownToasts(type: "success" | "warning" | "error" | "info"): string[] {
+  return [...document.querySelectorAll(`.toast-${type} .toast-message`)].map(
+    (el) => el.textContent ?? ""
+  );
 }
 
 const ITEM = {
@@ -46,6 +59,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(client.getFeed).mockResolvedValue({
     feed_date: "2026-08-01",
+    has_interests: true,
     items: [ITEM],
   });
   vi.mocked(client.getFeedStats).mockResolvedValue({
@@ -74,6 +88,7 @@ describe("ForYouFeed", () => {
   it("keeps the kind prefix for non-topic matches (that is how it got pulled in)", async () => {
     vi.mocked(client.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
+      has_interests: true,
       items: [{ ...ITEM, reason: { ...ITEM.reason, matched: ["topic:tauri", "language:rust"] } }],
     });
     renderWithClient(
@@ -86,6 +101,7 @@ describe("ForYouFeed", () => {
   it("shows 'created today' instead of the awkward '0 days old'", async () => {
     vi.mocked(client.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
+      has_interests: true,
       items: [{ ...ITEM, reason: { ...ITEM.reason, age_days: 0 } }],
     });
     renderWithClient(
@@ -143,8 +159,28 @@ describe("ForYouFeed", () => {
     expect(client.sendFeedFeedback).not.toHaveBeenCalledWith(1, "starred");
   });
 
-  it("shows empty state when no items and generation done", async () => {
-    vi.mocked(client.getFeed).mockResolvedValue({ feed_date: "2026-08-01", items: [] });
+  it("says to add interests, without building anything, when there are none", async () => {
+    vi.mocked(client.getFeed).mockResolvedValue({
+      feed_date: "2026-08-01",
+      has_interests: false,
+      items: [],
+    });
+    renderWithClient(
+      <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
+    );
+    expect(await screen.findByTestId("feed-empty-state")).toHaveTextContent(
+      "No feed today. Add interests in Settings to activate."
+    );
+    expect(client.generateFeed).not.toHaveBeenCalled();
+  });
+
+  it("says there is nothing new today, not to add interests, when building finds nothing", async () => {
+    // 有興趣、只是搜到的都推薦過、已追蹤或被排除：叫他去新增興趣是答非所問
+    vi.mocked(client.getFeed).mockResolvedValue({
+      feed_date: "2026-08-01",
+      has_interests: true,
+      items: [],
+    });
     vi.mocked(client.generateFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       generated: 0,
@@ -152,7 +188,11 @@ describe("ForYouFeed", () => {
     renderWithClient(
       <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
     );
-    expect(await screen.findByTestId("feed-empty-state")).toBeInTheDocument();
+    const empty = await screen.findByTestId("feed-empty-state");
+    expect(empty).toHaveTextContent(
+      "No new picks today: nothing recent matched your interests that hasn't already been picked, tracked or excluded. We'll keep looking — you can also add more interests in Settings."
+    );
+    expect(client.generateFeed).toHaveBeenCalledTimes(1);
   });
 
   it("shows last push time so a dead project can be ruled out at a glance", async () => {
@@ -166,6 +206,7 @@ describe("ForYouFeed", () => {
   it("omits last push when the repo has no pushed_at", async () => {
     vi.mocked(client.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
+      has_interests: true,
       items: [{ ...ITEM, reason: { ...ITEM.reason, pushed_at: null } }],
     });
     renderWithClient(
@@ -236,6 +277,7 @@ describe("ForYouFeed", () => {
   it("shows all-caught-up message when every item has been dismissed", async () => {
     vi.mocked(client.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
+      has_interests: true,
       items: [{ ...ITEM, feedback: "dismissed" }],
     });
     renderWithClient(
@@ -256,12 +298,131 @@ describe("ForYouFeed", () => {
 
   it("hides the summary rather than showing zeros before stats load", async () => {
     // 0 與「還沒載到」是兩件事：用 0 佔位會讓人以為 feed 一條都沒推過
-    vi.mocked(client.getFeedStats).mockRejectedValue(new Error("offline"));
+    vi.mocked(client.getFeedStats).mockReturnValue(new Promise(() => {}));
     renderWithClient(
       <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
     );
     await screen.findByText("a/one");
     expect(screen.queryByTestId("feed-stats")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("feed-stats-load-error")).not.toBeInTheDocument();
+  });
+
+  it("says the summary could not be read and offers a retry, instead of zeros or nothing", async () => {
+    let finishRetry!: (value: Awaited<ReturnType<typeof client.getFeedStats>>) => void;
+    vi.mocked(client.getFeedStats)
+      .mockRejectedValueOnce(new ApiError(500, "boom"))
+      .mockReturnValueOnce(new Promise((resolve) => (finishRetry = resolve)));
+    renderWithClient(
+      <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
+    );
+
+    const error = await screen.findByTestId("feed-stats-load-error");
+    expect(error).toHaveTextContent("Couldn't load the 30-day summary.");
+    expect(screen.queryByTestId("feed-stats")).not.toBeInTheDocument();
+    fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
+
+    // 重試中說明與按鈕留著，按鈕說重試中
+    expect(await within(error).findByRole("button", { name: "Retrying…" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    finishRetry({ days: 30, shown: 81, opened: 12, starred: 1, dismissed: 3 });
+
+    expect(await screen.findByTestId("feed-stats")).toHaveTextContent("81");
+    expect(screen.queryByTestId("feed-stats-load-error")).not.toBeInTheDocument();
+  });
+
+  it("keeps the summary and says it was not updated when reading it again fails", async () => {
+    // 按「不感興趣」之後重讀摘要：讀不到時數字是之前的，要說
+    vi.mocked(client.getFeedStats)
+      .mockResolvedValueOnce({ days: 30, shown: 81, opened: 12, starred: 1, dismissed: 3 })
+      .mockRejectedValue(new ApiError(500, "boom"));
+    vi.mocked(client.sendFeedFeedback).mockResolvedValue({ ...ITEM, feedback: "dismissed" });
+    renderWithClient(
+      <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
+    );
+    await screen.findByTestId("feed-stats");
+    fireEvent.click(screen.getByTestId("feed-dismiss-1"));
+
+    expect(await screen.findByTestId("feed-stats-refresh-failed")).toHaveTextContent(
+      "The 30-day numbers weren't updated; these are from earlier."
+    );
+    expect(screen.getByTestId("feed-stats")).toHaveTextContent("81");
+  });
+});
+
+describe("ForYouFeed feedback that does not go through", () => {
+  it("says which pick was not marked as not interested, and why", async () => {
+    vi.mocked(client.sendFeedFeedback).mockRejectedValue(
+      new ApiError(0, `${API_ERROR_MESSAGES.NETWORK_ERROR}: Failed to fetch`)
+    );
+    renderWithClient(
+      <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
+    );
+    await screen.findByText("a/one");
+    fireEvent.click(screen.getByTestId("feed-dismiss-1"));
+
+    await waitFor(() =>
+      expect(shownToasts("error")).toEqual([
+        "a/one: Not marked as not interested. The data engine can't be reached.",
+      ])
+    );
+    // 卡片照伺服器的樣子留著
+    expect(screen.getByText("a/one")).toBeInTheDocument();
+  });
+
+  it("says it is unclear, as a warning, when marking it got no response", async () => {
+    vi.mocked(client.sendFeedFeedback).mockRejectedValue(
+      new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
+    );
+    renderWithClient(
+      <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
+    );
+    await screen.findByText("a/one");
+    fireEvent.click(screen.getByTestId("feed-dismiss-1"));
+
+    await waitFor(() =>
+      expect(shownToasts("warning")).toEqual([
+        "a/one: No response yet, so it's unclear whether it was marked as not interested. Today's picks will update on their own over the next few minutes.",
+      ])
+    );
+    expect(shownToasts("error")).toEqual([]);
+  });
+
+  it("says the pick was added but not counted, as a warning, when recording the add fails", async () => {
+    // 加入本身成功了：只是推薦的「加入」統計沒算到它，不是錯誤，也沒有可以重試的地方
+    vi.mocked(client.sendFeedFeedback).mockRejectedValue(new ApiError(500, "boom"));
+    const onAdd = vi.fn().mockResolvedValue(true);
+    renderWithClient(
+      <ForYouFeed onAddToWatchlist={onAdd} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
+    );
+    await screen.findByText("a/one");
+    fireEvent.click(screen.getByTestId("feed-star-1"));
+
+    await waitFor(() =>
+      expect(shownToasts("warning")).toEqual([
+        "a/one: Added to your watchlist, but today's picks didn't record it, so the 30-day “tracked” count won't include it.",
+      ])
+    );
+    expect(shownToasts("error")).toEqual([]);
+  });
+
+  it("says it is unclear whether the add was counted when recording it got no response", async () => {
+    vi.mocked(client.sendFeedFeedback).mockRejectedValue(
+      new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
+    );
+    const onAdd = vi.fn().mockResolvedValue(true);
+    renderWithClient(
+      <ForYouFeed onAddToWatchlist={onAdd} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
+    );
+    await screen.findByText("a/one");
+    fireEvent.click(screen.getByTestId("feed-star-1"));
+
+    await waitFor(() =>
+      expect(shownToasts("warning")).toEqual([
+        "a/one: Added to your watchlist; it's unclear whether today's picks recorded it (no response).",
+      ])
+    );
   });
 });
 

@@ -91,6 +91,10 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
   if (error.status === 400 && error.code === "SEARCH_QUERY_REJECTED") {
     return t.failure.searchQueryRejected;
   }
+  // 產生每日推薦時每個興趣都被 GitHub 當成不收的搜尋條件：重試不會好，要到設定頁改興趣
+  if (error.status === 400 && error.code === "INTERESTS_REJECTED") {
+    return t.failure.interestsRejected;
+  }
   // 名稱被本機另一列佔著、讓不開：重試不會好，要說先處理那一列
   if (error.status === 409 && error.code === "NAME_HELD") {
     return t.failure.nameHeld;

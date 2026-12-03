@@ -296,6 +296,8 @@ export const translations = {
         title: "For You",
         subtitle: "Daily picks matched to your interests",
         empty: "No feed today. Add interests in Settings to activate.",
+        nothingNew:
+          "No new picks today: nothing recent matched your interests that hasn't already been picked, tracked or excluded. We'll keep looking — you can also add more interests in Settings.",
         generating: "Building today's feed…",
         reason: {
           matched: "Matched interests: ",
@@ -310,11 +312,22 @@ export const translations = {
         generateTimedOut: "Building today's feed got no response. Try again.",
         lastPush: "updated",
         allDismissed: "All caught up for today.",
+        dismissFailed: {
+          notDone: "Not marked as not interested.",
+          timedOut:
+            "No response yet, so it's unclear whether it was marked as not interested. Today's picks will update on their own over the next few minutes.",
+        },
+        starredNotRecorded:
+          "Added to your watchlist, but today's picks didn't record it, so the 30-day “tracked” count won't include it.",
+        starredUnsure:
+          "Added to your watchlist; it's unclear whether today's picks recorded it (no response).",
         stats: {
           label: "Last 30 days",
           shown: "shown",
           opened: "opened",
           starred: "tracked",
+          loadError: "Couldn't load the 30-day summary.",
+          refreshFailed: "The 30-day numbers weren't updated; these are from earlier.",
         },
       },
     },
@@ -1192,6 +1205,8 @@ export const translations = {
         "The data engine is refusing requests from this window. Quit StarScope and open it again.",
       searchQueryRejected:
         "GitHub didn't accept this search: the keywords may be over 256 characters, use more than five AND / OR / NOT, or include a qualifier GitHub can't use (such as user: followed by a name that doesn't exist). Change the search and try again.",
+      interestsRejected:
+        "GitHub didn't accept your interests as searches (for example, user: followed by a name that doesn't exist). Edit your interests in Settings.",
       nameHeld:
         "Another project in your watchlist or archive still uses this name — most likely an old one GitHub no longer has. Stop tracking it if it is in your watchlist, then permanently delete it in Settings → Archived, and add this one again.",
       retry: "Try again.",
@@ -1657,6 +1672,8 @@ export const translations = {
         title: "為你推薦",
         subtitle: "根據你的興趣挑選的每日專案",
         empty: "今天沒有推薦。到設定頁新增興趣以啟用。",
+        nothingNew:
+          "今天沒有新的推薦：依你的興趣，最近沒有找到可以推薦的新專案（推薦過、已追蹤或被排除的不會再出現）。之後會再找，也可以到設定頁新增興趣。",
         generating: "正在產生今日推薦…",
         reason: {
           matched: "命中興趣：",
@@ -1671,11 +1688,20 @@ export const translations = {
         generateTimedOut: "產生今日推薦等不到回應。請再試一次。",
         lastPush: "最近更新",
         allDismissed: "今天的推薦都看完了。",
+        dismissFailed: {
+          notDone: "沒有標成不感興趣。",
+          timedOut: "還沒有回應，不確定有沒有標成不感興趣。今日推薦接下來幾分鐘會自己更新。",
+        },
+        starredNotRecorded:
+          "已加入追蹤清單，但今日推薦沒有記下這次加入，近 30 天的「加入」不會算到它。",
+        starredUnsure: "已加入追蹤清單；今日推薦有沒有記下這次加入還不確定（等不到回應）。",
         stats: {
           label: "近 30 天",
           shown: "出現",
           opened: "點開",
           starred: "加入",
+          loadError: "讀不到近 30 天的成效。",
+          refreshFailed: "近 30 天的數字沒有更新成功，顯示的是之前讀到的。",
         },
       },
     },
@@ -2501,6 +2527,8 @@ export const translations = {
       sessionRejected: "資料引擎不接受這個視窗的請求，關掉 StarScope 再重新開啟。",
       searchQueryRejected:
         "GitHub 不接受這組搜尋條件：關鍵字可能超過 256 個字、用了超過五個 AND／OR／NOT，或寫了 GitHub 用不了的限定詞（例如 user: 後面是不存在的使用者）。改一下搜尋條件再試。",
+      interestsRejected:
+        "GitHub 不接受你設定的興趣當搜尋條件（例如 user: 後面是不存在的使用者），到設定頁修改興趣。",
       nameHeld:
         "追蹤清單或已封存裡有另一個專案還用著這個名稱，多半是 GitHub 上已經不在的舊專案。它在追蹤清單的話先取消追蹤，再到設定頁的「已封存」永久刪除，就能加入這一個。",
       retry: "請再試一次。",

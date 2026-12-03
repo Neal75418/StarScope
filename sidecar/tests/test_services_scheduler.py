@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch, AsyncMock
 
 from services.github import GitHubAPIError
 from services.alerts import AlertCheckResult
+from services.feed_generator import InterestsRejectedError
 # noinspection PyProtectedMember
 from services.scheduler import (
     get_scheduler,
@@ -876,6 +877,24 @@ class TestFeedJob:
             await generate_feed_job()
         _db_arg, _github_arg, feed_date_arg = mock_gen.call_args.args
         assert feed_date_arg == sentinel_local_date
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("error_factory", [
+        lambda: httpx.ConnectError("connection refused"),
+        lambda: GitHubAPIError("Bad credentials", status_code=401),
+        lambda: InterestsRejectedError(),
+    ], ids=["github-unreachable", "github-error", "interests-rejected"])
+    async def test_generate_feed_job_logs_github_failure_as_error_not_critical(
+            self, test_db, caplog, error_factory):
+        """每個興趣都沒搜到時 generate_feed 會照原樣拋出：連不上 GitHub 是預期中的失敗，記 ERROR，不記成「未預期」的 CRITICAL。"""
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.get_github_service'), \
+             patch('services.scheduler.generate_feed', new=AsyncMock(side_effect=error_factory())):
+            from services.scheduler import generate_feed_job
+            await generate_feed_job()
+
+        assert any(r.levelname == "ERROR" for r in caplog.records)
+        assert not any(r.levelname == "CRITICAL" for r in caplog.records)
 
     def test_feed_job_registered(self):
         """Test _register_feed_job registers a "daily_feed" cron job."""

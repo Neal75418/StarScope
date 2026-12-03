@@ -18,7 +18,7 @@ from db.models import (
     Interest, InterestKind, ExcludeTerm, FeedCandidate, FeedItem, SeenRepo, Repo,
 )
 from services.feed_defaults import ensure_default_exclude_terms
-from services.github import GitHubRateLimitError
+from services.github import GitHubAPIError, GitHubRateLimitError, github_rejection_code
 from services.feed_scoring import score_candidate
 from utils.time import utc_now
 
@@ -127,16 +127,42 @@ def _is_excluded(item: dict, patterns: list[re.Pattern[str]]) -> bool:
     return any(p.search(norm) for norm in map(_normalize_words, haystacks) for p in patterns)
 
 
+class InterestsRejectedError(GitHubAPIError):
+    """每個興趣都沒搜到，而且全是 GitHub 不收的條件（搜尋回 422，例如關鍵字興趣寫了 user: 不存在的帳號）。
+    重試永遠不會好，要到設定頁改興趣。main.py 轉成 400＋code（4xx 前端不自動重試）；
+    繼承 GitHubAPIError：排程把它當成 GitHub 那端的失敗記下，不當成未預期的錯誤"""
+
+    def __init__(self) -> None:
+        super().__init__("GitHub rejected every interest as a search query", status_code=422)
+
+
+def _explain_unsearched(errors: list[Exception]) -> Exception:
+    """每個興趣都沒搜到時，挑最說得出怎麼處理的那個錯誤：授權失效、被拒絕（每個興趣都一樣，要使用者處理）
+    優先；其次是 GitHub 出錯、連不上這類暫時的（再試可能就好）；全部都是條件被拒才說要改興趣"""
+    for error in errors:
+        if isinstance(error, GitHubAPIError) and github_rejection_code(error) is not None:
+            return error
+    for error in errors:
+        if not (isinstance(error, GitHubAPIError) and error.status_code == 422):
+            return error
+    rejected = InterestsRejectedError()
+    rejected.__cause__ = errors[-1]
+    return rejected
+
+
 async def _fetch_candidates(github, interests: list[Interest],
-                            created_after: str) -> tuple[dict[int, dict], bool]:
+                            created_after: str) -> tuple[dict[int, dict], bool, Exception | None]:
     """每個興趣打一次 search，以 github_id 去重合併。
 
     Returns:
-        ``(merged, quota_tripped)``。``quota_tripped`` 為 True 表示 fan-out 是被
-        GitHub 配額中止的——呼叫端必須據此決定要不要讓錯誤浮出去，否則
-        「配額用盡」會在前端顯示成「請去新增興趣」。
+        ``(merged, quota_tripped, unsearched_error)``。``quota_tripped`` 為 True 表示 fan-out 是被
+        GitHub 配額中止的——呼叫端必須據此決定要不要讓錯誤浮出去，否則前端會把「配額用盡」說成
+        今天沒有新的推薦。``unsearched_error`` 是每個興趣都因為配額以外的原因沒搜到時要拋出的錯誤
+        （見 _explain_unsearched；有任何一個搜到就是 None），理由同上
     """
     merged: dict[int, dict] = {}
+    searched_any = False
+    errors: list[Exception] = []
     for interest in interests:
         base_q = f"created:>{created_after}"
         kwargs: dict = {
@@ -159,13 +185,15 @@ async def _fetch_candidates(github, interests: list[Interest],
             logger.warning(
                 f"[Feed] GitHub 配額耗盡，於興趣 {interest.term!r} 中止；"
                 f"保留已取得的 {len(merged)} 個候選")
-            return merged, True
+            return merged, True, None
         except Exception as e:  # 單一查詢失敗不拖垮整批
             logger.warning(f"[Feed] 興趣 {interest.term} 搜尋失敗: {e}")
+            errors.append(e)
             continue
+        searched_any = True
         for item in result.get("items", []):
             merged.setdefault(item["id"], item)
-    return merged, False
+    return merged, False, None if searched_any or not errors else _explain_unsearched(errors)
 
 
 def _upsert_candidate(db: Session, item: dict) -> FeedCandidate:
@@ -207,7 +235,12 @@ async def generate_feed(db: Session, github, feed_date: date,
     watchlist_ids, watchlist_names = collect_watchlist_keys(db)
 
     created_after = (now - timedelta(days=CANDIDATE_WINDOW_DAYS)).date().isoformat()
-    merged, quota_tripped = await _fetch_candidates(github, interests, created_after)
+    merged, quota_tripped, unsearched_error = await _fetch_candidates(github, interests, created_after)
+    if unsearched_error is not None:
+        # 每個興趣都沒搜到（授權失效、GitHub 出錯、連不上、條件都被拒）：回 0 的話前端會說今天沒有新的推薦，
+        # 真正的原因在 GitHub 那端。拋出去由 main.py 的 handler 回應（授權失效、被拒絕、條件都被拒帶 code）。
+        # 只有部分沒搜到時照常往下：某個興趣的條件 GitHub 永遠不收時，每天都報錯會誤導
+        raise unsearched_error
 
     scored: list[tuple[float, dict, list[str]]] = []
     for item in merged.values():
@@ -283,7 +316,7 @@ async def generate_feed(db: Session, github, feed_date: date,
 
     if quota_tripped and written == 0:
         # 一筆都沒寫入時必須讓錯誤浮出去：回 200 {generated: 0} 會讓前端
-        # 顯示「請至設定新增興趣」——使用者明明設了興趣，真因是配額用盡。
+        # 說今天沒有新的推薦——真因是配額用盡。
         # 有寫入時則不拋（保留部分結果，當日 existing>0 短路才會成立）。
         raise GitHubRateLimitError(
             "GitHub API rate limit exceeded during feed generation")

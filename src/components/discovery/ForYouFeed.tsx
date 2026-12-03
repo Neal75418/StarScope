@@ -6,8 +6,9 @@ import { useI18n, interpolate } from "../../i18n";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { LoadError } from "../LoadError";
 import { normalizeRepoName } from "../../utils/format";
-import { describeWriteFailure } from "../../utils/writeFailure";
+import { describeWriteFailure, failureTone, isRequestTimeout } from "../../utils/writeFailure";
 import { useFeed } from "../../hooks/useFeed";
+import { useToast } from "../Toast";
 import { useAppStatus } from "../../contexts/AppStatusContext";
 import type { FeedItem } from "../../api/types";
 import { FeedItemCard } from "./FeedItemCard";
@@ -34,9 +35,12 @@ export function ForYouFeed({
   const [pendingUnstar, setPendingUnstar] = useState<FeedItem | null>(null);
   const { t } = useI18n();
   const { level } = useAppStatus();
-  const { items, feedDate, load, generate, feedback, stats } = useFeed();
+  const toast = useToast();
+  const { items, feedDate, hasInterests, load, generate, feedback, stats, statsLoad } = useFeed();
   const copy = t.discovery.forYou;
   const statsCopy = copy.stats;
+  const aboutItem = (item: FeedItem, message: string) =>
+    interpolate(t.toast.aboutRepo, { name: item.full_name, message });
 
   // 沒有項目可顯示時依序看：讀不到、產生失敗、還沒讀到或產生中，都不是才是真的空。
   // 「讀不到」「產生失敗」不能落到空狀態：那會把 API 錯誤誤報成沒設定興趣
@@ -81,10 +85,11 @@ export function ForYouFeed({
         </div>
       );
     }
-    // 真的是空的時不給重試：feed 一天一批，有內容時後端冪等、沒有興趣時 generate 直接 return 0，按了都不會有變化
+    // 真的是空的時不給重試：沒有興趣時產生只會回 0；有興趣卻是空的（搜到的都推薦過、已追蹤或被排除），
+    // 這次掛載已經產生過，再按只是把每個興趣再搜一遍，下次進探索頁或明天的排程會再找
     return (
       <div className={styles.emptyState} data-testid="feed-empty-state">
-        <p>{copy.empty}</p>
+        <p>{hasInterests ? copy.nothingNew : copy.empty}</p>
       </div>
     );
   }
@@ -108,6 +113,15 @@ export function ForYouFeed({
               {statsCopy.label} · {statsCopy.shown} {stats.shown} · {statsCopy.opened}{" "}
               {stats.opened} · {statsCopy.starred} {stats.starred}
             </p>
+          )}
+          {/* 讀不到時說並給重試，不是整行消失（看起來跟還沒讀到一樣）；重讀失敗時數字是之前的，要說 */}
+          {statsLoad.failed && (
+            <LoadError
+              testId={stats ? "feed-stats-refresh-failed" : "feed-stats-load-error"}
+              message={stats ? statsCopy.refreshFailed : statsCopy.loadError}
+              onRetry={statsLoad.retry}
+              isRetrying={statsLoad.inProgress}
+            />
           )}
         </div>
       </div>
@@ -135,14 +149,29 @@ export function ForYouFeed({
                 (watchlistGithubIds?.has(item.github_id) ?? false)
               }
               onStar={async (it) => {
-                // 只有加入 watchlist 成功才送出 starred feedback，避免失敗仍污染回饋訊號
+                // 只有加入 watchlist 成功才送出 starred feedback，避免失敗仍污染回饋訊號。
+                // 沒記到時加入本身是成功的，只是「加入」統計少算它、也沒有地方可以重試：用 warning 說，不說失敗
                 const success = await onAddToWatchlist(it);
                 if (success) {
-                  feedback(it.id, "starred");
+                  feedback(it.id, "starred", (err) =>
+                    toast.warning(
+                      aboutItem(
+                        it,
+                        isRequestTimeout(err) ? copy.starredUnsure : copy.starredNotRecorded
+                      )
+                    )
+                  );
                 }
               }}
               onUnstar={(it) => setPendingUnstar(it)}
-              onDismiss={(it) => feedback(it.id, "dismissed")}
+              onDismiss={(it) =>
+                feedback(it.id, "dismissed", (err) =>
+                  toast.addToast(
+                    failureTone(err),
+                    aboutItem(it, describeWriteFailure(err, t, copy.dismissFailed))
+                  )
+                )
+              }
             />
           ))}
         </div>

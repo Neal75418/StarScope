@@ -3,7 +3,8 @@ import json
 from datetime import date
 from unittest.mock import AsyncMock, patch
 
-from db.models import FeedCandidate, FeedItem, SeenRepo
+from db.models import FeedCandidate, FeedItem, Interest, InterestKind, SeenRepo
+from services.feed_generator import InterestsRejectedError
 
 TODAY = date(2026, 8, 1)
 
@@ -30,6 +31,38 @@ def test_get_feed_empty(client):
     resp = client.get("/api/feed", params={"feed_date": "2026-08-01"})
     assert resp.status_code == 200
     assert resp.json()["data"]["items"] == []
+
+
+def test_get_feed_says_there_are_no_interests(client):
+    """沒有興趣時前端不自動產生、空的時說去新增興趣：要從這裡知道有沒有"""
+    resp = client.get("/api/feed", params={"feed_date": "2026-08-01"})
+    assert resp.json()["data"]["has_interests"] is False
+
+
+def test_get_feed_says_there_are_interests(client, test_db):
+    test_db.add(Interest(term="rust", kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+    resp = client.get("/api/feed", params={"feed_date": "2026-08-01"})
+    assert resp.json()["data"]["has_interests"] is True
+
+
+def test_generate_with_every_interest_rejected_says_so_with_a_code(client):
+    """每個興趣都被 GitHub 拒收：400＋code，前端說到設定頁改興趣（4xx 前端也不會自動重試）"""
+    with patch("routers.feed.generate_feed", new=AsyncMock(side_effect=InterestsRejectedError())):
+        resp = client.post("/api/feed/generate")
+    assert resp.status_code == 400
+    assert resp.json()["code"] == "INTERESTS_REJECTED"
+
+
+def test_generate_failure_from_github_is_answered_by_the_global_handler(client):
+    """每個搜尋都失敗時 generate_feed 拋出的錯誤，由全域 handler 回 502＋code，前端才說得出原因"""
+    from services.github import GitHubAPIError
+
+    with patch("routers.feed.generate_feed",
+               new=AsyncMock(side_effect=GitHubAPIError("bad credentials", status_code=401))):
+        resp = client.post("/api/feed/generate")
+    assert resp.status_code == 502
+    assert resp.json()["code"] == "GITHUB_AUTH_FAILED"
 
 
 def test_get_feed_returns_items_with_reason(client, test_db):

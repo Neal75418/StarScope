@@ -5,6 +5,7 @@ import tempfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -14,7 +15,8 @@ from db.database import sqlite_url
 from db.models import (
     Base, Interest, InterestKind, ExcludeTerm, FeedItem, SeenRepo, Repo, FeedCandidate,
 )
-from services.feed_generator import generate_feed, FEED_SIZE, MAX_PER_TERM
+from services.feed_generator import generate_feed, FEED_SIZE, MAX_PER_TERM, InterestsRejectedError
+from services.github import GitHubAPIError
 
 NOW = datetime(2026, 8, 1, 12, 0, 0)
 TODAY = date(2026, 8, 1)
@@ -368,8 +370,8 @@ async def test_rate_limit_stops_fanout_but_keeps_what_it_got(test_db):
 async def test_quota_exhaustion_with_nothing_written_surfaces_as_rate_limit(test_db):
     """配額在第一個興趣就耗盡、一筆都寫不出來時，必須讓 429 浮到 API 層。
 
-    若吞掉改回 200 {generated: 0}，前端 isError 為 false，會顯示
-    「請至設定新增興趣」——但使用者明明設了興趣，真因是配額用盡。
+    若吞掉改回 200 {generated: 0}，前端會說今天沒有新的推薦——真因是配額用盡，
+    要說出來（等多久就好）。
     """
     from services.github import GitHubRateLimitError
 
@@ -396,6 +398,130 @@ async def test_no_interests_still_returns_zero_without_raising(test_db):
             raise AssertionError("沒有興趣時不應打 GitHub")
 
     assert await generate_feed(test_db, NeverCalledGitHub(), TODAY) == 0
+
+
+class _FailingSearch:
+    """搜尋丟同一種例外（配額以外的失敗）；succeed_for 裡的興趣照常回結果"""
+
+    def __init__(self, error: Exception, succeed_for: dict[str, list[dict]] | None = None):
+        self.error = error
+        self.succeed_for = succeed_for or {}
+        self.calls = 0
+
+    async def search_repos(self, **kwargs):
+        self.calls += 1
+        term = kwargs.get("topic") or kwargs.get("language") or kwargs.get("query", "").split()[0]
+        if term in self.succeed_for:
+            return {"items": self.succeed_for[term], "total_count": 0}
+        raise self.error
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error_factory", [
+    lambda: GitHubAPIError("bad credentials", status_code=401),
+    lambda: GitHubAPIError("server error", status_code=502),
+    lambda: httpx.ConnectError("connection refused"),
+], ids=["401", "5xx", "connect-error"])
+async def test_every_search_failing_surfaces_the_error_instead_of_an_empty_feed(test_db, error_factory):
+    """每個興趣都沒搜到（不是配額）時讓錯誤浮出去：回 0 的話畫面說今天沒有新的推薦，真正的原因在 GitHub 那端"""
+    for term in ("rust", "tauri"):
+        test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+    error = error_factory()
+    github = _FailingSearch(error)
+
+    with pytest.raises(type(error)) as raised:
+        await generate_feed(test_db, github, TODAY, now=NOW)
+
+    assert raised.value is error
+    assert github.calls == 2, "單一查詢失敗不拖垮整批：兩個興趣都要試過"
+    assert test_db.query(FeedItem).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_every_interest_rejected_by_github_says_to_edit_interests(test_db):
+    """每個興趣都被 GitHub 當成不收的條件（422，例如 user: 後面的帳號不存在）：重試永遠不會好，說成 GitHub 出錯會誤導"""
+    test_db.add(Interest(term="user:nobody-here", kind=InterestKind.KEYWORD, weight=2))
+    test_db.add(Interest(term="org:not-mine", kind=InterestKind.KEYWORD, weight=2))
+    test_db.commit()
+    github = _FailingSearch(GitHubAPIError("Validation Failed", status_code=422))
+
+    with pytest.raises(InterestsRejectedError):
+        await generate_feed(test_db, github, TODAY, now=NOW)
+    assert github.calls == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("errors", "expected_status"), [
+    # 授權失效、被拒絕每個興趣都一樣，而且要使用者處理：排在後面的連不上不能蓋掉它
+    ([GitHubAPIError("bad credentials", status_code=401), httpx.ConnectError("refused")], 401),
+    ([httpx.ConnectError("refused"), GitHubAPIError("forbidden", status_code=403)], 403),
+    # 有一個是暫時的（GitHub 出錯、連不上）：再試可能就好，不說成要改興趣
+    ([GitHubAPIError("Validation Failed", status_code=422), GitHubAPIError("server error", status_code=502)], 502),
+    ([GitHubAPIError("server error", status_code=502), GitHubAPIError("Validation Failed", status_code=422)], 502),
+], ids=["401-then-unreachable", "unreachable-then-403", "422-then-5xx", "5xx-then-422"])
+async def test_every_search_failing_reports_the_most_useful_reason(test_db, errors, expected_status):
+    for term in ("rust", "tauri"):
+        test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+    pending = list(errors)
+
+    class Failing:
+        async def search_repos(self, **_kwargs):
+            raise pending.pop(0)
+
+    with pytest.raises(GitHubAPIError) as raised:
+        await generate_feed(test_db, Failing(), TODAY, now=NOW)
+    assert raised.value.status_code == expected_status
+
+
+@pytest.mark.asyncio
+async def test_some_searches_failing_with_nothing_new_is_still_an_empty_feed(test_db):
+    """有搜到的興趣、只是沒有新的可推：照舊回 0。只看「有沒有寫入」的話，某個興趣的條件 GitHub 永遠不收時每天都會報錯"""
+    for term in ("rust", "tauri"):
+        test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
+    test_db.add(SeenRepo(github_id=1, full_name="a/one"))
+    test_db.commit()
+    github = _FailingSearch(GitHubAPIError("validation failed", status_code=422),
+                            succeed_for={"rust": [_gh_item(1, "a/one", topics=["rust"])]})
+
+    assert await generate_feed(test_db, github, TODAY, now=NOW) == 0
+    assert github.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_quota_after_a_failed_search_is_reported_as_quota(test_db):
+    """前面的興趣出錯、接著配額用完、一筆都沒寫：說配額用完（等多久就好），不說前面那個 GitHub 出錯"""
+    from services.github import GitHubRateLimitError
+
+    for term in ("rust", "tauri"):
+        test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+
+    class FailThenRateLimited:
+        def __init__(self):
+            self.calls = 0
+
+        async def search_repos(self, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise GitHubAPIError("server error", status_code=502)
+            raise GitHubRateLimitError("quota exhausted")
+
+    with pytest.raises(GitHubRateLimitError):
+        await generate_feed(test_db, FailThenRateLimited(), TODAY, now=NOW)
+    assert test_db.query(FeedItem).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_some_searches_failing_still_writes_what_the_others_found(test_db):
+    for term in ("rust", "tauri"):
+        test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+    github = _FailingSearch(GitHubAPIError("server error", status_code=502),
+                            succeed_for={"rust": [_gh_item(1, "a/one", topics=["rust"])]})
+
+    assert await generate_feed(test_db, github, TODAY, now=NOW) == 1
 
 
 class TestCandidateWindowMustNotTruncate:

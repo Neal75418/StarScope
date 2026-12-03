@@ -722,6 +722,8 @@ export interface FeedItem {
 export interface FeedResponse {
   feed_date: string;
   items: FeedItem[];
+  /** 有沒有設定興趣：沒有時不自動產生，空的時說去新增興趣 */
+  has_interests: boolean;
 }
 
 export interface GenerateFeedResult {

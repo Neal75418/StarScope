@@ -103,6 +103,24 @@ describe("describeWriteFailure", () => {
     );
   });
 
+  it("says to edit the interests when GitHub rejects every one of them as a search", () => {
+    // 產生每日推薦時每個興趣都被 GitHub 拒收（例如關鍵字興趣寫了 user: 不存在的帳號）：重試永遠不會好
+    const error = new ApiError(
+      400,
+      "GitHub rejected every interest as a search query",
+      "INTERESTS_REJECTED"
+    );
+
+    expect(
+      describeWriteFailure(error, t, {
+        notDone: t.discovery.forYou.generateFailed,
+        timedOut: t.discovery.forYou.generateTimedOut,
+      })
+    ).toBe(
+      "Couldn't build today's feed. GitHub didn't accept your interests as searches (for example, user: followed by a name that doesn't exist). Edit your interests in Settings."
+    );
+  });
+
   it("says to reopen the app when the data engine refuses requests from this window", () => {
     // session secret 對不上（連到另一個 app 的資料引擎）：重試永遠不會好
     const error = new ApiError(403, "Forbidden: invalid session secret", "SESSION_REJECTED");

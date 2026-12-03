@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { ForYouFeed } from "../ForYouFeed";
+import { ToastProvider } from "../../Toast";
 import { generateFeed, getFeed, getFeedStats } from "../../../api/client";
 import { ApiError } from "../../../api/types";
 import type { FeedItem, FeedResponse, GenerateFeedResult } from "../../../api/types";
@@ -55,7 +56,11 @@ const ITEM: FeedItem = {
   feedback: null,
 };
 
-const feed = (items: FeedItem[]): FeedResponse => ({ feed_date: "2026-08-01", items });
+const feed = (items: FeedItem[]): FeedResponse => ({
+  feed_date: "2026-08-01",
+  has_interests: true,
+  items,
+});
 const generated = (count: number): GenerateFeedResult => ({
   feed_date: "2026-08-01",
   generated: count,
@@ -76,7 +81,9 @@ function renderFeed() {
   const client = createTestQueryClient();
   render(
     <QueryClientProvider client={client}>
-      <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
+      <ToastProvider>
+        <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
+      </ToastProvider>
     </QueryClientProvider>
   );
   return client;
@@ -262,7 +269,8 @@ describe("ForYouFeed building today's feed", () => {
 
     fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
 
-    expect(await screen.findByTestId("feed-empty-state")).toHaveTextContent(copy.empty);
+    // 有興趣、產生出來是空的：說沒有新的推薦，不是去新增興趣
+    expect(await screen.findByTestId("feed-empty-state")).toHaveTextContent(copy.nothingNew);
     expect(screen.queryByTestId("feed-generate-error")).toBeNull();
   });
 
@@ -277,7 +285,7 @@ describe("ForYouFeed building today's feed", () => {
   });
 
   it("keeps saying it is building today's feed until the feed is read again", async () => {
-    // 產生完到重讀回來之間，不能先說「去新增興趣」
+    // 產生完到重讀回來之間，不能先顯示空的說明
     const reread = later<FeedResponse>();
     vi.mocked(getFeed).mockResolvedValueOnce(feed([])).mockReturnValueOnce(reread.promise);
     vi.mocked(generateFeed).mockResolvedValue(generated(1));
@@ -344,7 +352,7 @@ describe("ForYouFeed building today's feed", () => {
       await new Promise((r) => setTimeout(r, 20));
     });
 
-    // 重讀暫停中：不能先說「去新增興趣」
+    // 重讀暫停中：不能先顯示空的說明
     expect(getFeed).toHaveBeenCalledTimes(1);
     expect(screen.getByText(copy.generating)).toBeInTheDocument();
     expect(screen.queryByTestId("feed-empty-state")).toBeNull();
@@ -358,7 +366,7 @@ describe("ForYouFeed building today's feed", () => {
     renderFeed();
 
     const empty = await screen.findByTestId("feed-empty-state");
-    expect(empty).toHaveTextContent(copy.empty);
+    expect(empty).toHaveTextContent(copy.nothingNew);
     expect(within(empty).queryByRole("button")).toBeNull();
   });
 });

@@ -9,7 +9,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
 from db.database import get_db
-from db.models import FeedItem, SeenRepo, FeedFeedback
+from db.models import FeedItem, Interest, SeenRepo, FeedFeedback
 from middleware.rate_limit import limiter
 from schemas.response import ApiResponse, success_response
 from services.feed_generator import generate_feed
@@ -50,6 +50,9 @@ class FeedItemOut(BaseModel):
 class FeedResponse(BaseModel):
     feed_date: str
     items: list[FeedItemOut]
+    # 沒有興趣時前端不自動產生（產生也只會回 0，還會計入限流），空的時說去新增興趣；
+    # 有興趣、今天卻是空的，說的是沒有新的推薦
+    has_interests: bool
 
 
 class FeedStats(BaseModel):
@@ -114,8 +117,9 @@ def get_feed(db: Annotated[Session, Depends(get_db)],
              .filter(FeedItem.feed_date == target)
              .order_by(FeedItem.score.desc())
              .all())
+    has_interests = db.query(Interest.id).first() is not None
     return success_response(FeedResponse(
-        feed_date=target.isoformat(), items=[_to_out(i) for i in items]))
+        feed_date=target.isoformat(), items=[_to_out(i) for i in items], has_interests=has_interests))
 
 
 @router.post("/generate", response_model=ApiResponse[GenerateResult])
@@ -130,9 +134,8 @@ async def trigger_generate(request: Request, db: Annotated[Session, Depends(get_
     ⚠️ 兩個已知限制，別把這個數字當成配額保證：
     - 它限的是 HTTP 次數而非 GitHub 呼叫次數，實際上限是 6 × 興趣數／分鐘；
       興趣很多時仍可能壓過 30/min，真正的解法是在 feed_generator 內做搜尋預算控制
-    - 它也會計入「沒有設定興趣」這種零成本呼叫（generate 會直接 return 0），
-      所以數字不能訂太低，否則使用者在探索頁與搜尋間切換幾次就會撞限流，
-      畫面會把可行動的「請去新增興趣」換成一般載入錯誤
+    - 沒有設定興趣時前端不會呼叫（看 GET /feed 的 has_interests）；直接呼叫的話照樣計入，
+      generate 直接 return 0
     """
     _ = request  # 由 @limiter.limit decorator 隱式使用
     target = local_today()
