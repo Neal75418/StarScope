@@ -262,6 +262,14 @@ body {
   background-color: var(--bg-canvas);
 }
 
+/* 停用的欄位一律淡掉（同 .btn:disabled）。輸入框與多行文字框大多明確設了 color 與 background-color，蓋掉了瀏覽器對
+   :disabled 的預設灰化，沒有這條的話停用前後看起來完全一樣（選擇檔案、WebKit 上的下拉選單也是；Chromium 會自己把
+   停用的下拉選單降到 opacity 0.7），加入中、匯入中看不出現在不能打字 */
+:is(input, select, textarea):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* Scrollbar Styling - WebKit */
 ::-webkit-scrollbar {
   width: 8px;
@@ -1081,9 +1089,14 @@ body {
 }
 
 .error-boundary-content p {
-  color: var(--fg-muted);
   margin-bottom: 16px;
   line-height: 1.6;
+}
+
+/* 灰字不套到 .error-message：這條的優先權（0-1-1）比 .error-message（0-1-0）高，會把紅框裡的字蓋成灰色。
+   :where() 不加優先權，這條對其他段落仍是 0-1-1 */
+.error-boundary-content p:where(:not(.error-message)) {
+  color: var(--fg-muted);
 }
 
 .error-message {
@@ -1306,9 +1319,13 @@ body {
 }
 
 .dialog p {
-  color: var(--fg-muted);
   margin-bottom: 16px;
   font-size: 14px;
+}
+
+/* 同 .error-boundary-content p：新增儲存庫對話框紅框裡的字不要被蓋成灰色 */
+.dialog p:where(:not(.error-message)) {
+  color: var(--fg-muted);
 }
 
 .dialog input {
@@ -2319,13 +2336,23 @@ body {
 
 .category-add-form {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border-default);
 }
 
+/* 新增失敗的說明自己佔一行：跟輸入框、兩顆按鈕擠在同一行的話側欄放不下 */
+.category-add-error {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--danger-fg);
+}
+
 .category-add-form input {
   flex: 1;
+  /* 輸入框預設不會縮到比內建寬度窄：側欄排在左邊時，輸入框加兩顆按鈕一行放不下，取消鈕會被擠到第二行 */
+  min-width: 0;
   padding: 6px 8px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
@@ -2807,6 +2834,11 @@ body {
   background-color: var(--bg-default);
 }
 
+/* 按鈕自己的 cursor: pointer（上面）比從 input 繼承來的 not-allowed 優先 */
+.import-file-input input:disabled::file-selector-button {
+  cursor: not-allowed;
+}
+
 .import-hint {
   font-size: 12px;
   color: var(--fg-muted);
@@ -2857,14 +2889,6 @@ body {
 
 .import-textarea::placeholder {
   color: var(--fg-muted);
-}
-
-/* 這個 textarea 明確設了 color 與 background-color，蓋掉了瀏覽器對 :disabled
-   的預設灰化——匯入進行中時它看起來跟可以打字的時候一模一樣（實測前景、背景、
-   邊框三者計算值完全相同） */
-.import-textarea:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .import-error {
@@ -3092,6 +3116,13 @@ body {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+}
+
+/* 警報規則表單驗證不過的說明，在送出鈕上面 */
+.form-error {
+  margin-top: 8px;
+  font-size: 0.8125rem;
+  color: var(--danger-fg);
 }
 
 /* Alert Rule Form */
@@ -3381,27 +3412,41 @@ body:has(.batch-category-picker) .toast-container {
   }
 }
 
+/* 類型規則不設 color，類型的顏色只放在圖示上，字與關閉鈕沿用預設前景色。字跟著類型色的話，淺色主題的
+   --success-fg、--warning-fg 疊在自己的淡色上不到 4.5:1；關閉鈕（opacity 0.6）淺色主題四種、深色主題的錯誤都不到 3:1 */
 .toast-success {
   background-image: linear-gradient(var(--success-subtle), var(--success-subtle));
   border: 1px solid var(--success-muted);
+}
+
+.toast-success .toast-icon {
   color: var(--success-fg);
 }
 
 .toast-error {
   background-image: linear-gradient(var(--danger-subtle), var(--danger-subtle));
   border: 1px solid var(--danger-muted);
+}
+
+.toast-error .toast-icon {
   color: var(--danger-fg);
 }
 
 .toast-info {
   background-image: linear-gradient(var(--accent-subtle), var(--accent-subtle));
   border: 1px solid var(--accent-muted);
+}
+
+.toast-info .toast-icon {
   color: var(--accent-fg);
 }
 
 .toast-warning {
   background-image: linear-gradient(var(--warning-subtle), var(--warning-subtle));
   border: 1px solid var(--warning-muted);
+}
+
+.toast-warning .toast-icon {
   color: var(--warning-fg);
 }
 
@@ -5231,6 +5276,13 @@ button.stat-card {
 
 .compare-download-btn {
   margin-left: auto;
+}
+
+/* 下載失敗的說明，接在下載鈕後面 */
+.compare-download-error {
+  margin-left: 8px;
+  font-size: 0.8125rem;
+  color: var(--danger-fg);
 }
 
 .compare-tooltip {
