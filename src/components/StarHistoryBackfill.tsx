@@ -37,9 +37,9 @@ export function StarHistoryBackfill({ repoId, currentStars }: StarHistoryBackfil
     return null;
   }
 
-  // 讀不到之後按重試：還沒有資料時 React Query 把查詢改回 pending、loading 又是 true，不能整塊換成「檢查中」，
-  // 重試鈕（與焦點）要留在原處顯示重試中
-  if (loading && !statusLoad.failed) {
+  // 還沒讀到狀態（等回應或等連線恢復）。讀不到之後按重試不算（見 useBackfillStatus 的 loading）：重試鈕（與焦點）
+  // 要留在原處顯示重試中
+  if (loading) {
     return (
       <div className="star-history-backfill">
         <span className="backfill-status checking">{t.starHistory.checking}</span>
@@ -95,7 +95,7 @@ export function StarHistoryBackfill({ repoId, currentStars }: StarHistoryBackfil
         loadStatus={loadStatus}
         backfilling={backfilling}
         isOffline={isOffline}
-        loading={loading}
+        loading={statusLoad.inProgress}
         maxStars={MAX_STARS_FOR_BACKFILL}
         t={t}
       />

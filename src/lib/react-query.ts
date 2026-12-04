@@ -4,7 +4,7 @@
  * 提供統一的查詢快取、重試邏輯和資料同步策略。
  */
 
-import { QueryClient, matchQuery } from "@tanstack/react-query";
+import { QueryClient, matchQuery, onlineManager } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
 import { BATCH_ADD_FOLLOWUP_INTERVAL_MS, BATCH_ADD_TIMEOUT_MS } from "../constants/api";
 import { nextRequestSeq } from "../utils/requestSeq";
@@ -16,7 +16,11 @@ import { nextRequestSeq } from "../utils/requestSeq";
  * - staleTime: 5 分鐘內資料視為新鮮，不會觸發背景重新取得
  * - gcTime: 30 分鐘後清除未使用的快取
  * - refetchOnWindowFocus: 關閉視窗重新聚焦時的自動重新取得（避免不必要的請求）
- * - retry: 失敗時重試 1 次（避免過度重試）
+ * - retry: 讀取的重試交給 apiCall（GET 與帶 retries 的唯讀 POST 重試 MAX_RETRIES 次，4xx 不重試、GitHub 的 429 例外）；
+ *   這裡再重試的話，一份資料最多 6 個請求，等到說讀不到的時間也變兩倍以上。只有一種例外：讀不到時 sidecar 已經被判定
+ *   連不上就再讀一次——讀取途中斷了的話，apiCall 每次連不上都會觸發探測，會重試的讀取放棄時 sidecarConnection 通常
+ *   已經把 onlineManager 設成離線（例外見 sidecarConnection 檔頭）。React Query 重試前看到離線會暫停，連上後才接著讀，
+ *   畫面不先說讀不到；refetchOnReconnect 關掉的查詢（useDigest）也才會在連上後自己讀回來
  */
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -30,9 +34,9 @@ export const queryClient = new QueryClient({
       refetchOnReconnect: true,
       refetchOnMount: true,
 
-      // 錯誤處理
-      retry: 1,
-      retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 30000),
+      // 錯誤處理：重試交給 apiCall，只等一次連線（見上方說明）
+      retry: (failureCount) => failureCount === 0 && !onlineManager.isOnline(),
+      retryDelay: 0,
     },
     mutations: {
       retry: 0, // Mutation 不重試（避免重複提交）

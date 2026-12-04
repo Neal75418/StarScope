@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { StarHistoryBackfill } from "../StarHistoryBackfill";
 import * as apiClient from "../../api/client";
 import { createTestQueryClient, queryKeys } from "../../lib/react-query";
@@ -189,7 +189,60 @@ describe("StarHistoryBackfill", () => {
     );
     renderBackfill();
 
-    expect(await screen.findByText(t.starHistory.offline)).toBeInTheDocument();
+    // 第一次讀就連不上：沒有之前讀到的狀態可以顯示，不說「顯示快取資料」
+    expect(await screen.findByText(t.starHistory.offlineNoStatus)).toBeInTheDocument();
+    expect(screen.queryByText(t.starHistory.offline)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: t.starHistory.backfill })).toBeDisabled();
+  });
+
+  it("shows it is checking while the first read waits for the connection", () => {
+    // sidecar 斷線時查詢暫停：還沒讀到狀態，不能只畫一顆回填鈕（看起來像讀完了、可以回填）
+    vi.mocked(apiClient.getBackfillStatus).mockResolvedValue({
+      repo_id: 1,
+      repo_name: "test/repo",
+      can_backfill: true,
+      current_stars: 100,
+      max_stars_allowed: 5000,
+      has_backfilled_data: false,
+      backfilled_days: 0,
+      message: "",
+    });
+    onlineManager.setOnline(false);
+    try {
+      renderBackfill();
+
+      expect(screen.getByText(t.starHistory.checking)).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: t.starHistory.backfill })
+      ).not.toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("shows the offline retry as busy while it reads again", async () => {
+    // 離線時的 ↻：按下去在重讀的期間標成進行中、不再接受點擊，不然看起來沒反應、再按又從頭讀。
+    // 用 aria-disabled、不停用：焦點要留在按鈕上
+    vi.mocked(apiClient.getBackfillStatus)
+      .mockRejectedValueOnce(new apiClient.ApiError(0, "Network error: Load failed"))
+      .mockImplementationOnce(() => new Promise(() => {}));
+    renderBackfill();
+    await screen.findByText(t.starHistory.offlineNoStatus);
+    const retry = screen.getByRole("button", { name: t.common.retry });
+    expect(retry).not.toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(retry);
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: t.common.retry })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      )
+    );
+    const busy = screen.getByRole("button", { name: t.common.retry });
+    expect(busy).not.toBeDisabled();
+    expect(busy).toHaveTextContent("...");
+    fireEvent.click(busy);
+    expect(apiClient.getBackfillStatus).toHaveBeenCalledTimes(2);
   });
 });

@@ -91,8 +91,19 @@ describe("BackfillControls", () => {
     expect(loadStatus).toHaveBeenCalled();
   });
 
-  it("disables retry button when loading", () => {
-    render(<BackfillControls {...defaultProps} isOffline={true} loading={true} />);
-    expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled();
+  it("marks the retry button busy while loading, without disabling it", async () => {
+    // aria-disabled 而不是 disabled：停用正拿著焦點的按鈕，焦點會掉到 body
+    const user = userEvent.setup();
+    const loadStatus = vi.fn();
+    render(
+      <BackfillControls {...defaultProps} isOffline={true} loading={true} loadStatus={loadStatus} />
+    );
+    const retry = screen.getByRole("button", { name: "Retry" });
+
+    expect(retry).toHaveAttribute("aria-disabled", "true");
+    expect(retry).not.toBeDisabled();
+    expect(retry).toHaveTextContent("...");
+    await user.click(retry);
+    expect(loadStatus).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,9 @@
  * 打包版的 sidecar 冷啟動要 8–14 秒，中途也可能掛掉。這裡把「連得上」接到 React Query 的
  * onlineManager：連不上時查詢暫停（不算失敗、不耗重試），連上後自動接著跑。
  * 否則冷啟動期間發出的查詢會在幾秒內重試完放棄，要等使用者換頁才重抓。
+ * 讀取途中才斷的：apiCall 每次連不上都叫這裡重探、落空兩次就算離線，會重試的讀取放棄時這裡通常已經離線，
+ * lib/react-query.ts 的 retry 就等連上再讀一次。例外：只送一次的讀取（帶 retries: 0 的），以及前幾次是 5xx 或逾時、
+ * 最後一次才連不上的，放棄時還沒判定離線，照樣說讀不到。
  * mutation 不暫停：使用者按下的寫入要馬上知道結果（見 lib/react-query.ts 的 mutations.networkMode）。
  * 所有查詢都打本機的 sidecar，所以瀏覽器自己的 online/offline 不暫停它們（離線提示由
  * useOnlineStatus 負責）。

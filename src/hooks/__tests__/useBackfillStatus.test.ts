@@ -5,8 +5,11 @@ import type { ReactNode } from "react";
 import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { useBackfillStatus } from "../useBackfillStatus";
 import * as apiClient from "../../api/client";
-import { createTestQueryClient } from "../../lib/react-query";
+import { createTestQueryClient, queryKeys } from "../../lib/react-query";
 import { BACKFILL_OFFLINE_RECHECK_MS } from "../../constants/polling";
+import { translations } from "../../i18n/translations";
+
+const t = translations.en;
 
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
@@ -20,6 +23,19 @@ function createWrapper() {
   const client = createTestQueryClient();
   return ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client }, children);
+}
+
+/** 延遲才結算：立刻結算的話 isFetching 的 true→false 會被 React Query 的通知合併掉，同步離線狀態的 effect 不跑 */
+function later<T>(settle: () => T): Promise<T> {
+  return new Promise<T>((resolve, reject) =>
+    setTimeout(() => {
+      try {
+        resolve(settle());
+      } catch (e) {
+        reject(e);
+      }
+    }, 10)
+  );
 }
 
 describe("useBackfillStatus", () => {
@@ -110,11 +126,92 @@ describe("useBackfillStatus", () => {
     });
 
     await waitFor(() => {
-      expect(result.current.loading).toBe(false);
+      expect(result.current.isOffline).toBe(true);
     });
 
-    expect(result.current.isOffline).toBe(true);
-    expect(result.current.error).toBe("Offline - showing cached data");
+    // 第一次讀就連不上：沒有之前讀到的狀態，不能說「顯示快取資料」
+    expect(result.current.status).toBeNull();
+    expect(result.current.error).toBe(t.starHistory.offlineNoStatus);
+  });
+
+  it("says it shows the earlier status when the engine can't be reached after a successful read", async () => {
+    vi.mocked(apiClient.getBackfillStatus)
+      .mockImplementationOnce(() => later(() => mockStatus))
+      .mockImplementationOnce(() =>
+        later(() => {
+          throw new apiClient.ApiError(0, "Network error: Load failed");
+        })
+      );
+    const { result } = renderHook(() => useBackfillStatus(1, false), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.status).toEqual(mockStatus));
+
+    await act(async () => {
+      await result.current.loadStatus();
+    });
+
+    await waitFor(() => expect(result.current.isOffline).toBe(true));
+    expect(result.current.status).toEqual(mockStatus);
+    expect(result.current.error).toBe(t.starHistory.offline);
+  });
+
+  it("keeps the status read earlier when the chart is reopened and the engine can't be reached", async () => {
+    // 收起再打開是新的一份 hook：之前讀到的在查詢快取裡，連不上時要留著它，不能換成空的
+    const client = createTestQueryClient();
+    client.setDefaultOptions({
+      queries: { ...client.getDefaultOptions().queries, gcTime: Infinity },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    vi.mocked(apiClient.getBackfillStatus)
+      .mockImplementationOnce(() => later(() => mockStatus))
+      .mockImplementationOnce(() =>
+        later(() => {
+          throw new apiClient.ApiError(0, "Network error: Load failed");
+        })
+      );
+    const first = renderHook(() => useBackfillStatus(1, false), { wrapper });
+    await waitFor(() => expect(first.result.current.status).toEqual(mockStatus));
+    first.unmount();
+
+    const again = renderHook(() => useBackfillStatus(1, false), { wrapper });
+
+    await waitFor(() => expect(again.result.current.isOffline).toBe(true));
+    expect(again.result.current.status).toEqual(mockStatus);
+    expect(client.getQueryData(queryKeys.backfill.status(1))).toEqual(mockStatus);
+    expect(again.result.current.error).toBe(t.starHistory.offline);
+  });
+
+  it("reports loading while the first read waits for the connection", () => {
+    // sidecar 斷線時查詢暫停（isLoading 是 false）：還沒讀到就要算載入中，不能讓回填區塊當成讀完了
+    vi.mocked(apiClient.getBackfillStatus).mockResolvedValue(mockStatus);
+    onlineManager.setOnline(false);
+    try {
+      const { result } = renderHook(() => useBackfillStatus(1, false), {
+        wrapper: createWrapper(),
+      });
+
+      expect(result.current.statusLoad.inProgress).toBe(true);
+      expect(result.current.loading).toBe(true);
+      expect(apiClient.getBackfillStatus).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("does not report loading once the first read failed", async () => {
+    vi.mocked(apiClient.getBackfillStatus)
+      .mockRejectedValueOnce(new apiClient.ApiError(500, "Internal server error"))
+      .mockImplementationOnce(() => new Promise(() => {}));
+    const { result } = renderHook(() => useBackfillStatus(1, false), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.statusLoad.failed).toBe(true));
+
+    // 重讀時 React Query 把查詢改回 pending：讀不到的說明與重試鈕要留著，不換成「檢查中」
+    act(() => {
+      void result.current.loadStatus();
+    });
+
+    await waitFor(() => expect(result.current.statusLoad.inProgress).toBe(true));
+    expect(result.current.loading).toBe(false);
   });
 
   it("handles other errors", async () => {

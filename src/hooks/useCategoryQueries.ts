@@ -16,7 +16,5 @@ export function useCategoryTreeQuery() {
     queryFn: ({ signal }) => getCategoryTree(signal),
     // 背景的星標同步不會通知前端：每次打開 Watchlist 或 Dashboard 都重讀，才不會停在舊數量
     refetchOnMount: "always",
-    // apiCall 已經會重試網路錯誤與 5xx，這裡再重試只會讓失敗晚一秒才出現
-    retry: false,
   });
 }

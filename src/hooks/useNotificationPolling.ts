@@ -83,8 +83,6 @@ export function useNotificationPolling(
     refetchInterval: smartInterval,
     // 資料立即視為過期，確保每次 interval 都觸發 refetch
     staleTime: 0,
-    // 不使用全域預設的 retry，避免輪詢失敗時重複
-    retry: false,
     // 不使用 refetchOnWindowFocus（改用 smartInterval 管理）
     refetchOnWindowFocus: false,
     // 每次讀回都給新物件，下面的 effect 才會每次重套「後端狀態＋本機標記」：讀回的和上一輪一樣時共用同一個物件，

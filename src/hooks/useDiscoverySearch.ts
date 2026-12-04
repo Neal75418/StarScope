@@ -105,8 +105,6 @@ export function useDiscoverySearch() {
     initialPageParam: 1,
     enabled: !!searchParams?.query.trim(),
     staleTime: 2 * 60 * 1000, // 2 分鐘內視為新鮮
-    // apiCall 已經會重試網路錯誤與 5xx（也刻意不重試本機限流）；這裡再重試，請求數與等到失敗的時間都變兩倍
-    retry: false,
   });
   const {
     data,

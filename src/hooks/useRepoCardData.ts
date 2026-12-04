@@ -8,15 +8,18 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { ContextBadge, EarlySignal } from "../api/client";
 import { getContextBadges, getRepoSignals } from "../api/client";
-import { queryKeys, repoCardsInvalidatedAt } from "../lib/react-query";
+import { lastLoadFailed, queryKeys, repoCardsInvalidatedAt } from "../lib/react-query";
 import { nextRequestSeq } from "../utils/requestSeq";
 
 interface UseRepoCardDataResult {
   badges: ContextBadge[];
+  /**
+   * 還沒讀到、也沒讀失敗：等批次、等回應或等連線恢復（停用與暫停時 isLoading 都是 false，不能看它）。
+   * 讀不到的由清單上方的說明講（useRepoCardLoadProblems），卡片不另外說
+   */
   badgesLoading: boolean;
   /** 原始 signals 陣列，供需要直接存取的消費端使用（RepoCard 僅用 activeSignalCount）。 */
   signals: EarlySignal[];
-  signalsLoading: boolean;
   activeSignalCount: number;
 }
 
@@ -164,9 +167,8 @@ export function useRepoCardData(
 
   return {
     badges,
-    badgesLoading: preloaded?.badges !== undefined ? false : badgesQuery.isLoading,
+    badgesLoading: badgesQuery.data === undefined && !lastLoadFailed(badgesQuery),
     signals,
-    signalsLoading: preloaded?.signals !== undefined ? false : signalsQuery.isLoading,
     activeSignalCount,
   };
 }

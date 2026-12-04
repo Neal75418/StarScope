@@ -38,12 +38,12 @@ export function BackfillControls({
         {backfilling ? t.starHistory.backfilling : t.starHistory.backfill}
       </button>
 
-      {/* 離線時的重試按鈕 */}
+      {/* 離線時的重試按鈕。重讀中用 aria-disabled、不用 disabled：停用正拿著焦點的按鈕，焦點會掉到 body */}
       {isOffline && (
         <button
           className="btn btn-ghost btn-sm backfill-retry-btn"
-          onClick={() => void loadStatus()}
-          disabled={loading}
+          onClick={loading ? undefined : () => void loadStatus()}
+          aria-disabled={loading}
           title={t.common.retry}
           aria-label={t.common.retry}
         >

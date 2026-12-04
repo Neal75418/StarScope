@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { createTestQueryClient } from "../../lib/react-query";
+import { createTestQueryClient, queryKeys } from "../../lib/react-query";
 
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
@@ -80,7 +80,6 @@ describe("useRepoCardData", () => {
     expect(result.current.badges).toEqual(preloadedBadges);
     expect(result.current.signals).toEqual(preloadedSignals);
     expect(result.current.badgesLoading).toBe(false);
-    expect(result.current.signalsLoading).toBe(false);
     // 等一拍：請求送出去的話這時已經回來、換掉資料
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
@@ -103,10 +102,60 @@ describe("useRepoCardData", () => {
     const { result } = renderHook(() => useRepoCardData(42), { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(result.current.signalsLoading).toBe(false);
+      expect(result.current.activeSignalCount).toBe(2);
+    });
+  });
+
+  describe("徽章還沒讀到", () => {
+    // 沒讀到、也沒讀失敗就是載入中：不顯示的話卡片看起來就是「沒有徽章」，跟真的沒有分不出來
+    it("reports badges loading while the read waits for the connection", () => {
+      mockGetBadges.mockResolvedValue({ badges: [] } as never);
+      mockGetSignals.mockResolvedValue({ signals: [] } as never);
+      onlineManager.setOnline(false);
+      try {
+        const { result } = renderHook(() => useRepoCardData(42), { wrapper: createWrapper() });
+
+        expect(result.current.badgesLoading).toBe(true);
+        expect(mockGetBadges).not.toHaveBeenCalled();
+      } finally {
+        onlineManager.setOnline(true);
+      }
     });
 
-    expect(result.current.activeSignalCount).toBe(2);
+    it("reports badges loading while the batch that owns the data has not arrived", () => {
+      const { result } = renderHook(() => useRepoCardData(42, undefined, true), {
+        wrapper: createWrapper(),
+      });
+
+      expect(result.current.badgesLoading).toBe(true);
+      expect(mockGetBadges).not.toHaveBeenCalled();
+    });
+
+    it("does not report badges loading once reading them failed, even while reading again", async () => {
+      // 讀不到由清單上方的說明講（useRepoCardLoadProblems，含重試中）：卡片不要在重讀時跳回「載入中」再跳回空的
+      mockGetBadges
+        .mockRejectedValueOnce(new Error("Server error"))
+        .mockImplementationOnce(() => new Promise(() => {}));
+      mockGetSignals.mockResolvedValue({ signals: [] } as never);
+      const client = createTestQueryClient();
+      const { result } = renderHook(() => useRepoCardData(42), {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(QueryClientProvider, { client }, children),
+      });
+      await waitFor(() =>
+        expect(client.getQueryState(queryKeys.repoCard.badges(42))?.status).toBe("error")
+      );
+      expect(result.current.badgesLoading).toBe(false);
+
+      act(() => {
+        void client.refetchQueries({ queryKey: queryKeys.repoCard.badges(42) });
+      });
+
+      await waitFor(() =>
+        expect(client.getQueryState(queryKeys.repoCard.badges(42))?.fetchStatus).toBe("fetching")
+      );
+      expect(result.current.badgesLoading).toBe(false);
+    });
   });
 
   describe("父層換來新的一批", () => {

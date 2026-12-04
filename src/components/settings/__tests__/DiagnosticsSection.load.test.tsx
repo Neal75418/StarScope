@@ -8,7 +8,7 @@ import { DiagnosticsSection } from "../DiagnosticsSection";
 import { getDiagnostics, getGitHubConnectionStatus } from "../../../api/client";
 import type { DiagnosticsResponse } from "../../../api/client";
 import { ApiError } from "../../../api/types";
-import { createTestQueryClient, queryKeys } from "../../../lib/react-query";
+import { createTestQueryClient, queryClient, queryKeys } from "../../../lib/react-query";
 import { interpolate } from "../../../i18n";
 import { translations } from "../../../i18n/translations";
 
@@ -197,9 +197,13 @@ describe("DiagnosticsSection loading", () => {
     expect(label.closest(".diagnostics-item")).toHaveTextContent(copy.rateLimitUnavailable);
   });
 
-  it("says the GitHub quota could not be loaded after asking once, even where queries retry by default", async () => {
-    // GitHub 確認不了時後端等到逾時才回 502：正式版預設重試一次的話要再多等一輪。測試用的 client 預設不重試，這裡照正式版
-    const client = new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 0 } } });
+  it("says the GitHub quota could not be loaded after asking once, with the app's query defaults", async () => {
+    // GitHub 確認不了時後端等到逾時才回 502：再試一次就要多等一輪。測試用的 client 本來就不重試，這裡照 app 的預設值
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: queryClient.getDefaultOptions().queries?.retry, retryDelay: 0 },
+      },
+    });
     vi.mocked(getDiagnostics).mockResolvedValue(DIAGNOSTICS);
     vi.mocked(getGitHubConnectionStatus).mockRejectedValue(
       new ApiError(502, "Upstream service unreachable")

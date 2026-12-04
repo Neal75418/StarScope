@@ -120,8 +120,6 @@ export function ContextBadges({ badges, repoId }: ContextBadgesProps) {
         : async () => (await getContextSignals(repoId, "hn")).signals,
     // 徽章沒了整塊不畫（見下方 return null），面板也看不到，不再跟著重讀
     enabled: expanded && badges.length > 0,
-    // apiCall 對 GET 已經重試過，這裡再重試只會讓讀不到晚一倍才出現（同 useCategoryQueries）
-    retry: false,
   });
   const load = loadStatus(query);
 

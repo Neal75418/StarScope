@@ -2238,6 +2238,14 @@ body {
   margin-bottom: 0;
 }
 
+/* 卡片的徽章還沒讀到時那一行：高度與間距同一列徽章（.context-badges-container），讀到的徽章只有一列時換上去不跳動 */
+.badges-loading {
+  padding: 5px 0;
+  margin-bottom: 12px;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
 .hn-panel {
   margin-top: 8px;
   padding: 10px;

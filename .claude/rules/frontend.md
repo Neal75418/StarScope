@@ -33,7 +33,8 @@ paths:
 
 ## React Query 資料層
 
-- **QueryClient 設定**（`lib/react-query.ts`）— staleTime 5min、gcTime 30min、retry 1；**queryKeys 工廠**——型別安全的
+- **QueryClient 設定**（`lib/react-query.ts`）— staleTime 5min、gcTime 30min、
+  查詢不重試（讀取的重試交給 `apiCall`，見下一條；個別查詢不要再加 retry）；**queryKeys 工廠**——型別安全的
   query key 生成器，避免魔術字串；**測試工具** `createTestQueryClient()` 提供零快取零重試的 QueryClient
 - ⚠️ **`apiCall` 的重試看 method**：GET 重試 `MAX_RETRIES` 次，其他方法預設不重試——寫入逾時時伺服器可能還在做
   （client 斷線不會取消 handler），重送會讓同一件事並行；回 5xx 時可能已經做了一部分，重送會重做。新增「用 POST 帶參數的唯讀查詢」要明確傳

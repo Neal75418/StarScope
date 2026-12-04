@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useCategoryTree } from "../useCategoryTree";
 import type { CategoryWriteResult } from "../useCategoryTree";
 import * as apiClient from "../../api/client";
-import { invalidateTrackedRepos, queryKeys } from "../../lib/react-query";
+import { invalidateTrackedRepos, queryClient, queryKeys } from "../../lib/react-query";
 import { ApiError } from "../../api/types";
 import {
   API_ERROR_MESSAGES,
@@ -31,8 +31,10 @@ vi.mock("../../api/client", async (importOriginal) => {
 
 function renderTree() {
   // 一般的 client（不是 createTestQueryClient）：測試用的 gcTime 是 0，沒人觀察的快取會被回收，
-  // 「新增分類時清掉成員快取」那類斷言會因此空過
-  const client = new QueryClient();
+  // 「新增分類時清掉成員快取」那類斷言會因此空過。重試照 app 的預設值（交給 apiCall，查詢不重試）
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: queryClient.getDefaultOptions().queries?.retry } },
+  });
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client }, children);
   return { client, ...renderHook(() => useCategoryTree(), { wrapper }) };

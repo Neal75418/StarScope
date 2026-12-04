@@ -32,7 +32,6 @@ export function useConnectionStatus(): UseConnectionStatusResult {
   const query = useQuery<GitHubConnectionStatus | null, Error>({
     queryKey: queryKeys.connection.status(),
     queryFn: ({ signal }) => getGitHubConnectionStatus(signal),
-    retry: false,
   });
 
   // 還沒讀到過就重讀時（按重試、診斷區塊每分鐘重讀），React Query 會先把 error 清成 null：

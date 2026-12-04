@@ -6,7 +6,11 @@ import { createElement } from "react";
 import { useDiscoverySearch } from "../useDiscoverySearch";
 import { DiscoveryRepo } from "../../api/client";
 import * as searchHelpers from "../../utils/searchHelpers";
-import { createTestQueryClient, queryKeys } from "../../lib/react-query";
+import {
+  createTestQueryClient,
+  queryClient as appQueryClient,
+  queryKeys,
+} from "../../lib/react-query";
 import { ApiError } from "../../api/types";
 import { API_ERROR_MESSAGES } from "../../constants/api";
 import { interpolate } from "../../i18n";
@@ -505,9 +509,13 @@ describe("useDiscoverySearch when the search fails", () => {
   }
 
   it("does not retry a failed search on top of the retries the API client already made", async () => {
-    // 正式設定的 retry 是 1：疊在 apiCall 自己的重試上，請求數與等到失敗的時間都變兩倍
+    // 疊在 apiCall 自己的重試上的話，請求數與等到失敗的時間都變兩倍：照 app 的查詢預設值不再重試
     mockFetchResults.mockRejectedValue(new Error("boom"));
-    const client = new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 0 } } });
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: appQueryClient.getDefaultOptions().queries?.retry, retryDelay: 0 },
+      },
+    });
     const { result } = renderHook(() => useDiscoverySearch(), { wrapper: withClient(client) });
 
     act(() => {

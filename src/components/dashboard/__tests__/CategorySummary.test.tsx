@@ -8,7 +8,7 @@ import { userEvent } from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { CategorySummary } from "../CategorySummary";
-import { createTestQueryClient, queryKeys } from "../../../lib/react-query";
+import { createTestQueryClient, queryClient, queryKeys } from "../../../lib/react-query";
 import { getCategoryTree } from "../../../api/client";
 
 vi.mock("../../../api/client", async (importOriginal) => {
@@ -26,9 +26,13 @@ function renderWithClient(ui: ReactNode, client = createTestQueryClient()) {
 }
 
 // 正式版的快取設定：5 分鐘內視為新鮮。測試用 client 的 staleTime 是 0，
-// 「新鮮期內也要重讀」那類斷言在它上面分不出差別
+// 「新鮮期內也要重讀」那類斷言在它上面分不出差別。重試也照 app 的預設值（交給 apiCall，查詢不重試）
 function freshWindowClient() {
-  return new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60 * 1000 } } });
+  return new QueryClient({
+    defaultOptions: {
+      queries: { staleTime: 5 * 60 * 1000, retry: queryClient.getDefaultOptions().queries?.retry },
+    },
+  });
 }
 
 const AI = { id: 1, name: "AI", icon: "🤖", color: "#f00", repo_count: 3, children: [] };

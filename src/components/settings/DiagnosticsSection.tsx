@@ -48,8 +48,6 @@ export function DiagnosticsSection() {
     queryFn: ({ signal }) => getGitHubConnectionStatus(signal),
     staleTime: 60_000,
     refetchInterval: diagnosticsInterval,
-    // 同卡片（useConnectionStatus）：GitHub 逾時時後端要等到逾時才回 502，再試一次就多等一輪
-    retry: false,
   });
   const ghLoad = loadStatus(ghQuery);
 

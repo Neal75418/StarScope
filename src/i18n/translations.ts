@@ -1364,6 +1364,8 @@ export const translations = {
       maxStars: "Max {count} stars for backfill",
       // 離線體驗
       offline: "Offline - showing cached data",
+      // 連不上、也沒有之前讀到的狀態可以顯示
+      offlineNoStatus: "Offline - couldn't check the backfill status",
       offlineLabel: "Offline",
       offlineHint: "Data may be outdated",
       offlineNoBackfill: "Cannot backfill while offline",
@@ -2687,6 +2689,8 @@ export const translations = {
       maxStars: "最多 {count} 星可回填",
       // 離線體驗
       offline: "離線中 - 顯示快取資料",
+      // 連不上、也沒有之前讀到的狀態可以顯示
+      offlineNoStatus: "離線中 - 無法檢查回填狀態",
       offlineLabel: "離線",
       offlineHint: "資料可能已過時",
       offlineNoBackfill: "離線時無法回填",

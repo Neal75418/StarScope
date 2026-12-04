@@ -11,7 +11,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { ContextBadges } from "../ContextBadges";
 import type { ContextBadge, ContextSignal } from "../../api/client";
 import { getContextSignals } from "../../api/client";
-import { createTestQueryClient, invalidateTrackedRepos } from "../../lib/react-query";
+import { createTestQueryClient, invalidateTrackedRepos, queryClient } from "../../lib/react-query";
 
 // Mock the openUrl function
 vi.mock("@tauri-apps/plugin-opener", () => ({
@@ -486,12 +486,16 @@ describe("ContextBadges", () => {
   });
 
   it("does not add React Query's retry on top of the API's own retries", async () => {
-    // apiCall 對 GET 已經重試過：正式環境的 client 預設 retry 1，元件不關掉的話讀不到要晚一倍才出現
+    // apiCall 對 GET 已經重試過：照 app 的查詢預設值不再重試，讀不到才不會晚一倍才出現
     const user = userEvent.setup();
     mockGetContextSignals.mockRejectedValue(new Error("Server error"));
     const client = createTestQueryClient();
     client.setDefaultOptions({
-      queries: { ...client.getDefaultOptions().queries, retry: 1, retryDelay: 0 },
+      queries: {
+        ...client.getDefaultOptions().queries,
+        retry: queryClient.getDefaultOptions().queries?.retry,
+        retryDelay: 0,
+      },
     });
     renderWithClient(<ContextBadges badges={[mockHnBadge]} repoId={1} />, client);
 
