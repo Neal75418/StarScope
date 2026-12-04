@@ -3,7 +3,7 @@
 提供偵測到的異常與早期訊號存取。
 """
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, HTTPException
@@ -15,7 +15,7 @@ from schemas.time import UtcDateTime
 from db.database import get_db
 from db.models import EarlySignal, Repo, RepoSnapshot
 from services.anomaly_detector import last_detection_checked
-from utils.time import utc_now, utc_today
+from utils.time import as_naive_utc, utc_now, utc_today
 from schemas.response import ApiResponse, success_response, StatusResponse
 
 router = APIRouter(prefix="/api/early-signals", tags=["early-signals"])
@@ -260,13 +260,17 @@ def get_signal_summary(
 @router.post("/{signal_id}/acknowledge", response_model=ApiResponse[StatusResponse])
 def acknowledge_signal(
     signal_id: int,
-    db: Annotated[Session, Depends(get_db)]
+    detected_at: Annotated[datetime, Query()],
+    db: Annotated[Session, Depends(get_db)],
 ) -> dict:
     """
     確認早期訊號（標記為已檢視）。
+
+    detected_at 是清單上看到的偵測時間。id 會重用：永久刪除 repo 或重設資料之後，新訊號可能拿到同一個 id，
+    對不上就當成看到的那則已經不在、回 404，不去確認別的訊號（同已觸發警報的確認）
     """
     signal = db.query(EarlySignal).filter(EarlySignal.id == signal_id).first()
-    if not signal:
+    if not signal or signal.detected_at != as_naive_utc(detected_at):
         raise HTTPException(status_code=404, detail="Signal not found")
 
     signal.acknowledged = True

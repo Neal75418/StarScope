@@ -15,6 +15,13 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def as_naive_utc(value: datetime) -> datetime:
+    """換成資料庫存的 naive UTC：帶時區的換成 UTC 再拿掉時區，不帶的當成 UTC。"""
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
 def utc_today() -> date:
     """取得當前 UTC 日期。"""
     return utc_now().date()

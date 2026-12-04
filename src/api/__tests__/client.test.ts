@@ -579,12 +579,27 @@ describe("API Client", () => {
         json: async () => mockResponse,
       });
 
-      const result = await acknowledgeSignal(1);
+      const result = await acknowledgeSignal(1, "2026-12-01T00:00:00+00:00");
       expect(result.status).toBe("success");
       expect(mockFetch).toHaveBeenCalledWith(
         expect.stringContaining("/early-signals/1/acknowledge"),
         expect.objectContaining({ method: "POST" })
       );
+    });
+
+    it("sends the detection time it was listed with, encoded", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ status: "ok", id: 1 }),
+      });
+
+      await acknowledgeSignal(1, "2026-12-01T00:00:00.123456+00:00");
+
+      // + 不編碼的話，後端會把它讀成空白，解析失敗回 422
+      const url = String(mockFetch.mock.calls[0][0]);
+      expect(url).toContain("/early-signals/1/acknowledge?");
+      expect(new URL(url).searchParams.get("detected_at")).toBe("2026-12-01T00:00:00.123456+00:00");
+      expect(url).not.toContain("+00:00");
     });
   });
 

@@ -9,9 +9,9 @@
  * 這裡守的是那個區分。
  */
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { SignalSpotlight } from "../SignalSpotlight";
-import type { SignalSummary } from "../../../api/types";
+import type { EarlySignal, SignalSummary } from "../../../api/types";
 import { translations } from "../../../i18n/translations";
 
 const summary = (over: Partial<SignalSummary> = {}): SignalSummary => ({
@@ -115,5 +115,41 @@ describe("SignalSpotlight 的空狀態", () => {
     // 標題旁的總數（3）與類型 chip 的計數（也是 3）會各出現一次，
     // 所以用 getAllByText 而不是 getByText——後者會因為找到兩個而失敗
     expect(screen.getAllByText("3").length).toBeGreaterThan(0);
+  });
+});
+
+describe("SignalSpotlight 的確認", () => {
+  it("帶著清單上看到的偵測時間：id 會重用，後端靠它分出看到的是不是同一則", () => {
+    const signal: EarlySignal = {
+      id: 7,
+      repo_id: 1,
+      repo_name: "a/one",
+      signal_type: "sudden_spike",
+      severity: "low",
+      description: "d",
+      velocity_value: null,
+      star_count: null,
+      percentile_rank: null,
+      baseline_value: null,
+      context_title: null,
+      detected_at: "2026-12-01T00:00:00.123456+00:00",
+      expires_at: null,
+      acknowledged: false,
+      acknowledged_at: null,
+    };
+    const onAcknowledge = vi.fn();
+    render(
+      <SignalSpotlight
+        signals={[signal]}
+        summary={summary({ total_active: 1 })}
+        onAcknowledge={onAcknowledge}
+      />
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: translations.en.dashboard.signals.acknowledge })
+    );
+
+    expect(onAcknowledge).toHaveBeenCalledWith(7, "2026-12-01T00:00:00.123456+00:00");
   });
 });

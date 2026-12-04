@@ -3,7 +3,7 @@
 import logging
 import operator as op
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Callable
 
 from sqlalchemy import exists, insert, literal, select
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from constants import ALERT_COOLDOWN_GRACE_SECONDS, ALERT_COOLDOWN_SECONDS, MAX_ALERTS_PER_QUERY, AlertOperator
 from db.models import AlertRule, TriggeredAlert, Signal, Repo
-from utils.time import utc_now
+from utils.time import as_naive_utc, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -306,16 +306,9 @@ def _find_listed_alert(
     alert = db.query(TriggeredAlert).filter(TriggeredAlert.id == alert_id).first()
     if alert is None:
         return None
-    if listed_triggered_at is not None and alert.triggered_at != _as_naive_utc(listed_triggered_at):
+    if listed_triggered_at is not None and alert.triggered_at != as_naive_utc(listed_triggered_at):
         return None
     return alert
-
-
-def _as_naive_utc(value: datetime) -> datetime:
-    """資料庫存 naive UTC；帶時區的換成 UTC 再拿掉時區，不帶的當成 UTC。"""
-    if value.tzinfo is None:
-        return value
-    return value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def acknowledge_all_alerts(db: Session) -> int:

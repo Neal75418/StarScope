@@ -119,7 +119,7 @@ export function useDashboard() {
 
   const { showToast } = useWatchlistActions();
   const handleAcknowledgeSignal = useCallback(
-    async (signalId: number) => {
+    async (signalId: number, detectedAt: string) => {
       const rereadSignals = () => {
         // 重新取得 signals 和 summary
         void qc.invalidateQueries({ queryKey: queryKeys.signals.all });
@@ -131,7 +131,7 @@ export function useDashboard() {
         void qc.invalidateQueries({ queryKey: queryKeys.repoCard.allSignals() });
       };
       try {
-        await acknowledgeSignal(signalId);
+        await acknowledgeSignal(signalId, detectedAt);
         rereadSignals();
       } catch (err) {
         logger.warn("[useDashboard] 訊號確認失敗:", err);

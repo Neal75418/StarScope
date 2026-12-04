@@ -12,6 +12,8 @@ import { API_ERROR_MESSAGES, BATCH_ADD_FOLLOWUP_INTERVAL_MS } from "../../consta
 import { translations } from "../../i18n/translations";
 
 const en = translations.en;
+// 儀表板清單上看到的偵測時間（原字串），確認時帶給後端
+const LISTED_AT = "2026-12-01T00:00:00.123456+00:00";
 
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
@@ -487,10 +489,10 @@ describe("useDashboard", () => {
     expect(result.current.earlySignals).toHaveLength(1);
 
     await act(async () => {
-      await result.current.acknowledgeSignal(1);
+      await result.current.acknowledgeSignal(1, LISTED_AT);
     });
 
-    expect(apiClient.acknowledgeSignal).toHaveBeenCalledWith(1);
+    expect(apiClient.acknowledgeSignal).toHaveBeenCalledWith(1, LISTED_AT);
     // 成功時不該跳錯誤 toast（與失敗案例成對，防方向反轉）
     expect(showToastMock).not.toHaveBeenCalled();
   });
@@ -517,7 +519,7 @@ describe("useDashboard", () => {
     await waitFor(() => expect(result.current.load.ready).toBe(true));
 
     await act(async () => {
-      await result.current.acknowledgeSignal(1);
+      await result.current.acknowledgeSignal(1, LISTED_AT);
     });
 
     expect(client.getQueryState(queryKeys.repoCard.signals(1))?.isInvalidated).toBe(true);
@@ -566,7 +568,7 @@ describe("useDashboard", () => {
       await waitFor(() => expect(result.current.load.ready).toBe(true));
 
       await act(async () => {
-        await result.current.acknowledgeSignal(1);
+        await result.current.acknowledgeSignal(1, LISTED_AT);
       });
       await act(async () => {
         answer({ ...unacknowledged, requestSeq: 2 });
@@ -589,7 +591,7 @@ describe("useDashboard", () => {
     });
 
     await act(async () => {
-      await result.current.acknowledgeSignal(1);
+      await result.current.acknowledgeSignal(1, LISTED_AT);
     });
 
     // 失敗必須讓使用者知道（打勾看起來成功、下次整理又冒回來 = 說謊）
@@ -629,7 +631,7 @@ describe("useDashboard", () => {
       await waitFor(() => expect(result.current.load.ready).toBe(true));
 
       await act(async () => {
-        await result.current.acknowledgeSignal(1);
+        await result.current.acknowledgeSignal(1, LISTED_AT);
       });
 
       expect(showToastMock).toHaveBeenCalledWith(type, message());
@@ -671,7 +673,7 @@ describe("useDashboard", () => {
       });
       await waitFor(() => expect(result.current.load.ready).toBe(true));
       await act(async () => {
-        await result.current.acknowledgeSignal(1);
+        await result.current.acknowledgeSignal(1, LISTED_AT);
       });
       const before = signalRereads();
 

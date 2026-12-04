@@ -23,7 +23,8 @@ export const SignalSpotlight = memo(function SignalSpotlight({
 }: {
   signals: EarlySignal[];
   summary: SignalSummary | null;
-  onAcknowledge: (id: number) => void;
+  /** 帶著清單上看到的偵測時間：id 會重用，後端靠它分出是不是同一則 */
+  onAcknowledge: (id: number, detectedAt: string) => void;
 }) {
   const { t } = useI18n();
 
@@ -122,7 +123,7 @@ export const SignalSpotlight = memo(function SignalSpotlight({
                   </span>
                   <button
                     className="btn btn-sm signal-ack-btn"
-                    onClick={() => onAcknowledge(signal.id)}
+                    onClick={() => onAcknowledge(signal.id, signal.detected_at)}
                     title={t.dashboard.signals.acknowledge}
                     aria-label={t.dashboard.signals.acknowledge}
                   >

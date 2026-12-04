@@ -593,12 +593,15 @@ export async function getSignalSummary(signal?: AbortSignal): Promise<SignalSumm
 }
 
 /**
- * 確認（acknowledge）一個信號。
+ * 確認（acknowledge）一個信號。detectedAt 是清單上看到的偵測時間（原字串）：id 會重用，後端對不上時回 404，
+ * 不會確認到拿到同一個 id 的新訊號。
  */
 export async function acknowledgeSignal(
-  signalId: number
+  signalId: number,
+  detectedAt: string
 ): Promise<{ status: string; message: string }> {
-  return apiCall(`/early-signals/${signalId}/acknowledge`, {
+  const query = new URLSearchParams({ detected_at: detectedAt });
+  return apiCall(`/early-signals/${signalId}/acknowledge?${query}`, {
     method: "POST",
   });
 }

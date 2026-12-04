@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from constants import CONTEXT_SIGNAL_MAX_AGE_DAYS, CONTEXT_SIGNAL_MAX_PER_REPO, ContextSignalType
 from db.models import Repo, ContextSignal
+from db.soft_delete import include_archived
 from schemas.time import to_utc_iso
 from services.digest import lower_cursor_to_existing
 from services.hacker_news import fetch_hn_mentions, is_relevant_story, HNStory
@@ -123,6 +124,34 @@ def _store_and_commit(repo_id: int, stories: list[HNStory], db: Session) -> int:
     return count
 
 
+_GITHUB = "https://github.com/"
+
+
+def _settled_names(db: Session) -> set[str]:
+    """本機各列（含封存的）中，連結跟名稱一致的那些名稱，小寫。"""
+    rows = include_archived(db.query(Repo.full_name, Repo.url)).all()
+    return {full_name.lower() for full_name, url in rows if url.removeprefix(_GITHUB).lower() == full_name.lower()}
+
+
+def _name_on_github(owner: str, name: str, url: str, settled_names: set[str]) -> tuple[str, str]:
+    """拿去 HN 找與比對的 owner、name：GitHub 上現在的名稱。
+
+    名稱被本機另一列佔著時，這一列的名稱改不了、連結照樣改成 GitHub 上現在的（見 rename_to_github）：
+    拿舊名比對的話，連到它現在名稱的故事被當成別的 repo 否決，連到舊名（可能已經是別人的）的反而照收。
+    所以連結上的名稱被本機一列佔著、那一列的連結也是這個名稱時，用連結上的。
+
+    其他時候用這一列的名稱。舊版本改名時只改名稱、不改連結，還沒被這個版本重新抓過的列，連結可能是改名前的；
+    佔名那一列自己的連結跟名稱不一致時（它也被舊版本改過名，或改名也被擋），分不出誰的名稱過期，照樣用這一列的。
+    會選錯的：這一列的連結是改名前的、那個舊名又被一列連結跟名稱一致的佔著（例如舊名被別人拿去用、也在追蹤清單），
+    選到的是那一列的名稱；佔名的列被永久刪除之後、這一列下一次抓取改名之前，用的是舊名
+    """
+    path = url.removeprefix(_GITHUB)
+    if path.lower() in settled_names:
+        linked_owner, _, linked_name = path.partition("/")
+        return linked_owner, linked_name
+    return owner, name
+
+
 class ContextFetchError(Exception):
     """單一 repo 的情境抓取失敗——手動端點要據此回錯誤而非「成功，0 個」。
 
@@ -139,7 +168,7 @@ async def fetch_context_signals_for_repo(repo: "Repo", db: Session) -> int:
     Raises:
         ContextFetchError: HN API 失敗或 DB 儲存失敗（呼叫端須回報錯誤）。
     """
-    hn_stories = await fetch_hn_mentions(repo.owner, repo.name)
+    hn_stories = await fetch_hn_mentions(*_name_on_github(repo.owner, repo.name, repo.url, _settled_names(db)))
     if hn_stories is None:
         raise ContextFetchError(f"{repo.full_name} 的 HN 查詢失敗")
     try:
@@ -183,8 +212,9 @@ async def fetch_all_context_signals(db: Session) -> dict[str, Any]:
     """
     # noinspection PyTypeChecker
     repos: list[Repo] = db.query(Repo).all()
+    settled_names = _settled_names(db)
     targets = [
-        _FetchTarget(int(r.id), str(r.owner), str(r.name), str(r.full_name))
+        _FetchTarget(int(r.id), *_name_on_github(str(r.owner), str(r.name), str(r.url), settled_names), str(r.full_name))
         for r in repos
     ]
 
@@ -301,16 +331,17 @@ def _cleanup_irrelevant_signals(db: Session) -> int:
     每次抓取後重跑一次判定，規則日後再調整也會自動收斂，不必記得跑一次性腳本。
     """
     rows = (
-        db.query(ContextSignal, Repo.owner, Repo.name)
+        db.query(ContextSignal, Repo.owner, Repo.name, Repo.url)
         .join(Repo, Repo.id == ContextSignal.repo_id)
         .filter(ContextSignal.signal_type == ContextSignalType.HACKER_NEWS)
         .all()
     )
 
+    settled_names = _settled_names(db)
     stale_ids = [
         signal.id
-        for signal, owner, name in rows
-        if not is_relevant_story(signal.title or "", signal.url or "", owner, name)
+        for signal, owner, name, url in rows
+        if not is_relevant_story(signal.title or "", signal.url or "", *_name_on_github(owner, name, url, settled_names))
     ]
     if not stale_ids:
         return 0

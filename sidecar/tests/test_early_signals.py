@@ -2,6 +2,10 @@
 Tests for early signals endpoints.
 """
 
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
 from db.models import EarlySignal
 from utils.time import utc_now
 
@@ -79,7 +83,8 @@ class TestEarlySignalsEndpoints:
 
     def test_acknowledge_signal_not_found(self, client):
         """Test acknowledging a nonexistent signal."""
-        response = client.post("/api/early-signals/99999/acknowledge")
+        response = client.post("/api/early-signals/99999/acknowledge",
+                               params={"detected_at": "2026-12-01T00:00:00+00:00"})
         assert response.status_code == 404
 
 
@@ -136,3 +141,82 @@ class TestArchivedReposAreExcluded:
         assert results[str(live.id)]["total"] == 1
         # 每個請求的 id 都有一筆結果（空的也回），封存的那個要是空的
         assert results[str(gone.id)] == {"signals": [], "total": 0}
+
+
+class TestAcknowledgingTheSignalThatWasListed:
+    """訊號的 id 會重用：永久刪除封存的 repo 或重設資料之後，還沒重讀的儀表板按確認，可能確認到拿了同一個 id 的新訊號。
+    帶著清單上看到的偵測時間（原字串），對不上就當成看到的那則已經不在（同已觸發警報的確認）"""
+
+    @staticmethod
+    def _signal(test_db, repo_id: int, *, signal_id: int | None = None, detected_at=None) -> EarlySignal:
+        from datetime import timedelta
+
+        signal = EarlySignal(
+            repo_id=repo_id, signal_type="sudden_spike", severity="low", description="d",
+            detected_at=detected_at or utc_now(), expires_at=utc_now() + timedelta(days=3), acknowledged=False,
+        )
+        if signal_id is not None:
+            signal.id = signal_id
+        test_db.add(signal)
+        test_db.commit()
+        return signal
+
+    @staticmethod
+    def _listed(client) -> dict:
+        signals: list[dict] = client.get("/api/early-signals/?limit=10").json()["data"]["signals"]
+        assert len(signals) == 1
+        return signals[0]
+
+    def test_the_listed_signal_is_acknowledged(self, client, test_db, mock_repo):
+        self._signal(test_db, mock_repo.id)
+        listed = self._listed(client)
+
+        response = client.post(f"/api/early-signals/{listed['id']}/acknowledge",
+                               params={"detected_at": listed["detected_at"]})
+
+        assert response.status_code == 200
+        test_db.expire_all()
+        assert test_db.get(EarlySignal, listed["id"]).acknowledged
+
+    @pytest.mark.parametrize("rewrite", [
+        lambda listed: listed.replace("+00:00", "Z"),
+        # 同一個時間點換成台灣時間寫（+08:00）
+        lambda listed: datetime.fromisoformat(listed).astimezone(timezone(timedelta(hours=8))).isoformat(),
+    ], ids=["z", "plus_eight"])
+    def test_the_same_moment_written_another_way_is_the_listed_signal(self, client, test_db, mock_repo, rewrite):
+        """比的是時間點，不是字串"""
+        self._signal(test_db, mock_repo.id)
+        listed = self._listed(client)
+        assert listed["detected_at"].endswith("+00:00")
+
+        response = client.post(f"/api/early-signals/{listed['id']}/acknowledge",
+                               params={"detected_at": rewrite(listed["detected_at"])})
+
+        assert response.status_code == 200
+        test_db.expire_all()
+        assert test_db.get(EarlySignal, listed["id"]).acknowledged
+
+    def test_a_new_signal_that_got_the_same_id_is_left_alone(self, client, test_db, mock_repo):
+        from datetime import timedelta
+
+        old = self._signal(test_db, mock_repo.id)
+        listed = self._listed(client)
+        test_db.delete(old)
+        test_db.commit()
+        self._signal(test_db, mock_repo.id, signal_id=listed["id"], detected_at=utc_now() + timedelta(seconds=1))
+
+        response = client.post(f"/api/early-signals/{listed['id']}/acknowledge",
+                               params={"detected_at": listed["detected_at"]})
+
+        assert response.status_code == 404
+        test_db.expire_all()
+        assert not test_db.get(EarlySignal, listed["id"]).acknowledged
+
+    def test_without_the_listed_time_nothing_is_acknowledged(self, client, test_db, mock_repo):
+        signal = self._signal(test_db, mock_repo.id)
+
+        response = client.post(f"/api/early-signals/{signal.id}/acknowledge")
+
+        assert response.status_code == 422
+        test_db.expire_all()
+        assert not test_db.get(EarlySignal, signal.id).acknowledged

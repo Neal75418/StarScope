@@ -677,7 +677,8 @@ describe("Dashboard", () => {
   it("renders signal spotlight when summary has active signals", async () => {
     const user = userEvent.setup();
     mockDashboard.signalSummary = makeSummary();
-    mockDashboard.earlySignals = [makeSignal()];
+    const signal = makeSignal();
+    mockDashboard.earlySignals = [signal];
     render(<Dashboard />);
     expect(screen.getByText("Signal Spotlight")).toBeInTheDocument();
     // "3" appears in both velocity chart and signal spotlight, use getAllByText
@@ -689,7 +690,7 @@ describe("Dashboard", () => {
     expect(screen.getByText("facebook/react")).toBeInTheDocument();
     expect(screen.getByText("high")).toBeInTheDocument();
     await user.click(screen.getByTitle("Acknowledge"));
-    expect(mockAcknowledgeSignal).toHaveBeenCalledWith(1);
+    expect(mockAcknowledgeSignal).toHaveBeenCalledWith(1, signal.detected_at);
   });
 
   it("does not render signal spotlight when summary is null", () => {
