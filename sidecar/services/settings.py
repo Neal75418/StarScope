@@ -1,6 +1,6 @@
 """應用程式設定服務，管理鍵值對設定與 Keyring 整合。"""
 
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 import logging
 
@@ -147,6 +147,14 @@ def hold_setting_if_equal(key: str, expected: str, db: Session) -> bool:
         .update({AppSetting.value: AppSetting.value}, synchronize_session=False)
     )
     return held > 0
+
+
+def delete_settings_in_transaction(keys: Sequence[str], db: Session) -> None:
+    """在這個 session 目前的交易裡刪掉這些設定。不 commit，失敗時也不 rollback（交給呼叫端）：跟同一個交易裡的其他寫入
+    一起生效或一起丟掉。不用在 token 類（存在 Keyring）。"""
+    if any(_is_token_key(key) for key in keys):
+        raise ValueError("token 存在 Keyring，用 delete_setting")
+    db.query(AppSetting).filter(AppSetting.key.in_(keys)).delete(synchronize_session=False)
 
 
 def clear_setting_if_equal(key: str, expected: str, db: Session) -> bool:

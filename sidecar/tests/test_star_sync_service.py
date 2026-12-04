@@ -16,9 +16,11 @@ class FakeGitHub:
     def __init__(self, stars: list[RemoteStar] | None = None,
                  error: Exception | None = None, truncated: bool = False,
                  current_names: dict[int, str | BaseException] | None = None,
-                 can_write: bool = True):
+                 can_write: bool = True, account_id: int | None = 7):
         # 有沒有 token 看 service 本身（同 GitHubService.can_write），預設有
         self.can_write = can_write
+        # starred 清單是哪個 GitHub 帳號的（真的 service 用同一個 token 問 GET /user）
+        self.account_id = account_id
         self.stars = stars or []
         self.error = error
         self.truncated = truncated
@@ -31,7 +33,7 @@ class FakeGitHub:
         self.calls += 1
         if self.error:
             raise self.error
-        return StarredFetch(stars=self.stars, truncated=self.truncated)
+        return StarredFetch(stars=self.stars, truncated=self.truncated, account_id=self.account_id)
 
     async def get_repo_by_id(self, github_id: int) -> dict:
         from services.github import GitHubNotFoundError
@@ -65,12 +67,24 @@ def _tracked(db, github_id: int, full_name: str) -> Repo:
     return repo
 
 
+# 不是首次同步：之前做完過首次同步，記下的帳號跟 FakeGitHub 預設的帳號同一個
+NOT_FIRST_SYNC = {
+    AppSettingKey.LAST_STAR_SYNC_AT: "2026-08-01T00:00:00Z",
+    AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT: "7",
+}
+
+
+def _not_first_sync(db) -> None:
+    for key, value in NOT_FIRST_SYNC.items():
+        set_setting(key, value, db)
+
+
 @pytest.fixture(autouse=True)
 def _has_token_and_not_first_sync(test_db, monkeypatch):
     """預設情境：不是首次同步（首次同步的規則見 Task 5）。token 看傳進去的 service（FakeGitHub 預設有），
     設定裡刻意不放：同步改回只看 keyring／資料庫的話，依賴有 token 的測試都會紅"""
     monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({
-        AppSettingKey.LAST_STAR_SYNC_AT: "2026-08-01T00:00:00Z",
+        **NOT_FIRST_SYNC,
     }))
 
 
@@ -110,7 +124,7 @@ async def test_missing_token_makes_no_request_at_all(test_db, monkeypatch):
     （改連假 GitHub 時 service 不帶 token、加入時也不寫 GitHub）"""
     monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({
         AppSettingKey.GITHUB_TOKEN: "gho_fake",
-        AppSettingKey.LAST_STAR_SYNC_AT: "2026-08-01T00:00:00Z",
+        **NOT_FIRST_SYNC,
     }))
     gh = FakeGitHub(stars=[_star(1, "a/one")], can_write=False)
     result = await sync_starred_repos(test_db, gh)
@@ -123,7 +137,7 @@ async def test_the_services_token_counts_even_when_settings_have_none(test_db, m
     """設定（keyring／資料庫）裡沒有 token、service 有（例如來自環境變數）：照常同步。
     加星與同步要看同一個條件，否則加了星卻不同步（star-sync 設計：沒有 token 時兩者都不做，所以不會漂移）"""
     monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({
-        AppSettingKey.LAST_STAR_SYNC_AT: "2026-08-01T00:00:00Z",
+        **NOT_FIRST_SYNC,
     }))
     gh = FakeGitHub(stars=[_star(1, "a/one")], can_write=True)
 
@@ -158,7 +172,7 @@ async def test_a_second_sync_is_refused_while_one_is_running(test_db, monkeypatc
     from utils.time import utc_now
 
     monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({
-        AppSettingKey.LAST_STAR_SYNC_AT: "2026-08-01T00:00:00Z",
+        **NOT_FIRST_SYNC,
         # 鎖記的是開始時間；剛開始的鎖才算有效（陳舊的鎖見下一條測試）
         AppSettingKey.STAR_SYNC_RUNNING: utc_now().isoformat(),
     }))
@@ -211,7 +225,7 @@ async def test_a_killed_sync_does_not_wedge_every_future_sync(test_db, monkeypat
     from datetime import timedelta
 
     store = {
-        AppSettingKey.LAST_STAR_SYNC_AT: "2026-08-01T00:00:00Z",
+        **NOT_FIRST_SYNC,
         # 上一輪在一小時前開始，之後行程被殺，finally 從未執行
         AppSettingKey.STAR_SYNC_RUNNING: (utc_now() - timedelta(hours=1)).isoformat(),
     }
@@ -368,8 +382,7 @@ async def test_truncated_fetch_never_archives(test_db):
     """
     _tracked(test_db, github_id=1, full_name="a/kept")      # 在回傳清單裡
     _tracked(test_db, github_id=2, full_name="a/cut-off")   # 被截斷的那截
-    from db.models import AppSettingKey
-    set_setting(AppSettingKey.LAST_STAR_SYNC_AT, "2026-01-01T00:00:00Z", test_db)  # 非首次
+    _not_first_sync(test_db)
 
     result = await sync_starred_repos(
         test_db, FakeGitHub(stars=[_star(1, "a/kept")], truncated=True))
@@ -382,8 +395,7 @@ async def test_truncated_fetch_never_archives(test_db):
 @pytest.mark.asyncio
 async def test_truncated_fetch_still_adds_new_stars(test_db):
     """截斷只該癱瘓「移除」這一翼——新增照常，否則大戶使用者的同步整個失能。"""
-    from db.models import AppSettingKey
-    set_setting(AppSettingKey.LAST_STAR_SYNC_AT, "2026-01-01T00:00:00Z", test_db)
+    _not_first_sync(test_db)
 
     result = await sync_starred_repos(
         test_db, FakeGitHub(stars=[_star(9, "a/new")], truncated=True))
@@ -777,6 +789,8 @@ async def test_a_token_only_in_the_environment_syncs_end_to_end(test_db, monkeyp
 
     def handler(request: httpx.Request) -> httpx.Response:
         auth.append(request.headers.get("Authorization"))
+        if request.url.path == "/user":
+            return httpx.Response(200, json={"id": 7, "login": "a"})
         if request.url.path == "/user/starred":
             return httpx.Response(200, json=[{"starred_at": "2026-08-10T00:00:00Z", "repo": {
                 "id": 1, "full_name": "a/one", "name": "one", "owner": {"login": "a"},
@@ -792,13 +806,14 @@ async def test_a_token_only_in_the_environment_syncs_end_to_end(test_db, monkeyp
 
     assert result.skipped_reason is None
     assert result.added == 1
-    assert auth == ["Bearer env_tok"]
+    assert auth == ["Bearer env_tok", "Bearer env_tok"]
 
 
 
 class TestANewConnectionStartsWithAFirstSync:
-    """斷開之後連結另一個帳號、或斷開期間只在本機加入（那時沒有 token，不會在 GitHub 加星）：下一次同步要當成首次同步，
-    把「app 有、GitHub 沒有」的列出來讓使用者決定。沿用上一個帳號的同步紀錄的話，這些會被當成「在 GitHub 上取消了」而整批封存"""
+    """連結、斷開、token 失效被清掉時清掉同步紀錄：同一個帳號斷開期間只在本機加入的（那時沒有 token，不會在 GitHub 加星），
+    下一次同步也要當成首次同步，把「app 有、GitHub 沒有」的列出來讓使用者決定。沿用同步紀錄的話，這些會被當成
+    「在 GitHub 上取消了」而整批封存。換成另一個帳號由帳號紀錄擋（見 test_star_sync_account）"""
 
     @pytest.fixture(autouse=True)
     def _real_settings(self, monkeypatch):
@@ -811,8 +826,9 @@ class TestANewConnectionStartsWithAFirstSync:
     def _local_repos_and_an_old_sync(test_db) -> None:
         _tracked(test_db, github_id=1, full_name="a/one")
         _tracked(test_db, github_id=2, full_name="a/two")
-        set_setting(AppSettingKey.LAST_STAR_SYNC_AT, "2026-08-01T00:00:00Z", test_db)
-        # 上一個帳號的同步留給設定頁的清單：換帳號後不能還顯示
+        # 同一個帳號（FakeGitHub 預設的）做完過首次同步：要靠連結、斷開清掉紀錄，才會再當成首次同步
+        _not_first_sync(test_db)
+        # 之前的同步留給設定頁的清單：連結、斷開之後不能還顯示
         set_setting(AppSettingKey.STAR_SYNC_OUTCOME, '{"pending_local_only": ["old/account"]}', test_db)
 
     @staticmethod
@@ -822,7 +838,7 @@ class TestANewConnectionStartsWithAFirstSync:
         assert settings.get_setting(AppSettingKey.STAR_SYNC_OUTCOME, test_db) is None
 
     @staticmethod
-    async def _sync_with_another_account(test_db):
+    async def _sync_with_the_same_account(test_db):
         return await sync_starred_repos(test_db, FakeGitHub(stars=[_star(3, "b/three")]))
 
     @staticmethod
@@ -842,7 +858,7 @@ class TestANewConnectionStartsWithAFirstSync:
 
         GitHubAuthService.disconnect()
         self._assert_the_old_outcome_is_gone(test_db)
-        result = await self._sync_with_another_account(test_db)
+        result = await self._sync_with_the_same_account(test_db)
 
         self._assert_nothing_archived(test_db, result)
 
@@ -871,7 +887,7 @@ class TestANewConnectionStartsWithAFirstSync:
             client_class.return_value.__aenter__.return_value = client
             connected = await GitHubAuthService().poll_for_token("device_code")
         self._assert_the_old_outcome_is_gone(test_db)
-        result = await self._sync_with_another_account(test_db)
+        result = await self._sync_with_the_same_account(test_db)
 
         assert connected["status"] == "success"
         self._assert_nothing_archived(test_db, result)
@@ -906,6 +922,6 @@ class TestANewConnectionStartsWithAFirstSync:
         GitHubAuthService.disconnect()
         disconnect = list(writes)
 
-        assert connect.index(("delete", AppSettingKey.LAST_STAR_SYNC_AT)) < connect.index(("set", AppSettingKey.GITHUB_TOKEN))
-        assert disconnect.index(("delete", AppSettingKey.LAST_STAR_SYNC_AT)) < disconnect.index(
-            ("delete", AppSettingKey.GITHUB_TOKEN))
+        for record in (AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, AppSettingKey.LAST_STAR_SYNC_AT):
+            assert connect.index(("delete", record)) < connect.index(("set", AppSettingKey.GITHUB_TOKEN))
+            assert disconnect.index(("delete", record)) < disconnect.index(("delete", AppSettingKey.GITHUB_TOKEN))

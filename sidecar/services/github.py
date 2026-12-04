@@ -643,7 +643,15 @@ class GitHubService:
 
         # 開始時取一份、每頁都用它，不要改成每頁讀 self.headers：同步途中斷開 OAuth、又有環境變數的 token 時，
         # 前幾頁是一個帳號、後幾頁是另一個，diff_starred 會把前一個帳號的 star 當成取消而封存
-        headers = {**self.headers, "Accept": "application/vnd.github.star+json"}
+        base_headers = dict(self.headers)
+        headers = {**base_headers, "Accept": "application/vnd.github.star+json"}
+        # 這份清單是哪個帳號的，用同一份 headers 問：同步拿它判斷是不是這個帳號的首次同步（見 sync_starred_repos）。
+        # 問不到就整輪不做（丟出去，同步當成取得失敗）；回的不是整數 id 時當成不知道，同步照首次同步處理、不移除
+        user = handle_github_response(
+            await self.client.get(f"{GITHUB_API_BASE}/user", headers=base_headers), raise_on_error=True, context="user"
+        )
+        account = user.get("id")
+        account_id = account if isinstance(account, int) and not isinstance(account, bool) else None
         stars: list[RemoteStar] = []
 
         for page in range(1, max_pages + 1):
@@ -681,10 +689,10 @@ class GitHubService:
                 f"[GitHub API] starred 清單已達分頁上限（{per_page * max_pages} 筆），"
                 "回傳標記為截斷"
             )
-            return StarredFetch(stars=stars, truncated=True)
+            return StarredFetch(stars=stars, truncated=True, account_id=account_id)
 
         logger.info(f"[GitHub API] 已取得 {len(stars)} 個 starred repos（含日期）")
-        return StarredFetch(stars=stars, truncated=False)
+        return StarredFetch(stars=stars, truncated=False, account_id=account_id)
 
 
     async def _write_star(self, method: str, owner: str, name: str) -> None:

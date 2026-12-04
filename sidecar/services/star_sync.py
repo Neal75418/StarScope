@@ -16,7 +16,13 @@ from sqlalchemy.orm import Session
 from db.models import AppSettingKey, Repo
 from db.soft_delete import include_archived
 from services.github import GitHubNotFoundError, GitHubRateLimitError
-from services.settings import clear_setting_if_equal, get_setting, hold_setting_if_equal, set_setting
+from services.settings import (
+    clear_setting_if_equal,
+    delete_settings_in_transaction,
+    get_setting,
+    hold_setting_if_equal,
+    set_setting,
+)
 from services.snapshot import rename_to_github
 from utils.time import utc_now
 
@@ -67,10 +73,17 @@ class StarSyncOutcome:
     pending_local_only: list[str] = field(default_factory=list)
     name_held: list[str] = field(default_factory=list)
     name_held_by_deleted: list[str] = field(default_factory=list)
+    # 列出待決清單的那一輪同步是哪個帳號：清單處理完時，首次同步算這個帳號做完的
+    account_id: int | None = None
 
 
 def _names(value: object) -> list[str]:
     return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def _account(value: object) -> int | None:
+    # bool 也是 int：存的是 JSON，true 不是帳號
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def read_star_sync_outcome(db: Session) -> StarSyncOutcome:
@@ -87,6 +100,7 @@ def read_star_sync_outcome(db: Session) -> StarSyncOutcome:
         pending_local_only=_names(data.get("pending_local_only")),
         name_held=_names(data.get("name_held")),
         name_held_by_deleted=_names(data.get("name_held_by_deleted")),
+        account_id=_account(data.get("account_id")),
     )
 
 
@@ -100,6 +114,8 @@ class StarredFetch:
     """get_user_starred_with_dates 的回傳：清單本體＋是否被分頁上限截斷。"""
     stars: list[RemoteStar]
     truncated: bool = False
+    # 這份清單是哪個 GitHub 帳號的（GET /user 的 id，跟清單用同一個 token 問）
+    account_id: int | None = None
 
 
 @dataclass
@@ -338,7 +354,11 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
             return SyncResult(skipped_reason="already_running")
         # 首次同步的差異是歷史遺留，之後的差異才代表使用者取消了 star。
         # 用同一套邏輯處理會把歷史遺留當成使用者的決定。
-        is_first_sync = get_setting(AppSettingKey.LAST_STAR_SYNC_AT, db) is None
+        # 看的是這個帳號做完過首次同步沒有：換了帳號卻沒經過連結或斷開（例如只換了環境變數的 GITHUB_TOKEN）時，
+        # 照上一個帳號的紀錄算的話，新帳號沒加星的整批封存。不知道是哪個帳號（升級前的紀錄、清單沒帶帳號）也當首次同步
+        account_id = fetched.account_id
+        is_first_sync = (account_id is None
+                         or get_setting(AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, db) != str(account_id))
         # 截斷＝資訊不足：清單缺的那截裡的 repo 會全數落進 diff.archived，
         # 但那是「沒看到」不是「已取消 star」。照模組守則：資訊不足時不執行移除。
         skip_removals = is_first_sync or truncated
@@ -353,6 +373,16 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
         elif not skip_removals:
             for repo in diff.archived:
                 repo.unstarred_at = utc_now()
+        # 首次同步：記錄的帳號、上次同步時間與上一輪的清單，跟這一輪的改動在同一個交易清掉。下面再各自寫上：清單每一輪都存，
+        # 上次同步時間沒有待決的就寫，帳號只在這一輪做完首次同步時寫。
+        # 這一輪已經把這個帳號的 star 加進本機，本機不再是只跟記錄的帳號對齊過：留著的話換回那個帳號時，這段期間加進來的
+        # 會被當成取消了 star 而封存。下面的寫入中途失敗（資料庫鎖住、app 被關掉）時，留下的只會比寫完少：清單沒存成的話
+        # 三個都不在（上一個帳號的清單留著的話，處理它會把首次同步記成那個帳號做完的）；帳號寫上時，本機已經跟這個帳號對齊。
+        # 前端靠「有待決清單時沒有上次同步時間」判斷逾時的動作做完了沒（useStarSync 的 syncDone、resolveDone）；
+        # 換了帳號時存著的是上一個帳號同步的時間，存清單之後才清就有空窗
+        if is_first_sync:
+            delete_settings_in_transaction([AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, AppSettingKey.LAST_STAR_SYNC_AT,
+                                            AppSettingKey.STAR_SYNC_OUTCOME], db)
 
         try:
             db.commit()
@@ -369,13 +399,17 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
             logger.warning(f"[Star 同步] 新增時撞唯一鍵（同步途中別處先加入了同一個 repo），本輪放棄、沒有寫入：{e.orig}")
             return SyncResult(skipped_reason="race_lost")
         save_star_sync_outcome(StarSyncOutcome(
-            pending_local_only=pending, name_held=name_held, name_held_by_deleted=name_held_by_deleted), db)
+            pending_local_only=pending, name_held=name_held, name_held_by_deleted=name_held_by_deleted,
+            account_id=account_id), db)
         # 首次同步列出「app 有、GitHub 沒有」的讓使用者決定，之後的同步才自動封存。有待決定的就還不算完成：
         # 不管是背景還是手動跑的，使用者沒處理（resolve 端點）之前記成完成的話，下一輪就把它們封存。加入照做。
         # 前端靠「有待決清單時沒有上次同步時間」判斷逾時的清單動作後來做完了沒（useStarSync 的 resolveDone）：
-        # 改成之後的同步也列待決清單的話，那邊要一起改
-        first_sync_done = not (is_first_sync and pending)
-        if first_sync_done:
+        # 改成之後的同步也列待決清單的話，那邊要一起改。
+        # 被截斷的首次同步照樣記上次同步時間（一直超過分頁上限的人設定頁才不會一直說沒同步過），但不記帳號：
+        # 截斷時分不出沒看到跟本機獨有、列不出待決清單，之後沒被截斷的那一輪才列出來讓使用者決定
+        if is_first_sync and account_id is not None and not truncated and not pending:
+            set_setting(AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, str(account_id), db)
+        if not pending:
             set_setting(AppSettingKey.LAST_STAR_SYNC_AT, utc_now().isoformat() + "Z", db)
         else:
             logger.info(f"[Star 同步] 首次同步有 {len(pending)} 個 app 有、GitHub 沒有 star 的待決定，"

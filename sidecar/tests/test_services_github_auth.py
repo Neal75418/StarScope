@@ -490,7 +490,7 @@ class TestGetConnectionStatus:
                     assert "expired" in result.error.lower() or "revoked" in result.error.lower()
                     assert {c.args[0] for c in mock_delete.call_args_list} == {
                         AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
-                        AppSettingKey.STAR_SYNC_OUTCOME,
+                        AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT,
                     }
 
     @pytest.mark.asyncio
@@ -542,7 +542,7 @@ class TestDisconnect:
             assert result is True
             assert {c.args[0] for c in mock_delete.call_args_list} == {
                 AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
-                        AppSettingKey.STAR_SYNC_OUTCOME,
+                        AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT,
             }
 
     def test_returns_false_when_no_credentials(self):
@@ -555,7 +555,7 @@ class TestDisconnect:
             assert result is False
             assert {c.args[0] for c in mock_delete.call_args_list} == {
                 AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
-                        AppSettingKey.STAR_SYNC_OUTCOME,
+                        AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT,
             }
 
 
@@ -719,13 +719,15 @@ class TestRevokedTokenCleanupOnlyRemovesThatToken:
         [
             # 清掉 token 也清同步紀錄（同斷開）：之後改用的 token（環境變數、或重新連結）可能是另一個帳號
             pytest.param("ghp_old", {AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME,
-                                     AppSettingKey.LAST_STAR_SYNC_AT, AppSettingKey.STAR_SYNC_OUTCOME},
+                                     AppSettingKey.LAST_STAR_SYNC_AT, AppSettingKey.STAR_SYNC_OUTCOME,
+                                     AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT},
                          id="still-the-revoked-token"),
             pytest.param("ghp_new", set(), id="a-new-token-was-connected-meanwhile"),
             # 只靠環境變數的 token：沒有存的 token 可清，但快取的 username 是它的，換成別的帳號時不能還顯示舊的；
             # 下一個有效的 token 一定是換過的環境變數，可能是另一個帳號
             pytest.param(None, {AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
-                                AppSettingKey.STAR_SYNC_OUTCOME}, id="token-only-in-the-environment"),
+                                AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT},
+                         id="token-only-in-the-environment"),
         ],
     )
     async def test_only_the_revoked_token_is_cleared(self, stored_when_401_arrives, cleared):

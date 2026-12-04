@@ -775,6 +775,9 @@ async def resolve_local_only(payload: ResolvePayload,
         # 沒處理的分兩種，畫面給的說法不同
         not_found: list[str] = []  # 本機用這個名稱找不到（列出之後被抓取改了名、或刪掉了）：按同步用現在的名稱重新列出
         not_on_github: list[str] = []  # GitHub 上已經找不到（刪掉、或設為私人）：加不了 star，只能封存
+        # GitHub 的其他錯誤（限流、連不上、上游失敗）：停在那一筆，前面已經加星的照樣寫進去（改名、從待決清單拿掉），
+        # 之後再把錯誤丟出去。整批丟掉的話，GitHub 上已經加了 star 的還留在清單、改名也沒寫，限流時每按一次都從頭重加
+        stopped: GitHubAPIError | httpx.TransportError | None = None
         for full_name in payload.full_names:
             repo = include_archived(
                 db.query(Repo)).filter(Repo.full_name == full_name).first()
@@ -790,6 +793,9 @@ async def resolve_local_only(payload: ResolvePayload,
                     # 這一筆留在清單，繼續處理其他的：GitHub 上刪掉的本來就會落在這份清單裡，一筆 404 就整批失敗的話永遠處理不完
                     not_on_github.append(full_name)
                     continue
+                except (GitHubAPIError, httpx.TransportError) as e:
+                    stopped = e
+                    break
                 if current:
                     rename_to_github(repo, current, db)
                 repo.unstarred_at = None
@@ -811,10 +817,16 @@ async def resolve_local_only(payload: ResolvePayload,
         had_pending = bool(outcome.pending_local_only)
         outcome.pending_local_only = [n for n in outcome.pending_local_only if n not in handled_names]
         save_star_sync_outcome(outcome, db)  # 連同上面的改動一起 commit
-        # 記上首次同步完成也是前端判斷逾時的清單動作後來做完了沒的依據（useStarSync 的 resolveDone）
+        # 記上首次同步完成也是前端判斷逾時的清單動作後來做完了沒的依據（useStarSync 的 resolveDone）。
+        # 連同列出清單的那個帳號：之後這個帳號的同步才自動封存（見 sync_starred_repos）
         if had_pending and not outcome.pending_local_only and get_setting(AppSettingKey.LAST_STAR_SYNC_AT, db) is None:
+            if outcome.account_id is not None:
+                set_setting(AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, str(outcome.account_id), db)
             set_setting(AppSettingKey.LAST_STAR_SYNC_AT, utc_now().isoformat() + "Z", db)
         db.commit()
+        if stopped is not None:
+            # 畫面重讀同步狀態，清單上剩下的就是還沒處理的
+            raise stopped
         return success_response({"handled": len(handled_names), "not_found": not_found, "not_on_github": not_on_github})
     except BaseException:
         # 放鎖（release_sync_lock）會 commit 這個 session：先丟掉做到一半的改動（GitHub 上已經加的，下一輪同步重算時就不在清單裡）。

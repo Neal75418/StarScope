@@ -9,12 +9,14 @@
 from datetime import datetime
 from unittest.mock import patch
 
+import httpx
 import pytest
 
 from db.models import AppSettingKey, Repo
+from services.github import GitHubAPIError, GitHubRateLimitError
 from services.settings import get_setting, set_setting
 from services.star_sync import sync_starred_repos
-from tests.test_star_sync_service import FakeGitHub, _star, _tracked
+from tests.test_star_sync_service import FakeGitHub, _not_first_sync, _star, _tracked
 
 
 @pytest.fixture(autouse=True)
@@ -97,7 +99,7 @@ async def test_names_held_in_a_background_sync_show_on_the_settings_page(client,
     test_db.add(Repo(owner="a", name="one", full_name="a/one", url="https://github.com/a/one",
                      github_id=5, unstarred_at=datetime(2026, 1, 1)))
     test_db.commit()
-    set_setting(AppSettingKey.LAST_STAR_SYNC_AT, "2026-08-01T00:00:00Z", test_db)
+    _not_first_sync(test_db)
     gh = FakeGitHub(stars=[_star(2, "a/one")], current_names={5: GitHubRateLimitError("limited", status_code=429)})
 
     await sync_starred_repos(test_db, gh)
@@ -488,31 +490,66 @@ async def test_a_sync_that_outlived_its_lock_writes_nothing_and_leaves_the_next_
     assert "鎖在放掉之前已經不是自己的" in caplog.text
 
 
-def test_a_failed_handling_releases_the_lock_and_keeps_nothing_half_done(client, test_db):
-    from services.github import GitHubRateLimitError
+@pytest.mark.parametrize(("failure", "status_code"), [
+    pytest.param(lambda: GitHubRateLimitError("limited", status_code=429), 429, id="rate-limited"),
+    pytest.param(lambda: GitHubAPIError("bad gateway", status_code=502), 502, id="github-failed"),
+    pytest.param(lambda: httpx.ConnectError("unreachable"), 502, id="unreachable"),
+])
+def test_a_github_failure_partway_keeps_what_was_starred(client, test_db, failure, status_code):
+    """加星途中 GitHub 出錯（限流、上游失敗、連不上）：停在那一筆，前面已經在 GitHub 加了 star 的照樣寫進去（改名、
+    從清單拿掉），錯誤照樣回給畫面、鎖照樣放掉。整批丟掉的話，限流時每按一次都從頭重加、永遠停在同一個地方"""
+    from tests.test_star_push import FakeGitHub as StarringGitHub
+
+    _tracked(test_db, 1, "a/one")
+    _tracked(test_db, 2, "a/two")
+    _tracked(test_db, 3, "a/three")
+    _sync_via_settings_page(client, FakeGitHub(stars=[_star(9, "a/remote")]))
+
+    class FailsOnTheSecond(StarringGitHub):
+        async def star_repo(self, owner: str, name: str) -> None:
+            if name == "two":
+                raise failure()
+            await super().star_repo(owner, name)
+
+    starring = FailsOnTheSecond()
+    # a/one 在 GitHub 上已經改名成 a/one-new：加星時這一列跟著改名
+    starring.ids = {"a/one-new": 1, "a/two": 2, "a/three": 3}
+
+    response = _resolve_response(client, starring, "star", ["a/one", "a/two", "a/three"])
+
+    assert response.status_code == status_code
+    assert starring.starred == [("a", "one-new")], "停在出錯的那一筆，後面的不再送"
+    test_db.expire_all()
+    assert test_db.query(Repo).filter(Repo.github_id == 1).one().full_name == "a/one-new"
+    status = _status(client)
+    assert status["running"] is False
+    assert status["pending_local_only"] == ["a/two", "a/three"]
+    assert status["last_sync_at"] is None
+
+
+def test_a_failure_that_is_not_from_github_keeps_nothing_half_done(client, test_db):
+    """不是 GitHub 回的錯（程式或資料的問題）：前面做到一半的照舊整批丟掉，鎖照樣放掉"""
     from tests.test_star_push import FakeGitHub as StarringGitHub
 
     _tracked(test_db, 1, "a/one")
     _tracked(test_db, 2, "a/two")
     _sync_via_settings_page(client, FakeGitHub(stars=[_star(3, "a/remote")]))
 
-    class LimitedOnTheSecond(StarringGitHub):
+    class BrokenOnTheSecond(StarringGitHub):
         async def star_repo(self, owner: str, name: str) -> None:
             if name == "two":
-                raise GitHubRateLimitError("limited", status_code=429)
+                raise KeyError("id")
             await super().star_repo(owner, name)
 
-    starring = LimitedOnTheSecond()
-    # a/one 在 GitHub 上已經改名成 a/one-new：加星時這一列會跟著改名，失敗時不能被放鎖的 commit 一起寫進去
+    starring = BrokenOnTheSecond()
     starring.ids = {"a/one-new": 1, "a/two": 2}
 
     response = _resolve_response(client, starring, "star", ["a/one", "a/two"])
 
-    assert response.status_code == 429
+    assert response.status_code == 500
+    assert starring.starred == [("a", "one-new")], "前提：第一筆做完、第二筆出錯"
     test_db.expire_all()
     assert test_db.query(Repo).filter(Repo.github_id == 1).one().full_name == "a/one"
     status = _status(client)
     assert status["running"] is False
-    # 這一輪沒做完：清單一個都沒拿掉（a/one 在 GitHub 上已經加了，下一輪同步重算時就不在清單裡）
     assert status["pending_local_only"] == ["a/one", "a/two"]
-    assert status["last_sync_at"] is None

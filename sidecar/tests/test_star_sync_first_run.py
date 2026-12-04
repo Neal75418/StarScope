@@ -13,7 +13,7 @@ from tests.test_star_sync_service import FakeGitHub, _star, _tracked
 
 @pytest.fixture(autouse=True)
 def _has_token_but_never_synced(monkeypatch):
-    """有 token（看 service，FakeGitHub 預設有），但 LAST_STAR_SYNC_AT 從未寫入——即首次同步。"""
+    """有 token（看 service，FakeGitHub 預設有），但沒有做完過首次同步的帳號紀錄——即首次同步。"""
 
     store: dict[str, str] = {}
 
@@ -119,11 +119,13 @@ async def test_a_first_sync_with_repos_to_decide_is_not_done_yet(test_db, _has_t
     assert first.added == 1
     assert first.pending_local_only == ["a/local-only"]
     assert AppSettingKey.LAST_STAR_SYNC_AT not in store
+    assert AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT not in store
 
     again = await sync_starred_repos(test_db, gh)
     assert again.archived == 0
     assert again.pending_local_only == ["a/local-only"]
     assert AppSettingKey.LAST_STAR_SYNC_AT not in store
+    assert AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT not in store
     row = test_db.query(Repo).filter(Repo.full_name == "a/local-only").one()
     assert row.unstarred_at is None
 
@@ -135,4 +137,6 @@ async def test_a_background_first_sync_with_nothing_to_decide_is_done(test_db, _
     await sync_starred_repos(test_db, FakeGitHub(stars=[_star(1, "a/one"), _star(2, "a/new")]))
 
     assert AppSettingKey.LAST_STAR_SYNC_AT in store
+    # 記下是哪個帳號做完的：之後這個帳號的同步才自動封存
+    assert store[AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT] == "7"
 

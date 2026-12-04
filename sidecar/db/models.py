@@ -411,7 +411,13 @@ class AppSettingKey(StrEnum):
     SIGNAL_BREAKOUT_VELOCITY_THRESHOLD = "signal_breakout_velocity_threshold"
     SIGNAL_VIRAL_HN_MIN_SCORE = "signal_viral_hn_min_score"
     # 熱門主題建議（手動更新，見 services/trending_topics.py）
+    # 最近一次星標同步做完的時間：設定頁的「上次同步」。首次同步列出待決清單時清掉、處理完才寫上
+    # （前端靠它判斷逾時的清單動作做完了沒）
     LAST_STAR_SYNC_AT = "last_star_sync_at"
+    # 首次同步做完（沒被截斷、沒有待決清單，或待決清單處理完）時的 GitHub 帳號 id。同步的帳號是它才不算首次同步，
+    # 「app 有、GitHub 沒有」的才當成取消了 star 而封存；換了帳號時照樣列出來讓使用者決定。首次同步被截斷時不記，
+    # 之後沒被截斷的那一輪才列出來
+    STAR_SYNC_BASELINE_ACCOUNT = "star_sync_baseline_account"
     LAST_RELEASE_FETCH_AT = "last_release_fetch_at"
     # 最近一次早期訊號偵測做完（至少一個 repo 檢查完）、訊號也存進去的時間（帶時區的 ISO）。儀表板沒有訊號時靠它分「檢查過、沒有」與「還沒檢查過」
     LAST_SIGNAL_DETECTION_AT = "last_signal_detection_at"

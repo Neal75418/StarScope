@@ -765,6 +765,75 @@ def _limited_once(
     return handler
 
 
+class TestTheStarredListSaysWhoseItIs:
+    """同步拿帳號 id 判斷是不是這個帳號的首次同步（見 sync_starred_repos）：清單是哪個帳號的，要用拿清單的同一個 token 問"""
+
+    @staticmethod
+    def _service_with(handler) -> GitHubService:
+        service = GitHubService(token="gho_first")
+        service._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        return service
+
+    async def test_the_account_is_asked_with_the_token_that_fetches_the_list(self):
+        seen: list[tuple[str, str | None]] = []
+        service: GitHubService
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append((request.url.path, request.headers.get("Authorization")))
+            if request.url.path == "/user":
+                # 問完帳號、拿清單之前換了 token（例如斷開 OAuth、改用環境變數的）
+                service.set_token("gho_second")
+                return httpx.Response(200, json={"id": 42, "login": "first"})
+            return httpx.Response(200, json=[{"starred_at": "2026-08-10T00:00:00Z", "repo": {
+                "id": 1, "full_name": "a/one", "name": "one", "owner": {"login": "a"}}}])
+
+        service = self._service_with(handler)
+        fetched = await service.get_user_starred_with_dates()
+
+        assert fetched.account_id == 42
+        assert [path for path, _ in seen] == ["/user", "/user/starred"]
+        assert {auth for _, auth in seen} == {build_github_headers("gho_first")["Authorization"]}
+
+    async def test_a_truncated_list_also_says_whose_it_is(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/user":
+                return httpx.Response(200, json={"id": 42, "login": "first"})
+            page = request.url.params["page"]
+            return httpx.Response(200, json=[{"starred_at": "2026-08-10T00:00:00Z", "repo": {
+                "id": int(page), "full_name": f"a/r{page}", "name": f"r{page}", "owner": {"login": "a"}}}])
+
+        fetched = await self._service_with(handler).get_user_starred_with_dates(per_page=1, max_pages=2)
+
+        assert fetched.truncated is True
+        assert fetched.account_id == 42
+
+    async def test_the_list_is_not_fetched_when_the_account_cannot_be_asked(self):
+        seen: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request.url.path)
+            return httpx.Response(500, json={"message": "Server Error"})
+
+        with pytest.raises(GitHubAPIError):
+            await self._service_with(handler).get_user_starred_with_dates()
+        assert seen == ["/user"]
+
+    @pytest.mark.parametrize("user", [
+        pytest.param({"id": "42", "login": "a"}, id="id-as-text"),
+        pytest.param({"id": True, "login": "a"}, id="id-as-bool"),
+        pytest.param({"login": "a"}, id="no-id"),
+    ])
+    async def test_an_account_without_a_numeric_id_is_unknown(self, user):
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/user":
+                return httpx.Response(200, json=user)
+            return httpx.Response(200, json=[])
+
+        fetched = await self._service_with(handler).get_user_starred_with_dates()
+
+        assert fetched.account_id is None
+
+
 class TestStarWritePacing:
     """一次加入、取消很多個時，對 GitHub 的寫入要循序、每筆至少隔 1 秒，被限流之後先停下。
 

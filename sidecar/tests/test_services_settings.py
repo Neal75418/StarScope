@@ -156,6 +156,32 @@ class TestDeleteSetting:
             mock_db.close.assert_called_once()
 
 
+class TestDeleteSettingsInTransaction:
+    """跟呼叫端同一個交易：呼叫端 rollback 時一起丟掉（同步撞唯一鍵放棄的那一輪什麼都不寫）"""
+
+    def test_goes_with_the_callers_commit_or_rollback(self, test_db):
+        from services.settings import delete_settings_in_transaction
+
+        test_db.add_all([AppSetting(key="a", value="1"), AppSetting(key="b", value="2"), AppSetting(key="c", value="3")])
+        test_db.commit()
+
+        delete_settings_in_transaction(["a", "b"], test_db)
+        test_db.rollback()
+        assert get_setting("a", test_db) == "1"
+
+        delete_settings_in_transaction(["a", "b"], test_db)
+        test_db.commit()
+        assert (get_setting("a", test_db), get_setting("b", test_db), get_setting("c", test_db)) == (None, None, "3")
+
+    def test_refuses_the_token(self, test_db):
+        """token 存在 Keyring：只刪資料庫那份會留著 Keyring 裡的"""
+        from db.models import AppSettingKey
+        from services.settings import delete_settings_in_transaction
+
+        with pytest.raises(ValueError):
+            delete_settings_in_transaction(["a", AppSettingKey.GITHUB_TOKEN], test_db)
+
+
 class TestGetSettingToken:
     """Tests for get_setting with GITHUB_TOKEN (keyring integration)."""
 
