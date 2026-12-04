@@ -127,6 +127,7 @@ describe("StarSyncSection", () => {
     // 「新增 0 · 復原 0 …」——正是這個元件 docstring 說要消滅的平靜假象
     const backendReasons = [
       "no_token",
+      "token_unreadable",
       "already_running",
       "fetch_failed",
       "empty_response",

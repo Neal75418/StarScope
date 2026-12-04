@@ -52,6 +52,7 @@ from services.github import (
     GitHubAPIError, GitHubNotFoundError, GitHubRateLimitError, close_github_service, github_rejection_code,
 )
 from services.feed_generator import InterestsRejectedError
+from services.settings import TokenUnreadableError
 from services.hacker_news import close_hn_service
 from services.scheduler import start_scheduler, stop_scheduler, trigger_fetch_now
 from utils.parent_watchdog import parent_pid_from_env, start_parent_watchdog
@@ -380,6 +381,17 @@ async def github_api_error_handler(request: Request, exc: GitHubAPIError):
     if code is not None:
         content["code"] = code
     return JSONResponse(status_code=502, content=content)
+
+
+@app.exception_handler(TokenUnreadableError)
+async def token_unreadable_handler(request: Request, exc: TokenUnreadableError):
+    # 讀不到 Keyring 不等於沒連結 GitHub：code 讓前端說讀不到 token。連線狀態不給「連接 GitHub」（重跑一次連結，存回 Keyring 時可能一樣失敗），
+    # 要寫 GitHub 的操作不會退成只改本機（見 star_sync.ensure_github_writable）
+    logger.warning(f"[GitHub 驗證] {request.method} {request.url.path} 讀不到 token: {exc!r}")
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "GitHub token could not be read from the keyring", "code": "TOKEN_UNREADABLE"},
+    )
 
 
 @app.exception_handler(httpx.TransportError)

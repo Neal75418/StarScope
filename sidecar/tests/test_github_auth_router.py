@@ -10,6 +10,8 @@ from typing import Optional
 import httpx
 import pytest
 
+from services.settings import TokenUnreadableError
+
 
 @dataclass
 class MockDeviceCodeResponse:
@@ -209,6 +211,17 @@ class TestConnectionStatus:
         assert data["data"]["username"] == "testuser"
         assert data["data"]["rate_limit_remaining"] == 4900
         assert data["data"]["rate_limit_total"] == 5000
+
+    def test_an_unreadable_keyring_is_not_disconnected(self, client):
+        """讀不到鑰匙圈：回 503 帶 TOKEN_UNREADABLE，前端說讀不到 token，不給「連接 GitHub」"""
+        def unreadable():
+            raise TokenUnreadableError("keyring locked")
+
+        with patch("services.github_auth.resolve_github_token", side_effect=unreadable):
+            response = client.get("/api/github-auth/status")
+
+        assert response.status_code == 503
+        assert response.json()["code"] == "TOKEN_UNREADABLE"
 
     def test_get_status_disconnected(self, client):
         """Test getting connection status when disconnected."""

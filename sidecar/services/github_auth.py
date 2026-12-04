@@ -13,7 +13,9 @@ import httpx
 
 from db.models import AppSettingKey
 from services.settings import get_setting, set_setting, delete_setting
-from services.github import GitHubAPIError, note_github_token_accepted, refresh_github_token, resolve_github_token
+from services.github import (
+    GitHubAPIError, note_github_token_accepted, note_github_token_readable, refresh_github_token, resolve_github_token,
+)
 from constants import GITHUB_API_TIMEOUT_SECONDS, GITHUB_STATUS_CHECK_TIMEOUT_SECONDS
 
 logger = logging.getLogger(__name__)
@@ -240,6 +242,9 @@ class GitHubAuthService:
         # 必須與 GitHubService 用同一套解析（Keyring → DB → 環境變數）。
         # 只查 get_setting 會漏掉 env token：API 明明打得通，設定頁卻顯示「未連接」。
         token = resolve_github_token()
+        # 讀得到 Keyring 了：之前因為讀不到而沒有 token 的 service 跟著換上（沒有 token 也換，這時是沒連結）。
+        # 不等 GitHub 回應：確認不了（502、逾時）時也讀得到。跟連結或中斷交錯時的情形見 note_github_token_readable
+        note_github_token_readable(token)
 
         if not token:
             return ConnectionStatus(connected=False)

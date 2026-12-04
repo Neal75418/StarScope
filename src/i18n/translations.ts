@@ -856,6 +856,8 @@ export const translations = {
           "An old project in the app with the same name (the capitalisation may differ) can no longer be found on GitHub — it was deleted or made private — but still holds the name. Permanently delete it in Settings → Archived (stop tracking it first if it's in your watchlist); the next sync adds these.",
         skipped: {
           no_token: "Connect a GitHub account to sync.",
+          token_unreadable:
+            "Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain) — nothing was synced. It may be locked, StarScope may not be allowed to access it, or there may be no credential store on this computer. Unlock it or allow access, then try again.",
           already_running: "A sync is already running.",
           fetch_failed: "Could not reach GitHub — nothing was changed.",
           empty_response: "GitHub returned no stars — nothing was changed.",
@@ -1210,6 +1212,9 @@ export const translations = {
         "GitHub refused this action — it may be a permissions problem or too many requests in a short time. Try again in a minute; if it keeps happening, check the GitHub connection in Settings.",
       githubUnavailable: "GitHub returned an error or couldn't be reached. Try again later.",
       githubNotConnected: "GitHub isn't connected. Connect GitHub in Settings, then try again.",
+      // 讀不到存 token 的 Keyring：帳號可能還連著，不能說成沒連結
+      tokenUnreadable:
+        "Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, StarScope may not be allowed to access it, or there may be no credential store on this computer. Unlock it or allow access, then try again.",
       starSyncRunning:
         "A star sync, or the last action on the pending list, is still running. Try again once it finishes.",
       engineUnreachable: "The data engine can't be reached.",
@@ -2217,6 +2222,8 @@ export const translations = {
           "app 裡同名的舊專案（名稱的大小寫可能不同）在 GitHub 上已經找不到（刪除，或設為私人），還佔著這個名稱。到設定的「已封存」永久刪除它（還在追蹤清單的話先取消追蹤），下次同步就會加入。",
         skipped: {
           no_token: "請先連結 GitHub 帳號才能同步。",
+          token_unreadable:
+            "讀不到存在系統密碼儲存（例如 macOS 鑰匙圈）裡的 GitHub token——沒有同步。可能被鎖住、沒有允許 StarScope 存取，或這台電腦沒有可用的密碼儲存。解鎖或允許存取之後再試一次。",
           already_running: "已有一輪同步在進行中。",
           fetch_failed: "無法連上 GitHub——沒有變更任何資料。",
           empty_response: "GitHub 回傳 0 個 star——沒有變更任何資料。",
@@ -2552,6 +2559,8 @@ export const translations = {
         "GitHub 拒絕了這個操作，可能是權限不足，或短時間內操作太多次。過一分鐘再試；還是不行就到設定頁檢查 GitHub 連結。",
       githubUnavailable: "GitHub 回了錯誤或連不上，稍後再試。",
       githubNotConnected: "還沒連結 GitHub，到設定頁連結之後再試。",
+      tokenUnreadable:
+        "讀不到存在系統密碼儲存（例如 macOS 鑰匙圈）裡的 GitHub token：可能被鎖住、沒有允許 StarScope 存取，或這台電腦沒有可用的密碼儲存。解鎖或允許存取之後再試一次。",
       starSyncRunning: "星標同步或上一次的清單處理還在進行，等它跑完再試。",
       engineUnreachable: "連不上資料引擎。",
       sessionRejected: "資料引擎不接受這個視窗的請求，關掉 StarScope 再重新開啟。",

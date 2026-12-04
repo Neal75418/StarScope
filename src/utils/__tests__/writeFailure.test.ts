@@ -73,6 +73,19 @@ describe("describeWriteFailure", () => {
     );
   });
 
+  it("says the stored token could not be read, not that GitHub isn't connected", () => {
+    // 讀不到 Keyring 時帳號可能還連著：說要先連結的話，使用者會去重跑一次連結
+    const error = new ApiError(
+      503,
+      "GitHub token could not be read from the keyring",
+      "TOKEN_UNREADABLE"
+    );
+
+    expect(describeFailure(error)).toBe(
+      "Not added to your watchlist. Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, StarScope may not be allowed to access it, or there may be no credential store on this computer. Unlock it or allow access, then try again."
+    );
+  });
+
   it("says to wait for a star sync that is running", () => {
     const error = new ApiError(409, "A star sync is running", "STAR_SYNC_RUNNING");
 

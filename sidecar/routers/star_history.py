@@ -17,6 +17,7 @@ from db.models import RepoSnapshot
 from routers.dependencies import get_repo_or_404
 from schemas.response import ApiResponse, success_response
 from services.github import get_github_service
+from services.settings import TokenUnreadableError
 from utils.time import utc_now
 
 # 常數
@@ -298,7 +299,12 @@ async def backfill_star_history(
     service = get_github_service()
 
     # GitHub 只給登入後的請求列出 stargazers（不帶 token 回 401 Requires authentication）：沒有連結 GitHub 時不打，
-    # 直接說要先連結。打下去的話 401 會被當成授權失效，但這些人根本沒連結過
+    # 直接說要先連結。打下去的話 401 會被當成授權失效，但這些人根本沒連結過。
+    # 讀不到 Keyring 時不一定是沒連結：使用者按的，先重讀一次（可能跳出授權視窗），還是讀不到就說讀不到
+    if service.token_unreadable:
+        service.recheck_keyring()
+        if service.token_unreadable:
+            raise TokenUnreadableError("Keyring 讀不到 GitHub token，回填要登入後的請求")
     if not service.token:
         return success_response(data=BackfillResult(
             repo_id=repo.id,

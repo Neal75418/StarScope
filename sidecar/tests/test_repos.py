@@ -61,6 +61,8 @@ def _mock_github_service(**repo_overrides):
     ``repo_overrides`` are merged into MOCK_GITHUB_REPO_DATA.
     """
     mock_service = AsyncMock()
+    # 讀得到 Keyring（AsyncMock 的屬性預設是 truthy 的 mock）
+    mock_service.token_unreadable = False
     mock_service.get_repo.return_value = {**MOCK_GITHUB_REPO_DATA, **repo_overrides}
     return mock_service
 
@@ -808,6 +810,7 @@ class TestArchivedRowsAreIdentifiedByGithubIdBeforeWritingGitHub:
         """by_name：GitHub 上那個名稱現在是哪個 repo；by_id：用 id 問到的那個 repo（或要丟的例外）"""
         service = AsyncMock()
         service.can_write = True
+        service.token_unreadable = False
         if by_name is not None:
             service.get_repo.return_value = by_name
         if isinstance(by_id, Exception):
@@ -1035,6 +1038,9 @@ class TestConcurrentAddsOfTheSameRepo:
         class GitHubWhereAnotherRowAppears:
             can_write = True
 
+            # 讀得到 Keyring（同 GitHubService 的預設）：寫 GitHub 的操作照常進行
+            token_unreadable = False
+
             async def get_repo(self, _owner: str, _name: str) -> dict:
                 return payload
 
@@ -1121,6 +1127,9 @@ class TestMovingAsideDoesNotHoldTheWriteLockOverTheNetwork:
 
         class GitHubWithAnotherWriter:
             can_write = True
+
+            # 讀得到 Keyring（同 GitHubService 的預設）：寫 GitHub 的操作照常進行
+            token_unreadable = False
 
             async def get_repo(self, _owner: str, _name: str) -> dict:
                 return {**_github_payload("acme", "rocket"), "id": 777}

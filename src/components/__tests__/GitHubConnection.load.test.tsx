@@ -207,6 +207,20 @@ describe("GitHubConnection loading", () => {
     expect(screen.queryByRole("button", { name: copy.connect })).toBeNull();
   });
 
+  it("says the stored token could not be read, without offering to connect, when the keyring is unreadable", async () => {
+    // 讀不到 Keyring（被鎖住、沒有允許存取）不等於沒連結：重跑一次連結，存回 Keyring 時可能一樣失敗
+    vi.mocked(getGitHubConnectionStatus).mockRejectedValueOnce(
+      new ApiError(503, "GitHub token could not be read from the keyring", "TOKEN_UNREADABLE")
+    );
+    renderCard();
+
+    expect(await screen.findByTestId("github-status-load-error")).toHaveTextContent(
+      withCause(copy.loadFailed, t.failure.tokenUnreadable)
+    );
+    expect(screen.queryByRole("button", { name: copy.connect })).toBeNull();
+    expect(screen.queryByRole("button", { name: copy.disconnect })).toBeNull();
+  });
+
   it("offers to disconnect when GitHub refuses the check, and shows the disconnected card once done", async () => {
     // 帳號被 GitHub 限制時一直是 403：重試沒有用，同一個帳號重新連結拿到的新 token 也被拒。斷開只刪本機的 token、
     // 不用連 GitHub，斷開之後才能改連其他帳號

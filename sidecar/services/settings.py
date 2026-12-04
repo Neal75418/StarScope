@@ -17,6 +17,11 @@ logger = logging.getLogger(__name__)
 SERVICE_NAME = "starscope"
 
 
+class TokenUnreadableError(RuntimeError):
+    """存放 GitHub token 的鑰匙圈讀不到（被鎖住、沒有允許存取，或沒有可用的鑰匙圈），資料庫裡也沒有：
+    分不出有沒有 token。"""
+
+
 @contextmanager
 def _ensure_db(db: Session | None) -> Generator[Session, None, None]:
     """確保有可用的 DB session，結束時自動關閉自行建立的 session。"""
@@ -42,7 +47,11 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
     """
     依 key 取得設定值。
     GITHUB_TOKEN 優先從 Keyring 取得，再從 DB 取得（若找到則自動遷移）。
+
+    Raises:
+        TokenUnreadableError: GITHUB_TOKEN 在 Keyring 讀不到、DB 裡也沒有
     """
+    keyring_failure: Exception | None = None
     # GITHUB_TOKEN 使用 Keyring 特殊處理
     if _is_token_key(key):
         try:
@@ -51,8 +60,10 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
                 return token
         except KeyringError as e:
             logger.warning(f"[設定] 存取 keyring 失敗 ({key}): {e}")
+            keyring_failure = e
         except Exception as e:
             logger.critical(f"[設定] 存取 keyring 未預期錯誤 ({key}): {e}", exc_info=True)
+            keyring_failure = e
 
     # 回退至 DB（或非 token 設定）
     with _ensure_db(db) as session:
@@ -84,6 +95,9 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
                 logger.critical(f"[設定] Token 遷移未預期錯誤: {e}", exc_info=True)
                 raise RuntimeError(f"Token 遷移未預期錯誤: {e}") from e
 
+        if not value and keyring_failure is not None:
+            # 遷移過的 token 只在 Keyring 裡：讀不到時回 None 的話，會被當成沒連結 GitHub
+            raise TokenUnreadableError(f"Keyring 讀不到 {key}") from keyring_failure
         return value
 
 

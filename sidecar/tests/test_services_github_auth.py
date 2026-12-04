@@ -12,6 +12,7 @@ import httpx
 
 from db.models import AppSettingKey
 from services.github import GitHubAPIError, GitHubService, build_github_headers
+from services.settings import TokenUnreadableError
 from services.github_auth import (
     GitHubAuthService,
     DeviceCodeResponse,
@@ -539,6 +540,62 @@ class TestGetConnectionStatus:
                         AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
                         AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT,
                     }
+
+    @pytest.mark.asyncio
+    async def test_a_refused_token_while_the_keyring_is_unreadable_clears_nothing(self):
+        """鑰匙圈讀不到時用的是環境變數的 token。它被拒（401）時分不出鑰匙圈裡有沒有存著另一個：
+        username 與同步紀錄可能是鑰匙圈那個帳號的，不能當成只靠環境變數而清掉。往上丟，由 main.py 回 503"""
+        mock_response = MagicMock()
+        mock_response.status_code = 401
+
+        with patch('services.github_auth.resolve_github_token', return_value="env_token"), \
+             patch('services.github_auth.get_setting', side_effect=TokenUnreadableError("keyring locked")), \
+             patch('services.github_auth.delete_setting') as mock_delete, \
+             patch('services.github_auth.refresh_github_token'), \
+             patch('httpx.AsyncClient') as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.get.return_value = mock_response
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+
+            with pytest.raises(TokenUnreadableError):
+                await GitHubAuthService.get_connection_status()
+
+            mock_delete.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_reading_the_keyring_updates_the_service_before_asking_github(self):
+        """讀得到 Keyring 就讓之前讀不到的 service 換上：GitHub 確認不了（逾時、502）時也一樣，
+        不然要等下一次檢查拿到 200 才恢復"""
+        with patch('services.github_auth.resolve_github_token', return_value="kc-token"), \
+             patch('services.github_auth.note_github_token_readable') as note, \
+             patch('httpx.AsyncClient') as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.get.side_effect = httpx.TimeoutException("Timeout")
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+
+            with pytest.raises(httpx.TimeoutException):
+                await GitHubAuthService.get_connection_status()
+
+            note.assert_called_once_with("kc-token")
+
+    @pytest.mark.asyncio
+    async def test_a_readable_keyring_without_a_token_updates_the_service_too(self):
+        """讀得到、裡面沒有 token：是沒連結，不是讀不到"""
+        with patch('services.github_auth.resolve_github_token', return_value=None), \
+             patch('services.github_auth.note_github_token_readable') as note:
+            result = await GitHubAuthService.get_connection_status()
+
+        assert result.connected is False
+        note.assert_called_once_with(None)
+
+    @pytest.mark.asyncio
+    async def test_an_unreadable_keyring_does_not_update_the_service(self):
+        with patch('services.github_auth.resolve_github_token', side_effect=TokenUnreadableError("keyring locked")), \
+             patch('services.github_auth.note_github_token_readable') as note, \
+             pytest.raises(TokenUnreadableError):
+            await GitHubAuthService.get_connection_status()
+
+        note.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_timeout_is_not_reported_as_disconnected(self):

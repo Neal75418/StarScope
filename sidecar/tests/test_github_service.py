@@ -22,8 +22,12 @@ from services.github import (
     fetch_repo_data,
     get_github_service,
     get_repo_by_name_or_id,
+    note_github_token_readable,
+    refresh_github_token,
     reset_github_service,
+    resolve_github_token,
 )
+from services.settings import TokenUnreadableError
 
 
 def _make_response(status_code: int = 200, json_data=None, headers=None):
@@ -395,6 +399,122 @@ class TestGitHubServiceTokenPriority:
                 assert service.token == "env-token"
 
         reset_github_service()
+
+
+class TestAnUnreadableKeyring:
+    """鑰匙圈讀不到（被鎖住、拒絕存取）不等於沒有 token：連線檢查要說讀不到，service 先用不帶 token 的請求。"""
+
+    @pytest.fixture(autouse=True)
+    def _fresh_service(self):
+        reset_github_service()
+        yield
+        reset_github_service()
+
+    @staticmethod
+    def _unreadable(*_args, **_kwargs):
+        raise TokenUnreadableError("keyring locked")
+
+    def test_the_env_token_is_still_used(self):
+        with patch('services.settings.get_setting', side_effect=self._unreadable), \
+             patch.dict(os.environ, {"GITHUB_TOKEN": "env-token"}, clear=True):
+            assert resolve_github_token() == "env-token"
+
+    def test_without_an_env_token_it_says_unreadable(self):
+        with patch('services.settings.get_setting', side_effect=self._unreadable), \
+             patch.dict(os.environ, {}, clear=True), \
+             pytest.raises(TokenUnreadableError):
+            resolve_github_token()
+
+    def test_the_service_starts_without_a_token(self):
+        with patch('services.settings.get_setting', side_effect=self._unreadable), \
+             patch.dict(os.environ, {}, clear=True):
+            assert get_github_service().token is None
+
+    def test_a_token_change_while_unreadable_leaves_it_without_a_token(self):
+        with patch('services.settings.get_setting', return_value="kc-token"), \
+             patch.dict(os.environ, {}, clear=True):
+            service = get_github_service()
+        with patch('services.settings.get_setting', side_effect=self._unreadable), \
+             patch.dict(os.environ, {}, clear=True):
+            refresh_github_token()
+
+        assert service.token is None
+        assert service.token_unreadable is True
+
+    def _unreadable_service(self):
+        with patch('services.settings.get_setting', side_effect=self._unreadable), \
+             patch.dict(os.environ, {}, clear=True):
+            service = get_github_service()
+        assert service.token_unreadable is True
+        return service
+
+    def test_the_env_token_is_not_marked_unreadable(self):
+        """環境變數的 token 是真的 token：寫入照常、不重讀 Keyring"""
+        with patch('services.settings.get_setting', side_effect=self._unreadable), \
+             patch.dict(os.environ, {"GITHUB_TOKEN": "env-token"}, clear=True):
+            service = get_github_service()
+
+        assert service.token == "env-token"
+        assert service.token_unreadable is False
+
+    def test_without_a_stored_token_it_is_not_marked_unreadable(self):
+        """讀得到、只是沒存（沒連結）"""
+        with patch('services.settings.get_setting', return_value=None), \
+             patch.dict(os.environ, {}, clear=True):
+            service = get_github_service()
+
+        assert service.token_unreadable is False
+
+    def test_rechecking_after_unlocking_takes_the_token(self):
+        """使用者解鎖或允許存取之後按下的操作：重讀一次就拿到"""
+        service = self._unreadable_service()
+        with patch('services.settings.get_setting', return_value="kc-token"), \
+             patch.dict(os.environ, {}, clear=True):
+            service.recheck_keyring()
+
+        assert service.token == "kc-token"
+        assert service.token_unreadable is False
+
+    def test_rechecking_while_still_unreadable_keeps_it_marked(self):
+        service = self._unreadable_service()
+        with patch('services.settings.get_setting', side_effect=self._unreadable), \
+             patch.dict(os.environ, {}, clear=True):
+            service.recheck_keyring()
+
+        assert service.token is None
+        assert service.token_unreadable is True
+
+    def test_rechecking_a_readable_service_does_not_read_the_keyring(self):
+        """每讀一次 Keyring 都可能跳一次授權視窗：讀得到時不重讀"""
+        with patch('services.settings.get_setting', return_value="kc-token"), \
+             patch.dict(os.environ, {}, clear=True):
+            service = get_github_service()
+        with patch('services.settings.get_setting') as read_again:
+            service.recheck_keyring()
+
+        read_again.assert_not_called()
+        assert service.token == "kc-token"
+
+    @pytest.mark.parametrize("token", ["kc-token", None])
+    def test_the_connection_check_reading_the_keyring_updates_the_service(self, token):
+        """設定頁的連線檢查讀得到 Keyring：換上讀到的，沒有 token 也換（這時是沒連結，不是讀不到）。
+        用檢查剛解析出來的，不再讀一次 Keyring"""
+        service = self._unreadable_service()
+        with patch('services.settings.get_setting') as read_again:
+            note_github_token_readable(token)
+
+        assert service.token == token
+        assert service.token_unreadable is False
+        read_again.assert_not_called()
+
+    def test_the_connection_check_does_not_replace_a_token_the_service_has(self):
+        """service 有 token 時是讀得到時解析的：檢查那一刻讀不到、退而求其次用了環境變數的 token，不能拿它換掉"""
+        with patch('services.settings.get_setting', return_value="kc-token"), \
+             patch.dict(os.environ, {}, clear=True):
+            service = get_github_service()
+        note_github_token_readable("env-token")
+
+        assert service.token == "kc-token"
 
 
 class TestGitHubService:

@@ -5,8 +5,10 @@ Tests for services/settings.py - Application settings service.
 import pytest
 from unittest.mock import patch, MagicMock
 
-from services.settings import get_setting, set_setting, delete_setting
-from db.models import AppSetting
+from keyring.errors import KeyringError
+
+from services.settings import TokenUnreadableError, get_setting, set_setting, delete_setting
+from db.models import AppSetting, AppSettingKey
 
 
 class TestGetSetting:
@@ -194,6 +196,34 @@ class TestGetSettingToken:
 
             mock_keyring.get_password.assert_called_once_with("starscope", "github_token")
             assert result == "ghp_keyring_token"
+
+    @pytest.mark.parametrize("failure", [
+        pytest.param(KeyringError("locked"), id="keyring-error"),
+        pytest.param(OSError("unexpected"), id="unexpected"),
+    ])
+    def test_an_unreadable_keyring_is_not_no_token(self, test_db, failure):
+        """鑰匙圈讀不到、資料庫也沒有：分不出有沒有 token。回 None 的話會被當成沒連結 GitHub"""
+        with patch('services.settings.keyring') as mock_keyring:
+            mock_keyring.get_password.side_effect = failure
+            with pytest.raises(TokenUnreadableError):
+                get_setting(AppSettingKey.GITHUB_TOKEN, test_db)
+
+    def test_a_readable_keyring_without_a_token_is_no_token(self, test_db):
+        with patch('services.settings.keyring') as mock_keyring:
+            mock_keyring.get_password.return_value = None
+
+            assert get_setting(AppSettingKey.GITHUB_TOKEN, test_db) is None
+
+    def test_a_token_still_in_the_database_is_returned_when_the_keyring_read_fails(self, test_db):
+        """Keyring 讀一次失敗、資料庫還有舊版留下的 token：有 token 就不是讀不到，遷移成功時照常回它"""
+        test_db.add(AppSetting(key="github_token", value="ghp_db_token"))
+        test_db.commit()
+
+        with patch('services.settings.keyring') as mock_keyring:
+            mock_keyring.get_password.side_effect = [KeyringError("locked"), "ghp_db_token"]
+
+            assert get_setting(AppSettingKey.GITHUB_TOKEN, test_db) == "ghp_db_token"
+            mock_keyring.set_password.assert_called_once_with("starscope", "github_token", "ghp_db_token")
 
     def test_token_keyring_error_raises_migration_failure(self, test_db):
         """Keyring 不可用時：DB 有 token 但遷移失敗 → 擲 RuntimeError（沒有靜默 fallback 路徑）。"""

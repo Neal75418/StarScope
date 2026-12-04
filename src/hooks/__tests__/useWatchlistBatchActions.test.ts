@@ -218,6 +218,38 @@ describe("useWatchlistBatchActions", () => {
     });
   });
 
+  // 讀不到的期間每送一個伺服器就再讀一次 Keyring（可能各跳一次授權視窗），結果也一樣：後面的不送出，算同一個原因
+  it("batchRemove stops sending once the keyring can't be read", async () => {
+    const unreadable = new ApiError(
+      503,
+      "GitHub token could not be read from the keyring",
+      "TOKEN_UNREADABLE"
+    );
+    vi.mocked(client.unstarRepo)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(unreadable)
+      .mockResolvedValue(undefined);
+    const selectedIds = new Set([1, 2, 3]);
+
+    const { result } = renderHook(() => useWatchlistBatchActions(selectedIds, mockActions));
+
+    let batchResult: BatchResult | undefined;
+    await act(async () => {
+      batchResult = await result.current.batchRemove();
+    });
+
+    expect(client.unstarRepo).toHaveBeenCalledTimes(2);
+    expect(batchResult).toEqual({
+      success: 1,
+      failed: 2,
+      total: 3,
+      doneIds: [1],
+      rateLimited: false,
+      failures: { ...NO_FAILURES, other: 2 },
+      otherErrors: [unreadable, unreadable],
+    });
+  });
+
   it("keeps going after other failures, including the app's own throttle", async () => {
     // 本機節流（LOCAL_RATE_LIMIT）是點太快、跟 GitHub 無關；其他失敗也只算那一筆
     const throttled = new ApiError(429, "Too many requests", "LOCAL_RATE_LIMIT");

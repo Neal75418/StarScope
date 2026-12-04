@@ -11,7 +11,11 @@ import { invalidateTrackedRepos, keepRefetchingAfterTimeout } from "../../lib/re
 import { useQueryClient } from "@tanstack/react-query";
 import { interpolate, useI18n } from "../../i18n";
 import type { TranslationKeys } from "../../i18n";
-import { describeWriteFailure, isRequestTimeout } from "../../utils/writeFailure";
+import {
+  describeWriteFailure,
+  isRequestTimeout,
+  isTokenUnreadable,
+} from "../../utils/writeFailure";
 import { useToast } from "../Toast";
 import styles from "./Discovery.module.css";
 
@@ -139,8 +143,11 @@ export const BatchAddBar = memo(function BatchAddBar({
         // queryClient 跟 app 同壽命，卸載後重抓照樣有效
         keepRefetchingAfterTimeout(() => invalidateTrackedRepos(queryClient));
       } else {
-        // 4xx 是請求被擋在門口（節流、格式不對），伺服器一筆都沒處理；其餘的不確定做到哪裡
-        const rejectedUpFront = err instanceof ApiError && err.status >= 400 && err.status < 500;
+        // 4xx 是請求被擋在門口（節流、格式不對），伺服器一筆都沒處理。讀不到 Keyring 時停在第一筆要寫 GitHub 的，
+        // 前面的不用寫（已經在追蹤清單、名稱不對），也是一筆都沒加。其餘的不確定做到哪裡
+        const rejectedUpFront =
+          (err instanceof ApiError && err.status >= 400 && err.status < 500) ||
+          isTokenUnreadable(err);
         toast.error(
           describeWriteFailure(err, t, {
             notDone: rejectedUpFront

@@ -8,7 +8,12 @@ import type { TranslationKeys } from "../i18n/translations";
 import type { ParsedRepo } from "./importHelpers";
 import { normalizeRepoName } from "./format";
 import { logger } from "./logger";
-import { describeWriteFailure, isGitHubQuotaExhausted, isRequestTimeout } from "./writeFailure";
+import {
+  describeWriteFailure,
+  isGitHubQuotaExhausted,
+  isRequestTimeout,
+  isTokenUnreadable,
+} from "./writeFailure";
 
 /** 匯入逐筆之間的延遲（毫秒），避免 API 過載。 */
 const IMPORT_ITEM_DELAY_MS = 500;
@@ -37,19 +42,20 @@ async function runImportLoop(
   let skipped = 0;
   let failed = 0;
   let uncertain = 0;
-  // GitHub 的配額用完之後就停：配額要到 GitHub 的重置時間才恢復，GitHub 也要求那之前別再送（繼續送可能
-  // 被封鎖）。後面的不送出，照實說沒有加入、配額用完了；之後再匯入一次，已經加入的會略過
-  let quotaExhausted: ApiError | null = null;
+  // 碰到這兩種就停，後面的不送出，照實說沒有加入與原因；之後再匯入一次，已經加入的會略過。
+  // GitHub 的配額用完：要到 GitHub 的重置時間才恢復，GitHub 也要求那之前別再送（繼續送可能被封鎖）。
+  // 讀不到存 token 的 Keyring：每送一筆伺服器就再讀一次（可能各跳一次授權視窗），解鎖或允許之後再匯入
+  let stoppedBy: ApiError | null = null;
 
   for (const repo of reposToProcess) {
     if (abortController.signal.aborted) break;
 
-    const outcome: RepoOutcome | ApiError = quotaExhausted
-      ? markNotSent(repo, quotaExhausted, existingSet, updateRepo, t)
+    const outcome: RepoOutcome | ApiError = stoppedBy
+      ? markNotSent(repo, stoppedBy, existingSet, updateRepo, t)
       : await processSingleRepo(repo, abortController.signal, existingSet, updateRepo, t);
 
     if (outcome instanceof ApiError) {
-      quotaExhausted = outcome;
+      stoppedBy = outcome;
       failed++;
       await reloadExisting?.();
     } else if (outcome === "success") success++;
@@ -59,8 +65,8 @@ async function runImportLoop(
       else failed++;
     }
 
-    // 配額用完之後不再送出，不用等
-    if (!abortController.signal.aborted && onProgress && !quotaExhausted) {
+    // 停下之後不再送出，不用等
+    if (!abortController.signal.aborted && onProgress && !stoppedBy) {
       try {
         await onProgress();
       } catch {
@@ -86,7 +92,7 @@ export async function executeImportFlow(
 ): Promise<ImportOutcome> {
   const loaded = await fetchExistingRepoSet(abortController.signal);
   const existingSet = loaded ?? new Set<string>();
-  // 預查讀不到時，碰到配額用完再讀一次（只讀本機、不打 GitHub）：之後的列不再送出，已經在追蹤的
+  // 預查讀不到時，停下（配額用完、讀不到 Keyring）就再讀一次（只讀本機、不打 GitHub）：之後的列不再送出，已經在追蹤的
   // 要靠這份清單才認得出來，否則會被說成沒有加入
   const reloadExisting = loaded
     ? undefined
@@ -143,10 +149,10 @@ function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
 
 type RepoOutcome = "success" | "skipped" | "failed" | "uncertain";
 
-/** 配額用完之後的列：不送出。已經在追蹤清單的照樣算略過，其餘說沒有加入、配額用完了 */
+/** 停下之後的列：不送出。已經在追蹤清單的照樣算略過，其餘說沒有加入與停下的原因 */
 function markNotSent(
   repo: ParsedRepo,
-  quotaExhausted: ApiError,
+  stoppedBy: ApiError,
   existingSet: Set<string>,
   updateRepo: (fullName: string, updates: Partial<ParsedRepo>) => void,
   t: TranslationKeys
@@ -157,14 +163,14 @@ function markNotSent(
   }
   updateRepo(repo.fullName, {
     status: "error",
-    error: describeWriteFailure(quotaExhausted, t, t.discovery.addFailed),
+    error: describeWriteFailure(stoppedBy, t, t.discovery.addFailed),
   });
   return "failed";
 }
 
 /**
  * 處理單一儲存庫的匯入。
- * 回傳結果狀態；GitHub 的配額用完時回傳那個錯誤（這一列已標成失敗），呼叫端就停止送出。
+ * 回傳結果狀態；GitHub 的配額用完、讀不到 Keyring 時回傳那個錯誤（這一列已標成失敗），呼叫端就停止送出。
  */
 async function processSingleRepo(
   repo: ParsedRepo,
@@ -202,7 +208,7 @@ async function processSingleRepo(
       existingSet.add(normalizeRepoName(repo.fullName));
       return "skipped";
     }
-    if (isGitHubQuotaExhausted(err)) {
+    if (err instanceof ApiError && (isGitHubQuotaExhausted(err) || isTokenUnreadable(err))) {
       updateRepo(repo.fullName, {
         status: "error",
         error: describeWriteFailure(err, t, t.discovery.addFailed),

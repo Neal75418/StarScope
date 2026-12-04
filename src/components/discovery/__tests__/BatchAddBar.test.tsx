@@ -373,6 +373,22 @@ describe("BatchAddBar", () => {
     );
   });
 
+  it("stopped because the keyring can't be read: says nothing was added and why", async () => {
+    // 伺服器停在第一筆要寫 GitHub 的，前面的不用寫：一筆都沒加，不能說「不確定加了幾個」
+    mockBatchAddRepos.mockRejectedValue(
+      new ApiError(503, "GitHub token could not be read from the keyring", "TOKEN_UNREADABLE")
+    );
+    renderBar();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+    await waitFor(() =>
+      expect(shownToasts("error")).toEqual([
+        "Not added to your watchlist. Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, StarScope may not be allowed to access it, or there may be no credential store on this computer. Unlock it or allow access, then try again.",
+      ])
+    );
+  });
+
   it("API throws: error toast, stays in selection mode, button re-enabled", async () => {
     const onDone = vi.fn();
     mockBatchAddRepos.mockRejectedValue(new Error("Network error"));

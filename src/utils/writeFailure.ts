@@ -24,6 +24,14 @@ export function isGitHubQuotaExhausted(err: unknown): err is ApiError {
   return err instanceof ApiError && err.status === 429 && err.code === "GITHUB_RATE_LIMIT";
 }
 
+/**
+ * 讀不到存 token 的 Keyring（被鎖住、沒有允許存取）：不一定是沒連結，要寫 GitHub 的操作沒有做。
+ * 讀不到的期間，伺服器每收到一次要寫 GitHub 的請求都會再讀一次（可能跳一次授權視窗）：逐筆送出的批次碰到它就要停
+ */
+export function isTokenUnreadable(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 503 && err.code === "TOKEN_UNREADABLE";
+}
+
 /** 前端自己等到逾時（不是伺服器回的錯誤）：請求可能還在伺服器上跑 */
 export function isRequestTimeout(error: unknown): boolean {
   return (
@@ -102,6 +110,10 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
   // 要寫 GitHub 卻沒有 token（例如這次啟動沒帶到環境變數的 token）：重試不會好，要說先連結
   if (error.status === 409 && error.code === "GITHUB_NOT_CONNECTED") {
     return t.failure.githubNotConnected;
+  }
+  // 讀不到存 token 的 Keyring：帳號可能還連著，不能說要先連結；解鎖或允許之後再試
+  if (isTokenUnreadable(error)) {
+    return t.failure.tokenUnreadable;
   }
   // 星標同步（可能是背景收集器那個行程的）拿著鎖：等它跑完再試就好
   if (error.status === 409 && error.code === "STAR_SYNC_RUNNING") {

@@ -17,6 +17,9 @@ class FakeGitHub:
 
     can_write = True
 
+    # 讀得到 Keyring（同 GitHubService 的預設）：寫 GitHub 的操作照常進行
+    token_unreadable = False
+
     def __init__(self, fail_star: bool = False):
         self.starred: list[tuple[str, str]] = []
         self.unstarred: list[tuple[str, str]] = []

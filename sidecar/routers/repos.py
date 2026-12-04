@@ -50,10 +50,11 @@ from services.github import (
     github_rejection_code,
 )
 from services.queries import build_category_map, build_signal_map, build_snapshot_map
-from services.settings import get_setting, set_setting
+from services.settings import TokenUnreadableError, get_setting, set_setting
 from services.star_sync import (
     RESOLVE_MAX_NAMES_PER_REQUEST,
     confirm_sync_lock,
+    ensure_github_writable,
     read_star_sync_outcome,
     release_sync_lock,
     save_star_sync_outcome,
@@ -333,12 +334,13 @@ async def _add_or_restore_repo(
 
     單筆與批次加入共用這一份。各寫一份時復原只補在單筆那邊，批次加入遇到封存的
     repo 只會略過——探索頁把它當成沒追蹤、可以勾選，卻永遠加不回來。
-    GitHub 例外與 RepoNameHeldError 往外拋、由呼叫端回報；拋出時本機的改動都還沒送出（讓開名稱的改名
+    GitHub 例外、RepoNameHeldError 與 TokenUnreadableError 往外拋、由呼叫端回報；拋出時本機的改動都還沒送出（讓開名稱的改名
     只在記憶體），呼叫端 rollback 或請求結束時丟掉。
     """
     existing = _find_tracked_or_archived(db, f"{owner}/{name}")
     if existing is not None and existing.unstarred_at is None:
         return existing, "already_tracked"
+    ensure_github_writable(github, db)
 
     # 對不上任何一列（可能是改名前的舊名，或本機那一列還是舊名），或對上的是封存的列：封存的列不會被抓取，
     # 名稱可能停在好幾個月前，舊名可能已經是別的 repo 的。先讀 GitHub 拿這個名稱現在的正式名稱與 id 再找一次；
@@ -528,6 +530,10 @@ async def batch_add_repos(
 
         try:
             _, outcome = await _add_or_restore_repo(owner, name, github, db)
+        except TokenUnreadableError:
+            # 讀不到 Keyring、不能只改本機（見 ensure_github_writable）：第一筆要寫 GitHub 的就停在這裡，前面的都不用寫
+            # （已在追蹤、名稱不對），一筆都還沒加。整批回讀不到，不逐筆記成沒預期到的錯誤：每一筆都會再讀一次 Keyring
+            raise
         except RepoNameHeldError:
             failures.append(BatchAddFailure(full_name=full_name, code="NAME_HELD"))
             db.rollback()
@@ -611,7 +617,8 @@ async def unstar_repo_endpoint(repo_id: int, db: Annotated[Session, Depends(get_
     repo = get_repo_or_404(repo_id, db)
     github = get_github_service()
     # 無 token 時只改本機，理由同 add_repo：寫入需要認證，而同步在無 token 時
-    # 同樣不執行，所以不會產生漂移
+    # 同樣不執行，所以不會產生漂移。讀不到 Keyring 時不一定是沒連結，見 ensure_github_writable
+    ensure_github_writable(github, db)
     if github.can_write:
         # 本機名稱可能過期（改名被本機另一列擋著時先保留舊名），舊名又可能已經是別人的 repo：用舊名取消 star
         # 會取消到別人的（例如使用者剛加星、被這一列擋著加不進來的那個）。用 github_id 問現在的名稱（同 restar）；
@@ -638,6 +645,7 @@ async def restar_repo(repo_id: int, db: Annotated[Session, Depends(get_db)]) -> 
     """
     repo = get_repo_or_404(repo_id, db, allow_archived=True)
     github = get_github_service()
+    ensure_github_writable(github, db)
     if github.can_write:
         star_owner, star_name, current = await _current_name_on_github(repo, github)
         await github.star_repo(star_owner, star_name)
@@ -736,7 +744,11 @@ async def sync_stars(request: Request, db: Annotated[Session, Depends(get_db)]) 
     """
     _ = request  # 由 @limiter.limit decorator 隱式使用
     # 設定頁的手動同步。首次同步待決定的清單也存在後端、由同步狀態讀；處理完（resolve）才算完成（見 sync_starred_repos）
-    result = await sync_starred_repos(db, get_github_service())
+    github = get_github_service()
+    if github.token_unreadable:
+        # 使用者按的：讀不到 Keyring 時先重讀一次（可能跳出授權視窗），解鎖或允許之後按同步就做得到
+        github.recheck_keyring()
+    result = await sync_starred_repos(db, github)
     return success_response(SyncResultOut(**asdict(result)))
 
 
@@ -766,6 +778,8 @@ async def resolve_local_only(payload: ResolvePayload,
     兩者都由使用者明確選擇——首次同步刻意不自己決定。
     """
     github = get_github_service()
+    if payload.action == "star":
+        ensure_github_writable(github, db)
     if payload.action == "star" and not github.can_write:
         # 沒有 token 加不了 star：照樣當成處理過的話首次同步記成完成，下一輪反而把它們封存（跟使用者選的相反）
         return JSONResponse(
@@ -822,10 +836,14 @@ async def resolve_local_only(payload: ResolvePayload,
         # 處理過的從待決清單拿掉。後端存的清單裡原本有、這次處理完了，首次同步才算完成（之後的同步才自動封存）：
         # 後端沒存清單（剛連結、斷開、從沒同步過）或讀不懂時不算，畫面上留著的舊清單被按下去，不能讓新帳號的首次同步
         # 一次都沒跑就記成完成。沒記完成的由下一輪同步重算，清單是空的就由同步自己記
+        # 後端沒存清單時也不存一份：存著的同步結果代表帳號可能還連著（見 ensure_github_writable），
+        # 斷開之後畫面上留著的舊清單被按下去，不能變成「同步過」
+        stored = get_setting(AppSettingKey.STAR_SYNC_OUTCOME, db) is not None
         outcome = read_star_sync_outcome(db)
         had_pending = bool(outcome.pending_local_only)
         outcome.pending_local_only = [n for n in outcome.pending_local_only if n not in handled_names]
-        save_star_sync_outcome(outcome, db)  # 連同上面的改動一起 commit
+        if stored:
+            save_star_sync_outcome(outcome, db)  # 連同上面的改動一起 commit
         # 記上首次同步完成也是前端判斷逾時的清單動作後來做完了沒的依據（useStarSync 的 resolveDone）。
         # 連同列出清單的那個帳號：之後這個帳號的同步才自動封存（見 sync_starred_repos）
         if had_pending and not outcome.pending_local_only and get_setting(AppSettingKey.LAST_STAR_SYNC_AT, db) is None:

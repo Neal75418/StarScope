@@ -375,10 +375,12 @@ def _parse_star_datetime(value: str | None) -> "datetime | None":
 
 
 class GitHubService:
-    def __init__(self, token: str | None = None, timeout: float = GITHUB_API_TIMEOUT_SECONDS) -> None:
+    def __init__(self, token: str | None = None, timeout: float = GITHUB_API_TIMEOUT_SECONDS,
+                 *, keyring_unreadable: bool = False) -> None:
         self.token: str | None = None
         self.headers: dict = {}
-        self.set_token(token)
+        self._keyring_unreadable = False
+        self.set_token(token, keyring_unreadable=keyring_unreadable)
         self.timeout = timeout
         self._client: httpx.AsyncClient | None = None
         # star 寫入的排隊與節奏（見 _write_star）。間隔用 monotonic：系統時間往回調不能讓寫入擠在一起
@@ -396,12 +398,14 @@ class GitHubService:
         self._wall: Callable[[], float] = time.time
         self._sleep: Callable[[float], Awaitable[object]] = asyncio.sleep
 
-    def set_token(self, token: str | None) -> None:
+    def set_token(self, token: str | None, *, keyring_unreadable: bool = False) -> None:
         """換 token（連結、斷開、token 失效時）。client 與寫入的排隊、暫停照用。
 
         單一請求在送出時才讀 self.headers，換上之後的請求就用新 token；分頁的清單（stargazers、starred）
         在開始時取一份，整份清單用同一個 token（見 get_user_starred_with_dates）。
+        keyring_unreadable：沒有 token 是因為讀不到 Keyring（不一定是沒連結，見 token_unreadable）
         """
+        self._keyring_unreadable = keyring_unreadable
         # 改連別的網址（e2e 的假 GitHub）時不帶 token：Authorization 只送給真的 GitHub。
         # can_write 也跟著變 False，加入追蹤時不會去打需要認證的 star
         if GITHUB_API_BASE != DEFAULT_GITHUB_API_BASE:
@@ -800,6 +804,19 @@ class GitHubService:
         """有沒有 token。star 寫入必須認證，讀取則可匿名（每小時 60 次）。"""
         return bool(self.token)
 
+    @property
+    def token_unreadable(self) -> bool:
+        """沒有 token 是因為讀不到 Keyring：不一定是沒連結，帳號可能還連著（見 star_sync.ensure_github_writable）"""
+        return self._keyring_unreadable
+
+    def recheck_keyring(self) -> None:
+        """因為讀不到 Keyring 而沒有 token 時重讀一次。只給使用者按下的操作用：讀 Keyring 可能跳出系統的授權視窗，
+        那正是說明裡請使用者允許存取的那一步；背景的工作不呼叫，免得每一輪都跳"""
+        with _service_lock:
+            if self._keyring_unreadable:
+                token, keyring_unreadable = _resolve_token_for_service()
+                self.set_token(token, keyring_unreadable=keyring_unreadable)
+
     async def star_repo(self, owner: str, name: str) -> None:
         """在 GitHub 上 star 這個 repo。冪等——已 star 時同樣回 204。"""
         await self._write_star("PUT", owner, name)
@@ -819,13 +836,20 @@ def resolve_github_token() -> str | None:
 
     這是「目前用哪個 token」的單一來源：GitHubService 與連線狀態查詢都必須走它，
     否則會出現「API 打得通但設定頁顯示未連接」這種不一致（env token 情境）。
+
+    Raises:
+        TokenUnreadableError: Keyring 讀不到、資料庫與環境變數也都沒有：分不出有沒有連結過 GitHub
     """
+    from services.settings import TokenUnreadableError, get_setting
+
+    unreadable: TokenUnreadableError | None = None
     try:
-        from services.settings import get_setting
         token = get_setting(AppSettingKey.GITHUB_TOKEN)
         if token:
             logger.info("[GitHub API] 使用資料庫中的 GitHub token (OAuth)")
             return token
+    except TokenUnreadableError as e:
+        unreadable = e
     except (SQLAlchemyError, KeyringError) as e:
         logger.debug(f"[GitHub API] 無法從資料庫/Keyring 讀取 token: {e}")
     except Exception as e:
@@ -834,7 +858,23 @@ def resolve_github_token() -> str | None:
     token = os.getenv(GITHUB_TOKEN_ENV_VAR)
     if token:
         logger.info("[GitHub API] 使用環境變數中的 GitHub token")
-    return token
+        return token
+    if unreadable is not None:
+        raise unreadable
+    return None
+
+
+def _resolve_token_for_service() -> tuple[str | None, bool]:
+    """service 用的 token，與它是不是因為讀不到 Keyring 而沒有（有環境變數的 token 時用它，不算）。
+    讀不到時先不帶 token：只能讀公開的資料，要寫 GitHub 的操作先重讀、還是讀不到就看情況不做
+    （見 star_sync.ensure_github_writable）；設定頁的連線檢查讀得到時換上（見 note_github_token_readable）"""
+    from services.settings import TokenUnreadableError
+
+    try:
+        return resolve_github_token(), False
+    except TokenUnreadableError:
+        logger.warning("[GitHub API] Keyring 讀不到 token，先用不帶 token 的請求")
+        return None, True
 
 
 def get_github_service() -> GitHubService:
@@ -860,7 +900,8 @@ def get_github_service() -> GitHubService:
                 elif _API_BASE_ENV_VALUE:
                     # 打包版不讀這個變數：留一行，免得以為連的是假 GitHub
                     logger.warning("[GitHub] 忽略 %s：打包版不讀這個變數，照常連 GitHub", GITHUB_API_BASE_ENV_VAR)
-                service = _default_service = GitHubService(token=resolve_github_token())
+                token, keyring_unreadable = _resolve_token_for_service()
+                service = _default_service = GitHubService(token=token, keyring_unreadable=keyring_unreadable)
     return service
 
 
@@ -884,7 +925,23 @@ def refresh_github_token() -> None:
     with _service_lock:
         service = _default_service
         if service is not None:
-            service.set_token(resolve_github_token())
+            token, keyring_unreadable = _resolve_token_for_service()
+            service.set_token(token, keyring_unreadable=keyring_unreadable)
+
+
+def note_github_token_readable(token: str | None) -> None:
+    """設定頁的連線檢查讀得到 Keyring（resolve_github_token 沒有丟 TokenUnreadableError）：預設的 service 是因為
+    讀不到而沒有 token 的話，換上這次讀到的（沒有 token 也換：這時是沒連結，不是讀不到）。用剛解析出來的，不再讀一次
+    Keyring（每讀一次都可能跳一次授權視窗）。
+
+    只在旗標設著時換：旗標只在 resolve 丟例外時設，那時 service 一定沒有 token（讀不到時有環境變數 token 的話
+    resolve 用它、不丟）；其餘時候用哪個 token 由 refresh_github_token 決定，這裡不動。
+    跟連結、中斷交錯時：連結、中斷與 token 被拒最後都在同一把鎖裡 refresh。早於 refresh 換上的會被 refresh 蓋掉；
+    晚於 refresh 的這次看到旗標已清、不換——除非 refresh 那時又讀不到 Keyring，這時換上的是這次檢查剛讀到的"""
+    with _service_lock:
+        service = _default_service
+        if service is not None and service.token_unreadable:
+            service.set_token(token)
 
 
 def note_github_token_accepted(token: str) -> None:

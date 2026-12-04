@@ -95,6 +95,8 @@ class TestStarHistoryBackfill:
         from services.github import StargazersFetch
 
         mock_service = AsyncMock()
+        # 讀得到 Keyring（AsyncMock 的屬性預設是 truthy 的 mock）
+        mock_service.token_unreadable = False
         mock_service.get_stargazers_with_dates = AsyncMock(return_value=StargazersFetch(stargazers=mock_stargazers))
 
         with patch("routers.star_history.get_github_service", return_value=mock_service):
@@ -140,6 +142,8 @@ class TestStarHistoryBackfill:
         from services.github import StargazersFetch
 
         mock_service = AsyncMock()
+        # 讀得到 Keyring（AsyncMock 的屬性預設是 truthy 的 mock）
+        mock_service.token_unreadable = False
         mock_service.get_stargazers_with_dates = AsyncMock(
             return_value=StargazersFetch(stargazers=[], over_limit=True)
         )

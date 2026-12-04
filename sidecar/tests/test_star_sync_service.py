@@ -19,6 +19,8 @@ class FakeGitHub:
                  can_write: bool = True, account_id: int | None = 7):
         # 有沒有 token 看 service 本身（同 GitHubService.can_write），預設有
         self.can_write = can_write
+        # 沒有 token 時是沒連結，不是讀不到 Keyring
+        self.token_unreadable = False
         # starred 清單是哪個 GitHub 帳號的（真的 service 用同一個 token 問 GET /user）
         self.account_id = account_id
         self.stars = stars or []

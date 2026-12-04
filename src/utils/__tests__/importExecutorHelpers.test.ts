@@ -399,6 +399,56 @@ describe("executeImportFlow", () => {
     );
   });
 
+  it("stops sending once the keyring can't be read: the rest say so without another request", async () => {
+    // 讀不到的期間每送一筆伺服器就再讀一次 Keyring（可能各跳一次授權視窗），結果也一樣。已經在追蹤清單的照樣算略過
+    vi.mocked(apiClient.getRepos).mockResolvedValue({
+      repos: [{ full_name: "owner/existing" }],
+      total: 1,
+    } as never);
+    vi.mocked(apiClient.addRepo).mockRejectedValueOnce(
+      new ApiError(503, "GitHub token could not be read from the keyring", "TOKEN_UNREADABLE")
+    );
+
+    const repos = [
+      makeParsedRepo("owner/first"),
+      makeParsedRepo("owner/existing"),
+      makeParsedRepo("owner/later"),
+    ];
+    // 不再送出就不用等：不到一筆的間隔（500ms）就結束
+    vi.useFakeTimers();
+    let done = false;
+    const promise = executeImportFlow(repos, new AbortController(), updateRepo, t).then((r) => {
+      done = true;
+      return r;
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(done).toBe(true);
+    const result = await promise;
+
+    expect(apiClient.addRepo).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ success: 0, skipped: 1, failed: 2, uncertain: 0 });
+    for (const fullName of ["owner/first", "owner/later"]) {
+      expect(updateRepo).toHaveBeenCalledWith(
+        fullName,
+        expect.objectContaining({
+          status: "error",
+          error: expect.stringContaining(t.failure.tokenUnreadable),
+        })
+      );
+    }
+  });
+
+  it("does not stop for a server error: the next one may go through", async () => {
+    // 對照：其餘的失敗只算這一列，後面的照送
+    vi.mocked(apiClient.addRepo).mockRejectedValueOnce(new ApiError(503, "Service Unavailable"));
+
+    const repos = [makeParsedRepo("owner/first"), makeParsedRepo("owner/second")];
+    const result = await executeImportFlow(repos, new AbortController(), updateRepo, t);
+
+    expect(apiClient.addRepo).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({ success: 1, skipped: 0, failed: 1, uncertain: 0 });
+  });
+
   it("reads the tracked list again once the quota runs out, if it could not be read before", async () => {
     // 預查讀不到時本來靠後端回 ALREADY_TRACKED 認出已追蹤的；配額用完之後不再送出，要再讀一次（只讀本機）
     vi.mocked(apiClient.getRepos)

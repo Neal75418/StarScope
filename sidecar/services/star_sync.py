@@ -17,6 +17,7 @@ from db.models import AppSettingKey, Repo
 from db.soft_delete import include_archived
 from services.github import GitHubNotFoundError, GitHubRateLimitError
 from services.settings import (
+    TokenUnreadableError,
     clear_setting_if_equal,
     delete_settings_in_transaction,
     get_setting,
@@ -263,6 +264,43 @@ def _lock_is_held(raw: str | None) -> bool:
     return (utc_now() - started) < timedelta(minutes=STALE_LOCK_MINUTES)
 
 
+# 這台電腦可能連著 GitHub 帳號的紀錄。username 在連結時寫（token 存進 Keyring 之後；存不進去就不寫），連線檢查發現
+# 沒有時也會補抓（只用環境變數 token 的人走這條）；同步（與處理待決清單）寫其餘兩個。中斷連結與 token 被 GitHub 拒絕時
+# 全部清掉，連結時先清同步紀錄再存 token。重置資料只清同步結果。v1.1.1 只有 username 與上次同步時間，而且從不清
+# 上次同步時間（中斷連結、token 被拒、重新連結都不清）：只剩它時分不出來，當成可能還連著。
+# 同步基準帳號不用看：它只跟上次同步時間一起寫、一起清
+_MAY_BE_CONNECTED = (
+    AppSettingKey.GITHUB_USERNAME,
+    AppSettingKey.STAR_SYNC_OUTCOME,
+    AppSettingKey.LAST_STAR_SYNC_AT,
+)
+
+
+def ensure_github_writable(github: Any, db: Session) -> None:
+    """要寫 GitHub 的操作（加入、取消追蹤、復原、推上 GitHub）先問這裡。
+
+    沒有 token 時這些操作只改本機：同步在沒有 token 時不跑，日後連結那次是首次同步、不自動封存。因為讀不到 Keyring 而
+    沒有 token 時不一定是沒連結：帳號還連著的話，讀到之後的同步會把只在本機取消追蹤、GitHub 上還有 star 的復原
+    （首次同步也一樣），不是首次同步時還會把只在本機加入的當成在 GitHub 上取消了 star 而封存。
+    這時先重讀一次 Keyring，還是讀不到就不做。
+
+    Keyring 裡有沒有 token 讀不到，看的是 _MAY_BE_CONNECTED 那幾個紀錄：任一個在就當成可能還連著。
+    全都沒有的多半是從沒連結過、中斷連結之後，或沒有任何密碼儲存、從來存不了 token 的電腦，跟沒連結一樣只改本機。
+    例外是 Keyring 裡其實還有 token 的兩種：中斷連結時刪除被拒（macOS 的 keyring 把刪除失敗一律當成本來就沒有），
+    以及連結時與之後的連線檢查都沒抓到 username、又還沒同步過。這兩種在讀不到期間取消追蹤的，之後的首次同步會復原。
+    只看其中一個不夠：待決清單還沒處理時沒有上次同步時間、重置資料與從 v1.1.1 升級上來時沒有同步結果、
+    連結之後還沒同步過時只有 username，連結時沒抓到 username 的就沒有 username
+
+    Raises:
+        TokenUnreadableError: 讀不到 Keyring、又可能還連著（main.py 回 503）
+    """
+    if not github.token_unreadable or all(get_setting(key, db) is None for key in _MAY_BE_CONNECTED):
+        return
+    github.recheck_keyring()
+    if github.token_unreadable:
+        raise TokenUnreadableError("Keyring 讀不到 GitHub token，帳號可能還連著：不退成只改本機")
+
+
 async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
     """把本機追蹤清單對齊 GitHub 的 star。
 
@@ -275,7 +313,8 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
     # GitHub 看的是同一個 can_write。只看 keyring／資料庫的話，用環境變數 token 的人加入時有在 GitHub 加星、
     # 同步卻說要先連結——「沒有 token 時寫入與同步都不做，所以不會漂移」就不成立
     if not github.can_write:
-        return SyncResult(skipped_reason="no_token")
+        # 讀不到 Keyring 時不一定是沒連結：說讀不到，不說要先連結
+        return SyncResult(skipped_reason="token_unreadable" if github.token_unreadable else "no_token")
 
     lock = try_hold_sync_lock(db)
     if lock is None:
