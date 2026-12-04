@@ -19,13 +19,10 @@ const SEVERITY_CLASS: Record<string, string> = {
 export const SignalSpotlight = memo(function SignalSpotlight({
   signals,
   summary,
-  totalRepos,
   onAcknowledge,
 }: {
   signals: EarlySignal[];
   summary: SignalSummary | null;
-  /** 追蹤中的 repo 數，用來說明「檢查涵蓋了多少東西」 */
-  totalRepos: number;
   onAcknowledge: (id: number) => void;
 }) {
   const { t } = useI18n();
@@ -45,9 +42,9 @@ export const SignalSpotlight = memo(function SignalSpotlight({
     return null;
   }
 
-  // 沒有訊號時仍然渲染，並說明涵蓋了多少 repo：直接 return null 的話，
-  // 使用者分不出是沒有訊號，還是這個區塊壞了、不見了。
-  // 偵測還沒做完過（detection_ran）時不能說「已檢查」：改說還沒檢查過、什麼時候會檢查。
+  // 沒有訊號時仍然渲染，並說明上次偵測檢查了幾個 repo：直接 return null 的話，
+  // 使用者分不出是沒有訊號，還是這個區塊壞了、不見了。數字用上次偵測的檢查數，不用現在的追蹤數：
+  // 偵測之後才加入的還沒檢查過。偵測還沒做完過（detection_ran）時不能說檢查過：改說還沒檢查過、什麼時候會檢查。
   //
   // snapshot_days_covered 是第二句話的依據：breakout 需要 stars_delta_30d，
   // 而那需要 30 天前的快照。少了這句，使用者無法分辨「這個功能對我沒用」
@@ -61,7 +58,12 @@ export const SignalSpotlight = memo(function SignalSpotlight({
         </div>
         <p className="signal-spotlight-empty-text">
           {summary.detection_ran
-            ? interpolate(t.dashboard.signals.emptyChecked, { count: totalRepos })
+            ? interpolate(
+                summary.repos_checked === 1
+                  ? t.dashboard.signals.emptyCheckedOne
+                  : t.dashboard.signals.emptyChecked,
+                { count: summary.repos_checked }
+              )
             : t.dashboard.signals.emptyNotChecked}
         </p>
         {warmingUp && (

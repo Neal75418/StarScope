@@ -1,7 +1,8 @@
 """訊號摘要說得出偵測跑過了沒：沒有訊號時，儀表板要分得出「檢查過、沒有」與「還沒檢查過」。
 
 偵測掛在全量抓取的尾巴（App 啟動、定時更新、全部重新整理、launchd 收集器），完成時間記在資料庫：App 重開之後、第一輪抓取跑完之前，
-也知道之前檢查過。摘要只回跑過了沒（畫面只需要這個）；同步狀態另外帶原字串，前端只比對變了沒、用來重讀摘要。
+也知道之前檢查過。摘要回跑過了沒、上次檢查了幾個（畫面只需要這兩個）；同步狀態另外帶原字串，前端只比對變了沒、用來重讀摘要。
+還沒抓到過星數的 repo 只檢查得到 HN 熱門，不算檢查過。
 """
 
 from datetime import datetime, timedelta, timezone
@@ -10,9 +11,11 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from db.models import AppSettingKey, Repo
+from constants import ContextSignalType, EarlySignalType
+from db.models import AppSettingKey, ContextSignal, EarlySignal, Repo, RepoSnapshot
 from services import anomaly_detector
-from services.settings import get_setting
+from services.settings import get_setting, set_setting
+from utils.time import utc_now, utc_today
 
 
 def _detection_ran(client) -> bool:
@@ -20,10 +23,20 @@ def _detection_ran(client) -> bool:
     return value
 
 
-def _repo(db, full_name: str) -> None:
+def _repos_checked(client) -> int:
+    value: int = client.get("/api/early-signals/summary").json()["data"]["repos_checked"]
+    return value
+
+
+def _repo(db, full_name: str, *, snapshot: bool = True) -> None:
+    """snapshot=False：星標同步剛匯入、抓取還沒成功過的 repo"""
     owner, name = full_name.split("/")
-    db.add(Repo(owner=owner, name=name, full_name=full_name, url=f"https://github.com/{full_name}"))
+    repo = Repo(owner=owner, name=name, full_name=full_name, url=f"https://github.com/{full_name}")
+    db.add(repo)
     db.commit()
+    if snapshot:
+        db.add(RepoSnapshot(repo_id=repo.id, stars=10, snapshot_date=utc_today()))
+        db.commit()
 
 
 def _each_repo_detects(monkeypatch, detect) -> None:
@@ -38,6 +51,7 @@ def _nothing(_repo) -> list:
 
 def test_never_ran(client):
     assert _detection_ran(client) is False
+    assert _repos_checked(client) == 0
 
 
 def test_records_when_detection_finished(client, test_db, monkeypatch):
@@ -84,10 +98,83 @@ def test_recorded_when_some_repos_could_be_checked(client, test_db, monkeypatch)
     anomaly_detector.run_detection(test_db)
 
     assert _detection_ran(client) is True
+    assert _repos_checked(client) == 1
+
+
+def test_counts_what_the_last_detection_checked_not_what_is_tracked_now(client, test_db, monkeypatch):
+    # 「上次檢查了 N 個」：偵測之後才加入的專案還沒檢查過，不能算進去
+    _repo(test_db, "a/one")
+    _repo(test_db, "a/two")
+    _each_repo_detects(monkeypatch, _nothing)
+    anomaly_detector.run_detection(test_db)
+
+    _repo(test_db, "a/three")
+
+    assert _repos_checked(client) == 2
+
+
+def test_a_repo_without_snapshots_is_not_counted_as_checked(client, test_db, monkeypatch):
+    # 還沒抓到過星數：星標同步剛匯入、那一輪抓取又失敗的 repo
+    _repo(test_db, "a/one")
+    _repo(test_db, "a/new", snapshot=False)
+    _each_repo_detects(monkeypatch, _nothing)
+
+    anomaly_detector.run_detection(test_db)
+
+    assert _repos_checked(client) == 1
+
+
+def test_a_repo_without_snapshots_is_not_counted_even_when_it_is_viral_on_hn(client, test_db):
+    # 真的偵測器（不換掉）：沒有快照的 repo 照樣檢查得到 HN 熱門（不需要星數），訊號也存進去；
+    # 但「上次檢查了 N 個」說的是看星數變化的檢查，它不算
+    _repo(test_db, "a/one")
+    _repo(test_db, "a/new", snapshot=False)
+    new = test_db.query(Repo).filter(Repo.full_name == "a/new").one()
+    now = utc_now()
+    test_db.add(ContextSignal(repo_id=new.id, signal_type=ContextSignalType.HACKER_NEWS, external_id="1",
+                              title="Show HN: new", url="https://news.ycombinator.com/item?id=1", score=500,
+                              published_at=now - timedelta(hours=1), fetched_at=now))
+    test_db.commit()
+
+    anomaly_detector.run_detection(test_db)
+
+    saved = test_db.query(EarlySignal).filter(EarlySignal.repo_id == new.id).all()
+    assert [s.signal_type for s in saved] == [EarlySignalType.VIRAL_HN]
+    assert _repos_checked(client) == 1
+
+
+def test_not_recorded_when_no_repo_has_snapshots(client, test_db, monkeypatch):
+    # 每個都沒有快照：看星數變化的檢查一個都沒做，說「上次檢查了 N 個、沒有訊號」就錯了
+    _repo(test_db, "a/one", snapshot=False)
+    _repo(test_db, "a/two", snapshot=False)
+    _each_repo_detects(monkeypatch, _nothing)
+
+    anomaly_detector.run_detection(test_db)
+
+    assert _detection_ran(client) is False
+    assert _repos_checked(client) == 0
+
+
+@pytest.mark.parametrize("keys", [
+    pytest.param({AppSettingKey.LAST_SIGNAL_DETECTION_AT: "2026-12-01T00:00:00+00:00"}, id="time-only"),
+    pytest.param({AppSettingKey.LAST_SIGNAL_DETECTION_CHECKED: "3"}, id="count-only"),
+    pytest.param({AppSettingKey.LAST_SIGNAL_DETECTION_AT: "2026-12-01T00:00:00+00:00",
+                  AppSettingKey.LAST_SIGNAL_DETECTION_CHECKED: "three"}, id="count-not-a-number"),
+    # 上標的 3：str.isdigit() 認得、int() 讀不了
+    pytest.param({AppSettingKey.LAST_SIGNAL_DETECTION_AT: "2026-12-01T00:00:00+00:00",
+                  AppSettingKey.LAST_SIGNAL_DETECTION_CHECKED: chr(0xB3)}, id="count-superscript-digit"),
+])
+def test_ran_only_when_both_the_time_and_the_count_were_recorded(client, test_db, keys):
+    # 兩個鍵分開寫（各自 commit）：只記下一個時不知道上次檢查了幾個
+    for key, value in keys.items():
+        set_setting(key, value, test_db)
+
+    assert _detection_ran(client) is False
+    assert _repos_checked(client) == 0
 
 
 def test_not_recorded_without_repos(client, test_db):
-    # 沒有 repo 就沒有檢查任何東西：記了的話，之後加入的專案在第一次偵測之前就被說成「已檢查 N 個」
+    # 沒有 repo 就沒有檢查任何東西：記了的話，之後加入的專案在第一次偵測之前就被說成「上次檢查了 N 個」
     # （例如重設資料時剛好有一輪抓取在途中，而那一輪的請求失敗時：重設清掉時間之後，那一輪的偵測掃到 0 個 repo）
     anomaly_detector.run_detection(test_db)
 
@@ -134,7 +221,7 @@ def test_detection_still_reports_its_result_when_the_time_cannot_be_recorded(tes
 
 
 def test_reset_data_forgets_that_detection_ran(client, test_db, monkeypatch):
-    # 重設後加入的專案還沒檢查過：留著舊的時間的話，畫面會說「已檢查 N 個」
+    # 重設後加入的專案還沒檢查過：留著舊的時間與檢查數的話，畫面會說「上次檢查了 N 個」
     _repo(test_db, "a/one")
     _each_repo_detects(monkeypatch, _nothing)
     anomaly_detector.run_detection(test_db)
@@ -143,11 +230,13 @@ def test_reset_data_forgets_that_detection_ran(client, test_db, monkeypatch):
     client.post("/api/settings/reset-data", json={"confirm": "RESET"})
 
     assert _detection_ran(client) is False
+    assert _repos_checked(client) == 0
+    assert get_setting(AppSettingKey.LAST_SIGNAL_DETECTION_CHECKED, test_db) is None
 
 
 def test_sync_status_moves_when_detection_finishes(client, test_db, monkeypatch):
     # 前端每分鐘讀同步狀態、有欄位變了才重讀摘要。一輪抓取裡每個 repo 都剛抓過（30 分鐘內）時快照時間不變，
-    # 只有偵測做完：沒有這個欄位的話，畫面要等重新掛載、或下一輪有寫快照的抓取才換成「已檢查」
+    # 只有偵測做完：沒有這個欄位的話，畫面要等重新掛載、或下一輪有寫快照的抓取才換成檢查過的說法
     def detection_at() -> str | None:
         value: str | None = client.get("/api/repos/sync/status").json()["data"]["last_signal_detection_at"]
         return value

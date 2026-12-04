@@ -49,6 +49,7 @@ const base = {
   appendFailed: false,
   totalRepos: 98,
   hasAlertRules: true,
+  signalsChecked: true as boolean | null,
   updatedLabel: "5m",
   isRefreshing: false,
   onRefresh: () => {},
@@ -97,6 +98,52 @@ describe("DigestPanel", () => {
     render(<DigestPanel {...base} digest={digest([], { releases_checked: false })} />);
     expect(screen.getByTestId("digest-panel")).toHaveTextContent(/still checking/i);
     expect(screen.getByTestId("digest-panel")).not.toHaveTextContent(/nothing worth/i);
+  });
+
+  it("before signals were ever checked it says so, not that nothing happened", () => {
+    // 早期訊號也是摘要的項目：新安裝時追蹤清單空著，那一輪不偵測，版本抓取卻照樣記下時間；之後加入的專案還沒檢查過
+    render(<DigestPanel {...base} signalsChecked={false} digest={digest([])} />);
+    const panel = screen.getByTestId("digest-panel");
+    expect(panel).toHaveTextContent(/signals haven't been checked yet/i);
+    expect(panel).not.toHaveTextContent(/nothing worth/i);
+  });
+
+  it("lists what it has even before signals were ever checked", () => {
+    render(
+      <DigestPanel
+        {...base}
+        signalsChecked={false}
+        digest={digest([item("v2.0.0", "highlight")])}
+      />
+    );
+    const panel = screen.getByTestId("digest-panel");
+    expect(panel).toHaveTextContent(/1 new since your last visit/i);
+    expect(panel).not.toHaveTextContent(/signals haven't been checked yet/i);
+  });
+
+  it("before releases were ever fetched it says that first, even when signals weren't checked either", () => {
+    render(
+      <DigestPanel
+        {...base}
+        signalsChecked={false}
+        digest={digest([], { releases_checked: false })}
+      />
+    );
+    expect(screen.getByTestId("digest-panel")).toHaveTextContent(/still checking/i);
+  });
+
+  it("while it isn't known whether signals were checked, it says neither nothing happened nor that they weren't", () => {
+    render(<DigestPanel {...base} signalsChecked={null} digest={digest([])} />);
+    const panel = screen.getByTestId("digest-panel");
+    expect(panel).not.toHaveTextContent(/nothing worth/i);
+    expect(panel).not.toHaveTextContent(/signals haven't been checked yet/i);
+  });
+
+  it("still lists what it has while it isn't known whether signals were checked", () => {
+    render(
+      <DigestPanel {...base} signalsChecked={null} digest={digest([item("v2.0.0", "highlight")])} />
+    );
+    expect(screen.getByTestId("digest-panel")).toHaveTextContent(/1 new since your last visit/i);
   });
 
   it("empty: says so, with when you last looked", () => {

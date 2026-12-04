@@ -13,8 +13,8 @@ from sqlalchemy import case, func
 
 from schemas.time import UtcDateTime
 from db.database import get_db
-from db.models import AppSettingKey, EarlySignal, Repo, RepoSnapshot
-from services.settings import get_setting
+from db.models import EarlySignal, Repo, RepoSnapshot
+from services.anomaly_detector import last_detection_checked
 from utils.time import utc_now, utc_today
 from schemas.response import ApiResponse, success_response, StatusResponse
 
@@ -71,6 +71,8 @@ class SignalSummary(BaseModel):
     # 全部重新整理、launchd 收集器；追蹤清單空著時那一輪直接跳過、不偵測）：沒跑過時不能說「已檢查、沒有訊號」，
     # 新安裝後加入第一批專案、還沒經過這幾種抓取，或偵測每次都失敗時就是這樣
     detection_ran: bool
+    # 上次偵測檢查了幾個 repo（沒做完過時是 0）。不用現在的追蹤數：偵測之後才加入的還沒檢查過、之後移除的檢查過
+    repos_checked: int
 
 
 # 輔助函式
@@ -239,13 +241,15 @@ def get_signal_summary(
         EarlySignal.repo_id
     ).distinct().count()
 
+    repos_checked = last_detection_checked(db)
     summary = SignalSummary(
         total_active=total_active,
         by_type=by_type,
         by_severity=by_severity,
         repos_with_signals=repos_with_signals,
         snapshot_days_covered=_snapshot_days_covered(db),
-        detection_ran=get_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, db) is not None,
+        detection_ran=repos_checked is not None,
+        repos_checked=repos_checked or 0,
     )
     return success_response(
         data=summary,

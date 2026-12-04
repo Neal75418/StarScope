@@ -356,7 +356,8 @@ def reset_all_data(body: ResetDataConfirmation, db: Annotated[Session, Depends(g
     clear_cursor(db)
     # 星標同步留給設定頁的清單講的是剛刪掉的 repo
     delete_setting(AppSettingKey.STAR_SYNC_OUTCOME, db)
-    # 之後加入的專案還沒檢查過訊號：留著的話儀表板會說「已檢查 N 個、沒有訊號」
+    # 之後加入的專案還沒檢查過訊號：留著的話儀表板會說「上次檢查了 N 個、沒有訊號」
     delete_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, db)
+    delete_setting(AppSettingKey.LAST_SIGNAL_DETECTION_CHECKED, db)
 
     return success_response(data=ResetDataResponse(status="reset", deleted_repos=repo_count))

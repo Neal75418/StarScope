@@ -313,6 +313,11 @@ export interface SignalSummary {
    * 新安裝後加入第一批專案、還沒經過這幾種抓取，或偵測每次都失敗時就是這樣
    */
   detection_ran: boolean;
+  /**
+   * 上次偵測檢查了幾個 repo（有快照、偵測沒失敗的；沒做完過時是 0）。不是現在的追蹤數：
+   * 偵測之後才加入的還沒檢查過，之後移除的檢查過
+   */
+  repos_checked: number;
 }
 
 // 趨勢型別

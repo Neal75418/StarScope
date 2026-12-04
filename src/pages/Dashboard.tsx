@@ -384,6 +384,7 @@ export function Dashboard() {
         appendFailed={digest.appendFailed}
         totalRepos={stats.totalRepos}
         hasAlertRules={hasAlertRules}
+        signalsChecked={signalSummary ? signalSummary.detection_ran : null}
         updatedLabel={freshnessLabel}
         isRefreshing={isRefreshing}
         onRefresh={handleRefresh}
@@ -404,7 +405,6 @@ export function Dashboard() {
           <SignalSpotlight
             signals={earlySignals}
             summary={signalSummary}
-            totalRepos={stats.totalRepos}
             onAcknowledge={acknowledgeSignal}
           />
         )}

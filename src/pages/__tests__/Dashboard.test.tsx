@@ -98,6 +98,7 @@ function makeSummary(overrides: Partial<SignalSummary> = {}): SignalSummary {
     repos_with_signals: 2,
     snapshot_days_covered: 40,
     detection_ran: true,
+    repos_checked: 6,
     ...overrides,
   };
 }
@@ -698,15 +699,28 @@ describe("Dashboard", () => {
   });
 
   it("still renders signal spotlight when there are no signals — silence is indistinguishable from broken", () => {
-    // 這條原本斷言「total_active 為 0 時整個區塊不渲染」。2026-08-23 發現那個
-    // 行為有害：早期訊號偵測器在此之前從來沒有被呼叫過（early_signals 表歷史
-    // 總筆數 0），接上線路之後畫面完全沒有變化，因為兩種情況都是什麼都不顯示。
-    // 現在改成講「已檢查 N 個專案、目前沒有訊號」（偵測跑過時；這裡的摘要是跑過的）。
+    // 沒有訊號時整個區塊不渲染的話，「偵測沒在跑」與「跑過、沒東西」看起來一樣，都是什麼都不顯示。
+    // 所以要講「上次檢查了 N 個專案、目前沒有訊號」（偵測跑過時；這裡的摘要是跑過的）。
     mockDashboard.signalSummary = makeSummary({ total_active: 0, by_type: {} });
     render(<Dashboard />);
     expect(screen.getByTestId("signal-spotlight-empty")).toBeInTheDocument();
-    // 涵蓋範圍要講出來——「沒事」的可信度取決於檢查了多少東西
-    expect(screen.getByTestId("signal-spotlight-empty")).toHaveTextContent("10");
+    // 涵蓋範圍要講出來——「沒事」的可信度取決於檢查了多少東西。數字是上次偵測檢查了幾個（6），不是追蹤數（10）
+    expect(screen.getByTestId("signal-spotlight-empty")).toHaveTextContent(
+      "Last check covered 6 repos"
+    );
+  });
+
+  it("the digest says signals haven't been checked yet when the signal summary says detection never ran", () => {
+    mockDashboard.signalSummary = makeSummary({
+      total_active: 0,
+      by_type: {},
+      detection_ran: false,
+      repos_checked: 0,
+    });
+    render(<Dashboard />);
+    const panel = screen.getByTestId("digest-panel");
+    expect(panel).toHaveTextContent(/signals haven't been checked yet/i);
+    expect(panel).not.toHaveTextContent(/nothing worth/i);
   });
 
   it("formats time as 'Just now' for recent activities", () => {

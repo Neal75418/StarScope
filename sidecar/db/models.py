@@ -415,6 +415,9 @@ class AppSettingKey(StrEnum):
     LAST_RELEASE_FETCH_AT = "last_release_fetch_at"
     # 最近一次早期訊號偵測做完（至少一個 repo 檢查完）、訊號也存進去的時間（帶時區的 ISO）。儀表板沒有訊號時靠它分「檢查過、沒有」與「還沒檢查過」
     LAST_SIGNAL_DETECTION_AT = "last_signal_detection_at"
+    # 最近一次偵測做完時檢查了幾個 repo（有快照、偵測沒丟例外的）。跟完成時間分開寫：時間寫入失敗時，這個數字會比完成時間新。
+    # 儀表板說「上次檢查了 N 個」用它，不用現在的追蹤數：偵測之後才加入的還沒檢查過
+    LAST_SIGNAL_DETECTION_CHECKED = "last_signal_detection_checked"
     # 最後一次開啟這個資料庫的 app 版本。純診斷用：使用者回報問題時，
     # 「這個 DB 上次是哪一版開的」是唯一能還原升級路徑的線索，而外部
     # 使用者沒有任何遙測。由啟動流程覆寫，不需要人工維護

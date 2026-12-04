@@ -20,6 +20,8 @@ interface DigestPanelProps {
   appendFailed: boolean;
   totalRepos: number;
   hasAlertRules: boolean;
+  /** 早期訊號偵測做完過沒有（訊號摘要的 detection_ran）；null＝還不知道：沒有亮點時不說沒事、也不說還沒檢查 */
+  signalsChecked: boolean | null;
   updatedLabel: string;
   isRefreshing: boolean;
   onRefresh: () => void;
@@ -57,6 +59,7 @@ export const DigestPanel = memo(function DigestPanel({
   appendFailed,
   totalRepos,
   hasAlertRules,
+  signalsChecked,
   updatedLabel,
   isRefreshing,
   onRefresh,
@@ -77,7 +80,11 @@ export const DigestPanel = memo(function DigestPanel({
   let status: string;
   if (!digest) status = "";
   else if (!digest.releases_checked && highlights.length === 0) status = copy.checking;
+  // 早期訊號也是摘要的項目：偵測沒做完過時，沒有東西不代表沒事（新安裝時追蹤清單空著，那一輪不偵測，
+  // 版本抓取卻照樣記下時間）
+  else if (signalsChecked === false && highlights.length === 0) status = copy.signalsNotChecked;
   else if (highlights.length > 0) status = interpolate(copy.title, { count: highlights.length });
+  else if (signalsChecked === null) status = "";
   else status = hasAlertRules ? copy.none : `${copy.none} · ${copy.noAlertRules}`;
 
   return (

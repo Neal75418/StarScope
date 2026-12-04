@@ -22,7 +22,7 @@ from services.queries import (
     get_snapshot_for_repo, get_signal_value,
 )
 from schemas.time import to_utc_iso
-from services.settings import set_setting
+from services.settings import get_setting, set_setting
 from utils.time import utc_now
 
 logger = logging.getLogger(__name__)
@@ -592,18 +592,20 @@ class AnomalyDetector:
             logger.error(f"[異常偵測] 偵測到 {len(all_signals)} 個訊號但儲存失敗")
         else:
             logger.info(f"[異常偵測] 異常偵測完成: 偵測到 {saved} 個訊號")
-        # 存進去了、而且至少一個 repo 檢查完才記。存不進去時畫面上一樣沒有訊號；沒有 repo、或每個 repo 都失敗
-        # （例外已逐個記下）時什麼都沒檢查：記了就會說「檢查過、沒有」。
+        # 存進去了、而且至少一個 repo 檢查完才記。存不進去時畫面上一樣沒有訊號；沒有 repo、每個都還沒抓到過星數（只檢查得到
+        # HN 熱門）、或每個 repo 都失敗（例外已逐個記下）時不算檢查過：記了就會說「上次檢查了 N 個、沒有訊號」。
         # 不要求全部成功：一個資料壞掉的 repo 會讓畫面一直說還沒檢查過
         if not save_failed and checked:
             try:
+                # 兩個鍵各自 commit，時間寫入失敗時只記下檢查數：摘要以完成時間為準（last_detection_checked）
+                set_setting(AppSettingKey.LAST_SIGNAL_DETECTION_CHECKED, str(checked), db)
                 set_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, to_utc_iso(utc_now()), db)
             except SQLAlchemyError:
-                # 訊號已經存進去了，只是時間沒記下（set_setting 已 rollback 並記下原因）：不讓排程把這次偵測報成失敗。
+                # 訊號已經存進去了，只是檢查數或時間沒記下（set_setting 已 rollback 並記下原因）：不讓排程把這次偵測報成失敗。
                 # 之前沒記過的話，沒有訊號時儀表板照舊說還沒檢查過，到下一次記得下為止（兩個行程第一次同時記、撞唯一鍵時是對方記下了）
-                logger.warning("[異常偵測] 偵測完成但記不下完成時間")
+                logger.warning("[異常偵測] 偵測完成但記不下檢查數或完成時間")
         elif not save_failed:
-            logger.warning("[異常偵測] 沒有任何 repo 檢查完（沒有 repo，或每個都失敗），不記完成時間")
+            logger.warning("[異常偵測] 沒有任何 repo 檢查完（沒有 repo、都沒有快照，或每個都失敗），不記完成時間")
 
         repos_count = db.query(Repo).count()
         return {
@@ -622,8 +624,10 @@ class AnomalyDetector:
         return signals
 
     def detect_all_counting_checked(self, db: Session) -> tuple[list["EarlySignal"], int]:
-        """同 detect_all，另外回傳 detect_all_for_repo 沒丟例外的 repo 數（個別偵測器在裡面接住的資料庫錯誤仍算在內）：
-        某個 repo 失敗時只記一行就繼續，回來的訊號清單看不出有沒有真的檢查過（每個都失敗時跟「都沒有訊號」一樣是空的）"""
+        """同 detect_all，另外回傳檢查完的 repo 數：有快照、detect_all_for_repo 也沒丟例外的（個別偵測器在裡面接住的資料庫錯誤
+        仍算在內）。某個 repo 失敗時只記一行就繼續，回來的訊號清單看不出有沒有真的檢查過（每個都失敗時跟「都沒有訊號」一樣是空的）；
+        沒有快照的（星標同步剛匯入、抓取還沒成功過）照樣跑偵測，但只檢查得到 HN 熱門（不需要星數），不算檢查過：
+        「上次檢查了 N 個」說的是看星數變化的那幾種檢查"""
         # noinspection PyTypeChecker
         repos: list[Repo] = db.query(Repo).all()
 
@@ -691,11 +695,27 @@ class AnomalyDetector:
                     hn_signal_map=hn_signal_map,
                 )
                 all_signals.extend(signals)
-                checked += 1
+                if repo.id in snapshot_map:
+                    checked += 1
             except Exception as e:  # 單一 repo 偵測失敗不應中斷整個批次
                 logger.exception(f"[異常偵測] {repo.full_name} 訊號偵測失敗: {e}")
 
         return all_signals, checked
+
+
+def last_detection_checked(db: Session) -> int | None:
+    """上次偵測做完時檢查了幾個 repo；沒做完過時回 None。
+
+    以完成時間為準：沒有完成時間就算沒做完過（第一次偵測只記下檢查數時也是）。有完成時間、檢查數卻沒有或不是數字時，
+    說不出檢查了幾個，也當成沒做完過
+    """
+    if get_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, db) is None:
+        return None
+    checked = get_setting(AppSettingKey.LAST_SIGNAL_DETECTION_CHECKED, db)
+    # isdecimal 而不是 isdigit：上標的 ³ 是 digit，int() 卻讀不了
+    if checked is None or not checked.isdecimal():
+        return None
+    return int(checked)
 
 
 def save_detected_signals(signals: list["EarlySignal"], db: Session) -> int | None:

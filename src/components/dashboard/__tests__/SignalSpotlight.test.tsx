@@ -21,34 +21,49 @@ const summary = (over: Partial<SignalSummary> = {}): SignalSummary => ({
   repos_with_signals: 0,
   snapshot_days_covered: 40,
   detection_ran: true,
+  repos_checked: 90,
   ...over,
 });
 
 describe("SignalSpotlight 的空狀態", () => {
   it("沒有訊號時仍然說「檢查過了」，而不是整個消失", () => {
-    render(
-      <SignalSpotlight signals={[]} summary={summary()} totalRepos={94} onAcknowledge={vi.fn()} />
-    );
+    render(<SignalSpotlight signals={[]} summary={summary()} onAcknowledge={vi.fn()} />);
 
     expect(screen.getByTestId("signal-spotlight-empty")).toBeInTheDocument();
-    // 涵蓋範圍要講出來——「沒事」的可信度取決於檢查了多少東西
-    expect(screen.getByTestId("signal-spotlight-empty")).toHaveTextContent("94");
+    // 涵蓋範圍要講出來——「沒事」的可信度取決於檢查了多少東西。數字是上次偵測檢查了幾個，
+    // 不是現在追蹤幾個：偵測之後才加入的還沒檢查過
+    expect(screen.getByTestId("signal-spotlight-empty")).toHaveTextContent(
+      "Last check covered 90 repos"
+    );
   });
 
-  it("偵測還沒做完過時說還沒檢查，不說「已檢查 N 個」", () => {
+  it("上次只檢查了 1 個時用單數", () => {
+    render(
+      <SignalSpotlight
+        signals={[]}
+        summary={summary({ repos_checked: 1 })}
+        onAcknowledge={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId("signal-spotlight-empty")).toHaveTextContent(
+      "Last check covered 1 repo — nothing flagged"
+    );
+  });
+
+  it("偵測還沒做完過時說還沒檢查，不說「上次檢查了 N 個」", () => {
     // 新安裝後加入第一批專案、還沒經過抓取全部 repo 的那幾種更新，或偵測每次都失敗：沒有訊號不代表檢查過了
     render(
       <SignalSpotlight
         signals={[]}
         summary={summary({ detection_ran: false })}
-        totalRepos={94}
         onAcknowledge={vi.fn()}
       />
     );
 
     const el = screen.getByTestId("signal-spotlight-empty");
     expect(el).toHaveTextContent(translations.en.dashboard.signals.emptyNotChecked);
-    expect(el).not.toHaveTextContent("94");
+    expect(el).not.toHaveTextContent(/last check covered/i);
   });
 
   it("快照不足 30 天時說明突破偵測還沒到期", () => {
@@ -58,7 +73,6 @@ describe("SignalSpotlight 的空狀態", () => {
       <SignalSpotlight
         signals={[]}
         summary={summary({ snapshot_days_covered: 6 })}
-        totalRepos={94}
         onAcknowledge={vi.fn()}
       />
     );
@@ -73,7 +87,6 @@ describe("SignalSpotlight 的空狀態", () => {
       <SignalSpotlight
         signals={[]}
         summary={summary({ snapshot_days_covered: 30 })}
-        totalRepos={94}
         onAcknowledge={vi.fn()}
       />
     );
@@ -85,7 +98,7 @@ describe("SignalSpotlight 的空狀態", () => {
 
   it("摘要還沒載到時什麼都不說——不知道有沒有訊號，不能宣稱沒事", () => {
     const { container } = render(
-      <SignalSpotlight signals={[]} summary={null} totalRepos={94} onAcknowledge={vi.fn()} />
+      <SignalSpotlight signals={[]} summary={null} onAcknowledge={vi.fn()} />
     );
     expect(container).toBeEmptyDOMElement();
   });
@@ -95,7 +108,6 @@ describe("SignalSpotlight 的空狀態", () => {
       <SignalSpotlight
         signals={[]}
         summary={summary({ total_active: 3, by_type: { breakout: 3 } })}
-        totalRepos={94}
         onAcknowledge={vi.fn()}
       />
     );

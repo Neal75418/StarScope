@@ -386,7 +386,7 @@ async def fetch_all_repos_holding_lock(skip_recent_minutes: int = 30) -> dict[st
             #    「啟動」與「定期」兩條路徑。
             #
             # 這裡是 run_detection 唯一的呼叫端：拿掉的話不會再有新的訊號，既有的過期（3 或 7 天）後，記過偵測完成時間的
-            # 資料庫一直顯示「已檢查 N 個、目前沒有訊號」（時間不再更新），看不出偵測停了。成本：94 個 repo 實測 22 ms。
+            # 資料庫一直顯示「上次檢查了 N 個專案，目前沒有訊號」（時間不再更新），看不出偵測停了。成本：94 個 repo 實測 22 ms。
             try:
                 from services.anomaly_detector import run_detection
                 detection = run_detection(db)

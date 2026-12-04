@@ -108,6 +108,7 @@ const summary: SignalSummary = {
   repos_with_signals: 0,
   snapshot_days_covered: 40,
   detection_ran: true,
+  repos_checked: 3,
 };
 
 /** 假後端：規則刪了觸發紀錄跟著刪，封存的 repo 的警報不列 */
