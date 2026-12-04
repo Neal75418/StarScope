@@ -102,21 +102,16 @@ def get_portfolio_history(
 
     # join Repo 讓 soft_delete 的封存條件排除封存 repo：取消追蹤之後總數要跟著下降，
     # 跟儀表板上其他只算追蹤中 repo 的數字一致
+    # 只算 App 當天實際抓到的快照（RepoSnapshot.observed）。Star 歷史回填的列只在有人 star 的日子有資料，
+    # App 沒開的那天會變成只有一個 repo 的「快照日」，跟前後取交集就把整個清單的成長算成那一個 repo 的
     rows = (
-        db.query(RepoSnapshot.snapshot_date, RepoSnapshot.repo_id, RepoSnapshot.stars,
-                 RepoSnapshot.fetched_at)
+        db.query(RepoSnapshot.snapshot_date, RepoSnapshot.repo_id, RepoSnapshot.stars)
         .join(RepoSnapshot.repo)
-        .filter(RepoSnapshot.snapshot_date >= cutoff)
+        .filter(RepoSnapshot.snapshot_date >= cutoff, RepoSnapshot.observed)
         .all()
     )
     stars_by_date: dict[date, dict[int, int]] = defaultdict(dict)
-    for snapshot_date, repo_id, stars, fetched_at in rows:
-        # 只算 App 當天實際抓到的快照（services/snapshot.py 寫入時兩者是同一個 UTC 日）。
-        # Star 歷史回填把過去日期的快照寫在回填當下：它只在有人 star 的日子有資料，
-        # App 沒開的那天會變成只有一個 repo 的「快照日」，跟前後取交集就把整個清單的
-        # 成長算成那一個 repo 的
-        if fetched_at.date() != snapshot_date:
-            continue
+    for snapshot_date, repo_id, stars in rows:
         stars_by_date[snapshot_date][repo_id] = stars
 
     history: list[PortfolioHistoryPoint] = []
@@ -199,6 +194,7 @@ def _create_snapshots_from_history(
     """
     count = 0
     now = utc_now()
+    today = now.date()
 
     try:
         # 一次查出該 repo 所有既有 snapshot，避免迴圈內逐一查詢（N+1）
@@ -216,13 +212,12 @@ def _create_snapshots_from_history(
             if existing:
                 # 若回填資料有更準確的 star 數則更新
                 #（僅在回填數量較高時更新，表示我們有更完整的資料）。
-                # 不動 fetched_at：這一列仍是 App 當天觀測到的，只是數值被補得更準。
-                # portfolio 端點靠「fetched_at 與 snapshot_date 同一天」分辨觀測列與回填列
+                # 不動 fetched_at：抓取寫下的列仍是觀測列（只是星數補得更準），回填的列仍是回填列（見 RepoSnapshot.observed）
                 if stars > existing.stars:
                     existing.stars = stars
                     count += 1
-            else:
-                # 建立新快照
+            elif snapshot_date < today:
+                # 建立新快照。今天的不建、留給抓取寫：新建的列 fetched_at 是現在，日期是今天的話就跟抓取寫下的分不出來
                 snapshot = RepoSnapshot(
                     repo_id=repo_id,
                     stars=stars,

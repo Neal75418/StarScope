@@ -288,11 +288,12 @@ def calculate_signals(repo_id: int, db: Session) -> dict:
     acceleration = calculate_acceleration(repo_id, db, snap_by_date=snap_by_date)
     trend = calculate_trend(velocity, acceleration)
 
-    # Fork 與 Issue 差值
-    forks_delta_7d = calculate_delta(repo_id, 7, db, "forks", snap_by_date=snap_by_date)
-    forks_delta_30d = calculate_delta(repo_id, 30, db, "forks", snap_by_date=snap_by_date)
-    issues_delta_7d = calculate_delta(repo_id, 7, db, "open_issues", snap_by_date=snap_by_date)
-    issues_delta_30d = calculate_delta(repo_id, 30, db, "open_issues", snap_by_date=snap_by_date)
+    # Fork 與 Issue 差值：只用抓取寫下的列，回填的列這兩欄寫 0（RepoSnapshot.observed）
+    observed_by_date = {d: s for d, s in snap_by_date.items() if s.observed}
+    forks_delta_7d = calculate_delta(repo_id, 7, db, "forks", snap_by_date=observed_by_date)
+    forks_delta_30d = calculate_delta(repo_id, 30, db, "forks", snap_by_date=observed_by_date)
+    issues_delta_7d = calculate_delta(repo_id, 7, db, "open_issues", snap_by_date=observed_by_date)
+    issues_delta_30d = calculate_delta(repo_id, 30, db, "open_issues", snap_by_date=observed_by_date)
 
     # 儲存訊號
     signal_values = [

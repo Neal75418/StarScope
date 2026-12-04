@@ -168,9 +168,10 @@ def _build_need_fetch_query(
     """
     recent_threshold = utc_now() - timedelta(minutes=skip_recent_minutes)
 
-    # 子查詢：近期已抓取的 repo ID（將被跳過）
+    # 子查詢：近期已抓取的 repo ID（將被跳過）。只看抓取寫下的列：回填新建的列 fetched_at 是回填當下（RepoSnapshot.observed）
     recently_fetched_ids = (
         db.query(RepoSnapshot.repo_id)
+        .filter(RepoSnapshot.observed)
         .group_by(RepoSnapshot.repo_id)
         .having(func.max(RepoSnapshot.fetched_at) > recent_threshold)
         .subquery()

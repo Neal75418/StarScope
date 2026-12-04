@@ -115,9 +115,10 @@ class WatchlistExportResponse(BaseModel):
 def _build_repo_dict(
     repo: "Repo",
     snapshot: "RepoSnapshot | None",
+    observed: "RepoSnapshot | None",
     signals: dict[str, float]
 ) -> dict:
-    """從預先載入的資料建立 repo 字典。"""
+    """從預先載入的資料建立 repo 字典。星數取最新一列，forks 取最新的抓取寫下的列（回填的列寫 0，見 RepoSnapshot.observed）。"""
     return {
         "id": repo.id,
         "owner": repo.owner,
@@ -130,7 +131,7 @@ def _build_repo_dict(
         "added_at": to_utc_iso(repo.added_at) if repo.added_at else None,
         "updated_at": to_utc_iso(repo.updated_at) if repo.updated_at else None,
         "stars": snapshot.stars if snapshot else None,
-        "forks": snapshot.forks if snapshot else None,
+        "forks": observed.forks if observed else None,
         "stars_delta_7d": signals.get(SignalType.STARS_DELTA_7D),
         "stars_delta_30d": signals.get(SignalType.STARS_DELTA_30D),
         "velocity": signals.get(SignalType.VELOCITY),
@@ -146,14 +147,16 @@ def _get_repos_with_signals(repos: list["Repo"], db: Session) -> list[dict]:
 
     repo_ids = [r.id for r in repos]
 
-    # 以 2 次查詢批次載入所有資料，取代 2N 次查詢
+    # 以固定次數的查詢批次載入所有資料，不是每個 repo 各查一次
     snapshots_map = build_snapshot_map(db, repo_ids)
+    observed_map = build_snapshot_map(db, repo_ids, observed_only=True)
     signals_map = build_signal_map(db, repo_ids)
 
     return [
         _build_repo_dict(
             repo,
             snapshots_map.get(repo.id),
+            observed_map.get(repo.id),
             signals_map.get(repo.id, {})
         )
         for repo in repos

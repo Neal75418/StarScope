@@ -155,15 +155,19 @@ def comparison_chart(
                 return None
             return round((current - base) / base * 100, 2)
 
+        # 回填的列只有星數是那一天的（RepoSnapshot.observed）：forks、open_issues 回 None 讓圖表連過去，
+        # 正規化的基期取第一個抓取寫下的列
+        first_observed = next((s for s in snaps if s.observed), None)
         data_points: list[ChartDataPoint] = []
         for s in snaps:
             stars: int | float | None = s.stars
-            forks: int | float | None = s.forks
-            open_issues: int | float | None = s.open_issues
+            forks: int | float | None = s.forks if s.observed else None
+            open_issues: int | float | None = s.open_issues if s.observed else None
             if req.normalize and snaps:
                 stars = _pct(s.stars, snaps[0].stars)
-                forks = _pct(s.forks, snaps[0].forks)
-                open_issues = _pct(s.open_issues, snaps[0].open_issues)
+                if s.observed and first_observed is not None:
+                    forks = _pct(s.forks, first_observed.forks)
+                    open_issues = _pct(s.open_issues, first_observed.open_issues)
             data_points.append(ChartDataPoint(date=s.snapshot_date, stars=stars, forks=forks, open_issues=open_issues))
 
         sigs = signal_map.get(repo_id, {})

@@ -122,15 +122,17 @@ def build_signal_map(
 
 def _build_latest_snapshot_subquery(
     db: Session,
-    repo_ids: list[int] | None = None
+    repo_ids: list[int] | None = None,
+    observed_only: bool = False,
 ) -> Subquery | None:
     """
-    建立子查詢，取得每個 repo 的最新 snapshot_date。
+    建立子查詢，取得每個 repo 的最新 snapshot_date（observed_only 時是最新的觀測列的）。
     共用輔助函式，避免程式碼重複。
 
     Args:
         db: 資料庫 session
         repo_ids: 可選的 repo ID 列表。
+        observed_only: 只看抓取寫下的列（RepoSnapshot.observed）
 
     Returns:
         最新快照日期的 SQLAlchemy 子查詢
@@ -144,6 +146,8 @@ def _build_latest_snapshot_subquery(
         if not repo_ids:
             return None
         subq_query = subq_query.filter(RepoSnapshot.repo_id.in_(repo_ids))
+    if observed_only:
+        subq_query = subq_query.filter(RepoSnapshot.observed)
 
     return subq_query.group_by(RepoSnapshot.repo_id).subquery()
 
@@ -173,7 +177,8 @@ def build_category_map(db: Session, repo_ids: list[int]) -> dict[int, list[int]]
 
 def build_snapshot_map(
     db: Session,
-    repo_ids: list[int] | None = None
+    repo_ids: list[int] | None = None,
+    observed_only: bool = False,
 ) -> dict[int, RepoSnapshot]:
     """
     以單一查詢預先載入各 repo 的最新快照。
@@ -181,6 +186,8 @@ def build_snapshot_map(
     Args:
         db: 資料庫 session
         repo_ids: 可選的 repo ID 列表。為 None 時載入全部。
+        observed_only: 只看抓取寫下的列（RepoSnapshot.observed）。要讀 forks、open_issues 或 fetched_at 時用：
+            回填的列前兩者寫 0，fetched_at 是回填當下
 
     Returns:
         {repo_id: RepoSnapshot}
@@ -188,7 +195,7 @@ def build_snapshot_map(
     if repo_ids is not None and not repo_ids:
         return {}
 
-    subq = _build_latest_snapshot_subquery(db, repo_ids)
+    subq = _build_latest_snapshot_subquery(db, repo_ids, observed_only)
     if subq is None:
         return {}
 

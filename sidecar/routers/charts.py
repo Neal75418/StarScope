@@ -69,6 +69,7 @@ def get_stars_chart(
         .all()
     )
 
+    # forks 含回填的列寫的 0（見 RepoSnapshot.observed）；前端只畫 stars
     # noinspection PyTypeChecker
     data_points = [
         ChartDataPoint(

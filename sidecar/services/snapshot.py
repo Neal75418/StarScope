@@ -15,7 +15,7 @@ from db.models import Repo, RepoSnapshot
 from db.soft_delete import include_archived
 from schemas.time import to_utc_iso
 from services.analyzer import calculate_signals
-from utils.time import utc_now, utc_today
+from utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -59,14 +59,16 @@ def create_or_update_snapshot(repo: Repo, github_data: dict, db: Session) -> Non
     （尚未 flush），每天第一輪的 stars_delta_1d 都會被吞成 None。core upsert
     立即落 DB，同 transaction 的 SELECT 查得到；有測試釘住這件事。
     """
+    # 快照日期取自寫入時間本身：觀測列靠兩者同一個 UTC 日認出來（RepoSnapshot.observed），分兩次取會在午夜錯開
+    now = utc_now()
     stmt = sqlite_insert(RepoSnapshot).values(
         repo_id=repo.id,
         stars=github_data.get("stargazers_count", 0),
         forks=github_data.get("forks_count", 0),
         watchers=github_data.get(_WATCHERS_FIELD, 0),
         open_issues=github_data.get("open_issues_count", 0),
-        snapshot_date=utc_today(),
-        fetched_at=utc_now(),
+        snapshot_date=now.date(),
+        fetched_at=now,
     )
     stmt = stmt.on_conflict_do_update(
         index_elements=["repo_id", "snapshot_date"],

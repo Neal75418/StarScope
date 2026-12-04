@@ -211,7 +211,7 @@ class TestNormalizeWithZeroBase:
 
     @staticmethod
     def _seed(test_db, base_issues: int, later_issues: int, slug: str = "a"):
-        from datetime import date
+        from datetime import date, datetime
         from db.models import Repo, RepoSnapshot
         from utils.time import utc_now
 
@@ -219,11 +219,12 @@ class TestNormalizeWithZeroBase:
                     added_at=utc_now(), updated_at=utc_now())
         test_db.add(repo)
         test_db.flush()
+        # 抓取寫下的列：寫入時間跟快照日期同一天（不是的話是回填的列，forks 與 issues 不算）
         test_db.add_all([
-            RepoSnapshot(repo_id=repo.id, stars=100, forks=10,
-                         open_issues=base_issues, snapshot_date=date(2026, 8, 15)),
-            RepoSnapshot(repo_id=repo.id, stars=150, forks=20,
-                         open_issues=later_issues, snapshot_date=date(2026, 8, 16)),
+            RepoSnapshot(repo_id=repo.id, stars=100, forks=10, open_issues=base_issues,
+                         snapshot_date=date(2026, 8, 15), fetched_at=datetime(2026, 8, 15, 3)),
+            RepoSnapshot(repo_id=repo.id, stars=150, forks=20, open_issues=later_issues,
+                         snapshot_date=date(2026, 8, 16), fetched_at=datetime(2026, 8, 16, 3)),
         ])
         test_db.commit()
         return repo

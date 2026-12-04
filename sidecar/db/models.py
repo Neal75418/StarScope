@@ -9,8 +9,10 @@ Tables:
 
 from datetime import datetime, date
 from enum import StrEnum
-from sqlalchemy import Integer, String, Float, DateTime, Date, ForeignKey, Index, UniqueConstraint, Boolean
+from sqlalchemy import Integer, String, Float, DateTime, Date, ForeignKey, Index, UniqueConstraint, Boolean, func
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, relationship, Mapped, mapped_column
+from sqlalchemy.sql.elements import ColumnElement
 
 from utils.time import utc_now  # noqa: F401 — 用於 mapped_column default/onupdate callable
 
@@ -98,6 +100,20 @@ class RepoSnapshot(Base):
         Index("ix_snapshots_date", "snapshot_date"),
         UniqueConstraint("repo_id", "snapshot_date", name="uq_snapshot_repo_date"),
     )
+
+    @hybrid_property
+    def observed(self) -> bool:
+        """抓取寫下的列：fetched_at 的 UTC 日期就是 snapshot_date（create_or_update_snapshot 寫同一個 UTC 日）。
+
+        星數歷史回填新建的列只有 stars 是那一天的，forks、watchers、open_issues 寫 0，fetched_at 是回填當下；
+        回填不新建今天的列，所以分得出來。讀 forks、open_issues 與上次抓取時間要用觀測列
+        """
+        return self.fetched_at.date() == self.snapshot_date
+
+    @observed.inplace.expression
+    @classmethod
+    def _observed_expression(cls) -> ColumnElement[bool]:
+        return func.date(cls.fetched_at) == cls.snapshot_date
 
     def __repr__(self) -> str:
         return f"<RepoSnapshot repo_id={self.repo_id} date={self.snapshot_date} stars={self.stars}>"

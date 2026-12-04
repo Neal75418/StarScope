@@ -136,10 +136,15 @@ def _create_repo_from_github(owner: str, name: str, github_data: dict) -> Repo:
 def _build_repo_with_signals(
     repo: Repo,
     snapshot: RepoSnapshot | None,
+    observed: RepoSnapshot | None,
     signals: dict[str, float | int],
     category_ids: list[int],
 ) -> RepoWithSignals:
-    """從預先抓取的資料建立 RepoWithSignals 回應。"""
+    """從預先抓取的資料建立 RepoWithSignals 回應。
+
+    snapshot 是最新一列，observed 是最新的抓取寫下的列（RepoSnapshot.observed）：星數取前者（回填的星數也是那天的），
+    forks 與抓取時間取後者（回填的列寫 0 與回填當下）。
+    """
     return RepoWithSignals(
         id=repo.id,
         owner=repo.owner,
@@ -152,7 +157,7 @@ def _build_repo_with_signals(
         added_at=repo.added_at,
         updated_at=repo.updated_at,
         stars=snapshot.stars if snapshot else None,
-        forks=snapshot.forks if snapshot else None,
+        forks=observed.forks if observed else None,
         stars_delta_1d=signals.get(SignalType.STARS_DELTA_1D),
         stars_delta_7d=signals.get(SignalType.STARS_DELTA_7D),
         stars_delta_30d=signals.get(SignalType.STARS_DELTA_30D),
@@ -163,7 +168,7 @@ def _build_repo_with_signals(
         forks_delta_30d=signals.get(SignalType.FORKS_DELTA_30D),
         issues_delta_7d=signals.get(SignalType.ISSUES_DELTA_7D),
         issues_delta_30d=signals.get(SignalType.ISSUES_DELTA_30D),
-        last_fetched=snapshot.fetched_at if snapshot else None,
+        last_fetched=observed.fetched_at if observed else None,
         category_ids=category_ids,
     )
 
@@ -174,11 +179,13 @@ def get_repo_with_signals(repo: Repo, db: Session) -> RepoWithSignals:
     用於單一 repo 查詢 — 使用個別查詢。
     """
     snapshot_map = build_snapshot_map(db, [repo.id])
+    observed_map = build_snapshot_map(db, [repo.id], observed_only=True)
     signal_map = build_signal_map(db, [repo.id])
 
     return _build_repo_with_signals(
         repo,
         snapshot_map.get(repo.id),
+        observed_map.get(repo.id),
         signal_map.get(repo.id, {}),
         build_category_map(db, [repo.id]).get(repo.id, []),
     )
@@ -210,6 +217,7 @@ def _build_repo_list_response(
     # noinspection PyTypeChecker
     repo_ids: list[int] = [r.id for r in repos]
     snapshot_map = build_snapshot_map(db, repo_ids)
+    observed_map = build_snapshot_map(db, repo_ids, observed_only=True)
     signal_map = build_signal_map(db, repo_ids)
     category_map = build_category_map(db, repo_ids)
 
@@ -218,6 +226,7 @@ def _build_repo_list_response(
         _build_repo_with_signals(
             repo,
             snapshot_map.get(repo.id),
+            observed_map.get(repo.id),
             signal_map.get(repo.id, {}),
             category_map.get(repo.id, []),
         )
