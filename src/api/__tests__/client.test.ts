@@ -1405,6 +1405,54 @@ describe("retry policy: writes are sent once, reads retry", () => {
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 
+  // GitHub 說了限流、授權失效，或拒絕了這個請求（GITHUB_FORBIDDEN 也可能是沒認出來的次級限流）：重送結果不會變，只會讓使用者多等
+  it.each([
+    [429, "GITHUB_RATE_LIMIT"],
+    [502, "GITHUB_AUTH_FAILED"],
+    [502, "GITHUB_FORBIDDEN"],
+  ])("a read that gets %i %s is sent only once", async (status, code) => {
+    mockFetch.mockResolvedValue({ ok: false, status, json: async () => ({ detail: "no", code }) });
+    const outcome = getRepos().catch((e: unknown) => e);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(await outcome).toMatchObject({ status, code });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("a read that gets GitHub's rate limit still raises the banner", async () => {
+    const spy = vi.fn();
+    window.addEventListener(RATE_LIMITED_EVENT, spy);
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: async () => ({ detail: "no", code: "GITHUB_RATE_LIMIT" }),
+    });
+    const outcome = getRepos().catch((e: unknown) => e);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await outcome;
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    window.removeEventListener(RATE_LIMITED_EVENT, spy);
+  });
+
+  it("a read that gets a 502 without a code (GitHub unreachable) is still retried", async () => {
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        json: async () => ({ detail: "Upstream service unreachable" }),
+      })
+      .mockResolvedValueOnce(okEnvelope({ repos: [], total: 0 }));
+    const outcome = getRepos();
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(outcome).resolves.toBeDefined();
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("batchAddRepos keeps waiting for the server past the default 30-second timeout", async () => {
     // 最多 100 筆、每筆先在 GitHub 加星：30 秒內做不完是常態。提早放棄只會顯示失敗，伺服器照樣把它做完
     hangUntilAborted();

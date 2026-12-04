@@ -161,6 +161,9 @@ async function doFetch<T>(
   return json;
 }
 
+/** 不重送的 GitHub 錯誤：限流（429）、授權失效與被拒絕（後端回 502 帶這兩個 code）。說明見 apiCall */
+const GITHUB_REFUSALS = new Set(["GITHUB_RATE_LIMIT", "GITHUB_AUTH_FAILED", "GITHUB_FORBIDDEN"]);
+
 // API 呼叫輔助函式（含重試）
 /** 逾時與重試的每次呼叫覆寫：跑得久的寫入要 timeoutMs，用 POST 帶參數的唯讀查詢要 retries。 */
 interface ApiCallConfig {
@@ -189,8 +192,8 @@ async function apiCall<T>(
       return await doFetch<T>(url, options, callerSignal, config.timeoutMs);
     } catch (err) {
       const apiError = err instanceof ApiError ? err : new ApiError(0, String(err));
-      // 4xx 錯誤不重試（客戶端錯誤），但 429 Rate Limit 例外——
-      // 唯獨「本機節流」不重試：slowapi 的窗口以分鐘計，2s/4s 退避不可能等到窗口重置，
+      // 4xx 錯誤不重試（客戶端錯誤），但 429 例外（GitHub 的限流見下方）。
+      // 本機節流不重試：slowapi 的窗口以分鐘計，2s/4s 退避不可能等到窗口重置，
       // 重試只會再打兩次同一個 limiter，還讓使用者多等 6 秒才看到錯誤。
       const isLocalThrottle = apiError.status === 429 && apiError.code === "LOCAL_RATE_LIMIT";
       if (
@@ -203,8 +206,11 @@ async function apiCall<T>(
       // 使用者取消不重試
       if (callerSignal?.aborted) throw apiError;
       lastError = apiError;
+      // GitHub 說了限流、授權失效，或拒絕了這個請求（GITHUB_FORBIDDEN 也可能是沒認出來的次級限流）：
+      // 幾秒後重送結果不會變，限流時繼續送還可能被封鎖（GitHub 文件），只會讓使用者多等
+      if (apiError.code !== null && GITHUB_REFUSALS.has(apiError.code)) break;
       if (attempt < maxRetries) {
-        // 429 使用更長的退避延遲
+        // 不帶 code 的 429 使用更長的退避延遲
         const baseDelay = apiError.status === 429 ? RETRY_DELAY_MS * 4 : RETRY_DELAY_MS;
         const delay = baseDelay * Math.pow(2, attempt);
         // 可取消的退避延遲：signal abort 時立即結束等待
@@ -223,7 +229,7 @@ async function apiCall<T>(
       }
     }
   }
-  // 429 重試耗盡時廣播 rate-limited 事件（供 AppStatus 消費）。
+  // 放棄 429 時廣播 rate-limited 事件（供 AppStatus 消費）。
   // 只有 GitHub 的配額才該顯示全域橫幅；本機 slowapi 節流是「你點太快」，
   // 顯示「GitHub API 配額用盡」會誤導。未帶 code 的舊端點維持原行為。
   if (lastError?.status === 429 && lastError.code !== "LOCAL_RATE_LIMIT") {

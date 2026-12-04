@@ -16,7 +16,8 @@ import { nextRequestSeq } from "../utils/requestSeq";
  * - staleTime: 5 分鐘內資料視為新鮮，不會觸發背景重新取得
  * - gcTime: 30 分鐘後清除未使用的快取
  * - refetchOnWindowFocus: 關閉視窗重新聚焦時的自動重新取得（避免不必要的請求）
- * - retry: 讀取的重試交給 apiCall（GET 與帶 retries 的唯讀 POST 重試 MAX_RETRIES 次，4xx 不重試、GitHub 的 429 例外）；
+ * - retry: 讀取的重試交給 apiCall（GET 與帶 retries 的唯讀 POST 遇到 5xx、逾時、連不上與不帶 code 的 429 重試 MAX_RETRIES 次；
+ *   其餘 4xx、本機節流，以及 GitHub 已經拒絕的〔限流、授權失效、被拒絕〕不重試）；
  *   這裡再重試的話，一份資料最多 6 個請求，等到說讀不到的時間也變兩倍以上。只有一種例外：讀不到時 sidecar 已經被判定
  *   連不上就再讀一次——讀取途中斷了的話，apiCall 每次連不上都會觸發探測，會重試的讀取放棄時 sidecarConnection 通常
  *   已經把 onlineManager 設成離線（例外見 sidecarConnection 檔頭）。React Query 重試前看到離線會暫停，連上後才接著讀，
