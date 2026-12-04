@@ -6,7 +6,7 @@ import asyncio
 import json
 from datetime import datetime
 from typing import cast
-from unittest.mock import patch, AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
@@ -333,15 +333,28 @@ class TestFetchAllSurvivesGitHubFailures:
         data = response.json()["data"]
         assert (data["success_count"], data["failed_count"]) == (2, 1)
 
-    def test_a_rejected_token_is_asked_once_per_repo(self, client, mock_multiple_repos):
-        """token 失效（401）不會自己好：重試只會讓每個 repo 多等一分鐘，期間抓取鎖被佔著、排程被跳過。"""
-        with patch("services.scheduler.fetch_repo_data", new_callable=AsyncMock) as mock_fetch:
+    def test_a_rejected_token_stops_the_round(self, client, mock_multiple_repos):
+        """token 失效（401）不會自己好：剩下的 repo 不再送、也不重試，沒送的算失敗。
+        重試會讓每個 repo 多等一分鐘，期間抓取鎖被佔著、排程被跳過。"""
+        with patch("services.scheduler.FETCH_CONCURRENCY", 1), \
+             patch("services.scheduler.fetch_repo_data", new_callable=AsyncMock) as mock_fetch:
             mock_fetch.side_effect = GitHubAPIError("GitHub API authentication failed - check token", 401)
             response = client.post("/api/repos/fetch-all")
 
         assert response.status_code == 200
-        assert mock_fetch.await_count == 3
+        assert mock_fetch.await_count == 1
         assert response.json()["data"]["failed_count"] == 3
+
+    def test_a_token_rejected_before_is_still_tried_when_asked(self, client, mock_multiple_repos):
+        """背景遇到被拒絕過的 token 整輪不送，使用者自己按的照送：成功了背景也跟著恢復"""
+        async def fetch(owner, name, github_id=None):
+            return _github_payload(owner, name)
+
+        with patch("services.scheduler.get_github_service", return_value=MagicMock(token_rejected=True)), \
+             patch("services.scheduler.fetch_repo_data", side_effect=fetch):
+            response = client.post("/api/repos/fetch-all")
+
+        assert response.json()["data"]["success_count"] == 3
 
     def test_records_the_fetch_for_the_freshness_label(self, client, mock_repo):
         """儀表板的抓取時間讀 last_fetch_success：手動重新整理成功後不能還停在上一輪排程的時間。"""

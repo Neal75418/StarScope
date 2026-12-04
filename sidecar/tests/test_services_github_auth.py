@@ -11,7 +11,7 @@ from unittest.mock import patch, MagicMock, AsyncMock
 import httpx
 
 from db.models import AppSettingKey
-from services.github import GitHubAPIError
+from services.github import GitHubAPIError, GitHubService, build_github_headers
 from services.github_auth import (
     GitHubAuthService,
     DeviceCodeResponse,
@@ -391,6 +391,53 @@ class TestGetConnectionStatus:
                 assert result.connected is True
                 assert result.rate_limit_remaining == 4500
                 assert result.rate_limit_total == 5000
+
+    @pytest.mark.asyncio
+    async def test_a_valid_token_lets_the_background_send_again(self):
+        """GitHub 之前回過 401 的 token，連線檢查確認又能用了：背景的定時更新與抓新版本恢復送出"""
+        service = GitHubService(token="valid_token")
+        await service._note_token_answer(httpx.Response(401, request=httpx.Request(
+            "GET", "https://api.github.com/user", headers=build_github_headers("valid_token"))))
+        assert service.token_rejected is True
+        github_says = MagicMock(status_code=200)
+        github_says.json.return_value = {"resources": {"core": {"remaining": 4500, "limit": 5000}}}
+
+        with patch("services.github._default_service", service), \
+             patch("services.github_auth.resolve_github_token", return_value="valid_token"), \
+             patch("services.github_auth.get_setting", return_value="testuser"), \
+             patch("httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.get.return_value = github_says
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+            result = await GitHubAuthService.get_connection_status()
+
+        assert result.connected is True
+        assert service.token_rejected is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", [401, 403])
+    async def test_a_token_still_refused_stays_rejected(self, status):
+        """只設在環境變數的 token 被撤銷了：連線檢查清不掉它，也不能把背景的記號清掉"""
+        service = GitHubService(token="env_token")
+        await service._note_token_answer(httpx.Response(401, request=httpx.Request(
+            "GET", "https://api.github.com/user", headers=build_github_headers("env_token"))))
+        github_says = MagicMock(status_code=status)
+
+        with patch("services.github._default_service", service), \
+             patch("services.github.resolve_github_token", return_value="env_token"), \
+             patch("services.github_auth.resolve_github_token", return_value="env_token"), \
+             patch("services.github_auth.get_setting", return_value=None), \
+             patch("services.github_auth.delete_setting"), \
+             patch("httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.get.return_value = github_says
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+            try:
+                await GitHubAuthService.get_connection_status()
+            except GitHubAPIError:
+                pass
+
+        assert service.token_rejected is True
 
     @pytest.mark.asyncio
     async def test_env_only_token_reports_connected_and_backfills_username(self):

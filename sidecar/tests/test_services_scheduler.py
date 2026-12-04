@@ -309,7 +309,7 @@ class TestFetchAllReposJob:
 
 
 class TestFetchRoundFailureHandling:
-    """一輪抓取裡的失敗：限流時停下來，其他失敗留下原因。"""
+    """一輪抓取裡的失敗：限流或 token 被拒時停下來，其他失敗留下原因。"""
 
     @pytest.mark.asyncio
     async def test_stops_asking_github_after_a_rate_limit(self, test_db, mock_multiple_repos, clean_health):
@@ -331,6 +331,52 @@ class TestFetchRoundFailureHandling:
         assert "速率限制" in str(get_scheduler_health()["last_fetch_error"])
         # collector 的心跳只看得到 counts：要帶出「是限流」，否則 3/3 失敗看起來像 token 失效或斷網
         assert counts.get("rate_limited")
+
+    @pytest.mark.asyncio
+    async def test_stops_asking_github_after_the_token_is_rejected(self, test_db, mock_multiple_repos, clean_health):
+        """token 失效（401）時剩下的 repo 只會拿到同一個 401：短時間內多次無效驗證，GitHub 會暫時連正確的 token 也拒絕"""
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.FETCH_CONCURRENCY', 1), \
+             patch('services.scheduler.fetch_repo_data', new_callable=AsyncMock) as mock_fetch, \
+             patch('services.scheduler._track_repo_failure') as track:
+            mock_fetch.side_effect = GitHubAPIError("GitHub API authentication failed", 401)
+            counts = await fetch_all_repos_job(skip_recent_minutes=0)
+
+        assert mock_fetch.await_count == 1
+        assert counts is not None
+        assert (counts["success"], counts["errors"]) == (0, 3)
+        assert "token" in str(get_scheduler_health()["last_fetch_error"])
+        assert counts.get("auth_rejected")
+        # 沒送的不累計各自的連續失敗
+        assert track.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_a_token_rejected_before_sends_nothing_in_the_background(
+            self, test_db, mock_multiple_repos, clean_health):
+        """這個 token 之前已經被 GitHub 拒絕過、之後還沒成功過：背景整輪不送"""
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.get_github_service', return_value=MagicMock(token_rejected=True)), \
+             patch('services.scheduler.fetch_repo_data', new_callable=AsyncMock) as mock_fetch:
+            counts = await fetch_all_repos_job(skip_recent_minutes=0)
+
+        assert mock_fetch.await_count == 0
+        assert counts is not None
+        assert (counts["success"], counts["errors"], counts.get("auth_rejected")) == (0, 3, 1)
+        assert "token" in str(get_scheduler_health()["last_fetch_error"])
+
+    @pytest.mark.asyncio
+    async def test_other_github_errors_do_not_stop_the_round(self, test_db, mock_multiple_repos, clean_health):
+        """一個 repo 被封鎖或權限不足（不是限流的 403），不代表別的也會"""
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.FETCH_CONCURRENCY', 1), \
+             patch('services.scheduler.fetch_repo_data', new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.side_effect = GitHubAPIError("GitHub API forbidden (remaining: 4990)", 403)
+            counts = await fetch_all_repos_job(skip_recent_minutes=0)
+
+        assert mock_fetch.await_count == 3
+        assert counts is not None
+        assert not counts.get("rate_limited")
+        assert not counts.get("auth_rejected")
 
     @pytest.mark.asyncio
     async def test_repos_not_tried_do_not_count_as_their_own_failures(
@@ -785,6 +831,13 @@ class TestBackgroundJobsReportWhatTheyMissed:
                          None, id="all-fetched"),
             pytest.param({"repos_processed": 5, "new_releases": 0, "repos_without_releases": 0, "errors": 4},
                          "4/5 release fetch failed", id="some-failed"),
+            # 停下來的那一輪，沒送出的也算失敗：不說明的話看起來像斷網
+            pytest.param({"repos_processed": 5, "new_releases": 1, "repos_without_releases": 0, "errors": 4,
+                          "rate_limited": 1, "auth_rejected": 0},
+                         "4/5 release fetch failed; GitHub rate limited", id="rate-limited"),
+            pytest.param({"repos_processed": 5, "new_releases": 1, "repos_without_releases": 0, "errors": 4,
+                          "rate_limited": 0, "auth_rejected": 1},
+                         "4/5 release fetch failed; GitHub token rejected", id="token-rejected"),
         ],
     )
     async def test_release_job_reports_failed_repos(self, test_db, result, expected):

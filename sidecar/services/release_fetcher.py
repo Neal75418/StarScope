@@ -22,6 +22,7 @@ from db.models import AppSettingKey, ContextSignal, Repo
 from services.github import (
     GitHubAPIError,
     GitHubNotFoundError,
+    GitHubRateLimitError,
     GitHubService,
     get_github_service,
     get_repo_by_name_or_id,
@@ -34,6 +35,10 @@ logger = logging.getLogger(__name__)
 # 與抓取 repo 資料同一個值。請求總數不變，要避開的是 GitHub 對短時間大量並行的
 # secondary rate limit
 RELEASE_FETCH_CONCURRENCY = 5
+
+
+class _NotSent(Exception):
+    """這一輪已經被 GitHub 限流或拒絕了 token，這個 repo 沒有送。"""
 
 
 def tag_release_notes(body: str | None) -> str | None:
@@ -203,6 +208,12 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
 
     網路併發、DB 寫入序列：先把所有 repo 的查詢跑完，再依序寫入。
     寫入不能一起併發，理由見 _ReleaseTarget。
+
+    碰到 GitHub 限流或授權失效（401）就停下這一輪：剩下的只會拿到同一個錯誤；限流時繼續送，GitHub 文件說可能讓
+    存取被封鎖，無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕。token 已經被拒絕過
+    （GitHubService.token_rejected）時整輪不送。
+    抓取時間（fetched_recently）只在確實檢查到至少一個 repo 時記，追蹤清單空著也記：記了之後間隔內不再抓，
+    儀表板與週摘要也當成抓過了。被停下時，已經檢查到的照記、沒送出的等下一個間隔；一個都沒檢查到就不記，下次觸發再抓
     """
     # noinspection PyTypeChecker
     repos: list[Repo] = db.query(Repo).all()
@@ -216,20 +227,34 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
 
     gh = get_github_service()
     sem = asyncio.Semaphore(RELEASE_FETCH_CONCURRENCY)
+    rate_limited = asyncio.Event()
+    auth_rejected = asyncio.Event()
+    if gh.token_rejected:
+        auth_rejected.set()
 
     async def _fetch_one(
         t: _ReleaseTarget,
     ) -> tuple[_ReleaseTarget, dict[str, Any] | None, Exception | None]:
         async with sem:
+            if rate_limited.is_set() or auth_rejected.is_set():
+                return t, None, _NotSent()
             try:
                 # 用 GitHub 上現在的名稱抓：過期的舊名可能已經是別人的 repo，抓到的版本會存成這一列的
                 owner, name = await _current_name(gh, t)
+                # 確認身分的這段時間裡，別的 repo 可能已經被限流或拒絕
+                if rate_limited.is_set() or auth_rejected.is_set():
+                    return t, None, _NotSent()
                 return t, await gh.get_latest_release(owner, name), None
             except GitHubNotFoundError:
                 # 用 id 也找不到（名稱查不到，或查到的是別人）＝這個 repo 在 GitHub 上已經不在：
                 # 當成沒有發過版，跟 releases/latest 回 404 同一個意思
                 return t, None, None
+            except GitHubRateLimitError as exc:
+                rate_limited.set()
+                return t, None, exc
             except GitHubAPIError as exc:
+                if exc.status_code == 401:
+                    auth_rejected.set()
                 return t, None, exc
             except Exception as exc:  # 安全網：單一 repo 失敗不中斷整個 batch
                 return t, None, exc
@@ -239,8 +264,15 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
     new_count = 0
     without_releases = 0
     errors = 0
+    not_sent = 0
+    # 確實檢查到的：抓到並存下版本，或確認沒有發過版
+    checked = 0
 
     for target, release, error in fetched:
+        if isinstance(error, _NotSent):
+            not_sent += 1
+            errors += 1
+            continue
         if error is not None:
             errors += 1
             logger.error(
@@ -249,21 +281,29 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
             continue
         if release is None:
             without_releases += 1
+            checked += 1
             continue
         try:
             if store_release(target, release, db):
                 new_count += 1
             db.commit()
+            checked += 1
         except SQLAlchemyError as e:
             db.rollback()
             errors += 1
             logger.exception(f"[版本] {target.full_name} 版本訊號儲存失敗: {e}")
 
-    set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, utc_now().isoformat(), db)
+    if not_sent:
+        reason = "速率限制" if rate_limited.is_set() else "拒絕了 token（401）"
+        logger.warning(f"[版本] GitHub {reason}，這一輪還有 {not_sent} 個 repo 沒有抓")
+    if not targets or checked:
+        set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, utc_now().isoformat(), db)
 
     return {
         "repos_processed": len(repos),
         "new_releases": new_count,
         "repos_without_releases": without_releases,
         "errors": errors,
+        "rate_limited": int(rate_limited.is_set()),
+        "auth_rejected": int(auth_rejected.is_set()),
     }

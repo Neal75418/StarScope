@@ -150,6 +150,7 @@ class TestFetchAllReleases:
         """94 個 repo 有 34 個從沒發過版，那是常態不是失敗。"""
         class NoReleases:
             token = "test-token"
+            token_rejected = False
 
             @staticmethod
             async def get_repo(owner, name):
@@ -180,6 +181,7 @@ class TestFetchAllReleases:
 
         class Flaky:
             token = "test-token"
+            token_rejected = False
 
             @staticmethod
             async def get_repo(owner, name):
@@ -213,6 +215,7 @@ class TestReleasesOfTheRightRepo:
 
         class Renamed:
             token = "test-token"
+            token_rejected = False
 
             @staticmethod
             async def get_repo(_owner, _name):
@@ -243,6 +246,7 @@ class TestReleasesOfTheRightRepo:
 
         class NoFullName:
             token = "test-token"
+            token_rejected = False
 
             @staticmethod
             async def get_repo(_owner, _name):
@@ -268,6 +272,7 @@ class TestReleasesOfTheRightRepo:
 
         class NoLookup:
             token = "test-token"
+            token_rejected = False
 
             @staticmethod
             async def get_repo(_owner, _name):
@@ -302,6 +307,7 @@ class TestReleasesOfTheRightRepo:
 
         class Failing:
             token = "test-token"
+            token_rejected = False
 
             @staticmethod
             async def get_repo(_owner, _name):
@@ -335,6 +341,7 @@ class TestReleasesOfTheRightRepo:
 
         class Anonymous:
             token = None
+            token_rejected = False
 
             @staticmethod
             async def get_repo(_owner, _name):
@@ -360,6 +367,7 @@ class TestReleasesOfTheRightRepo:
 
         class Gone:
             token = "test-token"
+            token_rejected = False
 
             @staticmethod
             async def get_repo(owner, name):
@@ -397,6 +405,9 @@ class TestSkipGuard:
         from services.release_fetcher import fetched_recently
 
         class OneRelease:
+            token = None
+            token_rejected = False
+
             @staticmethod
             async def get_latest_release(_owner, _name):
                 return make_release()

@@ -448,7 +448,7 @@ async def fetch_all_repos(request: Request, db: Annotated[Session, Depends(get_d
     抓取追蹤清單中所有 repo 的最新資料。
 
     跟排程走同一份實作（services/scheduler.py 的 fetch_all_repos_holding_lock）：一個 repo 失敗只算它失敗、
-    遇到限流就停下這一輪、失敗的不重試（等下一輪排程再抓），並更新診斷頁的抓取時間與早期訊號。
+    遇到限流或 token 被拒（401）就停下這一輪、失敗的不重試（等下一輪排程再抓），並更新診斷頁的抓取時間與早期訊號。
     與排程共享 fetch_all_lock，防止並發全量抓取。
     """
     _ = request  # 由 @limiter.limit decorator 隱式使用

@@ -259,11 +259,11 @@ async def fetch_all_repos_job(skip_recent_minutes: int = 30) -> dict[str, int | 
         return None
 
     async with fetch_all_lock:
-        return await fetch_all_repos_holding_lock(skip_recent_minutes)
+        return await fetch_all_repos_holding_lock(skip_recent_minutes, background=True)
 
 
-class _SkippedAfterRateLimit(Exception):
-    """這一輪已經被 GitHub 限流，這個 repo 沒有打。"""
+class _NotSent(Exception):
+    """這一輪已經被 GitHub 限流或拒絕了 token，這個 repo 沒有打。"""
 
 
 def _describe_failure(exc: BaseException) -> str:
@@ -272,11 +272,15 @@ def _describe_failure(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {message}" if message else type(exc).__name__
 
 
-async def fetch_all_repos_holding_lock(skip_recent_minutes: int = 30) -> dict[str, int | str]:
+async def fetch_all_repos_holding_lock(
+    skip_recent_minutes: int = 30, *, background: bool = False
+) -> dict[str, int | str]:
     """全量抓取的實作。呼叫端必須已持有 fetch_all_lock。
 
     排程走 fetch_all_repos_job（撞到進行中的就跳過）；手動「全部重新整理」由 router 先回 409、
     再持鎖呼叫這裡——兩條路共用同一份實作，診斷頁的抓取時間、早期訊號偵測與失敗處理才會一致。
+    background：token 已經被 GitHub 拒絕過（GitHubService.token_rejected）時整輪不送。手動的照送：
+    使用者自己按的不該默默不做，成功了也讓背景跟著恢復
     """
     job_id = uuid.uuid4().hex[:8]
     log = logging.LoggerAdapter(logger, {"job_id": job_id})
@@ -310,18 +314,25 @@ async def fetch_all_repos_holding_lock(skip_recent_minutes: int = 30) -> dict[st
             # 所以用小的 Semaphore 而不是無限併發。
             # 寫入不能一起併發：Session 既非 thread-safe 也非 coroutine-safe。
             sem = asyncio.Semaphore(FETCH_CONCURRENCY)
-            # 一碰到限流就停：剩下的 repo 只會拿到同一個錯誤，而 GitHub 文件明講限流期間繼續送請求
-            # 可能讓這個整合被封鎖。沒打的 repo 留給下一輪
+            # 一碰到限流或 token 被拒（401）就停：剩下的 repo 只會拿到同一個錯誤。GitHub 文件明講限流期間繼續送請求
+            # 可能讓這個整合被封鎖；無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕。沒打的 repo 留給下一輪
             rate_limited = asyncio.Event()
+            auth_rejected = asyncio.Event()
+            if background and get_github_service().token_rejected:
+                auth_rejected.set()
 
             async def _fetch_one(r: Repo) -> tuple[Repo, dict | None, Exception | None]:
                 async with sem:
-                    if rate_limited.is_set():
-                        return r, None, _SkippedAfterRateLimit()
+                    if rate_limited.is_set() or auth_rejected.is_set():
+                        return r, None, _NotSent()
                     try:
                         return r, await fetch_repo_data(r.owner, r.name, github_id=r.github_id), None
                     except GitHubRateLimitError as exc:
                         rate_limited.set()
+                        return r, None, exc
+                    except GitHubAPIError as exc:
+                        if exc.status_code == 401:
+                            auth_rejected.set()
                         return r, None, exc
                     except Exception as exc:  # 單一 repo 失敗不影響其他人
                         return r, None, exc
@@ -330,7 +341,7 @@ async def fetch_all_repos_holding_lock(skip_recent_minutes: int = 30) -> dict[st
 
             not_attempted = 0
             for repo, github_data, fetch_error in fetched:
-                if isinstance(fetch_error, _SkippedAfterRateLimit):
+                if isinstance(fetch_error, _NotSent):
                     # 沒打的 repo 不累計連續失敗：限流幾輪之後，每個 repo 都會被誤報成持續失敗
                     not_attempted += 1
                     error_count += 1
@@ -352,7 +363,8 @@ async def fetch_all_repos_holding_lock(skip_recent_minutes: int = 30) -> dict[st
                     error_count += 1
 
             if not_attempted:
-                log.warning(f"[排程] [{job_id}] GitHub 速率限制，這一輪還有 {not_attempted} 個 repo 沒有抓")
+                reason = "速率限制" if rate_limited.is_set() else "拒絕了 token（401）"
+                log.warning(f"[排程] [{job_id}] GitHub {reason}，這一輪還有 {not_attempted} 個 repo 沒有抓")
 
             # skipped_count 從結果反推，避免額外 COUNT 查詢
             skipped_count = total_count - success_count - error_count
@@ -368,14 +380,21 @@ async def fetch_all_repos_holding_lock(skip_recent_minutes: int = 30) -> dict[st
                     last_fetch_failure=_time.time(),
                     last_fetch_error=f"GitHub 速率限制，{error_count} repos 未更新",
                 )
+            elif auth_rejected.is_set():
+                _update_health(
+                    last_fetch_failure=_time.time(),
+                    last_fetch_error=f"GitHub 拒絕了 token（授權失效），{error_count} repos 未更新",
+                )
             else:
                 _update_health(last_fetch_failure=_time.time(), last_fetch_error=f"{error_count} repos 抓取失敗")
             counts: dict[str, int | str] = {
                 "success": success_count, "errors": error_count, "skipped": skipped_count,
             }
+            # collector 的心跳只看得到 counts：不標出來的話，停下造成的「全部失敗」看起來像斷網
             if rate_limited.is_set():
-                # collector 的心跳只看得到 counts：不標出來的話，限流造成的「全部失敗」看起來像 token 失效或斷網
                 counts["rate_limited"] = 1
+            if auth_rejected.is_set():
+                counts["auth_rejected"] = 1
 
             # 早期訊號偵測掛在這裡，而不是自己一個排程任務，理由有兩個：
             #
@@ -531,7 +550,13 @@ async def fetch_releases_job() -> str | None:
                 f"錯誤={result['errors']}"
             )
             if result["errors"]:
-                return f"{result['errors']}/{result['repos_processed']} release fetch failed"
+                # 停下來的那一輪，沒送出的也算在 errors 裡：不說明的話看起來像斷網
+                cause = (
+                    "; GitHub rate limited" if result.get("rate_limited")
+                    else "; GitHub token rejected" if result.get("auth_rejected")
+                    else ""
+                )
+                return f"{result['errors']}/{result['repos_processed']} release fetch failed{cause}"
             return None
         except SQLAlchemyError as e:
             log.exception(f"[排程] [{job_id}] 新版本資料庫錯誤: {e}")

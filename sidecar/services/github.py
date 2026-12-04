@@ -297,7 +297,8 @@ def handle_github_list_response(
 # star 寫入之間至少隔這麼久。GitHub 的 REST best practices：大量 POST／PATCH／PUT／DELETE 時
 # 每筆之間至少等 1 秒，避開次級限制（次級限制的門檻不公開、也查不到目前的狀態）
 STAR_WRITE_MIN_INTERVAL_SECONDS = 1.0
-# 被限流卻沒說要等多久時等多久：GitHub 文件說沒有 retry-after、配額也沒用完時至少等一分鐘
+# 被限流卻沒說要等多久時等多久：GitHub 文件說沒有 retry-after、配額也沒用完時至少等一分鐘。
+# star 寫入暫停後再送仍被限流時，從這裡起一次加倍（見 GitHubService._write_pause）
 RATE_LIMIT_DEFAULT_WAIT_SECONDS = 60.0
 # reset 是 GitHub 的時間換成本機時間算的，系統時間偏差很大時不能因此停好幾個小時；主要配額一小時重置一次
 RATE_LIMIT_MAX_WAIT_SECONDS = 3600.0
@@ -324,7 +325,13 @@ def _rate_limit_reset_at(response: "httpx.Response") -> int:
 
 
 def _rate_limit_wait_seconds(response: "httpx.Response", wall_now: float) -> float:
-    """被限流之後多久不再送，照 GitHub 文件的順序：有 retry-after 照它；配額用完等到 reset；否則一分鐘。
+    """被限流之後多久不再送，照 GitHub 文件的順序：有 retry-after 照它；配額用完等到 reset；否則一分鐘。"""
+    stated = _stated_rate_limit_wait_seconds(response, wall_now)
+    return RATE_LIMIT_DEFAULT_WAIT_SECONDS if stated is None else stated
+
+
+def _stated_rate_limit_wait_seconds(response: "httpx.Response", wall_now: float) -> float | None:
+    """GitHub 說了要等多久就回那個秒數（retry-after，或配額用完時到 reset），沒說回 None。
 
     reset 是 GitHub 時鐘的時間點，用本機時間換算：本機時鐘偏快、算出來已經過了的時候，照「沒說要等多久」處理
     """
@@ -350,7 +357,7 @@ def _rate_limit_wait_seconds(response: "httpx.Response", wall_now: float) -> flo
         until_reset = int(reset) - wall_now
         if until_reset > 0:
             return min(until_reset, RATE_LIMIT_MAX_WAIT_SECONDS)
-    return RATE_LIMIT_DEFAULT_WAIT_SECONDS
+    return None
 
 
 def _parse_star_datetime(value: str | None) -> "datetime | None":
@@ -381,6 +388,10 @@ class GitHubService:
         # 醒來還會擋到原本的時間），牆上時間會被往回調。牆上時間往前跳（手動調、NTP 校正）時會提早結束，
         # 最多多送一筆，被 GitHub 拒絕後重新暫停
         self._writes_paused_until: tuple[float, float] | None = None
+        # 上一次「沒說要等多久」的限流暫停了幾秒，寫入成功就清掉（見 _write_pause）
+        self._unstated_write_pause: float | None = None
+        # GitHub 回 401 的那個 Authorization 標頭；同一個標頭之後拿到成功的回應就清掉（見 token_rejected）
+        self._rejected_auth: str | None = None
         self._monotonic: Callable[[], float] = time.monotonic
         self._wall: Callable[[], float] = time.time
         self._sleep: Callable[[float], Awaitable[object]] = asyncio.sleep
@@ -411,8 +422,34 @@ class GitHubService:
                 timeout=self.timeout,
                 follow_redirects=True,
                 trust_env=GITHUB_API_BASE == DEFAULT_GITHUB_API_BASE,
+                event_hooks={"response": [self._note_token_answer]},
             )
         return client
+
+    async def _note_token_answer(self, response: httpx.Response) -> None:
+        """記下 GitHub 怎麼回應帶著的 token：401 是拒絕；同一個 token 之後拿到成功的回應，就是又接受了。"""
+        auth = response.request.headers.get("Authorization")
+        if auth is None:
+            return
+        if response.status_code == 401:
+            self._rejected_auth = auth
+        elif response.is_success and auth == self._rejected_auth:
+            self._rejected_auth = None
+
+    @property
+    def token_rejected(self) -> bool:
+        """現在的 token 是最近一個被 GitHub 回過 401 的，之後還沒成功過。
+
+        背景的定時更新與抓新版本看到就整輪不送：短時間內多次無效的驗證，GitHub 會暫時連正確的 token 也拒絕。
+        換 token（連結、斷開、設定頁確認失效後清掉）就不算；同一個 token 拿到成功的回應就清掉：使用者自己的操作、
+        star 同步、每日推薦，或設定頁的連線檢查（note_token_accepted）
+        """
+        return self._rejected_auth is not None and self._rejected_auth == self.headers.get("Authorization")
+
+    def note_token_accepted(self, token: str) -> None:
+        """GitHub 剛接受了這個 token，請求不是經過這個 client 送的（設定頁的連線檢查）：清掉它被拒絕過的記號。"""
+        if build_github_headers(token).get("Authorization") == self._rejected_auth:
+            self._rejected_auth = None
 
     async def aclose(self) -> None:
         """關閉底層 HTTP client。"""
@@ -698,7 +735,7 @@ class GitHubService:
     async def _write_star(self, method: str, owner: str, name: str) -> None:
         """對 /user/starred 發出寫入請求：一次一筆、每筆至少隔 STAR_WRITE_MIN_INTERVAL_SECONDS。
 
-        被限流時不在請求裡等、不重試：照 GitHub 說的時間（_rate_limit_wait_seconds）暫停寫入，期間的寫入直接拋
+        被限流時不在請求裡等、不重試：暫停寫入（多久見 _write_pause），期間的寫入直接拋
         GitHubRateLimitError、不送出。在請求裡等 Retry-After 會等得比前端的逾時久，前端只看到等不到回應，
         批次與匯入就接著送下一筆；GitHub 文件說限流時繼續送可能讓整合被封鎖。
         """
@@ -731,13 +768,32 @@ class GitHubService:
                     response, raise_on_error=True, context=f"{method} star {owner}/{name}")
             except GitHubRateLimitError as exc:
                 wall_now = self._wall()
-                pause = _rate_limit_wait_seconds(response, wall_now)
+                pause = self._write_pause(response, wall_now)
                 self._writes_paused_until = (self._monotonic() + pause, wall_now + pause)
                 # 回給前端的等待時間跟暫停用同一個時鐘算
                 exc.reset_at = math.ceil(wall_now + pause)
                 logger.warning(
                     f"[GitHub API] star 寫入被限流，{pause:.0f} 秒內不再送出寫入 ({owner}/{name})")
                 raise
+            self._unstated_write_pause = None
+
+    def _write_pause(self, response: "httpx.Response", wall_now: float) -> float:
+        """star 寫入被限流之後暫停幾秒。GitHub 說了要等多久就照它；沒說的時候第一次等一分鐘，
+        之後每次沒說的都加倍（GitHub 文件：次級限流持續時，重試之間的等待要指數增加），最多一小時。
+
+        寫入成功才從一分鐘重新算：中間有別的失敗、GitHub 說了要等多久的限流，或隔了多久，都接著加倍。
+        暫停期間的寫入不送出，同一次暫停裡不會加倍兩次（牆上時間往前跳讓暫停提早結束時，下一筆照樣算一次）。
+        """
+        stated = _stated_rate_limit_wait_seconds(response, wall_now)
+        if stated is not None:
+            return stated
+        previous = self._unstated_write_pause
+        pause = (
+            RATE_LIMIT_DEFAULT_WAIT_SECONDS if previous is None
+            else min(previous * 2, RATE_LIMIT_MAX_WAIT_SECONDS)
+        )
+        self._unstated_write_pause = pause
+        return pause
 
     @property
     def can_write(self) -> bool:
@@ -831,6 +887,15 @@ def refresh_github_token() -> None:
             service.set_token(resolve_github_token())
 
 
+def note_github_token_accepted(token: str) -> None:
+    """設定頁的連線檢查用自己的 client 問 GitHub：問成功了也要讓預設的 service 知道（見 GitHubService.token_rejected）。
+    還沒建立過時不用做什麼：記號只在 service 自己收到 401 時才有"""
+    with _service_lock:
+        service = _default_service
+    if service is not None:
+        service.note_token_accepted(token)
+
+
 def reset_github_service() -> None:
     """
     丟掉預設的 GitHub service 實例，下次取用時重新建立。
@@ -872,6 +937,6 @@ async def fetch_repo_data(owner: str, repo: str, github_id: int | None = None) -
     從 GitHub 取得 repo 資料（名稱查不到或查到別人時用 github_id 再查，見 get_repo_by_name_or_id）。
 
     失敗時原樣拋出（GitHubAPIError 一族或 httpx 的傳輸錯誤），不折成 None：排程要靠例外型別
-    記下失敗原因（被刪、被限流、token 失效、GitHub 出錯），並在限流時停下這一輪。
+    記下失敗原因（被刪、被限流、token 失效、GitHub 出錯），並在限流或 token 被拒（401）時停下這一輪。
     """
     return await get_repo_by_name_or_id(get_github_service(), owner, repo, github_id)

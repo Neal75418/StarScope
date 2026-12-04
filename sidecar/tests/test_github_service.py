@@ -1098,6 +1098,100 @@ class TestStarWritePacing:
         await service.star_repo("b", "two")
         assert len(sent) == 2
 
+    @staticmethod
+    def _answers(sent: list[str], answers: list[httpx.Response]):
+        """依序回 answers 裡的回應，一筆送出用掉一個"""
+        def handler(request: httpx.Request) -> httpx.Response:
+            sent.append(request.url.path)
+            return answers[len(sent) - 1]
+        return handler
+
+    async def _pause_after_a_limit(self, service: GitHubService, clock: _FakeClock) -> float:
+        """送一筆、被限流，回傳這次暫停幾秒，並把時間推到暫停結束"""
+        with pytest.raises(GitHubRateLimitError) as limited:
+            await service.star_repo("a", "one")
+        pause = limited.value.reset_at - clock.wall
+        clock.advance(pause)
+        return pause
+
+    async def test_limited_again_after_a_pause_waits_twice_as_long(self):
+        """GitHub 文件：次級限流後重試仍被限流時，等待時間要指數增加"""
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(self._answers(sent, [httpx.Response(429)] * 2 + [httpx.Response(204)]), clock)
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+        clock.advance(61)
+        with pytest.raises(GitHubRateLimitError):
+            await service.star_repo("a", "one")
+
+        clock.advance(119)
+        await self._assert_paused(service, sent)
+        clock.advance(2)
+        await service.star_repo("b", "two")
+        assert len(sent) == 3
+
+    async def test_the_doubling_stops_at_an_hour(self):
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(self._answers(sent, [httpx.Response(429)] * 9), clock)
+
+        pauses = [await self._pause_after_a_limit(service, clock) for _ in range(9)]
+
+        assert pauses == [60, 120, 240, 480, 960, 1920, 3600, 3600, 3600]
+
+    async def test_a_successful_write_starts_over_from_a_minute(self):
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(self._answers(sent, [
+            httpx.Response(429), httpx.Response(429), httpx.Response(204), httpx.Response(429),
+        ]), clock)
+        assert [await self._pause_after_a_limit(service, clock) for _ in range(2)] == [60, 120]
+        await service.star_repo("b", "two")
+        clock.advance(1)
+
+        assert await self._pause_after_a_limit(service, clock) == 60
+
+    @pytest.mark.parametrize("stated", [
+        pytest.param(lambda wall: {"Retry-After": "30"}, id="retry-after"),
+        pytest.param(lambda wall: {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(wall) + 30)},
+                     id="quota-reset"),
+    ])
+    async def test_a_limit_that_says_how_long_is_not_doubled(self, stated):
+        """GitHub 說了要等多久就照它等，前面連續被限流過也一樣"""
+        clock = _FakeClock()
+        sent: list[str] = []
+        answers = [httpx.Response(429), httpx.Response(429)]
+        service = self._service_with(self._answers(sent, answers), clock)
+        assert await self._pause_after_a_limit(service, clock) == 60
+        answers[1] = httpx.Response(429, headers=stated(clock.wall))
+
+        assert await self._pause_after_a_limit(service, clock) == 30
+
+    async def test_a_limit_that_says_how_long_does_not_reset_the_doubling(self):
+        """GitHub 說了要等多久的那一次照它等，之後又沒說的接著加倍"""
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(self._answers(sent, [
+            httpx.Response(429), httpx.Response(429, headers={"Retry-After": "30"}), httpx.Response(429),
+        ]), clock)
+
+        assert [await self._pause_after_a_limit(service, clock) for _ in range(3)] == [60, 30, 120]
+
+    async def test_only_a_successful_write_starts_over(self):
+        """中間的寫入因為別的原因失敗（GitHub 出錯），不算限流過去了"""
+        clock = _FakeClock()
+        sent: list[str] = []
+        service = self._service_with(self._answers(sent, [
+            httpx.Response(429), httpx.Response(500), httpx.Response(429),
+        ]), clock)
+        assert await self._pause_after_a_limit(service, clock) == 60
+        with pytest.raises(GitHubAPIError):
+            await service.star_repo("b", "two")
+        clock.advance(1)
+
+        assert await self._pause_after_a_limit(service, clock) == 120
+
     async def test_a_plain_forbidden_write_does_not_pause_writes(self):
         """不是限流的 403（權限不足等）不擋之後的寫入"""
         clock = _FakeClock()
@@ -1259,6 +1353,96 @@ class TestRedirects:
         service = GitHubService(token="gho_test")
 
         assert service.client.follow_redirects is True
+
+
+class TestARejectedTokenIsRemembered:
+    """GitHub 回 401 之後記下這個 token 被拒絕了，背景工作看到就整輪不送（GitHubService.token_rejected）。"""
+
+    @staticmethod
+    async def _service_answering(statuses: list[int]) -> GitHubService:
+        """依序回 statuses 的 service。client 掛的是 production 建立的 client 上的 event hooks"""
+        service = GitHubService(token="gho_test")
+        production = service.client
+        hooks = production.event_hooks
+        await production.aclose()
+        answers = iter(statuses)
+        service._client = httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _request: httpx.Response(next(answers), json={})),
+            event_hooks=hooks,
+        )
+        return service
+
+    async def test_a_401_marks_the_token_rejected(self):
+        service = await self._service_answering([401])
+        with pytest.raises(GitHubAPIError):
+            await service.get_repo("o", "r")
+
+        assert service.token_rejected is True
+
+    async def test_a_success_with_the_same_token_clears_it(self):
+        service = await self._service_answering([401, 200])
+        with pytest.raises(GitHubAPIError):
+            await service.get_repo("o", "r")
+        await service.get_repo("o", "r")
+
+        assert service.token_rejected is False
+
+    async def test_a_successful_write_clears_it(self):
+        """加星成功回的是 204"""
+        service = await self._service_answering([401, 204])
+        with pytest.raises(GitHubAPIError):
+            await service.get_repo("o", "r")
+        await service.star_repo("o", "r")
+
+        assert service.token_rejected is False
+
+    async def test_the_connection_check_accepting_it_clears_it(self):
+        """設定頁的連線檢查用自己的 client 問，問成功了另外告訴 service"""
+        service = await self._service_answering([401])
+        with pytest.raises(GitHubAPIError):
+            await service.get_repo("o", "r")
+
+        service.note_token_accepted("gho_test")
+
+        assert service.token_rejected is False
+
+    async def test_another_token_accepted_does_not_clear_it(self):
+        service = await self._service_answering([401])
+        with pytest.raises(GitHubAPIError):
+            await service.get_repo("o", "r")
+
+        service.note_token_accepted("gho_other")
+
+        assert service.token_rejected is True
+
+    async def test_other_failures_do_not_clear_it(self):
+        service = await self._service_answering([401, 500])
+        for _ in range(2):
+            with pytest.raises(GitHubAPIError):
+                await service.get_repo("o", "r")
+
+        assert service.token_rejected is True
+
+    async def test_another_token_is_not_rejected(self):
+        service = await self._service_answering([401])
+        with pytest.raises(GitHubAPIError):
+            await service.get_repo("o", "r")
+
+        service.set_token("gho_other")
+
+        assert service.token_rejected is False
+
+    async def test_a_success_with_another_token_does_not_clear_the_rejected_one(self):
+        """換回原本那個 token 時，它還是被拒絕過的"""
+        service = await self._service_answering([401, 200])
+        with pytest.raises(GitHubAPIError):
+            await service.get_repo("o", "r")
+        service.set_token("gho_other")
+        await service.get_repo("o", "r")
+
+        service.set_token("gho_test")
+
+        assert service.token_rejected is True
 
 
 class TestGetLatestReleaseHandlesNeverReleased:

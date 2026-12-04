@@ -174,6 +174,11 @@ class TestHeartbeatHonesty:
         m["fetch"] = AsyncMock(return_value={"success": 3, "errors": 91, "skipped": 0, "rate_limited": 1})
         assert _run(m) == "degraded (91/94 fetch failed; GitHub rate limited)"
 
+    def test_round_stopped_by_a_rejected_token_says_so(self):
+        m = _mocks([])
+        m["fetch"] = AsyncMock(return_value={"success": 0, "errors": 94, "skipped": 0, "auth_rejected": 1})
+        assert _run(m) == "degraded (94/94 fetch failed; GitHub token rejected)"
+
     def test_hn_and_release_problems_read_degraded(self):
         """HN 與版本沒抓完也要看得出來：兩個 job 把錯誤吞掉，心跳是每輪唯一的結果摘要"""
         order: list = []

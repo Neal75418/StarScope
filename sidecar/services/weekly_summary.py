@@ -332,10 +332,9 @@ def get_weekly_summary(db: Session, days: int = 7) -> dict[str, Any]:
     # --- 加速 / 減速中的 repo ---
     accelerating, decelerating = _count_acceleration(signal_map)
 
-    # --- 版本抓取是否至少成功執行過一次 ---
-    # release_fetcher.fetch_all_releases 每次成功跑完都會寫這個設定。沒有它，
-    # releases=[] 沒辦法分辨「抓過、這週沒有版本」與「抓取器根本沒跑過」——
-    # AttentionBar 就沒有訊號可以決定要顯示「本週無需注意」還是「正在檢查」。
+    # --- 版本抓取是否確實檢查過 repo ---
+    # release_fetcher.fetch_all_releases 確實檢查到至少一個 repo 時會寫這個設定（追蹤清單空著也寫）。
+    # 沒有它，releases=[] 沒辦法分辨「抓過、這週沒有版本」與「還沒檢查到任何 repo」（目前畫面沒有用到這個欄位）
     releases_ever_fetched = get_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, db) is not None
 
     return {

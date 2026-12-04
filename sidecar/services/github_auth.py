@@ -13,7 +13,7 @@ import httpx
 
 from db.models import AppSettingKey
 from services.settings import get_setting, set_setting, delete_setting
-from services.github import GitHubAPIError, refresh_github_token, resolve_github_token
+from services.github import GitHubAPIError, note_github_token_accepted, refresh_github_token, resolve_github_token
 from constants import GITHUB_API_TIMEOUT_SECONDS, GITHUB_STATUS_CHECK_TIMEOUT_SECONDS
 
 logger = logging.getLogger(__name__)
@@ -283,6 +283,8 @@ class GitHubAuthService:
                 )
 
             if response.status_code == 200:
+                # GitHub 之前拒絕過這個 token 的話，背景的定時更新與抓新版本會停著：確認又能用了就讓它們恢復
+                note_github_token_accepted(token)
                 data = response.json()
                 core_limit = data.get("resources", {}).get("core", {})
                 username = get_setting(AppSettingKey.GITHUB_USERNAME)
