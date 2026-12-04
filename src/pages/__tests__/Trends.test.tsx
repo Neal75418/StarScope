@@ -197,9 +197,19 @@ describe("Trends", () => {
     renderTrends();
     expect(screen.getByText("Trends")).toBeInTheDocument();
     expect(screen.getByTestId("trends-table-skeleton")).toBeInTheDocument();
+    expect(screen.queryByTestId("trends-grid-skeleton")).not.toBeInTheDocument();
     expect(screen.getAllByTestId("skeleton").length).toBeGreaterThanOrEqual(4);
     expect(screen.getByTestId("sort-tabs")).toBeInTheDocument();
     expect(screen.queryByTestId("empty-state")).not.toBeInTheDocument();
+  });
+
+  it("shows card skeletons, not a table, while loading in the grid view", () => {
+    // 工具列上按下的是「格狀」：下面也要是卡片的樣子
+    mockViewMode = "grid";
+    mockTrendsReturn.load = { ready: false, failed: false, inProgress: true, retry: mockRetry };
+    renderTrends();
+    expect(screen.getByTestId("trends-grid-skeleton")).toBeInTheDocument();
+    expect(screen.queryByTestId("trends-table-skeleton")).not.toBeInTheDocument();
   });
 
   it("shows error state with retry, without the server's own words", async () => {
@@ -667,6 +677,36 @@ describe("Trends", () => {
       expect(screen.getByText("vuejs/vue")).toBeInTheDocument();
     }
   );
+
+  it("shows card skeletons in the grid view while Breakouts Only waits for the signals of a new list", async () => {
+    const user = userEvent.setup();
+    mockViewMode = "grid";
+    mockWatchlistRepos = [{ full_name: "facebook/react" }];
+    mockTrendsReturn.trends = [makeTrending({ id: 1, rank: 1, full_name: "facebook/react" })];
+    mockUseTrendEarlySignals.mockReturnValue({
+      signalsByRepoId: { 1: [{ id: 1, signal_type: "breakout", acknowledged: false }] },
+      load: signalsLoaded,
+      reposWithBreakouts: new Set([1]),
+    });
+    const { rerender } = renderTrends();
+    await user.click(screen.getByTestId("trends-breakouts-filter"));
+
+    mockUseTrendEarlySignals.mockReturnValue({
+      signalsByRepoId: {},
+      load: { ready: false, failed: false, inProgress: true, retry: vi.fn() },
+      reposWithBreakouts: new Set(),
+    });
+    rerender(
+      <QueryClientProvider client={testQueryClient}>
+        <ToastProvider>
+          <Trends />
+        </ToastProvider>
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByTestId("trends-grid-skeleton")).toBeInTheDocument();
+    expect(screen.queryByTestId("trends-table-skeleton")).not.toBeInTheDocument();
+  });
 
   it.each([
     ["a language", "Go", null],

@@ -43,6 +43,29 @@ test.describe("Import & Export", () => {
     expect(background).toMatch(/^rgb\(/);
   });
 
+  test("the exported CSV starts with a UTF-8 BOM so spreadsheets read the text as UTF-8", async ({
+    page,
+  }) => {
+    // 一路從 sidecar 到存出來的檔：前端讀成字串（response.text()）的話 BOM 在這裡就被拿掉
+    await page.goto("/");
+    await page.waitForSelector('[data-testid="page-title"]', { timeout: 15000 });
+    await page.locator('[data-testid="nav-watchlist"]').click();
+    await expect(page.locator('[data-testid="page-title"]')).toBeVisible({ timeout: 10000 });
+    await page.locator('[data-testid="export-btn"]').click();
+    const menu = page.locator('[data-testid="export-menu"]');
+    await expect(menu).toBeVisible({ timeout: 5000 });
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      menu.locator('[role="menuitem"]').nth(1).click(),
+    ]);
+    expect(download.suggestedFilename()).toMatch(/^starscope_watchlist_\d{8}\.csv$/);
+    const { readFile } = await import("node:fs/promises");
+    const bytes = await readFile(await download.path());
+    expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(bytes.subarray(3, 13).toString("utf-8")).toBe("full_name,");
+  });
+
   test("import section is visible in settings", async ({ page }) => {
     await page.goto("/");
     await page.waitForSelector('[data-testid="page-title"]', { timeout: 15000 });
@@ -77,7 +100,7 @@ test.describe("Import & Export", () => {
     await expect(dialog).toBeVisible({ timeout: 5000 });
 
     // 取消
-    const cancelBtn = dialog.locator('button').filter({ hasText: /cancel|取消/i });
+    const cancelBtn = dialog.locator("button").filter({ hasText: /cancel|取消/i });
     await cancelBtn.click();
     await expect(dialog).not.toBeVisible({ timeout: 3000 });
   });

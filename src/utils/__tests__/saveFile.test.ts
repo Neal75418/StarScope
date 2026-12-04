@@ -23,7 +23,7 @@ const bytesOf = (text: string) => Array.from(new TextEncoder().encode(text));
 describe("saveFile / saveExport", () => {
   beforeEach(() => {
     vi.mocked(fetchExportFile).mockResolvedValue({
-      content: '{"repos": []}',
+      content: new TextEncoder().encode('{"repos": []}'),
       filename: "starscope_watchlist_20260925.json",
     });
   });
@@ -65,7 +65,10 @@ describe("saveFile / saveExport", () => {
     });
 
     it("後端沒給檔名時用呼叫端的預設檔名", async () => {
-      vi.mocked(fetchExportFile).mockResolvedValue({ content: "a,b\n", filename: null });
+      vi.mocked(fetchExportFile).mockResolvedValue({
+        content: new TextEncoder().encode("a,b\n"),
+        filename: null,
+      });
       vi.mocked(invoke).mockResolvedValue(true);
 
       await saveExport(EXPORT_URL, "starscope_trends.csv");

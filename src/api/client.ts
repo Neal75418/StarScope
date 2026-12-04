@@ -626,7 +626,8 @@ export async function getTrends(params: {
 // 匯出 API
 
 export interface ExportFile {
-  content: string;
+  /** 檔案的原始 bytes：讀成字串會拿掉 CSV 開頭的 UTF-8 BOM（見 sidecar 的 routers/export.py） */
+  content: Uint8Array<ArrayBuffer>;
   /** 後端在 Content-Disposition 給的檔名；讀不到時為 null，由呼叫端用自己的預設檔名 */
   filename: string | null;
 }
@@ -659,7 +660,7 @@ export async function fetchExportFile(url: string): Promise<ExportFile> {
     }
     // 讀 body 也放在 try 裡：逾時或斷線可能發生在這一步
     return {
-      content: await response.text(),
+      content: new Uint8Array(await response.arrayBuffer()),
       filename: parseAttachmentFilename(response.headers.get("Content-Disposition")),
     };
   } catch (err) {

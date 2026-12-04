@@ -305,7 +305,7 @@ export function Compare() {
               {t.compare.normalize}
             </label>
 
-            <ChartDownloadButton chartRef={chartRef} />
+            <ChartDownloadButton chartRef={chartRef} available={!!data && chartData.length > 0} />
           </div>
         </FadeIn>
       )}

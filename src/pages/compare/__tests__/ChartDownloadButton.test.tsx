@@ -31,12 +31,18 @@ function RechartsLikeWrapper() {
           </svg>
         </div>
       </div>
-      <ChartDownloadButton chartRef={ref} />
+      <ChartDownloadButton chartRef={ref} available />
     </div>
   );
 }
 
-function Wrapper({ includeSvg = true }: { includeSvg?: boolean }) {
+function Wrapper({
+  includeSvg = true,
+  available = true,
+}: {
+  includeSvg?: boolean;
+  available?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   return (
     <div>
@@ -47,7 +53,7 @@ function Wrapper({ includeSvg = true }: { includeSvg?: boolean }) {
           </svg>
         )}
       </div>
-      <ChartDownloadButton chartRef={ref} />
+      <ChartDownloadButton chartRef={ref} available={available} />
     </div>
   );
 }
@@ -215,6 +221,36 @@ describe("ChartDownloadButton", () => {
 
     await waitFor(() => expect(saveFile).toHaveBeenCalled());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does nothing and says nothing when pressed while there is no chart on screen", async () => {
+    // 骨架、讀不到、沒有資料時圖區沒有東西可存：按了只會說「下載失敗」
+    mockImageTrigger("onload");
+    render(<Wrapper available={false} />);
+    const button = screen.getByTestId("compare-download-btn");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    // aria-disabled 而不是 disabled：圖在重讀時按鈕不會把焦點丟掉
+    expect(button).not.toBeDisabled();
+
+    await userEvent.click(button);
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(imageSources).toEqual([]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("drops an earlier failure once the chart is gone, so it is not still there when a chart is back", async () => {
+    mockImageTrigger("onerror");
+    const { rerender } = render(<Wrapper />);
+    expect(screen.getByTestId("compare-download-btn")).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(screen.getByTestId("compare-download-btn"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Download failed"));
+
+    rerender(<Wrapper available={false} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    rerender(<Wrapper />);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("handles img.onerror gracefully", async () => {

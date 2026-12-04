@@ -12,6 +12,7 @@ import { useTrends, SortOption } from "../hooks/useTrends";
 import { useWatchlistState } from "../contexts/WatchlistContext";
 import { useNavigation } from "../contexts/NavigationContext";
 import { useViewMode } from "../hooks/useViewMode";
+import type { ViewMode } from "../hooks/useViewMode";
 import { STORAGE_KEYS } from "../constants/storage";
 import { useAppStatus } from "../contexts/AppStatusContext";
 import { TrendRow } from "./trends/TrendRow";
@@ -146,6 +147,51 @@ function TrendsTableSkeleton({ t }: { t: ReturnType<typeof useI18n>["t"] }) {
       </table>
     </div>
   );
+}
+
+/**
+ * 格狀檢視的骨架：用讀到之後同一組卡片 class，排法與卡片寬度跟著一樣。
+ * 各塊的高度照名稱短（語言標籤跟名稱同一行）、說明兩行的卡片，讀到時高度差不多、版面不大跳
+ */
+function TrendsGridSkeleton() {
+  return (
+    <div className="trend-grid" data-testid="trends-grid-skeleton">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="trend-card trend-card-skeleton">
+          <div className="trend-card-header">
+            <Skeleton width="45%" height={18} />
+            <Skeleton width={72} height={24} variant="rounded" />
+          </div>
+          <div>
+            <Skeleton width="90%" height={14} />
+            <Skeleton width="70%" height={14} style={{ marginTop: 8 }} />
+          </div>
+          <div className="trend-card-metrics">
+            {Array.from({ length: 4 }).map((_, j) => (
+              <div key={j} className="trend-card-metric">
+                <Skeleton width={48} height={14} />
+                <Skeleton width={40} height={20} style={{ marginTop: 6 }} />
+              </div>
+            ))}
+          </div>
+          <div className="trend-card-footer">
+            <Skeleton width={80} height={32} variant="rounded" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 還沒讀到時的骨架：跟著工具列上選的檢視，表格或卡片 */
+function TrendsSkeleton({
+  viewMode,
+  t,
+}: {
+  viewMode: ViewMode;
+  t: ReturnType<typeof useI18n>["t"];
+}) {
+  return viewMode === "grid" ? <TrendsGridSkeleton /> : <TrendsTableSkeleton t={t} />;
 }
 
 export function Trends() {
@@ -371,7 +417,7 @@ export function Trends() {
             isRetrying={load.inProgress}
           />
         ) : (
-          <TrendsTableSkeleton t={t} />
+          <TrendsSkeleton viewMode={viewMode} t={t} />
         )
       ) : (
         <>
@@ -396,7 +442,7 @@ export function Trends() {
           )}
           {/* 開著「僅顯示突破」、這批的訊號還在讀：還不知道哪些在突破，畫骨架，不說「沒有結果」 */}
           {showBreakoutsOnly && trends.length > 0 && !signalsLoad.ready && !signalsLoad.failed ? (
-            <TrendsTableSkeleton t={t} />
+            <TrendsSkeleton viewMode={viewMode} t={t} />
           ) : displayedTrends.length === 0 ? (
             <div className="empty-state" data-testid="empty-state">
               {/* 追蹤清單讀到了、最近一次也沒失敗、而且真的是空的才說沒追蹤（同 Watchlist）：

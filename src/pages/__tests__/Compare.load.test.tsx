@@ -166,6 +166,49 @@ describe("Compare chart loading", () => {
     onlineManager.setOnline(true);
   });
 
+  describe("the PNG download", () => {
+    // 圖還沒在畫面上時（骨架、讀不到、沒有資料）沒有東西可存：按了只會說「下載失敗」，圖讀到之後那句還留著
+    const download = () => screen.getByTestId("compare-download-btn");
+
+    it("can't be pressed while the chart is loading, and can once the chart is on screen", async () => {
+      let answer: (value: ComparisonChartResponse) => void = () => {};
+      vi.mocked(getComparisonChart).mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        })
+      );
+      renderCompare();
+      expect(await screen.findByTestId("skeleton")).toBeInTheDocument();
+      expect(download()).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(download());
+
+      await act(async () => {
+        answer(chart);
+      });
+      expect(await screen.findByTestId("line-chart")).toBeInTheDocument();
+      expect(screen.queryByText(t.compare.downloadFailed)).toBeNull();
+      expect(download()).not.toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("can't be pressed when the chart could not be loaded", async () => {
+      vi.mocked(getComparisonChart).mockRejectedValueOnce(new Error("boom"));
+      renderCompare();
+      await screen.findByText(loadFailed);
+      expect(download()).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(download());
+      expect(screen.queryByText(t.compare.downloadFailed)).toBeNull();
+    });
+
+    it("can't be pressed when there is nothing to draw", async () => {
+      vi.mocked(getComparisonChart).mockResolvedValueOnce({ ...chart, repos: [] });
+      renderCompare();
+      expect(await screen.findByText(t.compare.noData)).toBeInTheDocument();
+      expect(download()).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(download());
+      expect(screen.queryByText(t.compare.downloadFailed)).toBeNull();
+    });
+  });
+
   it("keeps the message and the retry button while retrying after the first load failed, without the server's words", async () => {
     // 之前顯示後端的原字，按重試後換成骨架、按鈕跟著消失
     let answerRetry: (value: ComparisonChartResponse) => void = () => {};

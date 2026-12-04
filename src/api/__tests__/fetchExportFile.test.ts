@@ -42,10 +42,19 @@ describe("fetchExportFile", () => {
 
     const [, init] = mockFetch.mock.calls[0];
     expect(new Headers(init.headers).get("X-Session-Secret")).toBe("s3cret");
-    expect(file).toEqual({
-      content: "owner,name\n",
-      filename: "starscope_watchlist_20260925.csv",
-    });
+    expect(Array.from(file.content)).toEqual(Array.from(new TextEncoder().encode("owner,name\n")));
+    expect(file.filename).toBe("starscope_watchlist_20260925.csv");
+  });
+
+  it("keeps the bytes as the data engine sent them, including the BOM at the start of a CSV", async () => {
+    // 讀成字串（response.text()）會拿掉開頭的 UTF-8 BOM，存出來的 CSV 在 Excel 裡中文可能變亂碼
+    const bom = [0xef, 0xbb, 0xbf];
+    const body = new Uint8Array([...bom, ...new TextEncoder().encode("full_name,description\n")]);
+    mockFetch.mockResolvedValue(new Response(body, { status: 200 }));
+
+    const file = await fetchExportFile("http://127.0.0.1:8008/api/export/watchlist.csv");
+
+    expect(file.content).toEqual(body);
   });
 
   it("讀不到檔名時回 null，讓呼叫端用自己的預設檔名", async () => {
@@ -91,7 +100,7 @@ describe("fetchExportFile", () => {
 
   it("讀內容時失敗也包成 ApiError", async () => {
     const broken = response("");
-    vi.spyOn(broken, "text").mockRejectedValue(new TypeError("network connection was lost"));
+    vi.spyOn(broken, "arrayBuffer").mockRejectedValue(new TypeError("network connection was lost"));
     mockFetch.mockResolvedValue(broken);
 
     await expect(

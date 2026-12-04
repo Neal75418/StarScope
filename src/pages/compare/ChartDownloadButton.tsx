@@ -19,11 +19,15 @@ function blobToBytes(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
 
 interface ChartDownloadButtonProps {
   chartRef: RefObject<HTMLDivElement | null>;
+  /** 圖畫在畫面上了沒：骨架、讀不到、沒有資料時沒有東西可存 */
+  available: boolean;
 }
 
-export function ChartDownloadButton({ chartRef }: ChartDownloadButtonProps) {
+export function ChartDownloadButton({ chartRef, available }: ChartDownloadButtonProps) {
   const { t } = useI18n();
   const [error, setError] = useState(false);
+  // 圖不在畫面上時（例如換範圍後新的圖還在讀）收掉上次的失敗：那句說的是之前那張圖
+  if (!available && error) setError(false);
 
   const handleDownload = useCallback(() => {
     setError(false);
@@ -81,9 +85,11 @@ export function ChartDownloadButton({ chartRef }: ChartDownloadButtonProps) {
 
   return (
     <span className="compare-download-wrapper">
+      {/* 沒有圖時不接受點擊：aria-disabled 而不是 disabled，換範圍重讀時焦點留在按鈕上 */}
       <button
         className="btn btn-sm compare-download-btn"
-        onClick={handleDownload}
+        onClick={available ? handleDownload : undefined}
+        aria-disabled={!available}
         data-testid="compare-download-btn"
       >
         {t.compare.download}

@@ -3,6 +3,7 @@ Tests for export endpoints.
 測試匯出端點功能，包含 JSON 和 CSV 格式。
 """
 
+import codecs
 import csv
 import io
 import json
@@ -301,7 +302,7 @@ class TestExportWatchlistCsv:
         assert response.headers["content-type"] == "text/csv; charset=utf-8"
 
         # 解析 CSV
-        content = response.text
+        content = response.content.decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(content))
         rows = list(reader)
 
@@ -313,7 +314,7 @@ class TestExportWatchlistCsv:
         response = client.get("/api/export/watchlist.csv")
         assert response.status_code == 200
 
-        content = response.text
+        content = response.content.decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(content))
 
         # 驗證欄位名稱
@@ -369,7 +370,7 @@ class TestExportWatchlistCsv:
         response = client.get("/api/export/watchlist.csv")
         assert response.status_code == 200
 
-        content = response.text
+        content = response.content.decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(content))
         rows = list(reader)
 
@@ -410,7 +411,7 @@ class TestExportWatchlistCsv:
         response = client.get("/api/export/watchlist.csv")
         assert response.status_code == 200
 
-        content = response.text
+        content = response.content.decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(content))
         rows = list(reader)
 
@@ -457,7 +458,7 @@ class TestExportWatchlistCsv:
         response = client.get("/api/export/watchlist.csv")
         assert response.status_code == 200
 
-        content = response.text
+        content = response.content.decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(content))
         rows = list(reader)
 
@@ -618,7 +619,29 @@ FORMULA_AFTER_SEPARATOR = [
 def _csv_rows(client, path):
     response = client.get(path)
     assert response.status_code == 200
-    return list(csv.DictReader(io.StringIO(response.text)))
+    return list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+
+
+class TestCsvExportOpensAsUtf8InSpreadsheets:
+    """CSV 開頭帶 UTF-8 BOM：Excel 直接打開 CSV 時要看到 BOM 才當成 UTF-8 讀，沒有時中文說明可能變亂碼。"""
+
+    @pytest.mark.parametrize("path, first_column", [
+        ("/api/export/watchlist.csv", "full_name"),
+        ("/api/export/trends.csv", "rank"),
+    ])
+    def test_starts_with_one_utf8_bom_followed_by_the_header(self, client, test_db, path, first_column):
+        response = client.get(path)
+
+        assert response.status_code == 200
+        assert response.content.startswith(codecs.BOM_UTF8 + f"{first_column},".encode())
+
+    @pytest.mark.parametrize("path", ["/api/export/watchlist.json", "/api/export/trends.json"])
+    def test_json_has_no_bom(self, client, test_db, path):
+        # JSON 不加（RFC 8259：產生 JSON 的一方不可以加 BOM）
+        response = client.get(path)
+
+        assert response.status_code == 200
+        assert not response.content.startswith(codecs.BOM_UTF8)
 
 
 class TestCsvExportDoesNotRunFormulas:

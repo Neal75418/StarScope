@@ -2002,6 +2002,11 @@ body {
   border-color: var(--accent-fg);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
+/* 讀取中的骨架卡片不能點：不給滑過的強調 */
+.trend-card-skeleton:hover {
+  border-color: var(--border-default);
+  box-shadow: none;
+}
 
 .trend-card-rank {
   position: absolute;

@@ -3,6 +3,7 @@
 支援 JSON 及 CSV 格式匯出追蹤清單。
 """
 
+import codecs
 import csv
 import io
 import re
@@ -27,6 +28,12 @@ from utils.time import utc_now
 router = APIRouter(prefix="/api/export", tags=["export"])
 
 CSV_MEDIA_TYPE = "text/csv"
+
+
+def _csv_bytes(text: str) -> bytes:
+    """CSV 內容前面加 UTF-8 BOM：Excel 直接打開 CSV 時要看到 BOM 才當成 UTF-8 讀，沒有的話中文說明可能變亂碼。
+    代價是不認 BOM 的程式會把它當成第一個欄名的一部分（Python 要用 utf-8-sig 讀）。JSON 不加（RFC 8259 不允許）"""
+    return codecs.BOM_UTF8 + text.encode("utf-8")
 
 
 _EXPORTED_REPO_EXAMPLE: dict[str, Any] = {
@@ -258,7 +265,7 @@ def export_watchlist_csv(
         writer.writerow(_csv_safe(repo_dict))
 
     return Response(
-        content=output.getvalue(),
+        content=_csv_bytes(output.getvalue()),
         media_type=CSV_MEDIA_TYPE,
         headers={
             "Content-Disposition": f'attachment; filename="starscope_watchlist_{utc_now().strftime("%Y%m%d")}.csv"'
@@ -353,7 +360,7 @@ def export_trends_csv(
     for repo_dict in repos:
         writer.writerow(_csv_safe(repo_dict))
     return Response(
-        content=output.getvalue(),
+        content=_csv_bytes(output.getvalue()),
         media_type=CSV_MEDIA_TYPE,
         headers={
             "Content-Disposition": f'attachment; filename="starscope_trends_{utc_now().strftime("%Y%m%d")}.csv"'
