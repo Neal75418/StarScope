@@ -75,46 +75,95 @@ export function removeDuplicates(repos: ParsedRepo[]): ParsedRepo[] {
 }
 
 /**
+ * 把 CSV 切成列與欄：雙引號包住的欄位裡可以有逗號與換行，欄位裡的雙引號寫成兩個（RFC 4180）。
+ * 只有欄位開頭的雙引號會包住欄位，欄位中間的照字面；引號到檔尾都沒關上時，後面的內容都算在那一欄。
+ * 只用 \n 換列，CRLF 的 \r 留在欄位結尾，由呼叫端 trim 掉。
+ */
+function splitCSVRecords(content: string): string[][] {
+  const records: string[][] = [];
+  let record: string[] = [];
+  let field = "";
+  let quoted = false;
+  let atFieldStart = true;
+
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i];
+    if (quoted) {
+      if (ch !== '"') {
+        field += ch;
+      } else if (content[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else {
+        quoted = false;
+      }
+    } else if (ch === '"' && atFieldStart) {
+      quoted = true;
+      atFieldStart = false;
+    } else if (ch === "," || ch === "\n") {
+      record.push(field);
+      field = "";
+      atFieldStart = true;
+      if (ch === "\n") {
+        records.push(record);
+        record = [];
+      }
+    } else {
+      field += ch;
+      atFieldStart = false;
+    }
+  }
+  record.push(field);
+  records.push(record);
+  return records;
+}
+
+/**
+ * 標題列：第一欄是欄名（owner、repo、full_name）而且有一欄含 name 或 repo，或是趨勢匯出的 rank,full_name。
+ * 是不是標題列由第一欄決定：沒有標題列的檔，第一列就是資料，後面的欄有 repo 擁有者寫的說明。第一欄是
+ * owner、repo、full_name 時其他欄（含說明）也會看，看錯的結果只是略過那一列、之後不再照趨勢匯出讀，不會多加儲存庫。
+ */
+function isHeaderRow(lowerCells: string[]): boolean {
+  if (lowerCells[0] === "rank") return lowerCells[1] === "full_name";
+  return (
+    ["owner", "repo", "full_name"].includes(lowerCells[0]) &&
+    lowerCells.some((cell) => cell.includes("name") || cell.includes("repo"))
+  );
+}
+
+/** 一列的前兩欄：owner、repo 兩欄，或第一欄是 owner/repo、URL。 */
+function parseFirstTwoCells(cells: string[]): { owner: string; name: string } | null {
+  if (cells.length >= 2 && isValidGitHubIdentifier(cells[0]) && isValidGitHubIdentifier(cells[1])) {
+    return { owner: cells[0], name: cells[1] };
+  }
+  return parseRepoString(cells[0]);
+}
+
+/**
  * 將 CSV 內容解析為儲存庫列表。
+ *
+ * 照 CSV 的引號切欄：StarScope 匯出的 description 是 repo 擁有者在 GitHub 上填的，裡面的換行
+ * 若被當成換列，換行後面的 owner/repo 就會被加入（連結 GitHub 時還會加星）。
+ *
+ * 每一列只讀前兩欄，標題列略過：讀到後面的欄就可能讀到說明，說明裡的 owner/repo 或 GitHub 網址
+ * 會被當成要加入的儲存庫。追蹤清單匯出的第一欄就是 full_name；趨勢匯出的第一欄是排名，
+ * 在它的標題列之後、下一個標題列之前，前兩欄讀不出來而第一欄是數字的列改讀第二欄的 full_name。
  */
 export function parseCSV(content: string): ParsedRepo[] {
-  const lines = content.split(/\r?\n/).filter((line) => line.trim());
   const repos: ParsedRepo[] = [];
+  let inTrendsExport = false;
 
-  for (const line of lines) {
-    // 跳過看起來像標題的列（相容 StarScope export 的 full_name 欄位）
-    const lower = line.toLowerCase();
-    const firstCol = lower
-      .split(",")[0]
-      .trim()
-      .replace(/^["']|["']$/g, "");
-    if (
-      (firstCol === "owner" || firstCol === "full_name" || firstCol === "repo") &&
-      (lower.includes("name") || lower.includes("repo"))
-    ) {
+  for (const record of splitCSVRecords(content)) {
+    const cells = record.map((cell) => cell.trim().replace(/^["']|["']$/g, ""));
+    const lowerCells = cells.map((cell) => cell.toLowerCase());
+    if (isHeaderRow(lowerCells)) {
+      inTrendsExport = lowerCells[0] === "rank";
       continue;
     }
 
-    // 嘗試解析為逗號分隔或單一 repo 字串
-    const parts = line.split(",").map((p) => p.trim().replace(/^["']|["']$/g, ""));
-
-    let parsed: { owner: string; name: string } | null = null;
-
-    if (parts.length >= 2) {
-      // 兩欄格式：owner, repo
-      const owner = parts[0];
-      const name = parts[1];
-      if (isValidGitHubIdentifier(owner) && isValidGitHubIdentifier(name)) {
-        parsed = { owner, name };
-      } else {
-        // 多欄格式：第一欄可能是 full_name (owner/repo) 或 URL
-        parsed = parseRepoString(parts[0]);
-      }
-    } else if (parts.length === 1) {
-      // 單欄格式：owner/repo 或 URL
-      parsed = parseRepoString(parts[0]);
-    }
-
+    const parsed =
+      parseFirstTwoCells(cells) ??
+      (inTrendsExport && /^\d+$/.test(cells[0]) ? parseRepoString(cells[1] ?? "") : null);
     if (parsed) {
       repos.push({
         owner: parsed.owner,

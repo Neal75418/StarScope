@@ -1036,7 +1036,7 @@ export async function updateSignalThresholds(
   });
 }
 
-/** 取得最近日誌（最多 200 行）。 */
+/** 取得最近的日誌（範圍與遮掉的內容見 sidecar 的 services/log_export.py）。 */
 export async function getRecentLogs(signal?: AbortSignal): Promise<{ logs: string }> {
   return apiCall<{ logs: string }>("/settings/logs", { signal });
 }

@@ -206,7 +206,8 @@ class GitHubAuthService:
             # 讓 GitHub 服務改用新 token
             refresh_github_token()
 
-            logger.info(f"[GitHub 驗證] GitHub 已成功連結，帳號: @{username}")
+            # 不寫帳號：使用者會把匯出的日誌貼給別人看
+            logger.info("[GitHub 驗證] GitHub 已成功連結" if username else "[GitHub 驗證] GitHub 已成功連結，但沒取得帳號名稱")
 
             return {
                 "status": "success",

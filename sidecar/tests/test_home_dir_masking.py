@@ -7,6 +7,7 @@ from typing import IO, Any
 import pytest
 
 import routers.app_settings as app_settings
+import services.log_export as log_export
 from utils.home_path import mask_home_dir
 
 HOME = "/home/someone"
@@ -45,16 +46,18 @@ class TestExportedLogs:
         assert "/home/someone2/data" in logs
 
     def test_read_as_utf_8_whatever_the_platform_default(self, client, monkeypatch, tmp_path):
-        # log 用 UTF-8 寫（logging_config 的 RotatingFileHandler）；讀的時候沒指定編碼就用平台預設，
-        # Windows 上是 ANSI 字碼頁，中文全變亂碼。這裡把沒指定編碼的 open 當成 cp1252。
-        # 攔的是 app_settings 模組裡 open 這個名稱：改用別的方式讀檔（例如 Path.read_text）時要跟著改這裡，不然會空過
+        # log 用 UTF-8 寫（logging_config 的 RotatingFileHandler）；用文字模式讀又沒指定編碼就用平台預設，
+        # Windows 上是 ANSI 字碼頁，中文全變亂碼。這裡把文字模式下沒指定編碼的 open 當成 cp1252。
+        # 攔的是 log_export 模組裡 open 這個名稱：改用別的方式讀檔（例如 Path.read_text）時要跟著改這裡，不然會空過
         real_open = builtins.open
 
         def open_with_windows_default(file: str, mode: str = "r", encoding: str | None = None,
                                       errors: str | None = None) -> IO[Any]:
+            if "b" in mode:
+                return real_open(file, mode)
             return real_open(file, mode, encoding=encoding or "cp1252", errors=errors)
 
-        monkeypatch.setattr(app_settings, "open", open_with_windows_default, raising=False)
+        monkeypatch.setattr(log_export, "open", open_with_windows_default, raising=False)
         logs = self._logs(client, monkeypatch, tmp_path)
         assert "[備份] 備份建立成功" in logs
 

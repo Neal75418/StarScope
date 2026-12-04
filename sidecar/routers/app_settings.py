@@ -24,6 +24,7 @@ from db.models import (
 from schemas.response import ApiResponse, success_response
 from constants import APP_VERSION, DEFAULT_FETCH_INTERVAL_MINUTES, DEFAULT_SNAPSHOT_RETENTION_DAYS
 from services.digest import clear_cursor
+from services.log_export import read_recent_log
 from services.settings import delete_setting, get_setting, set_setting
 from services.snapshot import latest_snapshot_written_at
 from utils.home_path import mask_home_dir
@@ -307,7 +308,7 @@ def _format_scheduler_health(health: dict) -> dict:
 
 @router.get("/logs", response_model=ApiResponse[dict])
 def get_recent_logs() -> dict:
-    """取得最近的日誌條目（最多 200 行）。"""
+    """取得最近的日誌（範圍與遮掉的內容見 services/log_export.py）。"""
     log_dir = str(get_app_data_dir())
     log_file = os.path.join(log_dir, "starscope.log")
 
@@ -315,12 +316,7 @@ def get_recent_logs() -> dict:
         return success_response(data={"logs": "", "success": False, "reason": "no_file"})
 
     try:
-        # 照寫入的編碼讀（logging_config 的 RotatingFileHandler 用 UTF-8）：不指定就用平台預設，Windows 上中文全變亂碼
-        with open(log_file, "r", encoding="utf-8", errors="ignore") as f:
-            lines = f.readlines()
-        # 使用者會把匯出的日誌貼給別人看：路徑裡的家目錄換成 ~
-        recent = mask_home_dir("".join(lines[-200:]))
-        return success_response(data={"logs": recent, "success": True})
+        return success_response(data={"logs": read_recent_log(log_file), "success": True})
     except OSError as e:
         logger.exception(f"[設定] 日誌讀取失敗: {e}")
         raise HTTPException(status_code=500, detail=f"日誌讀取失敗: {e}")

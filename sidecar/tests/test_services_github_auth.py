@@ -300,6 +300,40 @@ class TestPollForToken:
                     mock_set.assert_any_call(AppSettingKey.GITHUB_TOKEN, "ghp_token123")
                     mock_set.assert_any_call(AppSettingKey.GITHUB_USERNAME, "testuser")
 
+    @staticmethod
+    async def _connect_logs(caplog, user_status: int) -> list[str]:
+        token_response = MagicMock(status_code=200)
+        token_response.json.return_value = {"access_token": "ghp_token123"}
+        user_response = MagicMock(status_code=user_status)
+        user_response.json.return_value = {"login": "octo-cat"}
+
+        with patch.dict(os.environ, {"GITHUB_CLIENT_ID": "test-id"}), \
+             patch('httpx.AsyncClient') as mock_client_class, \
+             patch('services.github_auth.set_setting'), \
+             patch('services.github_auth.delete_setting'), \
+             patch('services.github_auth.refresh_github_token'):
+            mock_client = AsyncMock()
+            mock_client.post.return_value = token_response
+            mock_client.get.return_value = user_response
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+            with caplog.at_level(logging.INFO, logger="services.github_auth"):
+                result = await GitHubAuthService().poll_for_token("device_code")
+
+        assert result["status"] == "success"
+        return [r.getMessage() for r in caplog.records if r.name == "services.github_auth"]
+
+    @pytest.mark.asyncio
+    async def test_the_connected_log_line_does_not_name_the_account(self, caplog):
+        # 使用者會把匯出的日誌貼給別人看
+        messages = await self._connect_logs(caplog, 200)
+        assert "[GitHub 驗證] GitHub 已成功連結" in messages
+        assert not any("octo-cat" in m for m in messages), messages
+
+    @pytest.mark.asyncio
+    async def test_the_connected_log_line_says_when_the_account_name_was_not_fetched(self, caplog):
+        messages = await self._connect_logs(caplog, 502)
+        assert "[GitHub 驗證] GitHub 已成功連結，但沒取得帳號名稱" in messages
+
 
 class TestGetUsername:
     """Tests for _get_username static method."""
