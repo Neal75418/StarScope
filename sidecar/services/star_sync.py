@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from db.models import AppSettingKey, Repo
-from db.soft_delete import include_archived
+from db.soft_delete import include_archived, restore
 from services.github import GitHubNotFoundError, GitHubRateLimitError
 from services.settings import (
     TokenUnreadableError,
@@ -379,7 +379,7 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
         for star in added:
             db.add(_repo_from_star(star))
         for repo, star in diff.restored:
-            repo.unstarred_at = None
+            restore(repo)
             repo.starred_at = star.starred_at
         for repo, star in diff.restamped:
             repo.starred_at = star.starred_at

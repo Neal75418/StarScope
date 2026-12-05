@@ -214,6 +214,8 @@ async def test_restarring_an_archived_repo_restores_it_instead_of_inserting(test
     rows = include_archived(test_db.query(Repo)).all()
     assert len(rows) == 1, "不得建立第二列"
     assert rows[0].unstarred_at is None
+    # 封存期間的檢查看不到它：記下放回的時間，畫面才會說還沒檢查（見 check_coverage）
+    assert rows[0].restored_at is not None
 
 
 async def test_a_killed_sync_does_not_wedge_every_future_sync(test_db, monkeypatch):

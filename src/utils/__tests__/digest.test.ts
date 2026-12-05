@@ -23,7 +23,6 @@ function digest(items: DigestItem[], over: Partial<DigestResponse> = {}): Digest
     other_total: items.filter((i) => i.tier === "other").length,
     cursor: { context_signal_id: 1, early_signal_id: 0, triggered_alert_id: 0 },
     last_seen_at: "2026-09-22T00:00:00+00:00",
-    releases_checked: true,
     ...over,
   };
 }

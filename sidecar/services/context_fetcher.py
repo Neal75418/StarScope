@@ -14,11 +14,12 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from constants import CONTEXT_SIGNAL_MAX_AGE_DAYS, CONTEXT_SIGNAL_MAX_PER_REPO, ContextSignalType
-from db.models import Repo, ContextSignal
+from db.models import AppSettingKey, Repo, ContextSignal
 from db.soft_delete import include_archived
 from schemas.time import to_utc_iso
 from services.digest import lower_cursor_to_existing
 from services.hacker_news import fetch_hn_mentions, is_relevant_story, HNStory
+from services.settings import set_setting
 from utils.time import utc_now
 
 logger = logging.getLogger(__name__)
@@ -204,12 +205,16 @@ async def fetch_all_context_signals(db: Session) -> dict[str, Any]:
     網路併發、DB 寫入序列：先把所有 repo 的 HN 查詢跑完，再依序寫入。
     寫入不能一起併發，理由見 _FetchTarget。
 
+    抓取時間（LAST_HN_FETCH_AT）記的規則同版本抓取：至少一個 repo 存進去、或追蹤清單空著時才記，記開始的時間
+    （之後才加入的這一輪沒有抓；畫面靠它分哪些專案還沒查過 HN，見 check_coverage）。
+
     Args:
         db: 資料庫 session
 
     Returns:
         摘要統計字典
     """
+    started = utc_now()
     # noinspection PyTypeChecker
     repos: list[Repo] = db.query(Repo).all()
     settled_names = _settled_names(db)
@@ -233,6 +238,7 @@ async def fetch_all_context_signals(db: Session) -> dict[str, Any]:
 
     total_hn = 0
     errors = 0
+    checked = 0
 
     for target, stories, fetch_error in fetched:
         if fetch_error is not None:
@@ -249,11 +255,20 @@ async def fetch_all_context_signals(db: Session) -> dict[str, Any]:
         try:
             hn = _store_and_commit(target.repo_id, stories, db)
             total_hn += hn
+            checked += 1
             logger.debug(f"[上下文] {target.full_name} 上下文訊號: HN={hn}")
         except SQLAlchemyError as e:
             db.rollback()
             errors += 1
             logger.exception(f"[上下文] {target.full_name} HN 訊號儲存失敗: {e}")
+
+    if not targets or checked:
+        try:
+            set_setting(AppSettingKey.LAST_HN_FETCH_AT, to_utc_iso(started), db)
+        except SQLAlchemyError:
+            # HN 已經存進去了，只是時間沒記下（set_setting 已 rollback 並記下原因）：不讓排程把這次抓取報成失敗。
+            # 之前沒記過的話，畫面照舊說還沒查過 HN，到下一次記得下為止（兩個行程第一次同時記、撞唯一鍵時是對方記下了）
+            logger.warning("[上下文] HN 抓完但記不下抓取時間")
 
     return {
         "repos_processed": len(repos),

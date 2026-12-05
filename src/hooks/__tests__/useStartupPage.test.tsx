@@ -37,7 +37,6 @@ const withTier = (tier: "highlight" | "other"): DigestResponse => ({
   other_total: tier === "other" ? 1 : 0,
   cursor: { context_signal_id: 1, early_signal_id: 0, triggered_alert_id: 0 },
   last_seen_at: null,
-  releases_checked: true,
 });
 
 const up = async () => true;

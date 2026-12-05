@@ -51,6 +51,10 @@ class Repo(Base):
     # 封存標記。NULL 表示仍在追蹤清單中。取消 star 時寫入而非刪除列——快照與訊號
     # 要保留，重新 star 時才能整組回來。
     unstarred_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 最近一次從封存放回追蹤清單的時間（見 db/soft_delete.restore）。added_at 沿用第一次加入的，封存期間的
+    # 版本、HN 抓取與偵測都看不到它：畫面分哪些專案還沒檢查過時要看這個（見 services/check_coverage）。
+    # 只有新版會寫：舊版復原的列這裡留著舊值或 NULL
+    restored_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # GitHub 上 star 的時間。added_at 在批次同步後全部是同一天，表達不了收藏時長，
     # 而「star 很久＝有價值」是判斷去留的依據。
     starred_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -434,7 +438,11 @@ class AppSettingKey(StrEnum):
     # 「app 有、GitHub 沒有」的才當成取消了 star 而封存；換了帳號時照樣列出來讓使用者決定。首次同步被截斷時不記，
     # 之後沒被截斷的那一輪才列出來
     STAR_SYNC_BASELINE_ACCOUNT = "star_sync_baseline_account"
+    # 最近一次版本抓取開始的時間（naive 的 UTC isoformat；已安裝的舊版用 naive 的 utc_now 跟它相減，格式不能改）。
+    # 確實檢查到至少一個 repo、或追蹤清單空著時才記；之後才加入的專案還沒抓過版本（見 services/check_coverage.py）
     LAST_RELEASE_FETCH_AT = "last_release_fetch_at"
+    # 最近一次 HN 抓取開始的時間（帶時區的 ISO），記的規則同版本抓取
+    LAST_HN_FETCH_AT = "last_hn_fetch_at"
     # 最近一次早期訊號偵測做完（至少一個 repo 檢查完）、訊號也存進去的時間（帶時區的 ISO）。儀表板沒有訊號時靠它分「檢查過、沒有」與「還沒檢查過」
     LAST_SIGNAL_DETECTION_AT = "last_signal_detection_at"
     # 最近一次偵測做完時檢查了幾個 repo（有快照、偵測沒丟例外的）。跟完成時間分開寫：時間寫入失敗時，這個數字會比完成時間新。

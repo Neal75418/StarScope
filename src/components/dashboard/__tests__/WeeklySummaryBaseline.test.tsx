@@ -60,7 +60,7 @@ function renderWith(data: WeeklySummaryResponse) {
   const client = createTestQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client }, children);
-  return render(createElement(WeeklySummary), { wrapper });
+  return render(createElement(WeeklySummary, { unchecked: null }), { wrapper });
 }
 
 describe("WeeklySummary without a 7-day baseline", () => {

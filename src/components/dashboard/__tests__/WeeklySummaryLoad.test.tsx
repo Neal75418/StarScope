@@ -44,7 +44,7 @@ function renderSummary() {
   });
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client }, children);
-  return { client, ...render(createElement(WeeklySummary), { wrapper }) };
+  return { client, ...render(createElement(WeeklySummary, { unchecked: null }), { wrapper }) };
 }
 
 describe("WeeklySummary loading", () => {

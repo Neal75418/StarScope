@@ -8,8 +8,8 @@
 
 import { memo, useCallback } from "react";
 import { useWeeklySummary } from "../../hooks/useWeeklySummary";
-import { useI18n } from "../../i18n";
-import type { DashboardTimeRange } from "../../api/types";
+import { interpolate, useI18n } from "../../i18n";
+import type { DashboardTimeRange, UncheckedRepos } from "../../api/types";
 import { formatDelta } from "../../utils/format";
 import { safeOpenUrl } from "../../utils/url";
 import { Skeleton } from "../Skeleton";
@@ -26,13 +26,22 @@ function formatDateRange(start: string, end: string): string {
   return `${fmt(s)} – ${fmt(e)}`;
 }
 
+/** 清單空著時說什麼：現在追蹤的每個都檢查過才說「近 7 天沒有」；還不知道有沒有檢查過時只放「—」 */
+function emptyText(unchecked: number | null, none: string, notAllChecked: string): string {
+  if (unchecked === null) return "—";
+  return unchecked > 0 ? interpolate(notAllChecked, { count: unchecked }) : none;
+}
+
 // 子元件
 
 const HNMentionsList = memo(function HNMentionsList({
   mentions,
+  unchecked,
   t,
 }: {
   mentions: WeeklyHNMention[];
+  /** 還沒查過 HN 的追蹤中專案數；null＝還不知道 */
+  unchecked: number | null;
   t: ReturnType<typeof useI18n>["t"];
 }) {
   const handleClick = useCallback((url: string) => {
@@ -43,7 +52,9 @@ const HNMentionsList = memo(function HNMentionsList({
     <div className="weekly-column weekly-column--wide">
       <h4>{t.dashboard.weekly.hnMentions}</h4>
       {mentions.length === 0 ? (
-        <div className="weekly-empty">{t.dashboard.weekly.noHnMentions}</div>
+        <div className="weekly-empty">
+          {emptyText(unchecked, t.dashboard.weekly.noHnMentions, t.dashboard.weekly.hnUnchecked)}
+        </div>
       ) : (
         <div className="weekly-hn-grid">
           {mentions.slice(0, MAX_HN_MENTIONS_DISPLAY).map((m) => (
@@ -76,9 +87,12 @@ const HNMentionsList = memo(function HNMentionsList({
 
 const ReleasesList = memo(function ReleasesList({
   releases,
+  unchecked,
   t,
 }: {
   releases: WeeklyRelease[];
+  /** 還沒檢查過新版本的追蹤中專案數；null＝還不知道 */
+  unchecked: number | null;
   t: ReturnType<typeof useI18n>["t"];
 }) {
   const handleClick = useCallback((url: string) => {
@@ -89,7 +103,13 @@ const ReleasesList = memo(function ReleasesList({
     <div className="weekly-column weekly-column--wide" data-testid="weekly-releases">
       <h4>{t.dashboard.weekly.releases}</h4>
       {releases.length === 0 ? (
-        <div className="weekly-empty">{t.dashboard.weekly.noReleases}</div>
+        <div className="weekly-empty">
+          {emptyText(
+            unchecked,
+            t.dashboard.weekly.noReleases,
+            t.dashboard.weekly.releasesUnchecked
+          )}
+        </div>
       ) : (
         <div className="weekly-hn-grid">
           {releases.map((r) => (
@@ -129,9 +149,14 @@ const ReleasesList = memo(function ReleasesList({
 
 interface WeeklySummaryProps {
   days?: DashboardTimeRange;
+  /** 追蹤中的專案有幾個還沒檢查過（同步狀態的 unchecked_repos）；null＝還不知道 */
+  unchecked: UncheckedRepos | null;
 }
 
-export const WeeklySummary = memo(function WeeklySummary({ days = 7 }: WeeklySummaryProps) {
+export const WeeklySummary = memo(function WeeklySummary({
+  days = 7,
+  unchecked,
+}: WeeklySummaryProps) {
   const { t } = useI18n();
   const query = useWeeklySummary(days);
   const { data } = query;
@@ -203,8 +228,12 @@ export const WeeklySummary = memo(function WeeklySummary({ days = 7 }: WeeklySum
       )}
 
       <div className="weekly-grid">
-        <ReleasesList releases={data.releases ?? []} t={t} />
-        <HNMentionsList mentions={data.hn_mentions} t={t} />
+        <ReleasesList
+          releases={data.releases ?? []}
+          unchecked={unchecked?.releases ?? null}
+          t={t}
+        />
+        <HNMentionsList mentions={data.hn_mentions} unchecked={unchecked?.hn ?? null} t={t} />
       </div>
     </div>
   );

@@ -566,6 +566,15 @@ class TestSyncStatusLastSnapshotAt:
         assert body["last_snapshot_at"] == "2026-11-26T03:04:05+00:00"
 
 
+class TestSyncStatusUncheckedRepos:
+    """畫面說「沒有新版本／HN／訊號」前要知道現在追蹤的每個都檢查過；每分鐘輪詢的同步狀態帶著，加入專案後也會重讀。"""
+
+    def test_reports_how_many_tracked_repos_each_check_has_not_covered(self, client, mock_repo):
+        body = client.get("/api/repos/sync/status").json()["data"]
+
+        assert body["unchecked_repos"] == {"releases": 1, "hn": 1, "signals": 1, "any": 1, "tracked": 1}
+
+
 class TestSyncStatusCleanupAndAlerts:
     """背景寫入但最新快照、情境訊號的時間都不會變的兩種：前端靠這兩個時間變了沒。"""
 
@@ -739,6 +748,27 @@ class TestAddRepoMatchesTheExistingRowWhateverTheSpelling:
         assert response.json()["data"]["id"] == mock_repo.id
         assert self._count(test_db) == 1
 
+    def test_adding_back_an_archived_repo_counts_it_as_not_checked_yet(self, client, test_db, mock_repo):
+        """移除後再加回來走的是放回同一列：加入時間是第一次加入的，封存期間的檢查都看不到它。"""
+        from db.models import AppSettingKey
+        from schemas.time import to_utc_iso
+        from services.settings import set_setting
+        from utils.time import utc_now
+
+        self._archive(test_db, mock_repo)
+        checked_at = utc_now()
+        set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, checked_at.isoformat(), test_db)
+        set_setting(AppSettingKey.LAST_HN_FETCH_AT, to_utc_iso(checked_at), test_db)
+        set_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, to_utc_iso(checked_at), test_db)
+        set_setting(AppSettingKey.LAST_SIGNAL_DETECTION_CHECKED, "1", test_db)
+        with patch("routers.repos.get_github_service", return_value=self._github()):
+            response = client.post("/api/repos", json={"owner": "testowner", "name": "testrepo"})
+        assert "restored to" in response.json()["message"]
+
+        status = client.get("/api/repos/sync/status").json()["data"]
+
+        assert status["unchecked_repos"] == {"releases": 1, "hn": 1, "signals": 1, "any": 1, "tracked": 1}
+
     def test_old_name_of_an_archived_repo_restores_that_row(self, client, test_db, mock_repo):
         self._archive(test_db, mock_repo)
         github = self._github()
@@ -878,6 +908,8 @@ class TestArchivedRowsAreIdentifiedByGithubIdBeforeWritingGitHub:
         github.star_repo.assert_awaited_once_with("a", "new")
         row = self._row(test_db, repo.id)
         assert row.unstarred_at is None
+        # 封存期間的檢查看不到它：記下放回的時間，畫面才會說還沒檢查（見 check_coverage）
+        assert row.restored_at is not None
         assert (row.owner, row.name, row.full_name) == ("a", "new", "a/new")
 
     def test_restar_keeps_the_old_name_when_another_row_holds_the_new_one(self, client, test_db):
@@ -1011,6 +1043,8 @@ class TestArchivedRowsAreIdentifiedByGithubIdBeforeWritingGitHub:
         assert response.status_code == 200
         github.star_repo.assert_awaited_once_with("a", "new")
         assert self._committed(test_db, repo.id).full_name == "a/new"
+        # 一直在追蹤中、早就檢查過：加星不是從封存放回，不能被說成還沒檢查
+        assert self._committed(test_db, repo.id).restored_at is None
 
     def test_an_archived_row_without_a_github_id_is_restored_as_before(self, client, test_db):
         """舊資料沒有 github_id：分不出是不是同一個 repo，照舊復原名稱相符的那一列（不能因為 int(None) 回 500）"""

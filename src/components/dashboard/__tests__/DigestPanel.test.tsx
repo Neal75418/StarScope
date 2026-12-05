@@ -37,7 +37,6 @@ function digest(items: DigestItem[], over: Partial<DigestResponse> = {}): Digest
     other_total: items.filter((i) => i.tier === "other").length,
     cursor: { context_signal_id: 1, early_signal_id: 0, triggered_alert_id: 0 },
     last_seen_at: new Date(Date.now() - 3 * 86_400_000).toISOString(),
-    releases_checked: true,
     ...over,
   };
 }
@@ -49,7 +48,7 @@ const base = {
   appendFailed: false,
   totalRepos: 98,
   hasAlertRules: true,
-  signalsChecked: true as boolean | null,
+  uncheckedRepos: 0 as number | null,
   updatedLabel: "5m",
   isRefreshing: false,
   onRefresh: () => {},
@@ -94,54 +93,34 @@ describe("DigestPanel", () => {
     expect(panel).toHaveAttribute("aria-busy", "true");
   });
 
-  it("before releases were ever fetched it says it is still checking", () => {
-    render(<DigestPanel {...base} digest={digest([], { releases_checked: false })} />);
-    expect(screen.getByTestId("digest-panel")).toHaveTextContent(/still checking/i);
-    expect(screen.getByTestId("digest-panel")).not.toHaveTextContent(/nothing worth/i);
-  });
-
-  it("before signals were ever checked it says so, not that nothing happened", () => {
-    // 早期訊號也是摘要的項目：新安裝時追蹤清單空著，那一輪不偵測，版本抓取卻照樣記下時間；之後加入的專案還沒檢查過
-    render(<DigestPanel {...base} signalsChecked={false} digest={digest([])} />);
+  it("while some tracked repos haven't been checked it says how many, not that nothing happened", () => {
+    // 新版本、HN、早期訊號都是摘要的項目：之後才加入的專案、或那種檢查還沒做完過時，沒有東西不代表沒事
+    render(<DigestPanel {...base} uncheckedRepos={3} digest={digest([])} />);
     const panel = screen.getByTestId("digest-panel");
-    expect(panel).toHaveTextContent(/signals haven't been checked yet/i);
+    expect(panel).toHaveTextContent(/not every tracked repo has been checked/i);
+    expect(panel).toHaveTextContent(/3 to go/);
     expect(panel).not.toHaveTextContent(/nothing worth/i);
   });
 
-  it("lists what it has even before signals were ever checked", () => {
+  it("lists what it has even while some tracked repos haven't been checked", () => {
     render(
-      <DigestPanel
-        {...base}
-        signalsChecked={false}
-        digest={digest([item("v2.0.0", "highlight")])}
-      />
+      <DigestPanel {...base} uncheckedRepos={3} digest={digest([item("v2.0.0", "highlight")])} />
     );
     const panel = screen.getByTestId("digest-panel");
     expect(panel).toHaveTextContent(/1 new since your last visit/i);
-    expect(panel).not.toHaveTextContent(/signals haven't been checked yet/i);
+    expect(panel).not.toHaveTextContent(/to go/);
   });
 
-  it("before releases were ever fetched it says that first, even when signals weren't checked either", () => {
-    render(
-      <DigestPanel
-        {...base}
-        signalsChecked={false}
-        digest={digest([], { releases_checked: false })}
-      />
-    );
-    expect(screen.getByTestId("digest-panel")).toHaveTextContent(/still checking/i);
-  });
-
-  it("while it isn't known whether signals were checked, it says neither nothing happened nor that they weren't", () => {
-    render(<DigestPanel {...base} signalsChecked={null} digest={digest([])} />);
+  it("while it isn't known whether every repo was checked, it says neither nothing happened nor that some weren't", () => {
+    render(<DigestPanel {...base} uncheckedRepos={null} digest={digest([])} />);
     const panel = screen.getByTestId("digest-panel");
     expect(panel).not.toHaveTextContent(/nothing worth/i);
-    expect(panel).not.toHaveTextContent(/signals haven't been checked yet/i);
+    expect(panel).not.toHaveTextContent(/to go/);
   });
 
-  it("still lists what it has while it isn't known whether signals were checked", () => {
+  it("still lists what it has while it isn't known whether every repo was checked", () => {
     render(
-      <DigestPanel {...base} signalsChecked={null} digest={digest([item("v2.0.0", "highlight")])} />
+      <DigestPanel {...base} uncheckedRepos={null} digest={digest([item("v2.0.0", "highlight")])} />
     );
     expect(screen.getByTestId("digest-panel")).toHaveTextContent(/1 new since your last visit/i);
   });

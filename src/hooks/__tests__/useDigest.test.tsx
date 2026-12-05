@@ -33,7 +33,6 @@ function batch(key: string, cursorId: number): DigestResponse {
     other_total: 0,
     cursor: { context_signal_id: cursorId, early_signal_id: 0, triggered_alert_id: 0 },
     last_seen_at: "2026-09-22T00:00:00+00:00",
-    releases_checked: true,
   };
 }
 

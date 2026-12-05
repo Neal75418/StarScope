@@ -51,7 +51,6 @@ class DigestResponse(BaseModel):
     other_total: int
     cursor: DigestCursorModel
     last_seen_at: str | None
-    releases_checked: bool
 
 
 class MarkSeenRequest(BaseModel):

@@ -20,8 +20,8 @@ interface DigestPanelProps {
   appendFailed: boolean;
   totalRepos: number;
   hasAlertRules: boolean;
-  /** 早期訊號偵測做完過沒有（訊號摘要的 detection_ran）；null＝還不知道：沒有亮點時不說沒事、也不說還沒檢查 */
-  signalsChecked: boolean | null;
+  /** 追蹤中的專案有幾個還沒檢查過新版本、HN 或訊號（同步狀態的 unchecked_repos.any）；null＝還不知道：沒有亮點時不說沒事、也不說還沒檢查 */
+  uncheckedRepos: number | null;
   updatedLabel: string;
   isRefreshing: boolean;
   onRefresh: () => void;
@@ -59,7 +59,7 @@ export const DigestPanel = memo(function DigestPanel({
   appendFailed,
   totalRepos,
   hasAlertRules,
-  signalsChecked,
+  uncheckedRepos,
   updatedLabel,
   isRefreshing,
   onRefresh,
@@ -79,12 +79,11 @@ export const DigestPanel = memo(function DigestPanel({
   const loadFailed = !load.ready && load.failed;
   let status: string;
   if (!digest) status = "";
-  else if (!digest.releases_checked && highlights.length === 0) status = copy.checking;
-  // 早期訊號也是摘要的項目：偵測沒做完過時，沒有東西不代表沒事（新安裝時追蹤清單空著，那一輪不偵測，
-  // 版本抓取卻照樣記下時間）
-  else if (signalsChecked === false && highlights.length === 0) status = copy.signalsNotChecked;
   else if (highlights.length > 0) status = interpolate(copy.title, { count: highlights.length });
-  else if (signalsChecked === null) status = "";
+  // 新版本、HN、早期訊號都是摘要的項目：現在追蹤的每個都檢查過才說沒事。之後才加入的、或那種檢查還沒做完過時，
+  // 沒有東西不代表沒事
+  else if (uncheckedRepos === null) status = "";
+  else if (uncheckedRepos > 0) status = interpolate(copy.unchecked, { count: uncheckedRepos });
   else status = hasAlertRules ? copy.none : `${copy.none} · ${copy.noAlertRules}`;
 
   return (

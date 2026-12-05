@@ -15,10 +15,9 @@ from sqlalchemy.orm import Session
 from schemas.time import to_utc_iso
 from db.models import (
     Repo, RepoSnapshot, Signal, TriggeredAlert,
-    EarlySignal, ContextSignal, AppSettingKey,
+    EarlySignal, ContextSignal,
 )
 from constants import SignalType, ContextSignalType
-from services.settings import get_setting
 from utils.time import utc_today
 
 logger = logging.getLogger(__name__)
@@ -332,11 +331,6 @@ def get_weekly_summary(db: Session, days: int = 7) -> dict[str, Any]:
     # --- 加速 / 減速中的 repo ---
     accelerating, decelerating = _count_acceleration(signal_map)
 
-    # --- 版本抓取是否確實檢查過 repo ---
-    # release_fetcher.fetch_all_releases 確實檢查到至少一個 repo 時會寫這個設定（追蹤清單空著也寫）。
-    # 沒有它，releases=[] 沒辦法分辨「抓過、這週沒有版本」與「還沒檢查到任何 repo」（目前畫面沒有用到這個欄位）
-    releases_ever_fetched = get_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, db) is not None
-
     return {
         "period_start": period_start.isoformat(),
         "period_end": period_end.isoformat(),
@@ -352,7 +346,6 @@ def get_weekly_summary(db: Session, days: int = 7) -> dict[str, Any]:
         "early_signals_by_type": early_signals_by_type,
         "hn_mentions": hn_mentions,
         "releases": releases,
-        "releases_ever_fetched": releases_ever_fetched,
         "accelerating": accelerating,
         "decelerating": decelerating,
     }

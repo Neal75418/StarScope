@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { UncheckedRepos } from "../../api/types";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -35,6 +36,15 @@ const { mockDigestLoad } = vi.hoisted(() => ({
   },
 }));
 
+const ALL_CHECKED: UncheckedRepos = { releases: 0, hn: 0, signals: 0, any: 0, tracked: 10 };
+const { mockUnchecked, mockWeeklySummaryProps } = vi.hoisted(() => ({
+  mockUnchecked: { value: null as UncheckedRepos | null },
+  mockWeeklySummaryProps: vi.fn(),
+}));
+vi.mock("../../hooks/useUncheckedRepos", () => ({
+  useUncheckedRepos: () => mockUnchecked.value,
+}));
+
 vi.mock("../../hooks/useDigest", () => ({
   useDigest: (options: unknown) => {
     mockUseDigestOptions(options);
@@ -44,7 +54,6 @@ vi.mock("../../hooks/useDigest", () => ({
         other_total: 0,
         cursor: { context_signal_id: 0, early_signal_id: 0, triggered_alert_id: 0 },
         last_seen_at: null,
-        releases_checked: true,
       },
       load: mockDigestLoad,
       appendNew: mockAppendNew,
@@ -194,11 +203,14 @@ vi.mock("../../components/Skeleton", () => ({
 // weekly-releases 這個 testid 借用真實 ReleasesList 的名字，是段三在排序測試裡
 // 的定位點；清單本身的渲染邏輯已經由 WeeklyReleases.test.tsx 等既有測試涵蓋。
 vi.mock("../../components/dashboard/WeeklySummary", () => ({
-  WeeklySummary: () => (
-    <div data-testid="weekly-summary">
-      <div data-testid="weekly-releases" />
-    </div>
-  ),
+  WeeklySummary: (props: { unchecked: UncheckedRepos | null }) => {
+    mockWeeklySummaryProps(props);
+    return (
+      <div data-testid="weekly-summary">
+        <div data-testid="weekly-releases" />
+      </div>
+    );
+  },
 }));
 
 vi.mock("../../components/dashboard/VelocityChartRecharts", () => ({
@@ -268,6 +280,7 @@ describe("Dashboard", () => {
     localStorage.clear();
     saveWidgetVisibility(ALL_WIDGETS_VISIBLE);
     mockLevel = "online";
+    mockUnchecked.value = ALL_CHECKED;
     mockDashboard = {
       stats: { totalRepos: 10, totalStars: 50000, weeklyStars: 1200, activeAlerts: 2 },
       recentActivity: [],
@@ -711,17 +724,32 @@ describe("Dashboard", () => {
     );
   });
 
-  it("the digest says signals haven't been checked yet when the signal summary says detection never ran", () => {
-    mockDashboard.signalSummary = makeSummary({
-      total_active: 0,
-      by_type: {},
-      detection_ran: false,
-      repos_checked: 0,
-    });
+  it.each([
+    // 偵測與版本抓取做完了，但兩個之後才加入的專案還沒查過 HN
+    [{ releases: 0, hn: 2, signals: 0, any: 2, tracked: 10 }, "2 to go"],
+    // 三個還沒抓過新版本，其中一個也還沒檢查過訊號：數的是任一種沒涵蓋的
+    [{ releases: 3, hn: 0, signals: 1, any: 3, tracked: 10 }, "3 to go"],
+  ])(
+    "the digest says how many tracked repos haven't been checked when the sync status says some weren't (%o)",
+    (unchecked, shown) => {
+      mockUnchecked.value = unchecked;
+      render(<Dashboard />);
+      const panel = screen.getByTestId("digest-panel");
+      expect(panel).toHaveTextContent(shown);
+      expect(panel).not.toHaveTextContent(/nothing worth/i);
+    }
+  );
+
+  it("the digest says nothing happened only once every tracked repo was checked", () => {
     render(<Dashboard />);
-    const panel = screen.getByTestId("digest-panel");
-    expect(panel).toHaveTextContent(/signals haven't been checked yet/i);
-    expect(panel).not.toHaveTextContent(/nothing worth/i);
+    expect(screen.getByTestId("digest-panel")).toHaveTextContent(/nothing worth/i);
+  });
+
+  it("gives the weekly summary the same counts of repos not checked yet", () => {
+    const unchecked = { releases: 3, hn: 1, signals: 0, any: 3, tracked: 10 };
+    mockUnchecked.value = unchecked;
+    render(<Dashboard />);
+    expect(mockWeeklySummaryProps).toHaveBeenLastCalledWith({ unchecked });
   });
 
   it("formats time as 'Just now' for recent activities", () => {

@@ -28,7 +28,7 @@ from constants import (
 from dataclasses import asdict
 
 from db import get_db, Repo, RepoSnapshot
-from db.soft_delete import include_archived
+from db.soft_delete import include_archived, restore
 from middleware.rate_limit import limiter
 from routers.dependencies import get_repo_or_404
 from schemas import (
@@ -67,6 +67,7 @@ from db.models import AppSettingKey
 from services.digest import lower_cursor_to_existing
 from services.context_fetcher import latest_context_signal_written_at
 from services.alerts import latest_triggered_alert_at
+from services.check_coverage import unchecked_repos
 from services.snapshot import (
     create_or_update_snapshot,
     latest_snapshot_written_at,
@@ -377,7 +378,7 @@ async def _add_or_restore_repo(
         rename_to_github(existing, github_data, db)
         if existing.github_id is None and incoming_id is not None:
             existing.github_id = incoming_id
-        existing.unstarred_at = None
+        restore(existing)
         db.commit()
         db.refresh(existing)
         return existing, "restored"
@@ -652,7 +653,7 @@ async def restar_repo(repo_id: int, db: Annotated[Session, Depends(get_db)]) -> 
         await github.star_repo(star_owner, star_name)
         if current:
             rename_to_github(repo, current, db)
-    repo.unstarred_at = None
+    restore(repo)
     db.commit()
     return success_response({"restored": repo_id})
 
@@ -718,6 +719,16 @@ class ResolvePayload(BaseModel):
     full_names: list[str] = Field(max_length=RESOLVE_MAX_NAMES_PER_REQUEST)
 
 
+class UncheckedReposOut(BaseModel):
+    """追蹤中（沒封存）的 repo 有幾個還沒被各種檢查涵蓋過（見 services/check_coverage.py）。"""
+    releases: int
+    hn: int
+    signals: int
+    # 三種至少一種還沒涵蓋的
+    any: int
+    tracked: int
+
+
 class SyncStatusOut(BaseModel):
     last_sync_at: str | None
     running: bool
@@ -734,6 +745,8 @@ class SyncStatusOut(BaseModel):
     # 最近一次快照清理真的刪掉舊快照的時間（設定的原字串）：刪舊的不改最新快照的寫入時間，
     # 前端靠它重讀從快照算的畫面（範圍比保留天數長的圖表、回填的「已有 N 天」）
     last_snapshot_cleanup_at: str | None
+    # 畫面說「沒有新版本／HN／訊號」之前要知道現在追蹤的每個都檢查過：放這裡跟著每分鐘的輪詢，加入專案後也會重讀
+    unchecked_repos: UncheckedReposOut
     # 最近一次同步（手動或背景）留給設定頁的清單，見 SyncResultOut 的同名欄位與 read_star_sync_outcome
     pending_local_only: list[str] = []
     name_held: list[str] = []
@@ -771,6 +784,7 @@ def sync_status(db: Annotated[Session, Depends(get_db)]) -> dict:
         last_signal_detection_at=get_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, db),
         last_triggered_alert_at=latest_triggered_alert_at(db),
         last_snapshot_cleanup_at=get_setting(AppSettingKey.LAST_SNAPSHOT_CLEANUP_AT, db),
+        unchecked_repos=UncheckedReposOut(**unchecked_repos(db)),
         pending_local_only=outcome.pending_local_only,
         name_held=outcome.name_held,
         name_held_by_deleted=outcome.name_held_by_deleted,
@@ -829,7 +843,7 @@ async def resolve_local_only(payload: ResolvePayload,
                     break
                 if current:
                     rename_to_github(repo, current, db)
-                repo.unstarred_at = None
+                restore(repo)
             else:
                 repo.unstarred_at = utc_now()
             handled_names.add(full_name)

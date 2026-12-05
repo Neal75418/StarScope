@@ -12,6 +12,7 @@ import { isHotRepo, isStaleRepo } from "../../utils/repoStatus";
 import { STORAGE_KEYS } from "../../constants/storage";
 import { useI18n } from "../../i18n";
 import { useSignalSummary } from "../../hooks/useSignalSummary";
+import { useUncheckedRepos } from "../../hooks/useUncheckedRepos";
 import { loadStatus } from "../../lib/react-query";
 import { LoadError } from "../../components/LoadError";
 
@@ -25,6 +26,11 @@ export const SummaryPanel = memo(function SummaryPanel({ repos }: SummaryPanelPr
   const signalLoad = loadStatus(signalSummary);
   // 有活躍訊號的 repo 數；null 表示還不知道（載入中或讀不到），顯示成「—」而不是 0
   const signalRepoCount = signalSummary.data?.repos_with_signals ?? null;
+  // 現在追蹤的一個都還沒檢查過訊號時（新安裝後第一次偵測之前、全部移除後再加回來），0 跟「檢查過、沒有」分不出來。
+  // 這一塊只在清單有專案時出現：同步狀態還沒算到剛加入的（tracked 是 0）時，那些也確實還沒檢查
+  const unchecked = useUncheckedRepos();
+  const signalsNotChecked =
+    !signalRepoCount && unchecked !== null && unchecked.signals === unchecked.tracked;
   const { collapsed, toggle } = useCollapsible(STORAGE_KEYS.WATCHLIST_SUMMARY_COLLAPSED);
 
   const stats = useMemo(() => {
@@ -81,7 +87,11 @@ export const SummaryPanel = memo(function SummaryPanel({ repos }: SummaryPanelPr
 
           <div className="summary-stat" data-testid="summary-signal-count">
             <span className="summary-stat-label">{t.watchlist.summary.signalRepos}</span>
-            <span className="summary-stat-number">{signalRepoCount ?? "—"}</span>
+            {signalsNotChecked ? (
+              <span className="summary-empty">{t.watchlist.summary.signalsNotChecked}</span>
+            ) : (
+              <span className="summary-stat-number">{signalRepoCount ?? "—"}</span>
+            )}
           </div>
 
           <div className="summary-stat" data-testid="summary-stale-count">

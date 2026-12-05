@@ -3,11 +3,10 @@
 from datetime import timedelta
 
 from constants import ContextSignalType, EarlySignalSeverity, EarlySignalType
-from db.models import AlertRule, AppSettingKey, ContextSignal, EarlySignal, TriggeredAlert
+from db.models import AlertRule, ContextSignal, EarlySignal, TriggeredAlert
 from services.digest import DigestCursor, build_digest
 # noinspection PyProtectedMember
 from services.release_fetcher import _ReleaseTarget, store_release
-from services.settings import set_setting
 from utils.time import utc_now
 
 ZERO = DigestCursor(0, 0, 0)
@@ -306,8 +305,3 @@ class TestShape:
 
         assert item["url"] is None
         assert item["repo"]["url"] == mock_repo.url
-
-    def test_releases_checked_follows_the_last_fetch_setting(self, test_db):
-        assert build_digest(test_db, ZERO)["releases_checked"] is False
-        set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, utc_now().isoformat(), test_db)
-        assert build_digest(test_db, ZERO)["releases_checked"] is True

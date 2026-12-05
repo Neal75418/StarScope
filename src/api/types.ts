@@ -534,9 +534,6 @@ export interface WeeklySummaryResponse {
   early_signals_by_type: Record<string, number>;
   hn_mentions: WeeklyHNMention[];
   releases: WeeklyRelease[];
-  /** 版本抓取是否至少成功執行過一次。標成 optional 原因同 repos_compared——
-   *  版本 skew 時舊 sidecar 不會回這個欄位，缺席要當成「還沒查」而不是「沒事」。 */
-  releases_ever_fetched?: boolean;
   accelerating: number;
   decelerating: number;
 }
@@ -761,6 +758,19 @@ export interface SyncResult {
   name_held_by_deleted: string[];
 }
 
+/**
+ * 追蹤中（沒封存）的專案有幾個還沒被各種檢查涵蓋：在最後一次版本抓取、HN 抓取、訊號偵測之後才加入的，
+ * 或那種檢查從沒做完過。不看那一輪裡個別專案的失敗
+ */
+export interface UncheckedRepos {
+  releases: number;
+  hn: number;
+  signals: number;
+  /** 三種至少一種還沒涵蓋的 */
+  any: number;
+  tracked: number;
+}
+
 export interface SyncStatus {
   last_sync_at: string | null;
   running: boolean;
@@ -776,6 +786,9 @@ export interface SyncStatus {
   /** 最近一次快照清理真的刪掉舊快照的時間（原字串，只比對變了沒）：刪舊的不改最新快照的寫入時間，
    *  從快照算的畫面（範圍比保留天數長的圖表、回填的「已有 N 天」）靠它重讀。沒清過是 null */
   last_snapshot_cleanup_at: string | null;
+  /** 追蹤中的專案有幾個還沒被各種檢查涵蓋：說「沒有新版本／HN／訊號」之前要先知道每個都檢查過。
+   *  標成 optional 原因同 repos_compared（前後端版本錯開時舊 sidecar 不會回），缺席要當成「還不知道」 */
+  unchecked_repos?: UncheckedRepos;
   /** 最近一次同步（手動或背景）留下的清單，意思同 SyncResult 的同名欄位。存在後端：背景同步列出的也看得到，
    *  離開設定頁再回來也還在。首次同步要等待決清單處理完才算完成（之前 last_sync_at 是 null） */
   pending_local_only: string[];
@@ -841,5 +854,4 @@ export interface DigestResponse {
   other_total: number;
   cursor: DigestCursor;
   last_seen_at: string | null;
-  releases_checked: boolean;
 }

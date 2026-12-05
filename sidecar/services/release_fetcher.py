@@ -212,9 +212,11 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
     碰到 GitHub 限流或授權失效（401）就停下這一輪：剩下的只會拿到同一個錯誤；限流時繼續送，GitHub 文件說可能讓
     存取被封鎖，無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕。token 已經被拒絕過
     （GitHubService.token_rejected）時整輪不送。
-    抓取時間（fetched_recently）只在確實檢查到至少一個 repo 時記，追蹤清單空著也記：記了之後間隔內不再抓，
-    儀表板與週摘要也當成抓過了。被停下時，已經檢查到的照記、沒送出的等下一個間隔；一個都沒檢查到就不記，下次觸發再抓
+    抓取時間（fetched_recently）只在確實檢查到至少一個 repo 時記，追蹤清單空著也記：記了之後間隔內不再抓。
+    被停下時，已經檢查到的照記、沒送出的等下一個間隔；一個都沒檢查到就不記，下次觸發再抓。
+    記的是開始的時間：抓取的對象在這裡就定了，之後才加入的這一輪沒有抓（畫面靠它分哪些專案還沒檢查過，見 check_coverage）
     """
+    started = utc_now()
     # noinspection PyTypeChecker
     repos: list[Repo] = db.query(Repo).all()
     targets = [
@@ -297,7 +299,7 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
         reason = "速率限制" if rate_limited.is_set() else "拒絕了 token（401）"
         logger.warning(f"[版本] GitHub {reason}，這一輪還有 {not_sent} 個 repo 沒有抓")
     if not targets or checked:
-        set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, utc_now().isoformat(), db)
+        set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, started.isoformat(), db)
 
     return {
         "repos_processed": len(repos),

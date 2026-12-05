@@ -31,6 +31,8 @@ CHANGES_WHEN_ARCHIVED = {
     "/api/early-signals/summary", "/api/trends/", "/api/digest", "/api/recommendations/personalized",
     "/api/settings/diagnostics", "/api/export/watchlist.csv", "/api/export/watchlist.json",
     "/api/export/trends.csv", "/api/export/trends.json",
+    # 還沒檢查過的追蹤中專案數：封存的不算
+    "/api/repos/sync/status",
 }
 _ISO_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?")
 

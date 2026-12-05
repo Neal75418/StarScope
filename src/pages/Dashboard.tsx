@@ -15,6 +15,7 @@ import { useWatchlistActions, useWatchlistState } from "../contexts/WatchlistCon
 import { formatNumber, formatDelta, formatRelativeTime } from "../utils/format";
 import { DigestPanel } from "../components/dashboard/DigestPanel";
 import { useDigest } from "../hooks/useDigest";
+import { useUncheckedRepos } from "../hooks/useUncheckedRepos";
 import { MoversPanel } from "../components/dashboard/MoversPanel";
 import { WeeklySummary } from "../components/dashboard/WeeklySummary";
 import { SignalSpotlight } from "../components/dashboard/SignalSpotlight";
@@ -199,6 +200,8 @@ export function Dashboard() {
     reposLoad,
     refresh,
   } = useDashboard();
+  // 說「沒有新版本／HN／訊號」之前要知道現在追蹤的每個都檢查過（摘要與週摘要都用）
+  const uncheckedRepos = useUncheckedRepos();
   // 整頁的閘門看 load，不看 isLoading 與 error：還沒有資料時一重試 React Query 就把 error 清掉，
   // sidecar 斷線時查詢暫停、isLoading 也是 false，只看這兩個的話會往下掉成空頁面或引導卡。
   // 還沒全部讀到過：失敗過就整頁說讀不到（重試中、暫停時也一樣），沒失敗過就是還在讀（骨架）。
@@ -384,7 +387,7 @@ export function Dashboard() {
         appendFailed={digest.appendFailed}
         totalRepos={stats.totalRepos}
         hasAlertRules={hasAlertRules}
-        signalsChecked={signalSummary ? signalSummary.detection_ran : null}
+        uncheckedRepos={uncheckedRepos ? uncheckedRepos.any : null}
         updatedLabel={freshnessLabel}
         isRefreshing={isRefreshing}
         onRefresh={handleRefresh}
@@ -416,7 +419,7 @@ export function Dashboard() {
       {/* 段三：可讀（固定 7 天，與 Portfolio History 的時間範圍獨立） */}
       {widgetVisibility.weeklySummary && (
         <FadeIn delay={0.18}>
-          <WeeklySummary />
+          <WeeklySummary unchecked={uncheckedRepos} />
         </FadeIn>
       )}
 

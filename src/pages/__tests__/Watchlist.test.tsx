@@ -4,6 +4,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { Watchlist } from "../Watchlist";
 import type { RepoWithSignals } from "../../api/client";
+import type { UncheckedRepos } from "../../api/types";
 import type { WatchlistState, WatchlistActions } from "../../contexts/WatchlistContext";
 
 interface MockSelectors {
@@ -189,6 +190,10 @@ const signalSummary = vi.hoisted(() => ({
 vi.mock("../../hooks/useSignalSummary", () => ({
   useSignalSummary: () => signalSummary.value,
 }));
+const unchecked = vi.hoisted(() => ({ value: null as UncheckedRepos | null }));
+vi.mock("../../hooks/useUncheckedRepos", () => ({
+  useUncheckedRepos: () => unchecked.value,
+}));
 
 const cardProblems = vi.hoisted(() => ({
   value: { failed: false, showingEarlier: false, inProgress: false, retry: () => undefined } as {
@@ -327,6 +332,7 @@ describe("Watchlist", () => {
     categoryOpsArgs.removed = true;
     mockLevel = "online";
     signalSummary.value = signalSummaryQuery({ data: { repos_with_signals: 0 } });
+    unchecked.value = { releases: 0, hn: 0, signals: 0, any: 0, tracked: 1 };
     Object.assign(selectionState, { isActive: false, selectedIds: new Set(), selectedCount: 0 });
     vi.clearAllMocks();
 
@@ -431,6 +437,46 @@ describe("Watchlist", () => {
     render(<Watchlist />);
 
     expect(screen.getByTestId("summary-signal-count")).toHaveTextContent("2");
+  });
+
+  it.each([
+    [
+      "none of the tracked repos has been checked",
+      { releases: 1, hn: 1, signals: 1, any: 1, tracked: 1 },
+    ],
+    [
+      "the repos in the list were added after the coverage was read",
+      { releases: 0, hn: 0, signals: 0, any: 0, tracked: 0 },
+    ],
+  ])("says signals were not checked yet, instead of 0, when %s", (_, coverage) => {
+    // 新安裝後第一次偵測之前、追蹤清單全部移除後再加回來：0 跟「檢查過、沒有」分不出來
+    mockState.repos = [makeRepo()];
+    unchecked.value = coverage;
+
+    render(<Watchlist />);
+
+    expect(screen.getByTestId("summary-signal-count")).toHaveTextContent("Not checked yet");
+    expect(screen.getByTestId("summary-signal-count")).not.toHaveTextContent("0");
+  });
+
+  it.each([
+    [
+      "some tracked repos were checked",
+      { releases: 0, hn: 0, signals: 1, any: 1, tracked: 2 },
+      0,
+      "0",
+    ],
+    ["there are signals already", { releases: 1, hn: 1, signals: 1, any: 1, tracked: 1 }, 2, "2"],
+    ["it is not known yet whether any was checked", null, 0, "0"],
+  ])("keeps the signal count a number when %s", (_, coverage, withSignals, shown) => {
+    mockState.repos = [makeRepo()];
+    unchecked.value = coverage;
+    signalSummary.value = signalSummaryQuery({ data: { repos_with_signals: withSignals } });
+
+    render(<Watchlist />);
+
+    expect(screen.getByTestId("summary-signal-count")).toHaveTextContent(shown);
+    expect(screen.getByTestId("summary-signal-count")).not.toHaveTextContent("Not checked yet");
   });
 
   it("訊號摘要還沒載到或載入失敗時顯示「—」，不是 0", () => {

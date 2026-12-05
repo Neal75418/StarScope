@@ -13,7 +13,7 @@ import type { ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "../../../lib/react-query";
 import { WeeklySummary } from "../WeeklySummary";
-import type { WeeklyRelease, WeeklySummaryResponse } from "../../../api/types";
+import type { UncheckedRepos, WeeklyRelease, WeeklySummaryResponse } from "../../../api/types";
 
 vi.mock("../../../utils/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
@@ -46,7 +46,9 @@ function release(overrides: Partial<WeeklyRelease> = {}): WeeklyRelease {
   };
 }
 
-function renderWith(releases: WeeklyRelease[]) {
+const ALL_CHECKED: UncheckedRepos = { releases: 0, hn: 0, signals: 0, any: 0, tracked: 94 };
+
+function renderWith(releases: WeeklyRelease[], unchecked: UncheckedRepos | null = ALL_CHECKED) {
   state.data = {
     period_start: "2026-08-09",
     period_end: "2026-08-16",
@@ -67,7 +69,7 @@ function renderWith(releases: WeeklyRelease[]) {
   const client = createTestQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client }, children);
-  return render(createElement(WeeklySummary), { wrapper });
+  return render(createElement(WeeklySummary, { unchecked }), { wrapper });
 }
 
 describe("WeeklySummary releases", () => {
@@ -128,8 +130,43 @@ describe("WeeklySummary releases", () => {
     const client = createTestQueryClient();
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client }, children);
-    render(createElement(WeeklySummary), { wrapper });
+    render(createElement(WeeklySummary, { unchecked: ALL_CHECKED }), { wrapper });
 
     expect(screen.getByTestId("weekly-releases")).toHaveTextContent(/no new releases/i);
+  });
+});
+
+describe("WeeklySummary empty lists", () => {
+  // 「近 7 天沒有」只在現在追蹤的每個都檢查過時才說：之後才加入的、那種檢查沒做完過的，空著不代表沒有
+  const NO_RELEASES = "No new releases in the last 7 days";
+  const NO_HN = "No HN mentions in the last 7 days";
+
+  it("says releases were not checked for every repo, instead of none, when some were not", () => {
+    renderWith([], { ...ALL_CHECKED, releases: 3, any: 3 });
+
+    const panel = screen.getByTestId("weekly-releases");
+    expect(panel).toHaveTextContent(
+      /not every tracked repo has been checked for releases yet \(3 to go\)/i
+    );
+    expect(panel).not.toHaveTextContent(NO_RELEASES);
+    expect(screen.getByText(NO_HN)).toBeInTheDocument();
+  });
+
+  it("says HN was not checked for every repo, instead of none, when some were not", () => {
+    renderWith([], { ...ALL_CHECKED, hn: 2, any: 2 });
+
+    expect(
+      screen.getByText("Not every tracked repo has been checked on HN yet (2 to go)")
+    ).toBeInTheDocument();
+    expect(screen.queryByText(NO_HN)).not.toBeInTheDocument();
+    expect(screen.getByTestId("weekly-releases")).toHaveTextContent(NO_RELEASES);
+  });
+
+  it("says neither while it is not known whether every repo was checked", () => {
+    renderWith([], null);
+
+    expect(screen.getByTestId("weekly-releases")).not.toHaveTextContent(NO_RELEASES);
+    expect(screen.queryByText(NO_HN)).not.toBeInTheDocument();
+    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
   });
 });

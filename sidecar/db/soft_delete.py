@@ -17,6 +17,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session, with_loader_criteria
 
 from db.models import Repo
+from utils.time import utc_now
 
 INCLUDE_ARCHIVED = "include_archived"
 
@@ -43,3 +44,17 @@ def install_archive_filter() -> None:
 def include_archived(query: Any) -> Any:
     """讓這一次查詢看得到封存的 repo。"""
     return query.execution_options(**{INCLUDE_ARCHIVED: True})
+
+
+def restore(repo: Repo) -> None:
+    """把封存的 repo 放回追蹤清單，並記下放回的時間；本來就在追蹤中的什麼都不做。
+
+    放回只能走這裡（tests/test_check_coverage.py 守著）：加入時間沿用第一次加入的，封存期間的檢查都沒有涵蓋它，
+    不記放回的時間，畫面會把它算成已經檢查過（見 services/check_coverage）。
+    呼叫端不一定先確認過有沒有封存（首次同步的待決清單是追蹤中的列、restar 重按）：
+    讀到時已經在追蹤中的也記的話，早就檢查過的會被說成還沒檢查
+    """
+    if repo.unstarred_at is None:
+        return
+    repo.unstarred_at = None
+    repo.restored_at = utc_now()

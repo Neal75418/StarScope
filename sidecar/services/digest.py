@@ -286,5 +286,4 @@ def build_digest(db: Session, cursor: DigestCursor | None) -> dict[str, Any]:
         "items": highlights + others[:DIGEST_OTHER_LIMIT],
         "other_total": len(others),
         "cursor": asdict(lower.merged(upper)),
-        "releases_checked": get_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, db) is not None,
     }

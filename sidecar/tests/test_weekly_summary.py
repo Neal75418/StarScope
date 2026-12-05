@@ -518,26 +518,6 @@ class TestLatestSideBoundToToday:
         assert data["total_new_stars"] == 0
 
 
-class TestReleasesEverFetchedFlag:
-    """releases=[] 沒辦法分辨「抓過、這週沒有版本」跟「抓取器根本沒跑過」，
-    AttentionBar 需要這個旗標才能決定要顯示「本週無需注意」還是「正在檢查」。
-    """
-
-    def test_false_when_the_fetcher_has_never_run(self, client):
-        data = client.get("/api/summary/weekly").json()["data"]
-        assert data["releases_ever_fetched"] is False
-
-    def test_true_after_the_fetcher_has_recorded_a_run(self, client, test_db):
-        from db.models import AppSettingKey
-        from services.settings import set_setting
-
-        set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, utc_now().isoformat(), test_db)
-        test_db.commit()
-
-        data = client.get("/api/summary/weekly").json()["data"]
-        assert data["releases_ever_fetched"] is True
-
-
 class TestTheWireCarriesEveryField:
     """response_model 會濾掉沒宣告的欄位，而且不會有任何錯誤訊息。
 

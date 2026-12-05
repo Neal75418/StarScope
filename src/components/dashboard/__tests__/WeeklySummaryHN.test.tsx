@@ -75,7 +75,7 @@ import { safeOpenUrl } from "../../../utils/url";
 
 describe("WeeklySummary HN Mentions", () => {
   it("renders HN mention as real <a> with correct href", () => {
-    render(<WeeklySummary />, { wrapper: createWrapper() });
+    render(<WeeklySummary unchecked={null} />, { wrapper: createWrapper() });
 
     const link = screen.getByText("React 20 Released").closest("a");
     expect(link).not.toBeNull();
@@ -85,7 +85,7 @@ describe("WeeklySummary HN Mentions", () => {
   });
 
   it("clicking HN mention calls safeOpenUrl", () => {
-    render(<WeeklySummary />, { wrapper: createWrapper() });
+    render(<WeeklySummary unchecked={null} />, { wrapper: createWrapper() });
 
     const link = screen.getByText("React 20 Released").closest("a");
     expect(link).not.toBeNull();
@@ -95,7 +95,7 @@ describe("WeeklySummary HN Mentions", () => {
   });
 
   it("shows HN score（1 分時用單數 pt）", () => {
-    render(<WeeklySummary />, { wrapper: createWrapper() });
+    render(<WeeklySummary unchecked={null} />, { wrapper: createWrapper() });
 
     expect(screen.getByText("500 pts")).toBeInTheDocument();
     expect(screen.getByText("1 pt")).toBeInTheDocument();

@@ -20,7 +20,6 @@ export function mergeDigest(prev: DigestResponse, next: DigestResponse): DigestR
     // 取 max 會把舊的高值再送回去、把重用 id 的新列標成看過
     cursor: next.cursor,
     last_seen_at: prev.last_seen_at,
-    releases_checked: next.releases_checked,
   };
 }
 
