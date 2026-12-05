@@ -2,6 +2,8 @@
  * 顏色與停用外觀：jsdom 看不到 CSS，這裡在瀏覽器裡量計算後的樣式。
  *
  * - toast：兩種主題、四種類型的訊息文字對比至少 4.5:1，圖示與關閉鈕至少 3:1（WCAG 的文字與非文字對比），圖示是類型色
+ * - 成功、警告色的字（徽章、狀態列、逾時說明…）：兩種主題下，疊在三種頁面底色上、或再加一層成功或警告的淡色底，都至少 4.5:1。
+ *   量的是 token 的組合，不是畫面上的每個元素：字的底不是這幾種的，要另外量
  * - 紅框裡的 .error-message 是紅字：外層的 `.dialog p`、`.error-boundary-content p` 優先權比它高，color 沒排除它的話字會變灰
  * - 新增分類失敗、警報規則表單驗證不過的說明是紅字；視窗寬到側欄排在左邊時，分類那一列放得進側欄
  * - 輸入框、下拉選單、多行文字框、選擇檔案停用時看得出來，游標也表示不能用：好幾個明確設了 color／background-color，
@@ -21,6 +23,40 @@ async function openPage(page: Page, nav: "watchlist" | "discovery" | "settings")
   await expect(page.locator('[data-testid="page-title"]')).toBeVisible({ timeout: 10000 });
 }
 
+type Rgba = [number, number, number, number];
+
+declare global {
+  interface Window {
+    colorMath: {
+      parse(value: string): Rgba;
+      over(top: Rgba, bottom: Rgba): Rgba;
+      contrast(a: Rgba, b: Rgba): number;
+    };
+  }
+}
+
+/** 在頁面裡算顏色對比（WCAG 的相對亮度）的小工具，量對比的測試共用：用 addInitScript 在頁面載入前掛到 window.colorMath */
+function installColorMath() {
+  const parse = (value: string): Rgba => {
+    const m = value.match(/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/);
+    if (!m) throw new Error(`看不懂的顏色：${value}`);
+    return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+  };
+  /** 把半透明的 top 疊到不透明的 bottom 上 */
+  const over = (top: Rgba, bottom: Rgba): Rgba =>
+    [...top.slice(0, 3).map((c, i) => c * top[3] + bottom[i] * (1 - top[3])), 1] as Rgba;
+  const luminance = ([r, g, b]: Rgba) =>
+    [r, g, b]
+      .map((c) => c / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a: Rgba, b: Rgba) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  window.colorMath = { parse, over, contrast };
+}
+
 /** var(--x) 在目前主題下算出來的顏色（rgb() 字串，跟 getComputedStyle 的寫法一樣） */
 async function resolvedColor(page: Page, token: string): Promise<string> {
   return page.evaluate((token) => {
@@ -36,27 +72,10 @@ async function resolvedColor(page: Page, token: string): Promise<string> {
 test.describe("Status colors", () => {
   for (const theme of ["light", "dark"] as const) {
     test(`toast text, icon and close button are readable in the ${theme} theme`, async ({ page }) => {
+      await page.addInitScript(installColorMath);
       await openPage(page, "watchlist");
       const ratios = await page.evaluate(async (theme) => {
-        type Rgba = [number, number, number, number];
-        const parse = (value: string): Rgba => {
-          const m = value.match(/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/);
-          if (!m) throw new Error(`看不懂的顏色：${value}`);
-          return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
-        };
-        const over = (top: Rgba, bottom: Rgba): Rgba => [
-          ...top.slice(0, 3).map((c, i) => c * top[3] + bottom[i] * (1 - top[3])),
-          1,
-        ] as Rgba;
-        const luminance = ([r, g, b]: Rgba) =>
-          [r, g, b]
-            .map((c) => c / 255)
-            .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
-            .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
-        const contrast = (a: Rgba, b: Rgba) => {
-          const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-          return (hi + 0.05) / (lo + 0.05);
-        };
+        const { parse, over, contrast } = window.colorMath;
 
         document.documentElement.setAttribute("data-theme", theme);
         // 照抄 Toast.tsx 的結構（改了那邊的 class，這裡要跟著改），放在自己的容器裡（不碰 React 管的那一個）
@@ -113,6 +132,50 @@ test.describe("Status colors", () => {
         expect.soft(message, `${type} 的訊息文字`).toBeGreaterThanOrEqual(4.5);
         expect.soft(icon, `${type} 的圖示`).toBeGreaterThanOrEqual(3);
         expect.soft(dismiss, `${type} 的關閉鈕`).toBeGreaterThanOrEqual(3);
+      }
+    });
+
+    test(`success and warning text reaches 4.5:1 on the page and tinted backgrounds in the ${theme} theme`, async ({
+      page,
+    }) => {
+      await page.addInitScript(installColorMath);
+      await openPage(page, "watchlist");
+      const ratios = await page.evaluate((theme) => {
+        const { parse, over, contrast } = window.colorMath;
+
+        document.documentElement.setAttribute("data-theme", theme);
+        const resolve = (token: string): Rgba => {
+          // 沒定義的 token 不會報錯，color 會改成繼承上層的字色：字色 token 改了名的話，量到的是一般文字的顏色、照樣過
+          if (getComputedStyle(document.documentElement).getPropertyValue(token).trim() === "") {
+            throw new Error(`${token} 沒有定義`);
+          }
+          const probe = document.createElement("span");
+          probe.style.color = `var(${token})`;
+          document.body.append(probe);
+          const color = parse(getComputedStyle(probe).color);
+          probe.remove();
+          return color;
+        };
+        const results = [];
+        for (const text of ["--success-fg", "--warning-fg"]) {
+          for (const surface of ["--bg-canvas", "--bg-default", "--bg-subtle"]) {
+            const base = resolve(surface);
+            if (base[3] !== 1) throw new Error(`${surface} 不是不透明的`);
+            for (const tint of [null, "--success-subtle", "--warning-subtle"]) {
+              const background = tint === null ? base : over(resolve(tint), base);
+              results.push({
+                label: `${text} on ${surface}${tint === null ? "" : ` + ${tint}`}`,
+                ratio: contrast(resolve(text), background),
+              });
+            }
+          }
+        }
+        return results;
+      }, theme);
+
+      expect(ratios).toHaveLength(18);
+      for (const { label, ratio } of ratios) {
+        expect.soft(ratio, label).toBeGreaterThanOrEqual(4.5);
       }
     });
   }

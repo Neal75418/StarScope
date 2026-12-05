@@ -93,7 +93,7 @@ export function ChartDownloadButton({ chartRef, chart }: ChartDownloadButtonProp
     <span className="compare-download-wrapper">
       {/* 沒有圖時不接受點擊：aria-disabled 而不是 disabled，換範圍重讀時焦點留在按鈕上 */}
       <button
-        className="btn btn-sm compare-download-btn"
+        className="btn btn-sm"
         onClick={chart !== null ? handleDownload : undefined}
         aria-disabled={chart === null}
         data-testid="compare-download-btn"

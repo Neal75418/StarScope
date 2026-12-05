@@ -81,6 +81,49 @@ test.describe("Compare Flow", () => {
     });
   });
 
+  test("axis labels use the theme's muted text color", async ({ page }) => {
+    await selectFixtureRepos(page);
+    const chart = page.locator(".compare-chart-section");
+    const toggle = page.locator('[data-testid="compare-chart-type-toggle"] button');
+
+    // 沒設 fill 的話是 Recharts 預設的 #666：深色主題的底上不到 4.5:1。
+    // 折線圖、面積圖是兩份 XAxis／YAxis，各量一次；每個主題各量一次，換主題不重畫圖也要跟著變
+    for (const [chartType, series] of [
+      [0, ".recharts-line"],
+      [1, ".recharts-area"],
+    ] as const) {
+      await toggle.nth(chartType).click();
+      // 線的 <g> 可能是空的（量到過大小是 0、不算看得見），只等它出現；軸的字要看得見
+      await expect(chart.locator(series).first()).toBeAttached({ timeout: 15000 });
+      await expect(chart.locator(".recharts-cartesian-axis-tick-value").first()).toBeVisible();
+      for (const theme of ["dark", "light"] as const) {
+        const colors = await chart.evaluate((section, theme) => {
+          document.documentElement.setAttribute("data-theme", theme);
+          const probe = document.createElement("span");
+          probe.style.color = "var(--fg-muted)";
+          document.body.append(probe);
+          const muted = getComputedStyle(probe).color;
+          probe.remove();
+          const fills = (axis: string) =>
+            [...section.querySelectorAll(`${axis} .recharts-cartesian-axis-tick-value`)].map(
+              (tick) => getComputedStyle(tick).fill
+            );
+          // 軸的字畫在另一個圖層，不在 .recharts-xAxis 底下
+          return {
+            muted,
+            x: fills(".recharts-xAxis-tick-labels"),
+            y: fills(".recharts-yAxis-tick-labels"),
+          };
+        }, theme);
+        for (const axis of ["x", "y"] as const) {
+          const label = `${series} ${theme} ${axis}`;
+          expect(colors[axis].length, label).toBeGreaterThan(0);
+          expect(new Set(colors[axis]), label).toEqual(new Set([colors.muted]));
+        }
+      }
+    }
+  });
+
   test("metric toggle changes aria-pressed state", async ({ page }) => {
     await selectFixtureRepos(page);
 

@@ -365,9 +365,9 @@ export function Compare() {
                 {chartType === "line" ? (
                   <LineChart data={chartData}>
                     <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                    <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: "var(--fg-muted)" }} />
                     <YAxis
-                      tick={{ fontSize: 11 }}
+                      tick={{ fontSize: 11, fill: "var(--fg-muted)" }}
                       tickFormatter={(v: number) => (normalize ? `${v}%` : String(v))}
                     />
                     <Tooltip content={<CompareTooltip normalize={normalize} />} />
@@ -396,9 +396,9 @@ export function Compare() {
                 ) : (
                   <AreaChart data={chartData}>
                     <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                    <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: "var(--fg-muted)" }} />
                     <YAxis
-                      tick={{ fontSize: 11 }}
+                      tick={{ fontSize: 11, fill: "var(--fg-muted)" }}
                       tickFormatter={(v: number) => (normalize ? `${v}%` : String(v))}
                     />
                     <Tooltip content={<CompareTooltip normalize={normalize} />} />

@@ -20,6 +20,15 @@
         ],
         "createdAt": "2026-11-14T12:31:12.610Z",
         "reason": "User confirmed (2026-11-14): 頁面標題的漸層文字保留，不改"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/components/discovery/Discovery.module.css"
+        ],
+        "createdAt": "2026-12-05T15:00:00.000Z",
+        "reason": "User confirmed (2026-12-05): 封存 repo 卡片（.archivedCard）的側邊色框保留，不改"
       }
     ]
   }

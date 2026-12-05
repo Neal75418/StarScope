@@ -33,7 +33,7 @@
 }
 
 /* 品牌色：刻意不隨主題變動。
-   logo 用語意化的 --warning-fg（深色 #d29922 亮金、淺色 #9a6700 深赭）的話，
+   logo 用語意化的 --warning-fg（深色 #d29922 亮金、淺色 #7d4e00 深褐）的話，
    換模式時標誌會變色相、亮度掉一半——語意色是給「警告」用的，不該決定品牌長相。 */
 :root {
   --brand-star: #d29922;
@@ -176,7 +176,7 @@
   --accent-muted: rgba(9, 105, 218, 0.4);
   --accent-subtle: rgba(9, 105, 218, 0.1);
 
-  --success-fg: #1a7f37;
+  --success-fg: #116329;
   --success-emphasis: #1f883d;
   --success-muted: rgba(31, 136, 61, 0.4);
   --success-subtle: rgba(31, 136, 61, 0.1);
@@ -186,7 +186,7 @@
   --danger-muted: rgba(207, 34, 46, 0.4);
   --danger-subtle: rgba(207, 34, 46, 0.1);
 
-  --warning-fg: #9a6700;
+  --warning-fg: #7d4e00;
   --warning-emphasis: #9a6700;
   --warning-muted: rgba(154, 103, 0, 0.4);
   --warning-subtle: rgba(154, 103, 0, 0.1);
@@ -1542,10 +1542,6 @@ body {
 }
 
 /* Compact Card */
-.repo-card-compact {
-  padding: 12px;
-}
-
 .repo-card-compact .repo-description {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -3430,8 +3426,8 @@ body:has(.batch-category-picker) .toast-container {
   }
 }
 
-/* 類型規則不設 color，類型的顏色只放在圖示上，字與關閉鈕沿用預設前景色。字跟著類型色的話，淺色主題的
-   --success-fg、--warning-fg 疊在自己的淡色上不到 4.5:1；關閉鈕（opacity 0.6）淺色主題四種、深色主題的錯誤都不到 3:1 */
+/* 類型規則不設 color，類型的顏色只放在圖示上，字與關閉鈕沿用預設前景色：關閉鈕是 opacity 0.6，跟著類型色的話
+   淺色主題四種、深色主題的錯誤都不到 3:1 */
 .toast-success {
   background-image: linear-gradient(var(--success-subtle), var(--success-subtle));
   border: 1px solid var(--success-muted);
@@ -5290,10 +5286,6 @@ button.stat-card {
   background: var(--accent-fg);
   color: var(--fg-on-emphasis);
   border-color: var(--accent-fg);
-}
-
-.compare-download-btn {
-  margin-left: auto;
 }
 
 /* 下載失敗的說明，接在下載鈕後面 */
