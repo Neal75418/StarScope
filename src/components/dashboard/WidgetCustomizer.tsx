@@ -68,10 +68,16 @@ export const WidgetCustomizer = memo(function WidgetCustomizer({ visibility, onC
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
-  // 點擊外部或 ESC 關閉
+  // 在外面按下滑鼠、或 Tab 出去時只收起來：焦點已經往別處去了，不拉回按鈕（同 DropdownMenu）
   useClickOutside(ref, () => setOpen(false), open);
-  useEscapeKey(() => setOpen(false), open);
+  // 按 Esc 時焦點多半在選單裡的勾選框上，選單一收起來焦點就會掉到 body：交回打開它的按鈕
+  const closeAndRefocus = useCallback(() => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }, []);
+  useEscapeKey(closeAndRefocus, open);
 
   const toggle = useCallback(
     (id: WidgetId) => {
@@ -97,6 +103,7 @@ export const WidgetCustomizer = memo(function WidgetCustomizer({ visibility, onC
   return (
     <div className="widget-customizer" ref={ref}>
       <button
+        ref={triggerRef}
         className="widget-customizer-btn"
         onClick={() => setOpen((o) => !o)}
         title={t.dashboard.widgetCustomizer.customize}

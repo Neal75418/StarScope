@@ -349,12 +349,18 @@ describe("GitHubConnection loading", () => {
     expect(screen.queryByText(copy.checking)).toBeNull();
     expect(screen.queryByTestId("github-status-refresh-failed")).toBeNull();
     // 重讀回來之前按鈕停著（refresh 等到讀完才 resolve）
-    expect(screen.getByRole("button", { name: copy.refresh })).toBeDisabled();
+    expect(screen.getByRole("button", { name: copy.refresh })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
     await act(async () => {
       reread.resolve({ ...CONNECTED, rate_limit_remaining: 3999 });
     });
     expect(await screen.findByText(/3,999/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: copy.refresh })).toBeEnabled();
+    expect(screen.getByRole("button", { name: copy.refresh })).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    );
   });
 });
 

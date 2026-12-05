@@ -164,7 +164,8 @@ describe("ConnectionConnected", () => {
     expect(onRefresh).toHaveBeenCalledTimes(1);
     // During refresh, button shows spinning icon
     expect(refreshBtn.textContent).toBe("⟳");
-    expect(refreshBtn).toBeDisabled();
+    expect(refreshBtn).toHaveAttribute("aria-disabled", "true");
+    expect(refreshBtn).not.toBeDisabled();
 
     await act(async () => {
       resolveRefresh();
@@ -172,7 +173,24 @@ describe("ConnectionConnected", () => {
 
     // After refresh, button shows "↻" again
     expect(refreshBtn.textContent).toBe("↻");
-    expect(refreshBtn).not.toBeDisabled();
+    expect(refreshBtn).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("does not refresh again while a refresh is still running", () => {
+    onRefresh.mockReturnValue(new Promise<void>(() => {}));
+    render(
+      <ConnectionConnected
+        status={makeStatus()}
+        onDisconnect={onDisconnect}
+        onRefresh={onRefresh}
+      />
+    );
+
+    const refreshBtn = screen.getByTitle("Refresh");
+    fireEvent.click(refreshBtn);
+    fireEvent.click(refreshBtn);
+
+    expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
   it("renders countdown with localized time units in zh-TW", () => {

@@ -488,7 +488,9 @@ describe("Dashboard", () => {
     // 只是點了沒反應，畫面上也不會有任何提示。
     const user = userEvent.setup();
     render(<Dashboard />);
-    await user.click(screen.getByRole("button", { name: /refresh/i }));
+    const button = screen.getByRole("button", { name: /refresh/i });
+    expect(button).toHaveAttribute("aria-disabled", "false");
+    await user.click(button);
     expect(mockRefreshAll).toHaveBeenCalledTimes(1);
     expect(mockRefresh).toHaveBeenCalledTimes(1);
     expect(mockAppendNew).toHaveBeenCalledTimes(1);
@@ -601,18 +603,21 @@ describe("Dashboard", () => {
     render(<Dashboard />);
 
     const button = screen.getByRole("button", { name: /refresh/i });
-    expect(button).toBeDisabled();
+    // 不用原生 disabled：按下重新整理之後焦點在這顆上，停用的話焦點會掉到 body
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
     expect(screen.getByTestId("digest-panel")).toHaveTextContent(/fetching from github/i);
     await user.click(button);
     expect(mockRefreshAll).not.toHaveBeenCalled();
   });
 
-  it("disables the refresh button while a fetch is in flight", async () => {
+  it("marks the refresh button unavailable while a fetch is in flight", async () => {
     const user = userEvent.setup();
     mockLoadingState = { type: "refreshing" };
     render(<Dashboard />);
     const button = screen.getByRole("button", { name: /refresh/i });
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
     await user.click(button);
     expect(mockRefreshAll).not.toHaveBeenCalled();
   });

@@ -67,6 +67,22 @@ describe("DataManagementSection", () => {
     vi.clearAllMocks();
   });
 
+  it("marks Clear Cache unavailable while clearing, and a press does not clear again", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.clearCache).mockReturnValue(new Promise(() => {}));
+    renderSection();
+    const section = screen.getByTestId("data-management-section");
+    const button = within(section).getByRole("button", { name: /^(Clear Cache|清除快取)$/ });
+    expect(button).toHaveAttribute("aria-disabled", "false");
+
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    await user.click(button);
+
+    expect(apiClient.clearCache).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps reset confirm dialog open when reset fails", async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.resetAllData).mockRejectedValue(new Error("Server error"));

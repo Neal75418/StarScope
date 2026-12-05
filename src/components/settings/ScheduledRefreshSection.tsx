@@ -10,7 +10,9 @@ import { getFetchInterval, updateFetchInterval } from "../../api/client";
 import { loadStatus, queryKeys, replaceWithWriteResult } from "../../lib/react-query";
 import { LoadError } from "../LoadError";
 import { Skeleton } from "../Skeleton";
+import { useInstanceMutationKey } from "../../hooks/useInstanceMutationKey";
 
+const SAVE_KEY = ["settings", "fetchInterval", "save"] as const;
 const ALLOWED_INTERVALS = [60, 360, 720, 1440] as const;
 type FetchInterval = (typeof ALLOWED_INTERVALS)[number];
 
@@ -33,7 +35,9 @@ export function ScheduledRefreshSection({ onToast }: ScheduledRefreshSectionProp
   const [selected, setSelected] = useState<FetchInterval | null>(null);
   const effectiveInterval = selected ?? currentInterval;
 
+  const saveKey = useInstanceMutationKey(SAVE_KEY);
   const mutation = useMutation({
+    mutationKey: saveKey,
     mutationFn: (interval: FetchInterval) => updateFetchInterval(interval),
     onSuccess: async (result) => {
       await replaceWithWriteResult(queryClient, queryKeys.settings.fetchInterval(), result);
@@ -45,7 +49,10 @@ export function ScheduledRefreshSection({ onToast }: ScheduledRefreshSectionProp
     },
   });
 
+  // 存檔中再按不重送：要問 mutation cache，不看渲染當下的 isPending（React Query 以 setTimeout(0) 才通知畫面，
+  // 連按兩下時第二下還看不到第一下，見 resetUnlessRunning）
   const handleSave = () => {
+    if (queryClient.isMutating({ mutationKey: [...saveKey] }) > 0) return;
     if (selected !== null && selected !== currentInterval) {
       mutation.mutate(selected);
     }
@@ -94,10 +101,14 @@ export function ScheduledRefreshSection({ onToast }: ScheduledRefreshSectionProp
                 );
               })}
             </select>
+            {/* 整個條件都用 aria-disabled、不用 disabled：按下存檔之後焦點在它上面，存檔中、存好之後（選擇清掉）都會停用，
+                停用的話焦點會掉到 body。按了也不送由 handleSave 擋 */}
             <button
               className="btn btn-primary"
               onClick={handleSave}
-              disabled={mutation.isPending || selected === null || selected === currentInterval}
+              aria-disabled={
+                mutation.isPending || selected === null || selected === currentInterval
+              }
             >
               {mutation.isPending ? `${t.common.save}...` : t.common.save}
             </button>

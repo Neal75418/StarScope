@@ -54,18 +54,31 @@ function renderResults(props: {
   repos?: DiscoveryRepo[];
   hasMore?: boolean;
   status?: SearchStatus;
+  loading?: boolean;
+  onAddToWatchlist?: (repo: DiscoveryRepo) => void;
+  onLoadMore?: () => void;
+  addingRepoIds?: Set<number>;
 }) {
-  const { repos = [REPO], hasMore = false, status = READ, ...rest } = props;
+  const {
+    repos = [REPO],
+    hasMore = false,
+    status = READ,
+    loading = false,
+    onAddToWatchlist = vi.fn(),
+    onLoadMore = vi.fn(),
+    addingRepoIds = new Set<number>(),
+    ...rest
+  } = props;
   render(
     <DiscoveryResults
       repos={repos}
       totalCount={repos.length}
       hasMore={hasMore}
-      loading={false}
+      loading={loading}
       status={status}
-      onAddToWatchlist={vi.fn()}
-      onLoadMore={vi.fn()}
-      addingRepoIds={new Set()}
+      onAddToWatchlist={onAddToWatchlist}
+      onLoadMore={onLoadMore}
+      addingRepoIds={addingRepoIds}
       hasSearched
       {...rest}
     />
@@ -75,15 +88,68 @@ function renderResults(props: {
 describe("DiscoveryResults", () => {
   it("knows a result is tracked by its GitHub id when the local row still has the old name", () => {
     // 本機那一列還叫 a/old（還沒抓到改名），搜尋結果是 GitHub 上現在的名稱 a/new
-    renderResults({ watchlistFullNames: new Set(["a/old"]), watchlistGithubIds: new Set([77]) });
+    const onAddToWatchlist = vi.fn();
+    renderResults({
+      watchlistFullNames: new Set(["a/old"]),
+      watchlistGithubIds: new Set([77]),
+      onAddToWatchlist,
+    });
 
-    expect(screen.getByRole("button", { name: "In Watchlist" })).toBeDisabled();
+    const button = screen.getByRole("button", { name: "In Watchlist" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    fireEvent.click(button);
+    expect(onAddToWatchlist).not.toHaveBeenCalled();
   });
 
   it("offers to add a result that is not tracked", () => {
-    renderResults({ watchlistFullNames: new Set(["a/old"]), watchlistGithubIds: new Set([5]) });
+    const onAddToWatchlist = vi.fn();
+    renderResults({
+      watchlistFullNames: new Set(["a/old"]),
+      watchlistGithubIds: new Set([5]),
+      onAddToWatchlist,
+    });
 
-    expect(screen.getByRole("button", { name: "+ Watchlist" })).toBeEnabled();
+    const button = screen.getByRole("button", { name: "+ Watchlist" });
+    expect(button).toHaveAttribute("aria-disabled", "false");
+    fireEvent.click(button);
+    expect(onAddToWatchlist).toHaveBeenCalledWith(REPO);
+  });
+
+  it("marks a result being added unavailable, and a press does not add it again", () => {
+    const onAddToWatchlist = vi.fn();
+    renderResults({
+      watchlistFullNames: new Set(),
+      onAddToWatchlist,
+      addingRepoIds: new Set([77]),
+    });
+
+    const button = screen.getByRole("button", { name: "+ Watchlist" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    fireEvent.click(button);
+    expect(onAddToWatchlist).not.toHaveBeenCalled();
+  });
+
+  it("marks Load More unavailable while reading, and a press does not load again", () => {
+    const onLoadMore = vi.fn();
+    renderResults({ watchlistFullNames: new Set(), hasMore: true, loading: true, onLoadMore });
+
+    const button = screen.getByRole("button", { name: "Searching..." });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    fireEvent.click(button);
+    expect(onLoadMore).not.toHaveBeenCalled();
+  });
+
+  it("loads more when Load More is pressed and nothing is being read", () => {
+    const onLoadMore = vi.fn();
+    renderResults({ watchlistFullNames: new Set(), hasMore: true, onLoadMore });
+
+    const button = screen.getByRole("button", { name: "Load More" });
+    expect(button).toHaveAttribute("aria-disabled", "false");
+    fireEvent.click(button);
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
   it("names the trend arrow of a tracked result by its direction", () => {

@@ -41,7 +41,8 @@ export function CategoryEditModal({
 
   const handleSubmit = async (e: SyntheticEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    // 儲存中再按 Enter 或儲存鈕不重送：儲存鈕儲存中只標 aria-disabled，表單照樣送得出來
+    if (isSubmitting || !name.trim()) return;
 
     // 只送改過的欄位（名稱也是）：讀分類失敗時框裡是樹上的快取，可能比伺服器舊，沒動的欄位送出去會把
     // 較新的值蓋掉或清掉。什麼都沒改就送空的，後端不動任何欄位。
@@ -166,7 +167,8 @@ export function CategoryEditModal({
             <button type="button" className="btn" onClick={onClose} disabled={isSubmitting}>
               {t.common.cancel}
             </button>
-            <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+            {/* 儲存中用 aria-disabled、不用 disabled：按下儲存之後焦點在它上面，停用的話焦點會掉到 body */}
+            <button type="submit" className="btn btn-primary" aria-disabled={isSubmitting}>
               {isSubmitting ? t.categories.saving : t.categories.save}
             </button>
           </div>

@@ -142,6 +142,21 @@ describe("DiagnosticsSection", () => {
     expect(screen.getByText("✓")).toHaveAttribute("aria-hidden", "true");
   });
 
+  it("marks Export Logs unavailable while exporting, and a press does not export again", async () => {
+    mockGetRecentLogs.mockReturnValue(new Promise(() => {}));
+    render(<DiagnosticsSection />, { wrapper: createWrapper() });
+    await waitFor(() => expect(screen.getByText("0.4.0")).toBeInTheDocument());
+    const button = screen.getByRole("button", { name: /Export Logs|匯出日誌/ });
+    expect(button).toHaveAttribute("aria-disabled", "false");
+
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    fireEvent.click(button);
+
+    expect(mockGetRecentLogs).toHaveBeenCalledTimes(1);
+  });
+
   it("hands the logs to saveFile instead of a web download", async () => {
     // wry 在 macOS 上沒有 download handler 時會直接取消 <a download>，按了沒反應
     mockGetRecentLogs.mockResolvedValue({ logs: "some log content" });

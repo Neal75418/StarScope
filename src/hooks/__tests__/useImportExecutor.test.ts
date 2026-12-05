@@ -106,6 +106,27 @@ describe("useImportExecutor", () => {
     expect(keepRefetchingMock).toHaveBeenCalledWith(invalidateReposMock);
   });
 
+  it("匯入中再按開始匯入不再匯入一次（按鈕只標 aria-disabled，按得到）", async () => {
+    vi.mocked(executeImportFlow).mockReturnValue(new Promise(() => {}));
+
+    const { result } = renderHook(() =>
+      useImportExecutor({
+        parsedRepos: [makeParsed("a/one")],
+        setParsedRepos: vi.fn(),
+      })
+    );
+
+    act(() => {
+      void result.current.startImport();
+    });
+    expect(result.current.isImporting).toBe(true);
+    act(() => {
+      void result.current.startImport();
+    });
+
+    expect(executeImportFlow).toHaveBeenCalledTimes(1);
+  });
+
   it("全部略過時不 invalidate：清單沒有變", async () => {
     vi.mocked(executeImportFlow).mockResolvedValue({
       success: 0,

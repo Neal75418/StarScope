@@ -7,7 +7,9 @@
  * - 紅框裡的 .error-message 是紅字：外層的 `.dialog p`、`.error-boundary-content p` 優先權比它高，color 沒排除它的話字會變灰
  * - 新增分類失敗、警報規則表單驗證不過的說明是紅字；視窗寬到側欄排在左邊時，分類那一列放得進側欄
  * - 輸入框、下拉選單、多行文字框、選擇檔案停用時看得出來，游標也表示不能用：好幾個明確設了 color／background-color，
- *   蓋掉了瀏覽器預設的灰化，沒有全域的停用規則時停用前後看起來完全一樣
+ *   蓋掉了瀏覽器預設的灰化，沒有全域的停用規則時停用前後看起來完全一樣。處理中標成 aria-disabled 的（不用 disabled，
+ *   焦點才不會掉到 body）也一樣
+ * - 標成 aria-disabled 的按鈕看起來跟停用的一樣，滑鼠移上去也一樣；沒滑過時跟可以按的看起來不同
  *
  * 新增儲存庫、新增分類攔下 POST 再讓它失敗，警報表單在送出前就被表單自己的驗證擋下，都不寫資料庫；
  * 其餘只在頁面上插入元素或暫時停用、量完就還原。比較頁的下載失敗要先播種資料，這裡沒有量。
@@ -203,12 +205,12 @@ test.describe("Status colors", () => {
         const s = getComputedStyle(el);
         return [s.opacity, s.color, s.backgroundColor, s.borderTopColor].join(" | ");
       });
-    // 打開時焦點在輸入框上；停用後焦點會被移走，先拿掉焦點才比得出停用本身的差別
+    // 打開時焦點在輸入框上：先拿掉焦點，比的才是「不能用」本身的差別，不是有沒有焦點
     await input.evaluate((el) => el.blur());
     const enabled = await look();
 
     await dialog.locator('button[type="submit"]').click();
-    await expect(input).toBeDisabled();
+    await expect(input).toHaveAttribute("aria-disabled", "true");
     expect(await look()).not.toBe(enabled);
 
     release();
@@ -313,6 +315,19 @@ test.describe("Status colors", () => {
         const same: string[] = [];
         const clickable: string[] = [];
         const names: string[] = [];
+        // 停用一次、標成 aria-disabled 一次（處理中的欄位這樣標，焦點才不會掉）。選擇檔案沒有標成 aria-disabled 的
+        const modes = [
+          {
+            label: "disabled",
+            on: (el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) => (el.disabled = true),
+            off: (el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) => (el.disabled = false),
+          },
+          {
+            label: "aria-disabled",
+            on: (el: Element) => el.setAttribute("aria-disabled", "true"),
+            off: (el: Element) => el.removeAttribute("aria-disabled"),
+          },
+        ];
         for (const el of fields) {
           const form = el.closest("form")?.getAttribute("class");
           const name =
@@ -323,16 +338,19 @@ test.describe("Status colors", () => {
             (el.getAttribute("class") ? `.${el.getAttribute("class")!.split(" ").join(".")}` : "") +
             `[${el.getAttribute("type") ?? ""}]`;
           names.push(name);
-          (document.activeElement as HTMLElement | null)?.blur();
-          await settle(el);
-          const before = look(el);
-          el.disabled = true;
-          await settle(el);
-          const after = look(el);
-          const disabledCursor = cursor(el);
-          el.disabled = false;
-          if (before === after) same.push(`${name}: ${before}`);
-          if (disabledCursor !== "not-allowed") clickable.push(`${name}: ${disabledCursor}`);
+          for (const mode of modes) {
+            if (mode.label === "aria-disabled" && el instanceof HTMLInputElement && el.type === "file") continue;
+            (document.activeElement as HTMLElement | null)?.blur();
+            await settle(el);
+            const before = look(el);
+            mode.on(el);
+            await settle(el);
+            const after = look(el);
+            const disabledCursor = cursor(el);
+            mode.off(el);
+            if (before === after) same.push(`${name} (${mode.label}): ${before}`);
+            if (disabledCursor !== "not-allowed") clickable.push(`${name} (${mode.label}): ${disabledCursor}`);
+          }
         }
         return { names, same, clickable };
       });
@@ -374,5 +392,124 @@ test.describe("Status colors", () => {
     }
     expect(unchanged).toEqual([]);
     expect(stillClickable).toEqual([]);
+  });
+
+  test("buttons marked unavailable with aria-disabled look like disabled ones, also under the pointer", async ({
+    page,
+  }) => {
+    // 處理中的按鈕用 aria-disabled（停用正拿著焦點的按鈕，焦點會掉到 body）：看起來要跟停用的一樣（滑鼠移上去也一樣），
+    // 沒滑過時也要跟可以按的看起來不同。探索頁的按鈕是 CSS module 的 class，從樣式表找出實際的名稱
+    await openPage(page, "discovery");
+    await expect(page.locator('[data-testid="discovery-search-input"]')).toBeVisible();
+    const kinds = await page.evaluate(() => {
+      const selectors = [...document.styleSheets].flatMap((sheet) => {
+        try {
+          return [...sheet.cssRules].map((rule) => (rule instanceof CSSStyleRule ? rule.selectorText : ""));
+        } catch {
+          return [];
+        }
+      });
+      const moduleClass = (local: string) =>
+        selectors.map((s) => s.match(new RegExp(`\\.([\\w-]*${local}[\\w-]*):disabled`))?.[1]).find(Boolean) ??
+        `（樣式表裡找不到 ${local}:disabled）`;
+      return Object.entries({
+        btn: "btn",
+        "btn-primary": "btn btn-primary",
+        "btn-secondary": "btn btn-secondary",
+        "btn-danger": "btn btn-danger",
+        "btn-warning": "btn btn-warning",
+        "btn-outline": "btn btn-outline",
+        "digest-refresh": "digest-refresh",
+        searchButton: moduleClass("searchButton"),
+        addButton: moduleClass("addButton"),
+        loadMoreButton: moduleClass("loadMoreButton"),
+        batchAddButton: moduleClass("batchAddButton"),
+      });
+    });
+    expect(kinds.filter(([, cls]) => cls.startsWith("（"))).toEqual([]);
+
+    // 每一種各一顆停用的、一顆標成 aria-disabled 的、一顆可以按的（對照：滑鼠移上去量不量得到、停用的外觀有沒有作用）
+    await page.evaluate((list) => {
+      const box = document.createElement("div");
+      box.id = "e2e-unavailable-buttons";
+      box.style.cssText =
+        "position:fixed;top:40px;left:40px;z-index:99999;display:flex;flex-wrap:wrap;gap:12px;max-width:900px;padding:12px;background:var(--bg-canvas)";
+      const add = (kind: string, cls: string, how: string) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = cls;
+        button.textContent = kind;
+        button.dataset.kind = kind;
+        button.dataset.how = how;
+        if (how === "disabled") button.disabled = true;
+        if (how === "aria") button.setAttribute("aria-disabled", "true");
+        box.append(button);
+      };
+      for (const [kind, cls] of list) {
+        add(kind, cls, "disabled");
+        add(kind, cls, "aria");
+        add(kind, cls, "enabled");
+      }
+      document.body.append(box);
+    }, kinds);
+
+    const look = async (kind: string, how: string, hovered: boolean) => {
+      const button = page.locator(`#e2e-unavailable-buttons [data-kind="${kind}"][data-how="${how}"]`);
+      if (hovered) {
+        const rect = (await button.boundingBox())!;
+        await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      } else {
+        await page.mouse.move(1, 1);
+      }
+      // 看得到的樣子跟游標分開：游標要滑鼠在上面才看得到
+      return button.evaluate(async (el) => {
+        await Promise.all(el.getAnimations().map((a) => a.finished));
+        const s = getComputedStyle(el);
+        return {
+          visible: [
+            s.opacity,
+            s.color,
+            s.backgroundColor,
+            s.backgroundImage,
+            s.borderTopColor,
+            s.boxShadow,
+            s.transform,
+          ].join(" | "),
+          cursor: s.cursor,
+        };
+      });
+    };
+
+    // 對照：每一種可以按的滑鼠移上去都會變，量得到滑鼠移上去的樣子（滑鼠沒移到那一顆的話，下面的比較兩邊都沒滑到、照樣相等）
+    const hoverNotSeen: string[] = [];
+    for (const [kind] of kinds) {
+      if ((await look(kind, "enabled", true)).visible === (await look(kind, "enabled", false)).visible) {
+        hoverNotSeen.push(kind);
+      }
+    }
+    expect(hoverNotSeen).toEqual([]);
+
+    const differs: string[] = [];
+    for (const [kind] of kinds) {
+      for (const hovered of [false, true]) {
+        const disabled = await look(kind, "disabled", hovered);
+        const aria = await look(kind, "aria", hovered);
+        if (disabled.visible !== aria.visible || disabled.cursor !== aria.cursor) {
+          differs.push(
+            `${kind}${hovered ? "（滑鼠在上面）" : ""}：disabled ${JSON.stringify(disabled)}；aria-disabled ${JSON.stringify(aria)}`
+          );
+        }
+      }
+    }
+    expect(differs).toEqual([]);
+
+    // 停用的外觀要真的有作用：沒滑過時，標成 aria-disabled 的跟可以按的看起來不同（只比看得到的，不算游標）
+    const sameAsEnabled: string[] = [];
+    for (const [kind] of kinds) {
+      if ((await look(kind, "aria", false)).visible === (await look(kind, "enabled", false)).visible) {
+        sameAsEnabled.push(kind);
+      }
+    }
+    expect(sameAsEnabled).toEqual([]);
   });
 });

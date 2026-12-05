@@ -61,12 +61,15 @@ const RecCard = memo(function RecCard({
     [rec.repo_id, onDismiss]
   );
 
+  const addUnavailable = Boolean(isInWatchlist || isAdding);
+
   const handleAddToWatchlist = useCallback(
     (e: MouseEvent) => {
       e.stopPropagation();
+      if (addUnavailable) return;
       onAddToWatchlist?.(rec);
     },
-    [rec, onAddToWatchlist]
+    [rec, onAddToWatchlist, addUnavailable]
   );
 
   return (
@@ -119,10 +122,12 @@ const RecCard = memo(function RecCard({
       <div className={styles.recCardReason}>{buildReason(rec, t)}</div>
       {onAddToWatchlist && (
         <div className={styles.recCardActions}>
+          {/* 加入中與加入之後用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body，
+              加入成功後它一直停用，焦點就再也回不來 */}
           <button
             className={`${styles.addButton} ${isInWatchlist ? styles.inWatchlist : ""}`}
             onClick={handleAddToWatchlist}
-            disabled={isInWatchlist || isAdding}
+            aria-disabled={addUnavailable}
           >
             {isInWatchlist ? t.discovery.inWatchlist : t.discovery.addToWatchlist}
           </button>

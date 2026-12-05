@@ -329,11 +329,28 @@ describe("CategoryEditModal", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("shows submitting state", () => {
-    render(<CategoryEditModal {...defaultProps} isSubmitting={true} />);
+  it("shows submitting state, marking Save unavailable without disabling it", () => {
+    const { rerender } = render(<CategoryEditModal {...defaultProps} isSubmitting={true} />);
 
-    expect(screen.getByText("Saving...")).toBeInTheDocument();
-    expect(screen.getByText("Saving...")).toBeDisabled();
+    // 按下儲存之後焦點在它上面：原生 disabled 會把焦點丟到 body
+    const save = screen.getByRole("button", { name: "Saving..." });
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).not.toBeDisabled();
+
+    rerender(<CategoryEditModal {...defaultProps} isSubmitting={false} />);
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("does not save again while saving", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(true);
+    render(<CategoryEditModal {...defaultProps} isSubmitting={true} onSubmit={onSubmit} />);
+
+    // 名稱欄按 Enter（隱式送出）與按儲存鈕都會送出表單
+    await user.type(screen.getByDisplayValue("Test Category"), "{Enter}");
+    await user.click(screen.getByRole("button", { name: "Saving..." }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it("handles empty description gracefully", async () => {

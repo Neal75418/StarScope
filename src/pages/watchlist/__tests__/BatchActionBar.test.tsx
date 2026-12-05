@@ -111,7 +111,7 @@ describe("BatchActionBar", () => {
       );
 
       const button = screen.getByTestId("batch-add-to-category");
-      expect(button).toBeEnabled();
+      expect(button).toHaveAttribute("aria-disabled", "false");
       await user.click(button);
 
       expect(screen.getByTestId("batch-category-picker")).toHaveTextContent(message);
@@ -368,7 +368,7 @@ describe("BatchActionBar", () => {
       expect(screen.getByTestId("batch-add-to-category")).toHaveFocus();
     });
 
-    it("adds to the category chosen from the keyboard and closes", async () => {
+    it("adds to the category chosen from the keyboard, closes, and returns focus to its button", async () => {
       const user = userEvent.setup();
       render(<BatchActionBar {...defaultProps} />);
       await user.click(screen.getByTestId("batch-add-to-category"));
@@ -377,6 +377,8 @@ describe("BatchActionBar", () => {
 
       expect(defaultProps.onBatchAddToCategory).toHaveBeenCalledWith(2);
       expect(screen.queryByTestId("batch-category-picker")).not.toBeInTheDocument();
+      // 選單裡那一項跟著選單拿掉：不交回的話焦點掉到 body
+      expect(screen.getByTestId("batch-add-to-category")).toHaveFocus();
     });
 
     it("closes when the user tabs out of it, leaving focus where it went", async () => {
@@ -393,10 +395,29 @@ describe("BatchActionBar", () => {
     });
   });
 
-  it("disables buttons when processing", () => {
+  it("marks the buttons unavailable without disabling them when processing", () => {
+    const { rerender } = render(<BatchActionBar {...defaultProps} isProcessing={true} />);
+    for (const id of ["batch-add-to-category", "batch-refresh", "batch-remove"]) {
+      expect(screen.getByTestId(id)).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByTestId(id)).not.toBeDisabled();
+    }
+
+    rerender(<BatchActionBar {...defaultProps} isProcessing={false} />);
+    for (const id of ["batch-add-to-category", "batch-refresh", "batch-remove"]) {
+      expect(screen.getByTestId(id)).toHaveAttribute("aria-disabled", "false");
+    }
+  });
+
+  it("does not open the menu, refresh, or ask to remove when pressed while processing", async () => {
+    const user = userEvent.setup();
     render(<BatchActionBar {...defaultProps} isProcessing={true} />);
-    expect(screen.getByTestId("batch-refresh")).toBeDisabled();
-    expect(screen.getByTestId("batch-remove")).toBeDisabled();
+
+    await user.click(screen.getByTestId("batch-add-to-category"));
+    expect(screen.queryByTestId("batch-category-picker")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("batch-refresh"));
+    expect(defaultProps.onBatchRefresh).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("batch-remove"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("calls onDone on full success (refresh)", async () => {

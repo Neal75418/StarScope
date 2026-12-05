@@ -106,18 +106,23 @@ export function CategoryAddForm({ onSubmit, onCancel, tree }: CategoryAddFormPro
 
   return (
     <form className="category-add-form" onSubmit={handleSubmit}>
+      {/* 送出中輸入框用 readOnly＋aria-disabled、送出鈕用 aria-disabled，不用 disabled：按 Enter 或送出鈕之後焦點在它們上面，
+          停用的話焦點會掉到 body；送出中再送由 handleSubmit 擋。只標 aria-disabled 擋不住打字 */}
       <input
         type="text"
         value={name}
         onChange={(e) => setName(e.target.value)}
         placeholder={t.categories.namePlaceholder}
         autoFocus
-        disabled={isSubmitting}
+        readOnly={isSubmitting}
+        aria-disabled={isSubmitting}
       />
+      {/* 沒填時維持原生 disabled：按下送出不會讓名稱變空，焦點不會在它被停用的當下拿在它上面 */}
       <button
         type="submit"
         className="btn btn-sm btn-primary"
-        disabled={isSubmitting || !name.trim()}
+        aria-disabled={isSubmitting}
+        disabled={!name.trim()}
       >
         {isSubmitting ? t.common.loading : t.categories.add}
       </button>

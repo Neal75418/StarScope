@@ -68,6 +68,39 @@ describe("AlertRuleForm", () => {
     expect(mockOnCancel).not.toHaveBeenCalled();
   });
 
+  it("marks submit unavailable without disabling it while submitting", () => {
+    const { rerender } = renderForm({ isSubmitting: true });
+
+    const submit = screen.getByRole("button", { name: /Loading|載入中/ });
+    expect(submit).toHaveAttribute("aria-disabled", "true");
+    expect(submit).not.toBeDisabled();
+
+    rerender(
+      <AlertRuleForm
+        initialData={defaultRule}
+        signalTypes={mockSignalTypes}
+        repos={mockRepos}
+        isSubmitting={false}
+        onSubmit={mockOnSubmit}
+        onCancel={mockOnCancel}
+      />
+    );
+    expect(screen.getByRole("button", { name: /Create Alert|建立警報/ })).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    );
+  });
+
+  it("does not submit again while submitting, by Enter in a field or by the button", async () => {
+    const user = userEvent.setup();
+    renderForm({ isSubmitting: true });
+
+    await user.type(screen.getByLabelText(/^(Alert Name|警報名稱)/), "{Enter}");
+    await user.click(screen.getByRole("button", { name: /Loading|載入中/ }));
+
+    expect(mockOnSubmit).not.toHaveBeenCalled();
+  });
+
   it("calls onCancel only after successful submit", async () => {
     const user = userEvent.setup();
     mockOnSubmit.mockResolvedValue(true);

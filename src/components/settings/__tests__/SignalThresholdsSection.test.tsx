@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { createElement } from "react";
 import type { ReactNode } from "react";
@@ -22,6 +22,9 @@ const DEFAULTS = {
   breakout_velocity_threshold: 2,
   viral_hn_min_score: 100,
 };
+
+/** 等 mutation 跑到呼叫 API（中間隔著 onMutate 的 await）與畫面收到通知（setTimeout 0） */
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 function createWrapper() {
   const client = createTestQueryClient();
@@ -48,14 +51,44 @@ describe("SignalThresholdsSection", () => {
     expect(screen.getByLabelText(/Viral HN/)).toHaveValue(100);
   });
 
-  it("save button is disabled when no changes", async () => {
+  it("marks Save unavailable without disabling it when nothing changed, and a press does not save", async () => {
     render(<SignalThresholdsSection onToast={mockOnToast} />, { wrapper: createWrapper() });
 
     await waitFor(() => {
       expect(screen.getByLabelText(/Rising Star/)).toBeInTheDocument();
     });
 
-    expect(screen.getByRole("button", { name: /Save|儲存/ })).toBeDisabled();
+    const save = screen.getByRole("button", { name: /Save|儲存/ });
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).not.toBeDisabled();
+    fireEvent.click(save);
+    await settle();
+    expect(mockUpdateSignalThresholds).not.toHaveBeenCalled();
+  });
+
+  it("marks both buttons unavailable while saving, and a quick second press of either does not send again", async () => {
+    mockUpdateSignalThresholds.mockReturnValue(new Promise(() => {}));
+    render(<SignalThresholdsSection onToast={mockOnToast} />, { wrapper: createWrapper() });
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Rising Star/)).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByLabelText(/Rising Star/), { target: { value: "15" } });
+    const save = screen.getByRole("button", { name: /Save|儲存/ });
+    const reset = screen.getByRole("button", { name: /Reset|重置/ });
+    expect(save).toHaveAttribute("aria-disabled", "false");
+    expect(reset).toHaveAttribute("aria-disabled", "false");
+
+    // 連按兩下：第二下時畫面還沒收到第一下的通知
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await waitFor(() => expect(save).toHaveAttribute("aria-disabled", "true"));
+    expect(reset).toHaveAttribute("aria-disabled", "true");
+    expect(save).not.toBeDisabled();
+    expect(reset).not.toBeDisabled();
+    fireEvent.click(reset);
+    await settle();
+
+    expect(mockUpdateSignalThresholds).toHaveBeenCalledTimes(1);
   });
 
   it("calls updateSignalThresholds on save with changed values", async () => {

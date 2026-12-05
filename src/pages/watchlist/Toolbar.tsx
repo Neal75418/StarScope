@@ -120,18 +120,22 @@ export function Toolbar({
         >
           + {t.watchlist.addRepo}
         </button>
+        {/* 處理中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body；按了也不做。
+            清單是空的維持原生 disabled：按下這兩顆不會讓清單變空，焦點不會在它們被停用的當下拿在上面 */}
         <button
           data-testid="refresh-all-btn"
-          onClick={onRefreshAll}
-          disabled={isRefreshing || totalCount === 0}
+          onClick={isRefreshing ? undefined : onRefreshAll}
+          aria-disabled={isRefreshing}
+          disabled={totalCount === 0}
           className="btn"
           aria-label={t.watchlist.refreshAll}
         >
           {isRefreshing ? t.watchlist.refreshing : t.watchlist.refreshAll}
         </button>
         <button
-          onClick={onRecalculateAll}
-          disabled={isRecalculating || totalCount === 0}
+          onClick={isRecalculating ? undefined : onRecalculateAll}
+          aria-disabled={isRecalculating}
+          disabled={totalCount === 0}
           className="btn"
           title={t.watchlist.recalculateAll}
           aria-label={t.watchlist.recalculateAll}

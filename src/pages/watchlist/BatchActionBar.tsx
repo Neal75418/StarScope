@@ -85,8 +85,8 @@ export const BatchActionBar = memo(function BatchActionBar({
   const pickerId = useId();
   // 在外面按下滑鼠、或 Tab 出去時只收起來：焦點已經往別處去了（同 DropdownMenu）
   const closePicker = useCallback(() => setShowCategoryPicker(false), []);
-  // 按 Esc 時焦點在選單裡，選單一收起來焦點就會掉到 body：交回打開它的按鈕。
-  // 選了分類時不交回：接著處理中按鈕是停用的，交回去也留不住（瀏覽器會把焦點移到 body）
+  // 按 Esc 或選了分類時焦點在選單裡，選單一收起來焦點就會掉到 body：交回打開它的按鈕
+  // （接著處理中這顆按鈕只標 aria-disabled、不停用，焦點留得住）
   const closePickerAndRefocus = useCallback(() => {
     setShowCategoryPicker(false);
     triggerRef.current?.focus();
@@ -124,7 +124,10 @@ export const BatchActionBar = memo(function BatchActionBar({
     [onError, t]
   );
 
+  // 處理中三顆按鈕都用 aria-disabled、不用 disabled：按下之後焦點在它上面（選了分類之後交回「加入分類」），
+  // 停用的話焦點會掉到 body。按了也不做由各自的 handler 擋
   const handleRefresh = useCallback(async () => {
+    if (isProcessing) return;
     const result = await onBatchRefresh();
     if (result.success === result.total) {
       onDone(result.doneIds);
@@ -133,11 +136,11 @@ export const BatchActionBar = memo(function BatchActionBar({
       onDeselect(result.doneIds);
       reportFailures(result);
     }
-  }, [onBatchRefresh, onDone, onDeselect, reportFailures]);
+  }, [isProcessing, onBatchRefresh, onDone, onDeselect, reportFailures]);
 
   const handleAddToCategory = useCallback(
     async (categoryId: number) => {
-      closePicker();
+      closePickerAndRefocus();
       const result = await onBatchAddToCategory(categoryId);
       if (result.success === result.total) {
         onDone(result.doneIds);
@@ -153,10 +156,13 @@ export const BatchActionBar = memo(function BatchActionBar({
         onError(t.watchlist.batch.error);
       }
     },
-    [closePicker, onBatchAddToCategory, onDeselect, onDone, onError, t]
+    [closePickerAndRefocus, onBatchAddToCategory, onDeselect, onDone, onError, t]
   );
 
-  const handleRemoveClick = useCallback(() => setShowRemoveConfirm(true), []);
+  const handleRemoveClick = useCallback(() => {
+    if (isProcessing) return;
+    setShowRemoveConfirm(true);
+  }, [isProcessing]);
   const closeRemoveConfirm = useCallback(() => setShowRemoveConfirm(false), []);
 
   const handleRemoveConfirm = useCallback(async () => {
@@ -218,9 +224,12 @@ export const BatchActionBar = memo(function BatchActionBar({
           <button
             ref={triggerRef}
             className="btn btn-sm"
-            onClick={() => setShowCategoryPicker((prev) => !prev)}
+            onClick={() => {
+              if (isProcessing) return;
+              setShowCategoryPicker((prev) => !prev);
+            }}
             // 沒有分類可選時也能打開：選單裡說是讀不到、還在讀，還是真的沒有（停用的話看不出原因）
-            disabled={isProcessing}
+            aria-disabled={isProcessing}
             data-testid="batch-add-to-category"
             aria-expanded={showCategoryPicker}
             // 有分類可選時是選單；沒有時打開的只是一段說明（disclosure），aria-haspopup 的 true 等於 menu，不給
@@ -281,7 +290,7 @@ export const BatchActionBar = memo(function BatchActionBar({
         <button
           className="btn btn-sm"
           onClick={handleRefresh}
-          disabled={isProcessing}
+          aria-disabled={isProcessing}
           data-testid="batch-refresh"
         >
           {isProcessing ? t.watchlist.batch.processing : t.watchlist.batch.refresh}
@@ -290,7 +299,7 @@ export const BatchActionBar = memo(function BatchActionBar({
         <button
           className="btn btn-sm btn-danger"
           onClick={handleRemoveClick}
-          disabled={isProcessing}
+          aria-disabled={isProcessing}
           data-testid="batch-remove"
         >
           {t.watchlist.batch.remove}

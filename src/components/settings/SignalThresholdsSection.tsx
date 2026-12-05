@@ -11,6 +11,9 @@ import type { SignalThresholdsResponse } from "../../api/types";
 import { loadStatus, queryKeys, replaceWithWriteResult } from "../../lib/react-query";
 import { LoadError } from "../LoadError";
 import { Skeleton } from "../Skeleton";
+import { useInstanceMutationKey } from "../../hooks/useInstanceMutationKey";
+
+const SAVE_KEY = ["settings", "signalThresholds", "save"] as const;
 
 const DEFAULTS: SignalThresholdsResponse = {
   rising_star_min_velocity: 10,
@@ -39,7 +42,9 @@ export function SignalThresholdsSection({ onToast }: SignalThresholdsSectionProp
   const current = query.data ?? DEFAULTS;
   const [draft, setDraft] = useState<Partial<Record<ThresholdKey, string>>>({});
 
+  const saveKey = useInstanceMutationKey(SAVE_KEY);
   const mutation = useMutation({
+    mutationKey: saveKey,
     mutationFn: (updates: Partial<SignalThresholdsResponse>) => updateSignalThresholds(updates),
     // 存檔與恢復預設都回完整的門檻：在 hook 這層寫進快取，畫面已經換頁也照樣寫（呼叫時帶的 onSuccess 只在畫面還在時跑）
     onSuccess: (result) =>
@@ -49,7 +54,12 @@ export function SignalThresholdsSection({ onToast }: SignalThresholdsSectionProp
     },
   });
 
+  // 存檔或恢復預設中再按不重送：要問 mutation cache，不看渲染當下的 isPending（React Query 以 setTimeout(0) 才通知畫面，
+  // 連按兩下時第二下還看不到第一下，見 resetUnlessRunning）
+  const isSaving = () => queryClient.isMutating({ mutationKey: [...saveKey] }) > 0;
+
   const handleReset = () => {
+    if (isSaving()) return;
     mutation.mutate(DEFAULTS, {
       onSuccess: () => {
         setDraft({});
@@ -59,6 +69,7 @@ export function SignalThresholdsSection({ onToast }: SignalThresholdsSectionProp
   };
 
   const handleSave = () => {
+    if (isSaving()) return;
     const updates: Partial<SignalThresholdsResponse> = {};
     for (const [key, val] of Object.entries(draft)) {
       const parsed = parseFloat(val);
@@ -155,14 +166,16 @@ export function SignalThresholdsSection({ onToast }: SignalThresholdsSectionProp
           </div>
 
           <div className="settings-actions-row">
+            {/* 兩顆都用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body。
+                儲存在處理中與存好之後（草稿清掉）、恢復預設在處理中標成不能按，按了也不送由 handleSave、handleReset 擋 */}
             <button
               className="btn btn-primary"
               onClick={handleSave}
-              disabled={mutation.isPending || !hasDraft}
+              aria-disabled={mutation.isPending || !hasDraft}
             >
               {mutation.isPending ? `${t.common.save}...` : t.common.save}
             </button>
-            <button className="btn" onClick={handleReset} disabled={mutation.isPending}>
+            <button className="btn" onClick={handleReset} aria-disabled={mutation.isPending}>
               {t.settings.signalThresholds.reset}
             </button>
           </div>

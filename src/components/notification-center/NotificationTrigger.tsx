@@ -1,6 +1,7 @@
 /**
  * 通知中心的鈴鐺觸發按鈕，含未讀數 badge。
  */
+import type { RefObject } from "react";
 import { BellIcon } from "../Icons";
 import { useI18n } from "../../i18n";
 
@@ -16,16 +17,20 @@ export function NotificationTrigger({
   unreadCount,
   onToggle,
   t,
+  buttonRef,
 }: {
   isOpen: boolean;
   unreadCount: number;
   onToggle: () => void;
   t: ReturnType<typeof useI18n>["t"];
+  /** 按 Esc 收起下拉選單時把焦點交回鈴鐺用 */
+  buttonRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const badgeDisplay = formatBadge(unreadCount);
 
   return (
     <button
+      ref={buttonRef}
       className="nav-action-btn notification-trigger"
       onClick={onToggle}
       aria-label={

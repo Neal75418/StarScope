@@ -120,13 +120,19 @@ export function useStarSync() {
     if (!resolveDone) return;
     resetResolve();
     // 跟直接做完一樣（見 onSuccess）：上一次同步的計數過期了。同步的錯誤一定比這次舊：送出同步時會先清掉清單動作的錯誤，
-    // 兩顆按鈕也互相停用
+    // 另一個還在跑時兩邊的按鈕按了都不送
     resetUnlessRunning(queryClient, syncKey, resetSync);
   }, [resolveDone, resetResolve, queryClient, syncKey, resetSync]);
 
   return {
     status: status ?? null,
     statusLoad: loadStatus(statusQuery),
+    // 同步或清單動作現在有沒有在跑（同一把鎖，按鈕按了要不要送）：要問 mutation cache，不看渲染當下的
+    // isSyncing／isResolving（React Query 以 setTimeout(0) 才通知畫面，連按兩下時第二下還看不到第一下）
+    isBusyNow: () =>
+      queryClient.isMutating({ mutationKey: [...syncKey] }) +
+        queryClient.isMutating({ mutationKey: [...resolveKey] }) >
+      0,
     resolve: (action: "star" | "archive", fullNames: string[]) =>
       resolve.mutateAsync({ action, fullNames }),
     isResolving: resolve.isPending,

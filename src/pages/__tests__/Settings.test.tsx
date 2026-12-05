@@ -286,10 +286,20 @@ describe("Settings", () => {
     expect(mockAlertsReturn.handleCancelEdit).toHaveBeenCalled();
   });
 
-  it("disables Check Now button when submitting", () => {
+  it("marks Check Now unavailable without disabling it when submitting, and a press does not check", async () => {
+    const user = userEvent.setup();
     mockAlertsReturn.isSubmitting = true;
     renderWithClient(<Settings />);
-    expect(screen.getByText("Check Now")).toBeDisabled();
+    const button = screen.getByText("Check Now");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    await user.click(button);
+    expect(mockAlertsReturn.handleCheckNow).not.toHaveBeenCalled();
+  });
+
+  it("marks Check Now available when nothing is being submitted", () => {
+    renderWithClient(<Settings />);
+    expect(screen.getByText("Check Now")).toHaveAttribute("aria-disabled", "false");
   });
 
   it("renders rule list with toggle/edit/delete actions", async () => {

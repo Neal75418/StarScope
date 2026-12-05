@@ -72,6 +72,44 @@ describe("ArchivedRepos", () => {
     await waitFor(() => expect(client.restarRepo).toHaveBeenCalledWith(7));
   });
 
+  it("marks restore unavailable while it runs, and a quick second press does not restore twice", async () => {
+    let finishRestore: () => void = () => {};
+    vi.mocked(client.restarRepo).mockReturnValue(
+      new Promise<void>((resolve) => {
+        finishRestore = resolve;
+      })
+    );
+    renderWithClient(<ArchivedRepos />);
+    const button = await screen.findByTestId("archived-restar-7");
+    expect(button).toHaveAttribute("aria-disabled", "false");
+
+    // 連按兩下：第二下時畫面還沒收到第一下的通知
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
+    expect(button).not.toBeDisabled();
+    fireEvent.click(button);
+    expect(client.restarRepo).toHaveBeenCalledTimes(1);
+
+    await act(async () => finishRestore());
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "false"));
+  });
+
+  it("does not delete twice when confirm is pressed again while deleting", async () => {
+    vi.mocked(client.deleteArchivedRepo).mockReturnValue(new Promise<void>(() => {}));
+    renderWithClient(<ArchivedRepos />);
+    fireEvent.click(await screen.findByTestId("archived-delete-7"));
+    const dialog = await screen.findByRole("alertdialog");
+    const confirm = within(dialog).getByRole("button", { name: /永久刪除|Delete permanently/i });
+
+    // 連按兩下：第二下時確認框還沒收到「刪除中」
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirm).toHaveAttribute("aria-disabled", "true"));
+    fireEvent.click(confirm);
+    expect(client.deleteArchivedRepo).toHaveBeenCalledTimes(1);
+  });
+
   it("refreshes the alert rule list after a restore — rules on that repo come back with it", async () => {
     // 規則清單就在同一頁下方：不重取的話要離開設定頁、等 5 分鐘才會出現
     const { qc } = renderWithClient(<ArchivedRepos />);
@@ -399,7 +437,7 @@ describe("ArchivedRepos", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /永久刪除|Delete permanently/i }));
     await waitFor(() => expect(client.deleteArchivedRepo).toHaveBeenCalledWith(8));
 
-    expect(screen.getByTestId("archived-restar-7")).toBeDisabled(); // 復原還在跑
+    expect(screen.getByTestId("archived-restar-7")).toHaveAttribute("aria-disabled", "true"); // 復原還在跑
     failRestore(new Error("Network error: Load failed"));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });

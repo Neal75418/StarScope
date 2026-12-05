@@ -53,6 +53,8 @@ export function AlertRuleForm({
 
   const handleSubmit = async (e: SyntheticEvent) => {
     e.preventDefault();
+    // 送出中送出鈕只標 aria-disabled（見下方），在欄位裡按 Enter 或再按送出鈕都還會送出表單，在這裡擋
+    if (isSubmitting) return;
 
     const validationResult = validate();
     if (!validationResult.valid) {
@@ -220,7 +222,9 @@ export function AlertRuleForm({
       )}
 
       <div className="form-actions">
-        <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+        {/* 送出中用 aria-disabled、不用 disabled：按下送出之後焦點在它上面，停用的話焦點會掉到 body，
+            失敗時表單留著，焦點也回不來。取消鈕維持 disabled：送出時焦點不在它上面 */}
+        <button type="submit" className="btn btn-primary" aria-disabled={isSubmitting}>
           {isSubmitting ? t.common.loading : isEditMode ? t.common.save : t.settings.alerts.create}
         </button>
         <button type="button" className="btn" onClick={onCancel} disabled={isSubmitting}>

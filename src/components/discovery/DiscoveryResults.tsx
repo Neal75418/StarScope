@@ -219,7 +219,12 @@ export const DiscoveryResults = memo(function DiscoveryResults({
           </div>
         ) : (
           <div className={styles.loadMoreWrapper}>
-            <button className={styles.loadMoreButton} onClick={onLoadMore} disabled={loading}>
+            {/* 讀取中用 aria-disabled、不用 disabled：按下載入更多之後焦點在它上面，停用的話焦點會掉到 body */}
+            <button
+              className={styles.loadMoreButton}
+              onClick={loading ? undefined : onLoadMore}
+              aria-disabled={loading}
+            >
               {loading ? t.discovery.searching : t.discovery.loadMore}
             </button>
           </div>

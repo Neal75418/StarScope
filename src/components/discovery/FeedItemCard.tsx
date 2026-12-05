@@ -44,6 +44,8 @@ export function FeedItemCard({
   const { t } = useI18n();
   // 兩段鎖：starring 擋同一次請求的連點，isInWatchlist 擋「已經加成功之後再按」。
   // 少了任何一段，第二次 addRepo 都會回 400「已在追蹤清單」變成泛用錯誤 toast。
+  // starring 時按鈕用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body；
+  // 所以連點由 onClick 開頭擋
   const [starring, setStarring] = useState(false);
   const reason = t.discovery.forYou.reason;
 
@@ -76,8 +78,9 @@ export function FeedItemCard({
           <button
             className={`${styles.addButton} ${isInWatchlist ? styles.inWatchlist : ""}`}
             data-testid={`feed-star-${item.id}`}
-            disabled={starring}
+            aria-disabled={starring}
             onClick={async () => {
+              if (starring) return;
               // 已追蹤時這顆是「取消」——鏡像模型下它實質上是 GitHub 的 star 開關。
               // 取消不在這裡直接執行：呼叫端會先確認，因為會改動公開帳號。
               if (isInWatchlist) {

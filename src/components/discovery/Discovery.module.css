@@ -56,11 +56,13 @@
   white-space: nowrap;
 }
 
-.searchButton:hover:not(:disabled) {
+/* 搜尋中的按鈕用 aria-disabled（焦點不掉），外觀要跟原生停用一樣 */
+.searchButton:hover:not(:disabled):where(:not([aria-disabled="true"])) {
   background: var(--success-hover);
 }
 
-.searchButton:disabled {
+.searchButton:disabled,
+.searchButton[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -376,11 +378,13 @@
   transition: background 0.15s ease;
 }
 
-.addButton:hover:not(:disabled) {
+/* 加入中、已追蹤的按鈕用 aria-disabled（焦點不掉），外觀要跟原生停用一樣 */
+.addButton:hover:not(:disabled):where(:not([aria-disabled="true"])) {
   background: var(--success-hover);
 }
 
-.addButton:disabled {
+.addButton:disabled,
+.addButton[aria-disabled="true"] {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -640,12 +644,14 @@
   transition: all 0.15s ease;
 }
 
-.loadMoreButton:hover:not(:disabled) {
+/* 讀取中的按鈕用 aria-disabled（焦點不掉），外觀要跟原生停用一樣 */
+.loadMoreButton:hover:not(:disabled):where(:not([aria-disabled="true"])) {
   border-color: var(--accent-fg);
   color: var(--accent-fg);
 }
 
-.loadMoreButton:disabled {
+.loadMoreButton:disabled,
+.loadMoreButton[aria-disabled="true"] {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -931,7 +937,9 @@
   opacity: 0.9;
 }
 
-.batchAddButton:disabled {
+/* 加入中用 aria-disabled（焦點不掉），外觀要跟原生停用一樣 */
+.batchAddButton:disabled,
+.batchAddButton[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }

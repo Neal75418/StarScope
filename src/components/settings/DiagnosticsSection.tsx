@@ -52,6 +52,7 @@ export function DiagnosticsSection() {
   const ghLoad = loadStatus(ghQuery);
 
   const handleExportLogs = async () => {
+    if (exporting) return;
     setExporting(true);
     setExportStatus("idle");
     try {
@@ -204,12 +205,13 @@ export function DiagnosticsSection() {
             )}
           </div>
 
-          {/* 日誌匯出 */}
+          {/* 日誌匯出。匯出中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body，
+              存檔對話框關掉之後也回不來；再按由 handleExportLogs 擋 */}
           <button
             type="button"
             className="btn btn-outline"
             onClick={handleExportLogs}
-            disabled={exporting}
+            aria-disabled={exporting}
             style={{ marginTop: 16 }}
           >
             {exporting ? t.common.loading : t.settings.diagnostics.exportLogs}

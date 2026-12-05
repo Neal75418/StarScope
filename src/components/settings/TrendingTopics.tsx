@@ -69,6 +69,13 @@ export function TrendingTopics({ onAdd }: TrendingTopicsProps) {
     useTrendingTopics();
   const copy = t.settings.interests.trending;
   const adding = useInFlight();
+  // 更新中再按不重送：判斷看 useInFlight 的 ref，不看渲染當下的 isRefreshing（React Query 以 setTimeout(0) 才通知畫面，
+  // 連按兩下時第二下還看不到第一下）
+  const refreshing = useInFlight();
+  const handleRefresh = () =>
+    void refreshing.run("refresh", async () => {
+      await refresh().catch(() => undefined);
+    });
   const refreshWarning = refreshError != null && failureTone(refreshError) === "warning";
 
   return (
@@ -79,11 +86,12 @@ export function TrendingTopics({ onAdd }: TrendingTopicsProps) {
           <p className="settings-description">{copy.subtitle}</p>
         </div>
         <div className="settings-section-actions">
+          {/* 更新中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body */}
           <button
             className="btn"
             data-testid="trending-refresh-btn"
-            disabled={isRefreshing}
-            onClick={() => void refresh().catch(() => undefined)}
+            aria-disabled={isRefreshing}
+            onClick={handleRefresh}
           >
             {isRefreshing ? copy.refreshingShort : copy.refresh}
           </button>
@@ -140,11 +148,14 @@ export function TrendingTopics({ onAdd }: TrendingTopicsProps) {
               <button
                 className="btn btn-sm"
                 data-testid={`trending-add-${item.topic}`}
-                disabled={item.already_added}
-                // 送出中再按不重送；aria-disabled 而不是 disabled，焦點留在按鈕上（見 useInFlight）
-                aria-disabled={adding.isBusy(item.topic)}
+                // 送出中與加好之後都用 aria-disabled、不用 disabled，焦點留在按鈕上（見 useInFlight）：
+                // 加好之後重讀到 already_added，停用的話正拿著焦點的這顆會把焦點丟到 body。送出中再按由 useInFlight 擋
+                aria-disabled={item.already_added || adding.isBusy(item.topic)}
                 aria-label={`${copy.addThis}: ${item.topic}`}
-                onClick={() => void adding.run(item.topic, () => onAdd(item.topic))}
+                onClick={() => {
+                  if (item.already_added) return;
+                  void adding.run(item.topic, () => onAdd(item.topic));
+                }}
               >
                 {item.already_added ? copy.added : "+"}
               </button>

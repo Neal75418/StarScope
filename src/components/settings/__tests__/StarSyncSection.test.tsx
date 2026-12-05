@@ -234,8 +234,36 @@ describe("StarSyncSection", () => {
 
     fireEvent.click(screen.getByTestId("star-sync-btn"));
 
-    await waitFor(() => expect(screen.getByTestId("star-sync-pending-star")).toBeDisabled());
-    expect(screen.getByTestId("star-sync-pending-archive")).toBeDisabled();
+    await waitFor(() =>
+      expect(screen.getByTestId("star-sync-pending-star")).toHaveAttribute("aria-disabled", "true")
+    );
+    expect(screen.getByTestId("star-sync-pending-archive")).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    // 標成不能按、但不停用（焦點才不會掉）：按了也不送
+    expect(screen.getByTestId("star-sync-pending-star")).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId("star-sync-pending-star"));
+    fireEvent.click(screen.getByTestId("star-sync-pending-archive"));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    expect(client.resolveLocalOnly).not.toHaveBeenCalled();
+  });
+
+  it("does not sync twice when Sync now is pressed twice quickly", async () => {
+    vi.mocked(client.syncStars).mockReturnValue(new Promise(() => {}));
+    renderWithClient(<StarSyncSection />);
+    const button = await screen.findByTestId("star-sync-btn");
+    expect(button).toHaveAttribute("aria-disabled", "false");
+
+    // 連按兩下：第二下時畫面還沒收到第一下的通知
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
+    expect(button).not.toBeDisabled();
+    fireEvent.click(button);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+    expect(client.syncStars).toHaveBeenCalledTimes(1);
   });
 
   it("sends a long list a chunk at a time and puts the results together", async () => {
@@ -410,9 +438,18 @@ describe("StarSyncSection", () => {
     vi.mocked(client.resolveLocalOnly).mockReturnValue(new Promise(() => {}));
     renderWithClient(<StarSyncSection />);
 
+    // 連按兩下：第二下時畫面還沒收到第一下的通知
     fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+    fireEvent.click(screen.getByTestId("star-sync-pending-star"));
 
-    await waitFor(() => expect(screen.getByTestId("star-sync-btn")).toBeDisabled());
+    await waitFor(() =>
+      expect(screen.getByTestId("star-sync-btn")).toHaveAttribute("aria-disabled", "true")
+    );
+    expect(screen.getByTestId("star-sync-btn")).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId("star-sync-btn"));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    expect(client.syncStars).not.toHaveBeenCalled();
+    expect(client.resolveLocalOnly).toHaveBeenCalledTimes(1);
   });
 
   it("drops a failed pending-list action once GitHub is connected", async () => {
@@ -650,8 +687,7 @@ describe("StarSyncSection", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 
-  it("still reports a pending-list action that fails after a sync was started meanwhile", async () => {
-    // 同步鈕在清單動作進行中仍可按：這時不能 reset 那個還在跑的動作，否則它失敗了也不會說
+  it("does not sync when Sync now is pressed before the screen shows a pending-list action running, and still reports that action's failure", async () => {
     syncReturns({ ...NOTHING, pending_local_only: ["a/one"] });
     let failResolve: (reason: Error) => void = () => {};
     vi.mocked(client.resolveLocalOnly).mockReturnValue(
@@ -665,41 +701,27 @@ describe("StarSyncSection", () => {
     // 第二次點擊可能搶在前面，判斷「還在跑」不能靠渲染當下的 isPending
     fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
     fireEvent.click(screen.getByTestId("star-sync-btn"));
-    await waitFor(() => expect(client.syncStars).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(client.resolveLocalOnly).toHaveBeenCalledTimes(1));
+    expect(client.syncStars).toHaveBeenCalledTimes(1);
     failResolve(new Error("sidecar down"));
 
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 
-  it("still reports a sync that fails after a pending-list action finished meanwhile", async () => {
-    // 清單動作成功時會清掉同步的結果；同步還在跑就不能清，否則它失敗了也不會說
-    syncReturnsOnce({
-      ...NOTHING,
-      pending_local_only: ["a/one"],
-    });
-    let finishResolve: () => void = () => {};
-    vi.mocked(client.resolveLocalOnly).mockReturnValue(
-      new Promise((resolve) => {
-        finishResolve = () => resolve({ handled: 1, not_found: [], not_on_github: [] });
-      })
-    );
-    let failSync: (reason: Error) => void = () => {};
+  it("does not handle the pending list when it is pressed before the screen shows a sync running", async () => {
+    syncReturnsOnce({ ...NOTHING, pending_local_only: ["a/one"] });
     renderWithClient(<StarSyncSection />);
     fireEvent.click(await screen.findByTestId("star-sync-btn"));
-    fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
+    const star = await screen.findByTestId("star-sync-pending-star");
 
-    vi.mocked(client.syncStars).mockReturnValueOnce(
-      new Promise((_, reject) => {
-        failSync = reject;
-      })
-    );
+    vi.mocked(client.syncStars).mockReturnValueOnce(new Promise(() => {}));
+    // 兩次點擊之間不等重新渲染（同上）
     fireEvent.click(screen.getByTestId("star-sync-btn"));
-    await waitFor(() => expect(client.syncStars).toHaveBeenCalledTimes(2));
-    finishResolve();
-    await waitFor(() => expect(client.resolveLocalOnly).toHaveBeenCalledTimes(1));
-    failSync(new Error("sidecar down"));
+    fireEvent.click(star);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(client.syncStars).toHaveBeenCalledTimes(2);
+    expect(client.resolveLocalOnly).not.toHaveBeenCalled();
   });
 
   describe("after all data is reset", () => {

@@ -254,11 +254,15 @@ describe("ForYouFeed", () => {
     );
     await screen.findByText("a/one");
     const btn = screen.getByTestId("feed-star-1");
+    expect(btn).toHaveAttribute("aria-disabled", "false");
     fireEvent.click(btn);
+    // 鎖住但不停用：停用正拿著焦點的按鈕，焦點會掉到 body
+    expect(btn).toHaveAttribute("aria-disabled", "true");
+    expect(btn).not.toBeDisabled();
     fireEvent.click(btn);
     expect(onAdd).toHaveBeenCalledTimes(1);
     resolveAdd(true);
-    await waitFor(() => expect(btn).not.toBeDisabled());
+    await waitFor(() => expect(btn).toHaveAttribute("aria-disabled", "false"));
   });
 
   it("never re-adds a repo that is already tracked", async () => {

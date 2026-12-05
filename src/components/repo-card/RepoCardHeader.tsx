@@ -96,9 +96,11 @@ export const RepoCardHeader = memo(function RepoCardHeader({
         >
           {showChart ? t.repo.hide : t.repo.chart}
         </button>
+        {/* 重新整理中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body。
+            後面兩顆移除鈕維持 disabled：只有這顆會開始重新整理，那時焦點不在它們上面 */}
         <button
-          onClick={onFetch}
-          disabled={isLoading}
+          onClick={isLoading ? undefined : onFetch}
+          aria-disabled={isLoading}
           className="btn btn-sm"
           title={t.repo.refresh}
           aria-label={t.repo.refresh}

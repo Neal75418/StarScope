@@ -32,11 +32,12 @@ export const DiscoverySearchBar = memo(function DiscoverySearchBar({
   const handleSubmit = useCallback(
     (e: SyntheticEvent) => {
       e.preventDefault();
-      if (query.trim()) {
+      // 搜尋中再按 Enter 或搜尋鈕不重送：搜尋中兩者只標 aria-disabled，表單照樣送得出來
+      if (!loading && query.trim()) {
         onSearch(query.trim());
       }
     },
-    [query, onSearch]
+    [query, onSearch, loading]
   );
 
   return (
@@ -48,6 +49,8 @@ export const DiscoverySearchBar = memo(function DiscoverySearchBar({
     >
       <div className={styles.searchInputWrapper}>
         <SearchIcon size={18} className={styles.searchInputIcon} />
+        {/* 搜尋中輸入框用 readOnly＋aria-disabled、搜尋鈕用 aria-disabled，不用 disabled：按 Enter 或搜尋鈕之後焦點在它們上面，
+            停用的話焦點會掉到 body，結果回來後也不會回來。只標 aria-disabled 擋不住打字 */}
         <input
           ref={inputRef}
           type="text"
@@ -55,14 +58,17 @@ export const DiscoverySearchBar = memo(function DiscoverySearchBar({
           placeholder={t.discovery.searchPlaceholder}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          disabled={loading}
+          readOnly={loading}
+          aria-disabled={loading}
           data-testid="discovery-search-input"
         />
       </div>
+      {/* 沒填時維持原生 disabled：按下搜尋不會讓關鍵字變空，焦點不會在它被停用的當下拿在它上面 */}
       <button
         type="submit"
         className={styles.searchButton}
-        disabled={loading || !query.trim()}
+        aria-disabled={loading}
+        disabled={!query.trim()}
         data-testid="discovery-search-submit"
       >
         {loading ? t.discovery.searching : t.common.search}

@@ -178,10 +178,14 @@ export function Settings() {
               <div className="settings-section-actions">
                 {!isAlertFormVisible && (
                   <>
+                    {/* 處理中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body */}
                     <button
                       className="btn"
-                      onClick={() => void alerts.handleCheckNow()}
-                      disabled={alerts.isSubmitting}
+                      onClick={() => {
+                        if (alerts.isSubmitting) return;
+                        void alerts.handleCheckNow();
+                      }}
+                      aria-disabled={alerts.isSubmitting}
                       title={t.settings.alerts.checkNow}
                     >
                       {t.settings.alerts.checkNow}

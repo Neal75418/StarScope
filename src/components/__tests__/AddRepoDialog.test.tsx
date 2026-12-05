@@ -94,13 +94,46 @@ describe("AddRepoDialog", () => {
     expect(submitBtn).not.toBeDisabled();
   });
 
-  it("shows loading state", () => {
-    render(
+  it("shows loading state with the field read-only but not disabled", () => {
+    const { rerender } = render(
       <AddRepoDialog isOpen={true} onClose={mockOnClose} onAdd={mockOnAdd} isLoading={true} />
     );
 
     expect(screen.getByText("Loading...")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("owner/repo or GitHub URL")).toBeDisabled();
+    // 原生 disabled 會把按 Enter 之後還在輸入框上的焦點丟到 body：送出中只讀＋aria-disabled
+    const input = screen.getByPlaceholderText("owner/repo or GitHub URL");
+    expect(input).toHaveProperty("readOnly", true);
+    expect(input).toHaveAttribute("aria-disabled", "true");
+    expect(input).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Loading..." })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+
+    rerender(
+      <AddRepoDialog isOpen={true} onClose={mockOnClose} onAdd={mockOnAdd} isLoading={false} />
+    );
+    expect(input).toHaveProperty("readOnly", false);
+    expect(input).toHaveAttribute("aria-disabled", "false");
+    expect(screen.getByRole("button", { name: "Add" })).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("does not send again while the first add is still running", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <AddRepoDialog isOpen={true} onClose={mockOnClose} onAdd={mockOnAdd} />
+    );
+    const input = screen.getByPlaceholderText("owner/repo or GitHub URL");
+    await user.type(input, "facebook/react");
+    rerender(
+      <AddRepoDialog isOpen={true} onClose={mockOnClose} onAdd={mockOnAdd} isLoading={true} />
+    );
+
+    // 焦點還在輸入框上：按 Enter（隱式送出）與按送出鈕都會送出表單
+    await user.type(input, "{Enter}");
+    await user.click(screen.getByRole("button", { name: "Loading..." }));
+
+    expect(mockOnAdd).not.toHaveBeenCalled();
   });
 
   it("displays error message when provided", () => {

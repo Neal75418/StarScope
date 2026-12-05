@@ -88,6 +88,37 @@ describe("WidgetCustomizer", () => {
     expect(screen.queryByRole("group")).not.toBeInTheDocument();
   });
 
+  it("returns focus to its button when closed with Escape from a checkbox", () => {
+    // 勾選框跟著選單拿掉：不交回的話焦點掉到 body
+    render(<WidgetCustomizer visibility={defaultVisibility} onChange={vi.fn()} />);
+    const btn = screen.getByRole("button");
+    fireEvent.click(btn);
+    screen.getAllByRole("checkbox")[0].focus();
+
+    fireEvent.keyDown(document.activeElement ?? document, { key: "Escape" });
+
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+    expect(btn).toHaveFocus();
+  });
+
+  it("does not pull focus back to its button when closed by a click outside", () => {
+    // 按到外面時瀏覽器接著會照按到的地方決定焦點：拉回按鈕的話會蓋掉
+    render(
+      <div>
+        <button type="button">Outside</button>
+        <WidgetCustomizer visibility={defaultVisibility} onChange={vi.fn()} />
+      </div>
+    );
+    const btn = screen.getByRole("button", { name: "Customize Dashboard" });
+    fireEvent.click(btn);
+    screen.getAllByRole("checkbox")[0].focus();
+
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Outside" }));
+
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+    expect(btn).not.toHaveFocus();
+  });
+
   it("換過 storage key，舊偏好不影響新版面", () => {
     // 版面的 widget 組成整個變了，寫在舊 key 底下的偏好對不上新版面，
     // 讀到才是 bug——STORAGE_KEY 忘了跟著版面一起換版本就會在這裡露餡。

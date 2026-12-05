@@ -110,11 +110,12 @@ export const DigestPanel = memo(function DigestPanel({
           {interpolate(t.dashboard.attention.tracking, { count: totalRepos })} ·{" "}
           {isRefreshing ? t.dashboard.attention.fetching : updatedLabel}
         </span>
+        {/* 抓取中用 aria-disabled、不用 disabled：按下重新整理之後焦點在它上面，停用的話焦點會掉到 body */}
         <button
           type="button"
           className="digest-refresh"
-          onClick={onRefresh}
-          disabled={isRefreshing}
+          onClick={isRefreshing ? undefined : onRefresh}
+          aria-disabled={isRefreshing}
           aria-busy={isRefreshing}
           aria-label={t.common.refresh}
         >

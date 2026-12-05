@@ -43,10 +43,32 @@ describe("DiscoverySearchBar", () => {
     expect(screen.getByRole("button")).toBeDisabled();
   });
 
-  it("disables input and button when loading", () => {
+  it("makes the field read-only and marks both unavailable when loading, without disabling them", () => {
+    const { rerender } = render(
+      <DiscoverySearchBar onSearch={mockOnSearch} loading={true} initialQuery="react" />
+    );
+    // 按 Enter 或搜尋鈕之後焦點在它們上面：原生 disabled 會把焦點丟到 body
+    const textbox = screen.getByRole("textbox");
+    expect(textbox).toHaveProperty("readOnly", true);
+    expect(textbox).toHaveAttribute("aria-disabled", "true");
+    expect(textbox).not.toBeDisabled();
+    expect(screen.getByRole("button")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button")).not.toBeDisabled();
+
+    rerender(<DiscoverySearchBar onSearch={mockOnSearch} loading={false} initialQuery="react" />);
+    expect(textbox).toHaveProperty("readOnly", false);
+    expect(textbox).toHaveAttribute("aria-disabled", "false");
+    expect(screen.getByRole("button")).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("does not search again while loading", async () => {
+    const user = userEvent.setup();
     render(<DiscoverySearchBar onSearch={mockOnSearch} loading={true} initialQuery="react" />);
-    expect(screen.getByRole("textbox")).toBeDisabled();
-    expect(screen.getByRole("button")).toBeDisabled();
+
+    await user.type(screen.getByRole("textbox"), "{Enter}");
+    await user.click(screen.getByRole("button"));
+
+    expect(mockOnSearch).not.toHaveBeenCalled();
   });
 
   it("syncs internal state when initialQuery prop changes", async () => {

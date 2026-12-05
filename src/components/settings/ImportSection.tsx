@@ -220,10 +220,12 @@ export function ImportSection() {
         {/* 操作按鈕：未完成或有失敗時可重試 */}
         {parsedRepos.length > 0 && (!result || result.failed > 0) && (
           <div className="import-actions">
+            {/* 匯入中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body；
+                再按由 startImport 擋。取消鈕維持 disabled：開始匯入時焦點不在它上面 */}
             <button
               className="btn btn-primary"
               onClick={() => void startImport()}
-              disabled={isImporting}
+              aria-disabled={isImporting}
               aria-busy={isImporting}
             >
               {isImporting ? t.settings.import.importing : t.settings.import.startImport}

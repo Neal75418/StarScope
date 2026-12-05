@@ -57,13 +57,14 @@ export function ConnectionConnected({ status, onDisconnect, onRefresh }: Connect
   useVisibleInterval(updateCountdown, resetTime ? 1000 : false);
 
   const handleRefresh = useCallback(async () => {
+    if (isRefreshing) return;
     setIsRefreshing(true);
     try {
       await onRefresh();
     } finally {
       setIsRefreshing(false);
     }
-  }, [onRefresh]);
+  }, [onRefresh, isRefreshing]);
 
   return (
     <div className="github-status connected">
@@ -105,10 +106,12 @@ export function ConnectionConnected({ status, onDisconnect, onRefresh }: Connect
         )}
       </div>
       <div className="status-actions">
+        {/* 重新整理中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body；
+            重整中再按由 handleRefresh 擋 */}
         <button
           onClick={handleRefresh}
           className="btn btn-secondary"
-          disabled={isRefreshing}
+          aria-disabled={isRefreshing}
           title={t.githubConnection.refresh}
           aria-label={t.githubConnection.refresh}
         >

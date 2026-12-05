@@ -45,6 +45,15 @@ export function ConfirmDialog({
 
   if (!isOpen) return null;
 
+  // 處理中按了不再送出：兩顆按鈕用 aria-disabled 而不是 disabled，停用正拿著焦點的按鈕，焦點會掉到 body，
+  // 處理中框裡也沒有地方可以 Tab
+  const handleConfirm = () => {
+    if (!isProcessing) onConfirm();
+  };
+  const handleCancel = () => {
+    if (!isProcessing) onCancel();
+  };
+
   const confirmButtonClass =
     variant === "danger"
       ? "btn btn-danger"
@@ -76,14 +85,14 @@ export function ConfirmDialog({
         </div>
 
         <div className="dialog-footer">
-          <button type="button" onClick={onCancel} className="btn" disabled={isProcessing}>
+          <button type="button" onClick={handleCancel} className="btn" aria-disabled={isProcessing}>
             {resolvedCancelText}
           </button>
           <button
             type="button"
-            onClick={onConfirm}
+            onClick={handleConfirm}
             className={confirmButtonClass}
-            disabled={isProcessing}
+            aria-disabled={isProcessing}
           >
             {resolvedConfirmText}
           </button>

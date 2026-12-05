@@ -92,7 +92,13 @@ export function DataManagementSection({ onToast }: DataManagementSectionProps) {
               <div className="data-action-title">{t.settings.data.clearCache}</div>
               <div className="data-action-desc">{t.settings.data.clearCacheDesc}</div>
             </div>
-            <button className="btn" onClick={() => void handleClearCache()} disabled={isOperating}>
+            {/* 處理中用 aria-disabled、不用 disabled：按下清除快取之後焦點在它上面，停用的話焦點會掉到 body；
+                再按由 handleClearCache 擋。重置鈕維持 disabled：重置是在確認框裡按的，焦點不在它上面 */}
+            <button
+              className="btn"
+              onClick={() => void handleClearCache()}
+              aria-disabled={isOperating}
+            >
               {isClearingCache ? `${t.settings.data.clearCache}...` : t.settings.data.clearCache}
             </button>
           </div>

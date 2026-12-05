@@ -10,6 +10,9 @@ import { getSnapshotRetention, updateSnapshotRetention } from "../../api/client"
 import { loadStatus, queryKeys, replaceWithWriteResult } from "../../lib/react-query";
 import { LoadError } from "../LoadError";
 import { Skeleton } from "../Skeleton";
+import { useInstanceMutationKey } from "../../hooks/useInstanceMutationKey";
+
+const SAVE_KEY = ["settings", "snapshotRetention", "save"] as const;
 
 interface SnapshotRetentionSectionProps {
   onToast: (message: string, type?: "success" | "error") => void;
@@ -29,7 +32,9 @@ export function SnapshotRetentionSection({ onToast }: SnapshotRetentionSectionPr
   const currentDays = query.data?.retention_days ?? 90;
   const [inputDays, setInputDays] = useState<string | null>(null);
 
+  const saveKey = useInstanceMutationKey(SAVE_KEY);
   const mutation = useMutation({
+    mutationKey: saveKey,
     mutationFn: (days: number) => updateSnapshotRetention(days),
     onSuccess: async (result) => {
       await replaceWithWriteResult(queryClient, queryKeys.settings.snapshotRetention(), result);
@@ -45,7 +50,10 @@ export function SnapshotRetentionSection({ onToast }: SnapshotRetentionSectionPr
   const isValid =
     !isNaN(parsedDays) && parsedDays >= 30 && parsedDays <= 730 && parsedDays !== currentDays;
 
+  // 存檔中再按不重送：要問 mutation cache，不看渲染當下的 isPending（React Query 以 setTimeout(0) 才通知畫面，
+  // 連按兩下時第二下還看不到第一下，見 resetUnlessRunning）
   const handleSave = () => {
+    if (queryClient.isMutating({ mutationKey: [...saveKey] }) > 0) return;
     if (isValid) {
       mutation.mutate(parsedDays);
     }
@@ -82,10 +90,12 @@ export function SnapshotRetentionSection({ onToast }: SnapshotRetentionSectionPr
               value={inputDays !== null ? inputDays : currentDays}
               onChange={(e) => setInputDays(e.target.value)}
             />
+            {/* 整個條件都用 aria-disabled、不用 disabled：按下存檔之後焦點在它上面，存檔中、存好之後（輸入清掉）都會停用，
+                停用的話焦點會掉到 body。按了也不送由 handleSave 擋 */}
             <button
               className="btn btn-primary"
               onClick={handleSave}
-              disabled={mutation.isPending || !isValid}
+              aria-disabled={mutation.isPending || !isValid}
             >
               {mutation.isPending ? `${t.common.save}...` : t.common.save}
             </button>

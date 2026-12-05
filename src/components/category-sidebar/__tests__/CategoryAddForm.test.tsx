@@ -123,9 +123,13 @@ describe("CategoryAddForm", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();
     });
-    // Form should not be stuck in disabled state
-    expect(screen.getByRole("textbox")).not.toBeDisabled();
-    expect(screen.getByRole("button", { name: /Add|新增/ })).not.toBeDisabled();
+    // Form should not be stuck in the submitting state
+    expect(screen.getByRole("textbox")).toHaveProperty("readOnly", false);
+    expect(screen.getByRole("textbox")).toHaveAttribute("aria-disabled", "false");
+    expect(screen.getByRole("button", { name: /Add|新增/ })).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    );
   });
 
   it("disables controls while submitting", async () => {
@@ -141,13 +145,32 @@ describe("CategoryAddForm", () => {
     await user.type(screen.getByRole("textbox"), "Test");
     await user.click(screen.getByRole("button", { name: /Add|新增/ }));
 
-    // All controls should be disabled during submit
-    expect(screen.getByRole("textbox")).toBeDisabled();
-    expect(screen.getByRole("button", { name: /Loading|載入/ })).toBeDisabled();
+    // 送出中都不能再操作。按 Enter 或送出鈕之後焦點在輸入框或送出鈕上：原生 disabled 會把焦點丟到 body，
+    // 這兩個只讀＋aria-disabled；取消鈕送出中焦點不在它上面，維持原生 disabled
+    const textbox = screen.getByRole("textbox");
+    expect(textbox).toHaveProperty("readOnly", true);
+    expect(textbox).toHaveAttribute("aria-disabled", "true");
+    expect(textbox).not.toBeDisabled();
+    const submit = screen.getByRole("button", { name: /Loading|載入/ });
+    expect(submit).toHaveAttribute("aria-disabled", "true");
+    expect(submit).not.toBeDisabled();
     expect(screen.getByRole("button", { name: /Cancel|取消/ })).toBeDisabled();
 
     // Resolve to clean up
     resolveSubmit?.({ ok: true });
+  });
+
+  it("does not submit again while the first one is still being sent", async () => {
+    const user = userEvent.setup();
+    mockOnSubmit.mockReturnValue(new Promise(() => {}));
+    renderForm();
+
+    await user.type(screen.getByRole("textbox"), "Test");
+    await user.click(screen.getByRole("button", { name: /Add|新增/ }));
+    await user.type(screen.getByRole("textbox"), "{Enter}");
+    await user.click(screen.getByRole("button", { name: /Loading|載入/ }));
+
+    expect(mockOnSubmit).toHaveBeenCalledTimes(1);
   });
 
   it("cancel clears input and calls onCancel", async () => {

@@ -203,10 +203,13 @@ export const BatchAddBar = memo(function BatchAddBar({ selectedRepos, onDone }: 
           {interpolate(t.discovery.batchAdd.overLimit, { max: BATCH_ADD_MAX_REPOS })}
         </span>
       )}
+      {/* 加入中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body（加入中再按由 handleBatchAdd 擋）。
+          超過上限維持原生 disabled：按下加入不會讓選取變多，焦點不會在它被停用的當下拿在它上面 */}
       <button
         className={styles.batchAddButton}
         onClick={handleBatchAdd}
-        disabled={isAdding || overLimit}
+        aria-disabled={isAdding}
+        disabled={overLimit}
         aria-describedby={overLimit ? limitHintId : undefined}
       >
         {isAdding

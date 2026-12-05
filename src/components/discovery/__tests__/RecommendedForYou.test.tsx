@@ -96,6 +96,49 @@ describe("RecommendedForYou", () => {
     expect(screen.getByText("+ Watchlist")).toBeInTheDocument();
   });
 
+  it("adds the repo when the button is pressed", async () => {
+    const onAdd = vi.fn();
+    render(<RecommendedForYou watchlistFullNames={new Set()} onAddToWatchlist={onAdd} />);
+
+    const button = screen.getByRole("button", { name: "+ Watchlist" });
+    expect(button).toHaveAttribute("aria-disabled", "false");
+    await userEvent.click(button);
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ repo_id: 1 }));
+  });
+
+  it("marks the button unavailable while adding, and a press does not add again", async () => {
+    const onAdd = vi.fn();
+    render(
+      <RecommendedForYou
+        watchlistFullNames={new Set()}
+        onAddToWatchlist={onAdd}
+        addingRepoIds={new Set([1])}
+      />
+    );
+
+    const button = screen.getByRole("button", { name: "+ Watchlist" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    await userEvent.click(button);
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it("marks the button unavailable once the repo is tracked, and a press does not add it", async () => {
+    const onAdd = vi.fn();
+    render(
+      <RecommendedForYou
+        watchlistFullNames={new Set(["facebook/react"])}
+        onAddToWatchlist={onAdd}
+      />
+    );
+
+    const button = screen.getByRole("button", { name: "In Watchlist" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    await userEvent.click(button);
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
   it("reads the star count with a word instead of the star symbol", () => {
     render(<RecommendedForYou watchlistFullNames={new Set()} onAddToWatchlist={vi.fn()} />);
 

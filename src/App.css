@@ -264,8 +264,10 @@ body {
 
 /* 停用的欄位一律淡掉（同 .btn:disabled）。輸入框與多行文字框大多明確設了 color 與 background-color，蓋掉了瀏覽器對
    :disabled 的預設灰化，沒有這條的話停用前後看起來完全一樣（選擇檔案、WebKit 上的下拉選單也是；Chromium 會自己把
-   停用的下拉選單降到 opacity 0.7），加入中、匯入中看不出現在不能打字 */
-:is(input, select, textarea):disabled {
+   停用的下拉選單降到 opacity 0.7），加入中、匯入中看不出現在不能打字。
+   送出中標成唯讀＋aria-disabled 的欄位（不用 disabled，焦點才不會掉）也要看起來一樣 */
+:is(input, select, textarea):disabled,
+:is(input, select, textarea)[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -906,7 +908,7 @@ body {
   box-shadow: 0 1px 3px rgba(35, 134, 54, 0.3);
 }
 
-.btn-primary:hover:not(:disabled) {
+.btn-primary:hover:not(:disabled):where(:not([aria-disabled="true"])) {
   background: linear-gradient(180deg, var(--success-hover) 0%, var(--success-emphasis) 100%);
   border-color: var(--success-hover);
   box-shadow: 0 4px 12px rgba(35, 134, 54, 0.4);
@@ -918,7 +920,7 @@ body {
   color: var(--fg-default);
 }
 
-.btn-secondary:hover:not(:disabled) {
+.btn-secondary:hover:not(:disabled):where(:not([aria-disabled="true"])) {
   background: linear-gradient(180deg, var(--bg-muted) 0%, var(--bg-emphasis) 100%);
 }
 
@@ -930,7 +932,7 @@ body {
   transition: all 0.2s ease;
 }
 
-.btn-danger:hover:not(:disabled) {
+.btn-danger:hover:not(:disabled):where(:not([aria-disabled="true"])) {
   background: linear-gradient(180deg, var(--danger-emphasis) 0%, #b62324 100%);
   border-color: var(--danger-emphasis);
   color: var(--fg-on-emphasis);
@@ -3369,7 +3371,7 @@ body {
   color: var(--fg-on-emphasis);
 }
 
-.btn-warning:hover:not(:disabled) {
+.btn-warning:hover:not(:disabled):where(:not([aria-disabled="true"])) {
   background-color: var(--warning-hover);
   border-color: var(--warning-hover);
 }
@@ -4928,15 +4930,17 @@ button.stat-card {
   border-radius: var(--radius-sm, 4px);
 }
 
-/* :hover 在 disabled 元素上仍會觸發，不排除的話滑過去會變亮，等於再說一次「可以點」 */
-.digest-refresh:hover:not(:disabled) {
+/* :hover 在 disabled 元素上仍會觸發，不排除的話滑過去會變亮，等於再說一次「可以點」。
+   抓取中標的是 aria-disabled（焦點留在按鈕上），一樣要排除 */
+.digest-refresh:hover:not(:disabled):where(:not([aria-disabled="true"])) {
   color: var(--fg-default);
   background-color: var(--bg-muted);
 }
 
 /* 這個 class 自己設了 color，會蓋掉瀏覽器對 disabled 的預設灰化——
    不寫這條的話停用與可用的計算樣式完全相同，看不出差別 */
-.digest-refresh:disabled {
+.digest-refresh:disabled,
+.digest-refresh[aria-disabled="true"] {
   color: var(--fg-subtle, #6e7681);
   opacity: 0.5;
   cursor: default;

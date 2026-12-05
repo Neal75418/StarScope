@@ -44,7 +44,7 @@ export function useFocusTrap(
       if (!container.isConnected) return;
 
       const focusable = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-      // 框內沒有可以停的地方（處理中，按鈕全停用）：擋下 Tab，不讓焦點走到框後面的頁面
+      // 框內沒有可以停的地方：擋下 Tab，不讓焦點走到框後面的頁面
       if (focusable.length === 0) {
         e.preventDefault();
         return;

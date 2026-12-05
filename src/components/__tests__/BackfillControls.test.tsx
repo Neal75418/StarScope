@@ -37,14 +37,40 @@ describe("BackfillControls", () => {
     expect(screen.getByRole("button", { name: "Backfilling..." })).toBeInTheDocument();
   });
 
-  it("disables button when backfilling", () => {
-    render(<BackfillControls {...defaultProps} backfilling={true} />);
-    expect(screen.getByRole("button", { name: "Backfilling..." })).toBeDisabled();
+  // aria-disabled 而不是 disabled：停用正拿著焦點的按鈕，焦點會掉到 body
+  it("marks the button unavailable while backfilling, and a press does not backfill again", async () => {
+    const user = userEvent.setup();
+    const handleBackfill = vi.fn();
+    render(
+      <BackfillControls {...defaultProps} backfilling={true} handleBackfill={handleBackfill} />
+    );
+    const button = screen.getByRole("button", { name: "Backfilling..." });
+
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    await user.click(button);
+    expect(handleBackfill).not.toHaveBeenCalled();
   });
 
-  it("disables button when offline", () => {
-    render(<BackfillControls {...defaultProps} isOffline={true} />);
-    expect(screen.getByRole("button", { name: "Backfill" })).toBeDisabled();
+  it("marks the button unavailable when offline, and a press does not backfill", async () => {
+    // 按下回填之後才發現離線（失敗後重讀狀態）時焦點還在這顆上：離線也不用原生 disabled
+    const user = userEvent.setup();
+    const handleBackfill = vi.fn();
+    render(<BackfillControls {...defaultProps} isOffline={true} handleBackfill={handleBackfill} />);
+    const button = screen.getByRole("button", { name: "Backfill" });
+
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    await user.click(button);
+    expect(handleBackfill).not.toHaveBeenCalled();
+  });
+
+  it("marks the button available when online and not backfilling", () => {
+    render(<BackfillControls {...defaultProps} />);
+    expect(screen.getByRole("button", { name: "Backfill" })).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    );
   });
 
   it("shows maxStars tooltip when online", () => {

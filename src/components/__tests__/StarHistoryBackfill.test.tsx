@@ -47,7 +47,10 @@ describe("StarHistoryBackfill", () => {
       screen.queryByText(t.starHistory.offlineLabel, { exact: false })
     ).not.toBeInTheDocument();
     // 引擎連得到：回填照常可以按
-    expect(screen.getByRole("button", { name: t.starHistory.backfill })).toBeEnabled();
+    expect(screen.getByRole("button", { name: t.starHistory.backfill })).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    );
 
     fireEvent.click(screen.getByRole("button", { name: t.common.retry }));
     await waitFor(() => expect(apiClient.getBackfillStatus).toHaveBeenCalledTimes(2));
@@ -241,7 +244,10 @@ describe("StarHistoryBackfill", () => {
     // 第一次讀就連不上：沒有之前讀到的狀態可以顯示，不說「顯示快取資料」
     expect(await screen.findByText(t.starHistory.offlineNoStatus)).toBeInTheDocument();
     expect(screen.queryByText(t.starHistory.offline)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: t.starHistory.backfill })).toBeDisabled();
+    // 不能回填，但不用原生 disabled（按下回填之後才發現離線時，焦點還在這顆上）
+    const backfill = screen.getByRole("button", { name: t.starHistory.backfill });
+    expect(backfill).toHaveAttribute("aria-disabled", "true");
+    expect(backfill).not.toBeDisabled();
   });
 
   it("shows it is checking while the first read waits for the connection", () => {

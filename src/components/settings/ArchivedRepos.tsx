@@ -18,6 +18,7 @@ import {
   queryKeys,
   resetUnlessRunning,
 } from "../../lib/react-query";
+import type { InstanceMutationKey } from "../../lib/react-query";
 import { useInstanceMutationKey } from "../../hooks/useInstanceMutationKey";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { LoadError } from "../LoadError";
@@ -144,6 +145,11 @@ export function ArchivedRepos() {
     return () => window.removeEventListener(DATA_RESET_EVENT, handler);
   }, [queryClient, restarKey, purgeKey, resetRestar, resetPurge]);
 
+  // 還在跑就不再送：要問 mutation cache，不看渲染當下的 isPending（React Query 以 setTimeout(0) 才通知畫面，
+  // 連按兩下時第二下還看不到第一下，見 resetUnlessRunning）
+  const isRunning = (key: InstanceMutationKey) =>
+    queryClient.isMutating({ mutationKey: [...key] }) > 0;
+
   const repos = query.data?.repos ?? [];
   const load = loadStatus(query);
 
@@ -192,11 +198,13 @@ export function ArchivedRepos() {
             <div key={repo.id} className="archived-item">
               <span className="archived-item-name">{repo.full_name}</span>
               <div className="archived-item-actions">
+                {/* 重新追蹤中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body */}
                 <button
                   className="btn btn-sm"
                   data-testid={`archived-restar-${repo.id}`}
-                  disabled={restar.isPending}
+                  aria-disabled={restar.isPending}
                   onClick={() => {
+                    if (isRunning(restarKey)) return;
                     // 開始另一個操作時清掉對方的舊錯誤；對方還在跑就不動
                     resetUnlessRunning(queryClient, purgeKey, purge.reset);
                     void restar.mutateAsync(repo.id).catch(() => undefined);
@@ -225,7 +233,7 @@ export function ArchivedRepos() {
         variant="danger"
         isProcessing={purge.isPending}
         onConfirm={() => {
-          if (!pendingDelete) return;
+          if (!pendingDelete || isRunning(purgeKey)) return;
           // 開始另一個操作時清掉對方的舊錯誤；對方還在跑就不動
           resetUnlessRunning(queryClient, restarKey, restar.reset);
           void purge.mutateAsync(pendingDelete.id).catch(() => undefined);

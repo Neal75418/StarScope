@@ -11,12 +11,13 @@ const t = translations.en;
 const importState = vi.hoisted(() => ({
   parsedRepos: [] as ParsedRepo[],
   result: null as ImportResult | null,
+  isImporting: false,
 }));
 
 vi.mock("../../../hooks/useImport", () => ({
   useImport: () => ({
     parsedRepos: importState.parsedRepos,
-    isImporting: false,
+    isImporting: importState.isImporting,
     result: importState.result,
     parseError: null,
     parseFile: vi.fn(),
@@ -35,6 +36,24 @@ describe("ImportSection", () => {
   beforeEach(() => {
     importState.parsedRepos = [];
     importState.result = null;
+    importState.isImporting = false;
+  });
+
+  it("marks Start Import unavailable without disabling it while importing", () => {
+    importState.parsedRepos = [repo("owner/one", "pending")];
+    importState.isImporting = true;
+    const { rerender } = render(<ImportSection />);
+
+    const button = screen.getByRole("button", { name: t.settings.import.importing });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+
+    importState.isImporting = false;
+    rerender(<ImportSection />);
+    expect(screen.getByRole("button", { name: t.settings.import.startImport })).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    );
   });
 
   it("marks a timed-out repo as unclear, not failed, and shows the whole sentence", () => {

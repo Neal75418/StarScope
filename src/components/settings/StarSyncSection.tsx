@@ -24,7 +24,11 @@ export function StarSyncSection() {
     resolve,
     isResolving,
     lastResolve,
+    isBusyNow,
   } = useStarSync();
+  // 三顆按鈕在同步或處理清單時都用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body。
+  // 按了也不送由各自的 onClick 擋
+  const busy = isSyncing || isResolving;
   // 說明照是哪個動作失敗：後端的原字不上畫面；逾時只是不確定有沒有做完，用警告色、role=status
   const failureCopy =
     failure?.kind === "star"
@@ -60,8 +64,11 @@ export function StarSyncSection() {
             className="btn btn-primary"
             data-testid="star-sync-btn"
             // 處理清單時也停用：同一把鎖，按了只會說已有一輪在進行（背景收集器的同步由後端的鎖擋）
-            disabled={isSyncing || isResolving}
-            onClick={() => void sync().catch(() => undefined)}
+            aria-disabled={busy}
+            onClick={() => {
+              if (isBusyNow()) return;
+              void sync().catch(() => undefined);
+            }}
           >
             {isSyncing ? copy.syncing : copy.sync}
           </button>
@@ -140,16 +147,22 @@ export function StarSyncSection() {
             <button
               className="btn btn-sm"
               data-testid="star-sync-pending-star"
-              disabled={isResolving || isSyncing}
-              onClick={() => void resolve("star", pending).catch(() => undefined)}
+              aria-disabled={busy}
+              onClick={() => {
+                if (isBusyNow()) return;
+                void resolve("star", pending).catch(() => undefined);
+              }}
             >
               {copy.pendingStar}
             </button>
             <button
               className="btn btn-sm"
               data-testid="star-sync-pending-archive"
-              disabled={isResolving || isSyncing}
-              onClick={() => void resolve("archive", pending).catch(() => undefined)}
+              aria-disabled={busy}
+              onClick={() => {
+                if (isBusyNow()) return;
+                void resolve("archive", pending).catch(() => undefined);
+              }}
             >
               {copy.pendingArchive}
             </button>

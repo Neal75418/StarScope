@@ -191,7 +191,40 @@ describe("ConfirmDialog", () => {
     expect(dialog).toHaveAttribute("aria-modal", "true");
   });
 
-  it("disables both buttons when isProcessing is true", () => {
+  it("marks both buttons unavailable without disabling them when isProcessing is true", () => {
+    const { rerender } = render(
+      <ConfirmDialog
+        isOpen={true}
+        title="Test"
+        message="Test"
+        isProcessing={true}
+        onConfirm={mockOnConfirm}
+        onCancel={mockOnCancel}
+      />
+    );
+
+    // 原生 disabled 會把拿著焦點的按鈕的焦點丟到 body：處理中只標 aria-disabled
+    for (const name of ["Confirm", "Cancel"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByRole("button", { name })).not.toBeDisabled();
+    }
+
+    rerender(
+      <ConfirmDialog
+        isOpen={true}
+        title="Test"
+        message="Test"
+        isProcessing={false}
+        onConfirm={mockOnConfirm}
+        onCancel={mockOnCancel}
+      />
+    );
+    for (const name of ["Confirm", "Cancel"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-disabled", "false");
+    }
+  });
+
+  it("does not confirm or cancel again while isProcessing", () => {
     render(
       <ConfirmDialog
         isOpen={true}
@@ -203,8 +236,11 @@ describe("ConfirmDialog", () => {
       />
     );
 
-    expect(screen.getByText("Confirm")).toBeDisabled();
-    expect(screen.getByText("Cancel")).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(mockOnConfirm).not.toHaveBeenCalled();
+    expect(mockOnCancel).not.toHaveBeenCalled();
   });
 
   it("does not call onCancel on ESC key when isProcessing", async () => {

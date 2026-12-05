@@ -71,9 +71,40 @@ describe("Toolbar", () => {
     }
   });
 
-  it("disables refresh button when isRefreshing", () => {
-    render(<Toolbar {...defaultProps} isRefreshing={true} />);
+  it("marks refresh all unavailable without disabling it while refreshing, and a press does not refresh", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Toolbar {...defaultProps} isRefreshing={true} />);
+    const button = screen.getByTestId("refresh-all-btn");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    await user.click(button);
+    expect(defaultProps.onRefreshAll).not.toHaveBeenCalled();
+
+    rerender(<Toolbar {...defaultProps} isRefreshing={false} />);
+    expect(button).toHaveAttribute("aria-disabled", "false");
+    await user.click(button);
+    expect(defaultProps.onRefreshAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks recalculate unavailable without disabling it while recalculating, and a press does not recalculate", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Toolbar {...defaultProps} isRecalculating={true} />);
+    const button = screen.getByRole("button", { name: "Recalculate" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    await user.click(button);
+    expect(defaultProps.onRecalculateAll).not.toHaveBeenCalled();
+
+    rerender(<Toolbar {...defaultProps} isRecalculating={false} />);
+    expect(button).toHaveAttribute("aria-disabled", "false");
+    await user.click(button);
+    expect(defaultProps.onRecalculateAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables refresh all and recalculate when the watchlist is empty", () => {
+    render(<Toolbar {...defaultProps} totalCount={0} displayedCount={0} />);
     expect(screen.getByTestId("refresh-all-btn")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Recalculate" })).toBeDisabled();
   });
 
   it("shows filter indicator when category is selected", () => {

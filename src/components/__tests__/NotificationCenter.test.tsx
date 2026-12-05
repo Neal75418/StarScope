@@ -178,6 +178,37 @@ describe("NotificationCenter", () => {
     expect(mockClose).toHaveBeenCalled();
   });
 
+  it("returns focus to the bell when closed with Escape from inside the list", () => {
+    // 下拉選單裡的按鈕跟著選單拿掉：不交回的話焦點掉到 body
+    mockReturnValue.isOpen = true;
+    mockReturnValue.notifications = [makeNotification()];
+    render(<NotificationCenter onNavigate={mockOnNavigate} />);
+    screen.getByText("View all notifications").focus();
+
+    fireEvent.keyDown(document.activeElement ?? document, { key: "Escape" });
+
+    expect(mockClose).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Notifications" })).toHaveFocus();
+  });
+
+  it("does not pull focus back to the bell when closed by a click outside", () => {
+    // 按到外面時瀏覽器接著會照按到的地方決定焦點：拉回鈴鐺的話會蓋掉
+    mockReturnValue.isOpen = true;
+    mockReturnValue.notifications = [makeNotification()];
+    render(
+      <div>
+        <button type="button">Outside</button>
+        <NotificationCenter onNavigate={mockOnNavigate} />
+      </div>
+    );
+    screen.getByText("View all notifications").focus();
+
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Outside" }));
+
+    expect(mockClose).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Notifications" })).not.toHaveFocus();
+  });
+
   // ==================== 未覆蓋分支的新測試 ====================
 
   it("shows loading state when loading with no notifications", () => {

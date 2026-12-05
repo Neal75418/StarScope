@@ -81,9 +81,37 @@ describe("TrendingTopics", () => {
     await screen.findByText("local-first");
 
     const btn = screen.getByTestId("trending-add-local-first");
-    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute("aria-disabled", "true");
+    expect(btn).not.toBeDisabled();
     fireEvent.click(btn);
     expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it("offers + for a topic not in the interest list yet", async () => {
+    renderWith(<TrendingTopics onAdd={vi.fn()} />);
+    await screen.findByText("local-first");
+    expect(screen.getByTestId("trending-add-local-first")).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    );
+  });
+
+  it("marks refresh unavailable while recomputing, and a quick second press does not recompute again", async () => {
+    vi.mocked(client.refreshTrendingTopics).mockReturnValue(new Promise(() => {}));
+    renderWith(<TrendingTopics onAdd={vi.fn()} />);
+    await screen.findByText("local-first");
+    const button = screen.getByTestId("trending-refresh-btn");
+    expect(button).toHaveAttribute("aria-disabled", "false");
+
+    // 連按兩下：第二下時畫面還沒收到第一下的通知
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
+    expect(button).not.toBeDisabled();
+    fireEvent.click(button);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+    expect(client.refreshTrendingTopics).toHaveBeenCalledTimes(1);
   });
 
   it("says the refresh did not go through and why, without the server's words", async () => {

@@ -46,6 +46,8 @@ export const DiscoveryResultCard = memo(function DiscoveryResultCard({
 }: DiscoveryResultCardProps) {
   const { t } = useI18n();
 
+  const addUnavailable = isInWatchlist || isAdding;
+
   const handleLinkClick = async (e: MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
     onView?.(repo);
@@ -81,10 +83,12 @@ export const DiscoveryResultCard = memo(function DiscoveryResultCard({
           {repo.full_name}
           <LinkExternalIcon size={14} className={styles.externalIcon} />
         </a>
+        {/* 加入中與加入之後用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body，
+            加入成功後它一直停用，焦點就再也回不來 */}
         <button
           className={`${styles.addButton} ${isInWatchlist ? styles.inWatchlist : ""}`}
-          onClick={() => onAddToWatchlist(repo)}
-          disabled={isInWatchlist || isAdding}
+          onClick={addUnavailable ? undefined : () => onAddToWatchlist(repo)}
+          aria-disabled={addUnavailable}
         >
           {isInWatchlist ? t.discovery.inWatchlist : t.discovery.addToWatchlist}
         </button>

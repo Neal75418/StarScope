@@ -522,7 +522,10 @@ describe("BatchAddBar", () => {
 
     await waitFor(() => expect(shownToasts("error")).toHaveLength(1));
     expect(onDone).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Add 2 to Watchlist" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add 2 to Watchlist" })).toHaveAttribute(
+      "aria-disabled",
+      "false"
+    );
   });
 
   // 每一個沒加入的原因後端用 code 回：原因只有一種時說那個原因（重試不會好的要說該怎麼辦），不只一種時請他逐一加入看原因
@@ -696,13 +699,19 @@ describe("BatchAddBar", () => {
     expect(limits).toEqual([BATCH_ADD_MAX_REPOS]);
   });
 
-  it("disables the button and shows progress while adding", async () => {
+  it("marks the button unavailable and shows progress while adding", async () => {
     mockBatchAddRepos.mockReturnValue(new Promise(() => {})); // never resolves
+    const user = userEvent.setup();
     renderBar();
 
-    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+    await user.click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
 
-    expect(screen.getByRole("button", { name: "Adding..." })).toBeDisabled();
+    // 不用原生 disabled：按下之後焦點在這顆上，停用的話焦點會掉到 body
+    const button = screen.getByRole("button", { name: "Adding..." });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    await user.click(button);
+    expect(mockBatchAddRepos).toHaveBeenCalledTimes(1);
   });
 
   it("pressed twice before the button turns off: sends the batch once", async () => {
@@ -714,9 +723,12 @@ describe("BatchAddBar", () => {
     fireEvent.click(button);
     fireEvent.click(button);
 
-    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute("aria-disabled", "false");
     // 送出在 mutation 的幾個 await 之後；按鈕換成送出中時，兩下各自的送出都已經跑過了
-    expect(await screen.findByRole("button", { name: "Adding..." })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Adding..." })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
     expect(mockBatchAddRepos).toHaveBeenCalledTimes(1);
   });
 
@@ -745,7 +757,7 @@ describe("BatchAddBar", () => {
     rerender(page(true));
 
     const button = screen.getByRole("button", { name: "Adding..." });
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
     await user.click(button);
     expect(mockBatchAddRepos).toHaveBeenCalledTimes(1);
 
@@ -756,7 +768,10 @@ describe("BatchAddBar", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(shownToasts("success")).toEqual(["Added 2 to your watchlist"]);
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Add 2 to Watchlist" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Add 2 to Watchlist" })).toHaveAttribute(
+        "aria-disabled",
+        "false"
+      )
     );
   });
 });

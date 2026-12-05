@@ -80,10 +80,26 @@ describe("RepoCardHeader", () => {
     expect(screen.getByTitle("Hide chart")).toBeInTheDocument();
   });
 
-  it("disables refresh and remove buttons when loading", () => {
-    render(<RepoCardHeader {...defaultProps} isLoading={true} />);
-    expect(screen.getByTitle("Refresh")).toBeDisabled();
+  it("marks refresh unavailable and disables remove when loading, and a refresh press does not fetch", async () => {
+    const user = userEvent.setup();
+    const onFetch = vi.fn();
+    render(<RepoCardHeader {...defaultProps} onFetch={onFetch} isLoading={true} />);
+    const refresh = screen.getByTitle("Refresh");
+    expect(refresh).toHaveAttribute("aria-disabled", "true");
+    expect(refresh).not.toBeDisabled();
     expect(screen.getByTitle("Remove")).toBeDisabled();
+    await user.click(refresh);
+    expect(onFetch).not.toHaveBeenCalled();
+  });
+
+  it("fetches when refresh is pressed and nothing is loading", async () => {
+    const user = userEvent.setup();
+    const onFetch = vi.fn();
+    render(<RepoCardHeader {...defaultProps} onFetch={onFetch} />);
+    const refresh = screen.getByTitle("Refresh");
+    expect(refresh).toHaveAttribute("aria-disabled", "false");
+    await user.click(refresh);
+    expect(onFetch).toHaveBeenCalledTimes(1);
   });
 
   it("shows signal count badge when activeSignalCount > 0", () => {

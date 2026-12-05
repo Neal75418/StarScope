@@ -65,7 +65,8 @@ export function AddRepoDialog({
   const handleSubmit = async (e: SyntheticEvent) => {
     e.preventDefault();
     const trimmed = input.trim();
-    if (!trimmed) return;
+    // 送出中再按 Enter 或送出鈕不重送：輸入框與送出鈕送出中只標 aria-disabled，表單照樣送得出來
+    if (isLoading || !trimmed) return;
     setSubmitted(trimmed);
     await onAdd(trimmed);
     // 不清空 input — 失敗時保留讓使用者可修改重試
@@ -111,6 +112,8 @@ export function AddRepoDialog({
             <label htmlFor="add-repo-input" className="sr-only">
               {t.dialog.addRepo.placeholder}
             </label>
+            {/* 送出中用 readOnly＋aria-disabled、不用 disabled：按 Enter 送出後焦點在輸入框上，停用它焦點會掉到 body
+                （送出鈕同理）；只標 aria-disabled 擋不住打字 */}
             <input
               ref={inputRef}
               id="add-repo-input"
@@ -119,7 +122,8 @@ export function AddRepoDialog({
               onChange={(e) => setInput(e.target.value)}
               placeholder={t.dialog.addRepo.placeholder}
               className="input"
-              disabled={isLoading}
+              readOnly={isLoading}
+              aria-disabled={isLoading}
               aria-describedby={error ? "add-repo-error" : undefined}
             />
 
@@ -138,7 +142,13 @@ export function AddRepoDialog({
             <button type="button" onClick={handleClose} className="btn" disabled={isLoading}>
               {t.common.cancel}
             </button>
-            <button type="submit" className="btn btn-primary" disabled={isLoading || !input.trim()}>
+            {/* 沒填時維持原生 disabled：按下送出不會讓輸入變空，焦點不會在它被停用的當下拿在它上面 */}
+            <button
+              type="submit"
+              className="btn btn-primary"
+              aria-disabled={isLoading}
+              disabled={!input.trim()}
+            >
               {isLoading ? t.common.loading : t.dialog.addRepo.add}
             </button>
           </div>
