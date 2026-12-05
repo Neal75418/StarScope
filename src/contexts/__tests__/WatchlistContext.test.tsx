@@ -29,6 +29,8 @@ const mockGetSyncStatus = vi.fn((..._args: unknown[]) =>
     last_snapshot_at: null,
     last_context_signal_at: null,
     last_signal_detection_at: null,
+    last_triggered_alert_at: null,
+    last_snapshot_cleanup_at: null,
   })
 );
 
@@ -334,7 +336,7 @@ describe("WatchlistContext actions", () => {
         invalidate.mock.calls.filter(
           (call) => JSON.stringify(call[0]?.queryKey) === JSON.stringify(queryKeys.signals.all)
         ).length;
-      const rulesInvalidated = () => invalidated(queryKeys.alertRuleData.rules());
+      const rulesInvalidated = () => invalidated(queryKeys.alerts.rules());
       return {
         actions: () => hook.result.current,
         signalsInvalidated,
@@ -738,6 +740,8 @@ describe("WatchlistContext 追蹤清單讀不到時", () => {
       last_snapshot_at: null,
       last_context_signal_at: null,
       last_signal_detection_at: null,
+      last_triggered_alert_at: null,
+      last_snapshot_cleanup_at: null,
     });
   });
 

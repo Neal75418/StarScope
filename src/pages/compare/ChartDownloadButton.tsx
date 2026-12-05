@@ -19,22 +19,28 @@ function blobToBytes(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
 
 interface ChartDownloadButtonProps {
   chartRef: RefObject<HTMLDivElement | null>;
-  /** 圖畫在畫面上了沒：骨架、讀不到、沒有資料時沒有東西可存 */
-  available: boolean;
+  /**
+   * 畫在畫面上的那張圖：內容換了（換指標、圖表類型、範圍、資料）就給另一個物件，「下載失敗」只留在當時那張圖旁邊。
+   * null＝沒有圖（骨架、讀不到、沒有資料），沒有東西可存
+   */
+  chart: object | null;
 }
 
-export function ChartDownloadButton({ chartRef, available }: ChartDownloadButtonProps) {
+export function ChartDownloadButton({ chartRef, chart }: ChartDownloadButtonProps) {
   const { t } = useI18n();
-  const [error, setError] = useState(false);
-  // 圖不在畫面上時（例如換範圍後新的圖還在讀）收掉上次的失敗：那句說的是之前那張圖
-  if (!available && error) setError(false);
+  // 下載失敗的是哪一張圖
+  const [failedChart, setFailedChart] = useState<object | null>(null);
+  // 圖不在畫面上時（例如換範圍後新的圖還在讀）收掉上次的失敗
+  if (chart === null && failedChart !== null) setFailedChart(null);
 
   const handleDownload = useCallback(() => {
-    setError(false);
+    setFailedChart(null);
+    // 失敗可能在存檔對話框關掉之後才知道，那時畫面上可能已經是別張圖：記按下去時的那張
+    const setError = () => setFailedChart(chart);
 
     const container = chartRef.current;
     if (!container) {
-      setError(true);
+      setError();
       return;
     }
 
@@ -44,7 +50,7 @@ export function ChartDownloadButton({ chartRef, available }: ChartDownloadButton
       container.querySelector<SVGSVGElement>(".recharts-wrapper > svg.recharts-surface") ??
       container.querySelector("svg");
     if (!svg) {
-      setError(true);
+      setError();
       return;
     }
 
@@ -59,7 +65,7 @@ export function ChartDownloadButton({ chartRef, available }: ChartDownloadButton
       canvas.height = h * 2;
       const ctx = canvas.getContext("2d");
       if (!ctx) {
-        setError(true);
+        setError();
         return;
       }
 
@@ -68,33 +74,33 @@ export function ChartDownloadButton({ chartRef, available }: ChartDownloadButton
 
       canvas.toBlob((blob) => {
         if (!blob) {
-          setError(true);
+          setError();
           return;
         }
         // 取消對話框不是錯誤；只有存檔真的失敗才顯示
         void blobToBytes(blob)
           .then((bytes) => saveFile("comparison-chart.png", bytes))
-          .catch(() => setError(true));
+          .catch(() => setError());
       }, "image/png");
     };
-    img.onerror = () => setError(true);
+    img.onerror = () => setError();
     // data: 而不是 blob:：tauri.conf.json 的 CSP img-src 允許 data:、不允許 blob:，
     // 用 blob: 的話正式版的圖片載入會被擋，只會走到 onerror
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgData)}`;
-  }, [chartRef]);
+  }, [chartRef, chart]);
 
   return (
     <span className="compare-download-wrapper">
       {/* 沒有圖時不接受點擊：aria-disabled 而不是 disabled，換範圍重讀時焦點留在按鈕上 */}
       <button
         className="btn btn-sm compare-download-btn"
-        onClick={available ? handleDownload : undefined}
-        aria-disabled={!available}
+        onClick={chart !== null ? handleDownload : undefined}
+        aria-disabled={chart === null}
         data-testid="compare-download-btn"
       >
         {t.compare.download}
       </button>
-      {error && (
+      {failedChart !== null && failedChart === chart && (
         <span className="compare-download-error" role="alert">
           {t.compare.downloadFailed}
         </span>

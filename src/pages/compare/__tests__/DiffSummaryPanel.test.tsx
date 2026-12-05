@@ -94,10 +94,46 @@ describe("DiffSummaryPanel", () => {
       makeRepo({ repo_id: 2, velocity: null, color: "#dc2626" }),
     ];
     render(<DiffSummaryPanel repos={repos} />);
-    // Should still render leader, most gained, gap, and widening (no fastest)
+    // 沒有速度就比不出誰跑得快，也比不出追趕還是拉開：只剩領先者、增長最多、差距
     const cards = screen.getAllByTestId("diff-summary-card");
-    expect(cards.length).toBe(4); // leader + most gained + gap + widening
+    expect(cards.map((c) => c.querySelector(".diff-summary-label")?.textContent)).toEqual([
+      "Leader",
+      "Most Gained (7d)",
+      "Star Gap",
+    ]);
   });
+
+  it.each([
+    ["the leader", null, 26.4],
+    ["the runner-up", 26.4, null],
+  ])(
+    "does not say who is closing in or pulling away when %s has no velocity",
+    (_, leaderVel, runnerVel) => {
+      // 算不出速度（快照不夠）不是每天 0 顆：當成 0 的話，另一邊每天漲多少就會被說成「追趕中」或「拉開中」
+      const repos = [
+        makeRepo({
+          repo_id: 1,
+          repo_name: "facebook/react",
+          current_stars: 200000,
+          velocity: leaderVel,
+        }),
+        makeRepo({
+          repo_id: 2,
+          repo_name: "vuejs/vue",
+          current_stars: 180000,
+          velocity: runnerVel,
+        }),
+      ];
+      render(<DiffSummaryPanel repos={repos} />);
+      const labels = screen
+        .getAllByTestId("diff-summary-card")
+        .map((c) => c.querySelector(".diff-summary-label")?.textContent);
+      expect(labels).not.toContain("Closing");
+      expect(labels).not.toContain("Widening");
+      // 跑得最快的照樣比（只比有速度的）
+      expect(labels).toContain("Fastest Growing");
+    }
+  );
 });
 
 describe("差距那張卡的主詞會換人", () => {

@@ -66,6 +66,7 @@ from utils.time import utc_now
 from db.models import AppSettingKey
 from services.digest import lower_cursor_to_existing
 from services.context_fetcher import latest_context_signal_written_at
+from services.alerts import latest_triggered_alert_at
 from services.snapshot import (
     create_or_update_snapshot,
     latest_snapshot_written_at,
@@ -728,6 +729,11 @@ class SyncStatusOut(BaseModel):
     # 早期訊號最近一次偵測完成的時間（設定的原字串，見 AnomalyDetector.run_detection）。前端只比對變了沒、用來重讀訊號摘要：
     # 一輪抓取裡每個 repo 都剛抓過時快照時間不變，只有偵測做完
     last_signal_detection_at: str | None
+    # 最晚觸發的警報的觸發時間（見 latest_triggered_alert_at）：警報檢查不改快照與情境訊號的時間，「自上次以來」靠它補上新的警報
+    last_triggered_alert_at: str | None
+    # 最近一次快照清理真的刪掉舊快照的時間（設定的原字串）：刪舊的不改最新快照的寫入時間，
+    # 前端靠它重讀從快照算的畫面（範圍比保留天數長的圖表、回填的「已有 N 天」）
+    last_snapshot_cleanup_at: str | None
     # 最近一次同步（手動或背景）留給設定頁的清單，見 SyncResultOut 的同名欄位與 read_star_sync_outcome
     pending_local_only: list[str] = []
     name_held: list[str] = []
@@ -763,6 +769,8 @@ def sync_status(db: Annotated[Session, Depends(get_db)]) -> dict:
         last_snapshot_at=latest_snapshot_written_at(db),
         last_context_signal_at=latest_context_signal_written_at(db),
         last_signal_detection_at=get_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, db),
+        last_triggered_alert_at=latest_triggered_alert_at(db),
+        last_snapshot_cleanup_at=get_setting(AppSettingKey.LAST_SNAPSHOT_CLEANUP_AT, db),
         pending_local_only=outcome.pending_local_only,
         name_held=outcome.name_held,
         name_held_by_deleted=outcome.name_held_by_deleted,

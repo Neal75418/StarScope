@@ -75,12 +75,12 @@ describe("ArchivedRepos", () => {
   it("refreshes the alert rule list after a restore — rules on that repo come back with it", async () => {
     // 規則清單就在同一頁下方：不重取的話要離開設定頁、等 5 分鐘才會出現
     const { qc } = renderWithClient(<ArchivedRepos />);
-    qc.setQueryData(queryKeys.alertRuleData.rules(), []);
+    qc.setQueryData(queryKeys.alerts.rules(), []);
 
     fireEvent.click(await screen.findByTestId("archived-restar-7"));
 
     await waitFor(() =>
-      expect(qc.getQueryState(queryKeys.alertRuleData.rules())?.isInvalidated).toBe(true)
+      expect(qc.getQueryState(queryKeys.alerts.rules())?.isInvalidated).toBe(true)
     );
   });
 

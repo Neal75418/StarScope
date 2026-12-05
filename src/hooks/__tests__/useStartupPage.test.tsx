@@ -173,6 +173,8 @@ describe("useStartupPage", () => {
       last_snapshot_at: "2026-11-27T01:00:00+00:00",
       last_context_signal_at: "2026-11-27T01:05:00+00:00",
       last_signal_detection_at: null,
+      last_triggered_alert_at: null,
+      last_snapshot_cleanup_at: null,
     });
     const startup = renderHook(() => useStartupPage("trends"));
     await waitFor(() => expect(startup.result.current).toBe("trends"));
@@ -200,6 +202,8 @@ describe("useStartupPage", () => {
       last_snapshot_at: "2026-11-26T03:00:00+00:00",
       last_context_signal_at,
       last_signal_detection_at: null,
+      last_triggered_alert_at: null,
+      last_snapshot_cleanup_at: null,
     });
     vi.mocked(getDigest)
       .mockResolvedValueOnce(withTier("other"))

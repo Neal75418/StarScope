@@ -78,18 +78,21 @@ export const DiffSummaryPanel = memo(function DiffSummaryPanel({ repos }: DiffSu
       // 追趕/拉開 — 領先者與追趕者的速度差。
       // 主詞會換人：「追趕中」講的是第二名（他在逼近），「拉開中」講的是領先者
       // （他在甩開）。兩種情況都用第二名的話，被甩開的那個會被標成「拉開中」——
-      // 2026-08-22 實測：Python 26.4/天、metasploit 3.9/天，卡片寫成「拉開中 metasploit 22.6/天」，跟事實相反
-      const leaderVel = sortedByStars[0].velocity ?? 0;
-      const runnerVel = sortedByStars[1].velocity ?? 0;
-      const isClosing = runnerVel > leaderVel;
-      const subject = isClosing ? sortedByStars[1] : sortedByStars[0];
-      const rate = Math.abs(runnerVel - leaderVel).toFixed(1);
-      result.push({
-        label: isClosing ? t.compare.diff.closing : t.compare.diff.widening,
-        repoName: subject.repo_name,
-        value: `${rate}${t.compare.perDay}`,
-        color: subject.color,
-      });
+      // 例：Python 26.4/天、metasploit 3.9/天時，會寫成「拉開中 metasploit 22.6/天」，跟事實相反。
+      // 有一邊算不出速度（快照不夠）就不比：那不是每天 0 顆，當成 0 會把另一邊每天漲的全算成追趕或拉開
+      const leaderVel = sortedByStars[0].velocity;
+      const runnerVel = sortedByStars[1].velocity;
+      if (leaderVel != null && runnerVel != null) {
+        const isClosing = runnerVel > leaderVel;
+        const subject = isClosing ? sortedByStars[1] : sortedByStars[0];
+        const rate = Math.abs(runnerVel - leaderVel).toFixed(1);
+        result.push({
+          label: isClosing ? t.compare.diff.closing : t.compare.diff.widening,
+          repoName: subject.repo_name,
+          value: `${rate}${t.compare.perDay}`,
+          color: subject.color,
+        });
+      }
     }
 
     return result;

@@ -30,7 +30,7 @@ from constants import (
     SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS,
 )
 from db.database import DATABASE_URL, get_db_session
-from db.models import Repo, RepoSnapshot
+from db.models import AppSettingKey, Repo, RepoSnapshot
 from services.context_fetcher import fetch_all_context_signals
 from services.feed_generator import generate_feed
 from services.release_fetcher import fetch_all_releases, fetched_recently
@@ -38,6 +38,8 @@ from services.github import fetch_repo_data, get_github_service, GitHubAPIError,
 from services.alerts import check_all_alerts
 from services.snapshot import update_repo_from_github
 from services.backup import backup_database
+from services.settings import set_setting
+from schemas.time import to_utc_iso
 from utils.time import local_today, utc_now
 
 logger = logging.getLogger(__name__)
@@ -620,6 +622,9 @@ def cleanup_old_snapshots(retention_days: int = 90) -> int:
                 .delete(synchronize_session=False)
             )
 
+            if deleted > 0:
+                # 最新快照的寫入時間不會因為刪了舊的而變，前端看同步狀態裡的這個時間（跟刪除一起 commit）
+                set_setting(AppSettingKey.LAST_SNAPSHOT_CLEANUP_AT, to_utc_iso(utc_now()), db)
             db.commit()
 
             if deleted > 0:

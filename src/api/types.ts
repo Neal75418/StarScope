@@ -771,6 +771,11 @@ export interface SyncStatus {
   /** 早期訊號最近一次偵測完成的時間（原字串，只比對變了沒）：一輪抓取裡每個 repo 都剛抓過時快照時間不變、只有偵測做完，
    *  靠它重讀訊號摘要（沒有訊號時說檢查過了沒）。還沒偵測過（含重設資料之後）是 null */
   last_signal_detection_at: string | null;
+  /** 最晚觸發的警報的觸發時間：警報檢查（排程、收集器）不改快照與情境訊號的時間，「自上次以來」靠它補上新的警報 */
+  last_triggered_alert_at: string | null;
+  /** 最近一次快照清理真的刪掉舊快照的時間（原字串，只比對變了沒）：刪舊的不改最新快照的寫入時間，
+   *  從快照算的畫面（範圍比保留天數長的圖表、回填的「已有 N 天」）靠它重讀。沒清過是 null */
+  last_snapshot_cleanup_at: string | null;
   /** 最近一次同步（手動或背景）留下的清單，意思同 SyncResult 的同名欄位。存在後端：背景同步列出的也看得到，
    *  離開設定頁再回來也還在。首次同步要等待決清單處理完才算完成（之前 last_sync_at 是 null） */
   pending_local_only: string[];

@@ -10,7 +10,8 @@ import { useI18n } from "../../i18n";
 import { useNavigation } from "../../contexts/NavigationContext";
 import type { TrendingRepo } from "../../api/client";
 
-const TREND_TABLE_COLUMNS = 10;
+// 跟趨勢表格的表頭（Trends.tsx）一樣多欄：多寫的話整張表會多出一欄
+const TREND_TABLE_COLUMNS = 9;
 
 interface TrendExpandedRowProps {
   repo: TrendingRepo;
@@ -76,7 +77,7 @@ export const TrendExpandedRow = memo(function TrendExpandedRow({
             </div>
             {repo.language && (
               <div className="trend-metric-chip">
-                <span className="trend-metric-label">{t.trends.columns.repo}</span>
+                <span className="trend-metric-label">{t.trends.expand.language}</span>
                 <span className="repo-language">{repo.language}</span>
               </div>
             )}

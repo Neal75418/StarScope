@@ -6,7 +6,7 @@
  * 或離線時暫停），跟上次看到的不同就重取追蹤名單（分類、訊號、警報規則、已觸發警報，以及星數圖表、比較圖表、趨勢列表、回填狀態、
  * 探索頁的推薦跟著重讀，見 invalidateTrackedRepos）
  * 與儀表板。HN 與新版本由另外的排程寫，快照時間不會變，所以情境訊號的寫入時間也一起看；每個 repo 都剛抓過時
- * 那一輪只有早期訊號偵測做完，所以偵測完成的時間也一起看。
+ * 那一輪只有早期訊號偵測做完，所以偵測完成的時間也一起看；每天的快照清理只刪舊快照，所以清理的時間也一起看。
  * 第一次讀到的值只當基準：開 app 時資料本來就是剛抓的。
  */
 
@@ -30,11 +30,20 @@ export function useBackgroundStarSync(enabled: boolean): void {
   // undefined＝還沒讀到；null＝從沒同步過（之後變成有值同樣算一次新的同步）。
   // 最新快照的寫入時間一起看：背景抓取（排程、收集器）也不會通知前端，沒有同步時最後同步時間不會變。
   // 情境訊號（HN、新版本）的寫入時間也是：近 7 天摘要的 HN 與新版本、卡片的情境徽章都從它來。
-  // 早期訊號的偵測時間也是：一輪抓取裡每個 repo 都剛抓過時快照時間不變、只有偵測做完，訊號區塊靠它換成「已檢查」
+  // 早期訊號的偵測時間也是：一輪抓取裡每個 repo 都剛抓過時快照時間不變、只有偵測做完，訊號區塊靠它換成「已檢查」。
+  // 快照清理的時間也是：刪掉的是最舊的，最新快照的寫入時間不變，範圍比保留天數長的圖表與回填的「已有 N 天」靠它重讀
   const lastChange =
     data === undefined
       ? undefined
-      : `${data.last_sync_at ?? ""}|${data.last_snapshot_at ?? ""}|${data.last_context_signal_at ?? ""}|${data.last_signal_detection_at ?? ""}`;
+      : [
+          data.last_sync_at,
+          data.last_snapshot_at,
+          data.last_context_signal_at,
+          data.last_signal_detection_at,
+          data.last_snapshot_cleanup_at,
+        ]
+          .map((value) => value ?? "")
+          .join("|");
   const seenRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (lastChange === undefined) return;

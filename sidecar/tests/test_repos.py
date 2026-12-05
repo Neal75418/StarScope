@@ -566,6 +566,46 @@ class TestSyncStatusLastSnapshotAt:
         assert body["last_snapshot_at"] == "2026-11-26T03:04:05+00:00"
 
 
+class TestSyncStatusCleanupAndAlerts:
+    """背景寫入但最新快照、情境訊號的時間都不會變的兩種：前端靠這兩個時間變了沒。"""
+
+    def test_reports_when_old_snapshots_were_last_cleaned_up(self, client, test_db):
+        # 清理只刪舊快照：範圍比保留天數長的圖表與回填的「已有 N 天」要重讀
+        from db.models import AppSettingKey
+        from services.settings import set_setting
+
+        body = client.get("/api/repos/sync/status").json()["data"]
+        assert body["last_snapshot_cleanup_at"] is None
+
+        set_setting(AppSettingKey.LAST_SNAPSHOT_CLEANUP_AT, "2026-12-05T03:00:00+00:00", test_db)
+
+        body = client.get("/api/repos/sync/status").json()["data"]
+        assert body["last_snapshot_cleanup_at"] == "2026-12-05T03:00:00+00:00"
+
+    def test_reports_when_an_alert_was_last_triggered(self, client, test_db, mock_repo):
+        # 警報檢查（排程、收集器）不持有抓取的鎖：「自上次以來」靠它補上剛觸發的警報
+        from datetime import datetime
+        from db.models import AlertRule, TriggeredAlert
+
+        body = client.get("/api/repos/sync/status").json()["data"]
+        assert body["last_triggered_alert_at"] is None
+
+        rule = AlertRule(name="r", signal_type="velocity", operator=">", threshold=1.0)
+        test_db.add(rule)
+        test_db.commit()
+        test_db.add_all([
+            TriggeredAlert(rule_id=rule.id, repo_id=mock_repo.id, signal_value=2.0,
+                           triggered_at=datetime(2026, 11, 26, 3, 4, 5)),
+            TriggeredAlert(rule_id=rule.id, repo_id=mock_repo.id, signal_value=2.0,
+                           triggered_at=datetime(2026, 11, 26, 1, 0, 0)),
+        ])
+        test_db.commit()
+
+        body = client.get("/api/repos/sync/status").json()["data"]
+        # 最晚觸發的那筆，帶時區：naive UTC 被 JS 當本地時間解析
+        assert body["last_triggered_alert_at"] == "2026-11-26T03:04:05+00:00"
+
+
 class TestSyncStatusLastContextSignalAt:
     """HN 與新版本由另外的排程寫進 ContextSignal，不改快照時間與同步時間：
     前端靠這個時間變了沒，重讀儀表板（近 7 天摘要的 HN 與新版本）與追蹤清單（卡片的情境徽章）。"""

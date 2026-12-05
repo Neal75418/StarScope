@@ -50,6 +50,8 @@ beforeEach(() => {
     last_snapshot_at: null,
     last_context_signal_at: null,
     last_signal_detection_at: null,
+    last_triggered_alert_at: null,
+    last_snapshot_cleanup_at: null,
     running: false,
     pending_local_only: [],
     name_held: [],
@@ -610,14 +612,14 @@ describe("StarSyncSection", () => {
     syncReturns({ ...NOTHING, pending_local_only: ["a/one"] });
     resolveSucceeds();
     const { qc } = renderWithClient(<StarSyncSection />);
-    const rulesInvalidated = () => qc.getQueryState(queryKeys.alertRuleData.rules())?.isInvalidated;
+    const rulesInvalidated = () => qc.getQueryState(queryKeys.alerts.rules())?.isInvalidated;
 
-    qc.setQueryData(queryKeys.alertRuleData.rules(), []);
+    qc.setQueryData(queryKeys.alerts.rules(), []);
     fireEvent.click(await screen.findByTestId("star-sync-btn"));
     await waitFor(() => expect(rulesInvalidated()).toBe(true));
 
     // 重新寫入會清掉 invalidated 旗標，才看得出第二次是待決清單的動作觸發的
-    qc.setQueryData(queryKeys.alertRuleData.rules(), []);
+    qc.setQueryData(queryKeys.alerts.rules(), []);
     fireEvent.click(await screen.findByTestId("star-sync-pending-archive"));
     await waitFor(() => expect(client.resolveLocalOnly).toHaveBeenCalledWith("archive", ["a/one"]));
     await waitFor(() => expect(rulesInvalidated()).toBe(true));

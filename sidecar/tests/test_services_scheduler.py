@@ -706,6 +706,56 @@ class TestCleanupOldSnapshots:
         assert len(remaining) == 1
         assert remaining[0].stars == 200  # recent snapshot
 
+    @staticmethod
+    def _old_and_new_snapshot(db, repo):
+        from datetime import datetime, timedelta, timezone
+        from db.models import RepoSnapshot
+
+        now = datetime.now(timezone.utc)
+        for days_ago in (100, 0):
+            db.add(RepoSnapshot(
+                repo_id=repo.id, snapshot_date=(now - timedelta(days=days_ago)).date(),
+                fetched_at=now - timedelta(days=days_ago), stars=1, forks=0, watchers=0, open_issues=0,
+            ))
+        db.commit()
+
+    def test_a_cleanup_that_deleted_snapshots_is_recorded(self, test_db, mock_repo):
+        """最新快照的寫入時間不會因為刪了舊快照而變：前端靠同步狀態的清理時間，重讀涵蓋到被刪日子的圖表與回填狀態。"""
+        from datetime import datetime
+        from db.models import AppSettingKey
+        from services.settings import get_setting
+
+        self._old_and_new_snapshot(test_db, mock_repo)
+
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
+            assert cleanup_old_snapshots(retention_days=90) == 1
+
+        recorded = get_setting(AppSettingKey.LAST_SNAPSHOT_CLEANUP_AT, test_db)
+        assert recorded is not None
+        assert datetime.fromisoformat(recorded).tzinfo is not None
+
+    def test_old_snapshots_stay_when_the_cleanup_time_cannot_be_recorded(self, test_db, mock_repo):
+        """刪了卻沒記下時間的話，前端要等下一次抓取寫入快照才會重讀，這段期間圖表留著被刪的日子：寫不進去就連刪除一起退回，明天再清。"""
+        from db.models import RepoSnapshot
+
+        self._old_and_new_snapshot(test_db, mock_repo)
+
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.set_setting', side_effect=SQLAlchemyError("database is locked")):
+            assert cleanup_old_snapshots(retention_days=90) == 0
+
+        assert test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).count() == 2
+
+    def test_a_cleanup_that_deleted_nothing_is_not_recorded(self, test_db, mock_repo):
+        """沒刪到東西時畫面上的不用重讀：每天都記的話，前端每天多重讀一次追蹤清單、圖表與儀表板。"""
+        from db.models import AppSettingKey
+        from services.settings import get_setting
+
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
+            assert cleanup_old_snapshots(retention_days=90) == 0
+
+        assert get_setting(AppSettingKey.LAST_SNAPSHOT_CLEANUP_AT, test_db) is None
+
     def test_cleanup_db_error(self, test_db):
         """Test cleanup handles DB error gracefully."""
         from sqlalchemy.exc import SQLAlchemyError

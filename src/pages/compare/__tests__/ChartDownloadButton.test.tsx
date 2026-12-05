@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { ChartDownloadButton } from "../ChartDownloadButton";
 import { useRef } from "react";
@@ -12,6 +12,9 @@ vi.mock("../../../i18n", () => ({
 }));
 
 vi.mock("../../../utils/saveFile", () => ({ saveFile: vi.fn() }));
+
+// 畫在畫面上的那張圖：內容換了就是另一個物件
+const CHART = { id: "chart" };
 
 // 真實 Compare 頁的結構：Recharts 的圖例色點也是 svg.recharts-surface（14×14），
 // 在 DOM 裡排在主圖表前面。只取第一個 svg 的話，下載到的是 28×28 的色點
@@ -31,17 +34,17 @@ function RechartsLikeWrapper() {
           </svg>
         </div>
       </div>
-      <ChartDownloadButton chartRef={ref} available />
+      <ChartDownloadButton chartRef={ref} chart={CHART} />
     </div>
   );
 }
 
 function Wrapper({
   includeSvg = true,
-  available = true,
+  chart = CHART,
 }: {
   includeSvg?: boolean;
-  available?: boolean;
+  chart?: object | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   return (
@@ -53,7 +56,7 @@ function Wrapper({
           </svg>
         )}
       </div>
-      <ChartDownloadButton chartRef={ref} available={available} />
+      <ChartDownloadButton chartRef={ref} chart={chart} />
     </div>
   );
 }
@@ -211,6 +214,23 @@ describe("ChartDownloadButton", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Download failed"));
   });
 
+  it("drops the failure when pressing again on the same chart saves it", async () => {
+    mockImageTrigger("onload");
+    mockCanvas();
+    vi.mocked(saveFile).mockRejectedValueOnce("disk full");
+
+    render(<Wrapper />);
+    await userEvent.click(screen.getByTestId("compare-download-btn"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Download failed"));
+
+    await userEvent.click(screen.getByTestId("compare-download-btn"));
+    await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("does not show an error when the user cancels the save dialog", async () => {
     mockImageTrigger("onload");
     mockCanvas();
@@ -226,7 +246,7 @@ describe("ChartDownloadButton", () => {
   it("does nothing and says nothing when pressed while there is no chart on screen", async () => {
     // 骨架、讀不到、沒有資料時圖區沒有東西可存：按了只會說「下載失敗」
     mockImageTrigger("onload");
-    render(<Wrapper available={false} />);
+    render(<Wrapper chart={null} />);
     const button = screen.getByTestId("compare-download-btn");
     expect(button).toHaveAttribute("aria-disabled", "true");
     // aria-disabled 而不是 disabled：圖在重讀時按鈕不會把焦點丟掉
@@ -246,10 +266,47 @@ describe("ChartDownloadButton", () => {
     await userEvent.click(screen.getByTestId("compare-download-btn"));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Download failed"));
 
-    rerender(<Wrapper available={false} />);
+    rerender(<Wrapper chart={null} />);
     expect(screen.queryByRole("alert")).toBeNull();
 
     rerender(<Wrapper />);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("drops the failure once a different chart is drawn", async () => {
+    // 換指標、圖表類型，或換回看過的範圍（快取直接出現、不經過沒有圖的時候）：「下載失敗」說的是之前那張圖
+    mockImageTrigger("onerror");
+    const { rerender } = render(<Wrapper />);
+    await userEvent.click(screen.getByTestId("compare-download-btn"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Download failed"));
+
+    rerender(<Wrapper />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Download failed");
+
+    rerender(<Wrapper chart={{ id: "another chart" }} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not show a failure next to a chart drawn after the download started", async () => {
+    // 存檔對話框開著的時候圖換了：失敗講的是按下去時的那張
+    mockImageTrigger("onload");
+    mockCanvas();
+    let failSave: (reason: unknown) => void = () => {};
+    vi.mocked(saveFile).mockReturnValue(
+      new Promise((_, reject) => {
+        failSave = reject;
+      })
+    );
+    const { rerender } = render(<Wrapper />);
+    await userEvent.click(screen.getByTestId("compare-download-btn"));
+    await waitFor(() => expect(saveFile).toHaveBeenCalled());
+
+    rerender(<Wrapper chart={{ id: "another chart" }} />);
+    await act(async () => {
+      failSave("disk full");
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

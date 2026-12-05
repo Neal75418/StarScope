@@ -194,6 +194,11 @@ export function Compare() {
   const repos = reposQuery.data ?? [];
   const reposLoad = loadStatus(reposQuery);
   const showBrush = chartData.length > 14;
+  // 畫在畫面上的這張圖（下載 PNG 用）：資料（範圍、正規化、選的 repo）、指標、圖表類型換了就是另一個物件；沒有圖時是 null
+  const drawnChart = useMemo(
+    () => (chartData.length > 0 ? { chartData, chartType } : null),
+    [chartData, chartType]
+  );
 
   return (
     <AnimatedPage className="page compare-page">
@@ -305,7 +310,7 @@ export function Compare() {
               {t.compare.normalize}
             </label>
 
-            <ChartDownloadButton chartRef={chartRef} available={!!data && chartData.length > 0} />
+            <ChartDownloadButton chartRef={chartRef} chart={drawnChart} />
           </div>
         </FadeIn>
       )}

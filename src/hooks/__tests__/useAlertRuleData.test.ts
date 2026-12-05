@@ -135,28 +135,47 @@ describe("useAlertRuleData", () => {
     });
   });
 
-  it("loadRules also reads the dashboard's copy of the rule list again", async () => {
-    // 儀表板用它判斷有沒有規則（「未設定規則」卡片）：從那張卡片到設定頁建第一條規則，回去時要換成警報數
+  it("the settings page and the dashboard read one rule list", async () => {
+    // 儀表板用它判斷有沒有規則（「未設定規則」卡片）：設定頁改了清單，儀表板看到的要是同一份，不是各讀各的
     mockListAlertRules.mockResolvedValue([]);
     mockListSignalTypes.mockResolvedValue([]);
     mockGetRepos.mockResolvedValue({ repos: [] } as never);
-    // 不回收沒人看的查詢：先放進去的那份要留到斷言的時候
     const client = createTestQueryClient();
-    client.setDefaultOptions({
-      queries: { ...client.getDefaultOptions().queries, gcTime: Infinity },
-    });
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client }, children);
-    client.setQueryData(queryKeys.alerts.rules(), []);
     const { result } = renderHook(() => useAlertRuleData(), { wrapper });
     await waitFor(() => {
       expect(result.current.dataLoad.ready).toBe(true);
     });
 
+    const rule = { id: 7, name: "New rule" };
+    act(() => {
+      result.current.setRules([rule as never]);
+    });
+
+    expect(client.getQueryData(queryKeys.alerts.rules())).toEqual([rule]);
+  });
+
+  it("loadRules reads the rule list again", async () => {
+    // 儀表板也讀這份（判斷有沒有規則）：從「未設定規則」卡片到設定頁建第一條規則，回去時要換成警報數
+    const rule = { id: 1, name: "Rule 1" };
+    mockListAlertRules.mockResolvedValueOnce([]).mockResolvedValueOnce([rule] as never);
+    mockListSignalTypes.mockResolvedValue([]);
+    mockGetRepos.mockResolvedValue({ repos: [] } as never);
+    const { result } = renderHook(() => useAlertRuleData(), { wrapper: createWrapper() });
+    await waitFor(() => {
+      expect(result.current.dataLoad.ready).toBe(true);
+    });
+    expect(result.current.rules).toEqual([]);
+
     await act(async () => {
       await result.current.loadRules();
     });
 
-    expect(client.getQueryState(queryKeys.alerts.rules())?.isInvalidated).toBe(true);
+    expect(mockListAlertRules).toHaveBeenCalledTimes(2);
+    // React Query 以 setTimeout(0) 通知元件
+    await waitFor(() => {
+      expect(result.current.rules).toEqual([rule]);
+    });
   });
 });

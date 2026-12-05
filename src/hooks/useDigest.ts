@@ -93,11 +93,11 @@ export function useDigest({ isFetchInProgress, canMarkSeen }: UseDigestOptions) 
 
   // 讀背景偵測（useBackgroundStarSync）輪詢的同一份同步狀態（停用的觀察者，不另外發請求），跟基準比：
   // - HN 與新版本由另外的排程寫、不持有抓取的鎖：抓取結束那一刻它們還沒寫進去，上面的轉換接不到，
-  //   情境訊號的寫入時間跟基準不同就附加
+  //   情境訊號的寫入時間跟基準不同就附加。警報檢查也不持有抓取的鎖（抓取之後才跑），看最晚觸發的時間
+  // - 收集器在另一個行程抓取、偵測，不會讓 fetch_in_progress 變 true：偵測出的早期訊號看偵測完成的時間
   // - 掛上後、讀到一份掛上之後才讀的同步狀態為止：快照時間也比。在別頁開始並結束的抓取，上面的轉換看不到
   //   （它只看得到掛著時的變化）；掛上當下快取裡的可能還是離開前讀的，要等下一次輪詢才知道。
-  //   之後不比快照時間：抓取逐筆寫快照，每次輪詢都會變。app 的抓取由抓取結束的轉換接；收集器在另一個行程抓、
-  //   不會讓 fetch_in_progress 變 true，它的項目隨之後的 HN／新版本寫入一起補
+  //   之後不比快照時間：抓取逐筆寫快照，每次輪詢都會變；抓取的結果由抓取結束的轉換與偵測完成的時間接
   const status = useQuery({
     queryKey: SYNC_STATUS_KEY,
     queryFn: ({ signal }) => getSyncStatus(signal),
@@ -106,19 +106,33 @@ export function useDigest({ isFetchInProgress, canMarkSeen }: UseDigestOptions) 
   });
   const snapshotAt = status.data?.snapshotAt;
   const contextAt = status.data?.contextAt;
+  const detectionAt = status.data?.detectionAt;
+  const alertAt = status.data?.alertAt;
   // 讀失敗也算 isFetchedAfterMount：只認讀成功的，否則一次失敗的輪詢就讓第一次比用在離開前的舊值上
   const statusReadAfterMount = status.isFetchedAfterMount && status.isSuccess;
   const comparedRef = useRef(false);
   useEffect(() => {
-    if (snapshotAt === undefined || contextAt === undefined || !query.data) return;
+    if (snapshotAt === undefined || !query.data) return;
     const base = digestBaseline(qc);
     const firstLook = !comparedRef.current;
     if (statusReadAfterMount) comparedRef.current = true;
-    // 沒有基準（讀摘要時還不知道同步狀態）時兩個都算不同：補一次
-    const contextWritten = base?.contextAt !== contextAt;
+    // 沒有基準（讀摘要時還不知道同步狀態）時都算不同：補一次
+    const written =
+      base?.contextAt !== contextAt ||
+      base?.detectionAt !== detectionAt ||
+      base?.alertAt !== alertAt;
     const fetchedWhileAway = firstLook && base?.snapshotAt !== snapshotAt;
-    if (contextWritten || fetchedWhileAway) void appendNew();
-  }, [snapshotAt, contextAt, statusReadAfterMount, appendNew, query.data, qc]);
+    if (written || fetchedWhileAway) void appendNew();
+  }, [
+    snapshotAt,
+    contextAt,
+    detectionAt,
+    alertAt,
+    statusReadAfterMount,
+    appendNew,
+    query.data,
+    qc,
+  ]);
 
   return {
     digest: query.data,

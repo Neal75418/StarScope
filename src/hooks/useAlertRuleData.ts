@@ -13,13 +13,14 @@ import { combineLoadStatus, loadStatus, queryKeys } from "../lib/react-query";
 export function useAlertRuleData() {
   const queryClient = useQueryClient();
 
+  // 儀表板也讀這份（判斷有沒有規則）：同一把 key，這裡改了清單儀表板就看得到
   const rulesQuery = useQuery<AlertRule[], Error>({
-    queryKey: queryKeys.alertRuleData.rules(),
+    queryKey: queryKeys.alerts.rules(),
     queryFn: () => listAlertRules(),
   });
 
   const signalTypesQuery = useQuery<SignalTypeInfo[], Error>({
-    queryKey: queryKeys.alertRuleData.signalTypes(),
+    queryKey: queryKeys.alerts.signalTypes(),
     queryFn: () => listSignalTypes(),
   });
 
@@ -42,7 +43,7 @@ export function useAlertRuleData() {
 
   const setRules: Dispatch<SetStateAction<AlertRule[]>> = useCallback(
     (updater) => {
-      queryClient.setQueryData<AlertRule[]>(queryKeys.alertRuleData.rules(), (prev) => {
+      queryClient.setQueryData<AlertRule[]>(queryKeys.alerts.rules(), (prev) => {
         const current = prev ?? [];
         if (typeof updater === "function") {
           return updater(current);
@@ -53,12 +54,8 @@ export function useAlertRuleData() {
     [queryClient]
   );
 
-  // 兩份規則快取一起：Dashboard 用另一份判斷有沒有規則（「未設定規則」卡片），離開再回來要過了 5 分鐘才會自己重讀
   const loadRules = useCallback(async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.alertRuleData.rules() }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.alerts.rules() }),
-    ]);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.alerts.rules() });
   }, [queryClient]);
 
   return {

@@ -445,6 +445,20 @@ describe("Trends", () => {
     expect(screen.getByTestId("stars-chart")).toBeInTheDocument();
   });
 
+  it("the expanded row spans exactly as many columns as the table has", async () => {
+    // 表格的欄數由最多欄的那一列決定：展開列的那一格多寫的話，整張表會多出一欄
+    const user = userEvent.setup();
+    mockTrendsReturn.trends = [makeTrending()];
+    renderTrends();
+    await user.click(screen.getByTestId("trend-row-1"));
+
+    const columns = screen.getByTestId("trends-table").querySelectorAll("thead th").length;
+    expect(columns).toBeGreaterThan(0);
+    expect(screen.getByTestId("trend-row-1").querySelectorAll(":scope > td")).toHaveLength(columns);
+    const cell = screen.getByTestId("trend-expanded-1").querySelector("td");
+    expect(cell?.colSpan).toBe(columns);
+  });
+
   it("collapses expanded row when clicked again", async () => {
     const user = userEvent.setup();
     mockTrendsReturn.trends = [makeTrending()];

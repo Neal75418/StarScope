@@ -63,13 +63,16 @@ const status = (
   last_sync_at: string | null,
   last_snapshot_at: string | null = null,
   last_context_signal_at: string | null = null,
-  last_signal_detection_at: string | null = null
+  last_signal_detection_at: string | null = null,
+  last_snapshot_cleanup_at: string | null = null
 ) => ({
   last_sync_at,
   running: false,
   last_snapshot_at,
   last_context_signal_at,
   last_signal_detection_at,
+  last_triggered_alert_at: null,
+  last_snapshot_cleanup_at,
   pending_local_only: [],
   name_held: [],
   name_held_by_deleted: [],
@@ -174,6 +177,26 @@ describe("useBackgroundStarSync", () => {
     await act(() => client.refetchQueries({ queryKey: queryKeys.repos.syncStatus() }));
 
     await waitFor(() => expect(signalSummaryInvalidated()).toBe(true));
+  });
+
+  it("reloads what is drawn from snapshots when the daily cleanup deleted old ones", async () => {
+    // 清理只刪超過保留天數的舊快照，最新快照的寫入時間不變：範圍比保留天數長的圖表與回填的「已有 N 天」
+    // 不重讀的話留著剛刪掉的那幾天
+    const at = (cleanup: string | null) =>
+      status("2026-09-29T10:00:00Z", "2026-11-26T03:00:00+00:00", null, null, cleanup);
+    vi.mocked(getSyncStatus)
+      .mockResolvedValueOnce(at(null))
+      .mockResolvedValueOnce(at("2026-11-26T04:00:00+00:00"));
+    const { client, snapshotDerivedInvalidated } = renderWatcher();
+    await waitFor(() => expect(getSyncStatus).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(snapshotDerivedInvalidated()).toEqual([false, false, false, false, false]);
+
+    await act(() => client.refetchQueries({ queryKey: queryKeys.repos.syncStatus() }));
+
+    await waitFor(() =>
+      expect(snapshotDerivedInvalidated()).toEqual([true, true, true, true, true])
+    );
   });
 
   it("does not keep reading its own status again while a background fetch is still writing", async () => {

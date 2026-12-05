@@ -103,6 +103,12 @@ describe("TrendExpandedRow", () => {
     expect(screen.getByText("Rust")).toBeInTheDocument();
   });
 
+  it("labels the language chip as the language", () => {
+    renderInTable(<TrendExpandedRow repo={makeTrending({ language: "Rust" })} onClose={vi.fn()} />);
+    const chip = screen.getByText("Rust").closest(".trend-metric-chip");
+    expect(chip?.querySelector(".trend-metric-label")).toHaveTextContent("Language");
+  });
+
   it("calls navigateTo with preselectedIds when Compare button is clicked", async () => {
     const user = userEvent.setup();
     mockNavigateTo.mockClear();

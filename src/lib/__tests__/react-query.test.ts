@@ -165,20 +165,6 @@ describe("queryKeys", () => {
     });
   });
 
-  describe("alertRuleData", () => {
-    it("generates rules key", () => {
-      expect(queryKeys.alertRuleData.rules()).toEqual(["alertRuleData", "rules"]);
-    });
-
-    it("generates signalTypes key", () => {
-      expect(queryKeys.alertRuleData.signalTypes()).toEqual(["alertRuleData", "signalTypes"]);
-    });
-
-    it("generates repos key", () => {
-      expect(queryKeys.alertRuleData.repos()).toEqual(["alertRuleData", "repos"]);
-    });
-  });
-
   describe("repos extended", () => {
     it("generates starred key", () => {
       expect(queryKeys.repos.archived()).toEqual(["repos", "archived"]);
@@ -203,7 +189,7 @@ describe("createTestQueryClient", () => {
 });
 
 describe("invalidateTrackedRepos", () => {
-  it("also refreshes both caches of the alert rule list, whose visibility follows the tracked repos", () => {
+  it("also refreshes the alert rule list, whose visibility follows the tracked repos", () => {
     // 後端把綁在封存 repo 上的規則當成不存在：清單留著舊資料的話，
     // 切換、編輯、刪除那條規則會 404，復原的 repo 的規則也不會回來
     const client = new QueryClient();
@@ -212,7 +198,6 @@ describe("invalidateTrackedRepos", () => {
       queryKeys.repos.categoryTree(),
       // 訊號也不算封存的 repo：設定頁復原、探索頁加入之後「有訊號」要跟著變
       queryKeys.signals.summary(),
-      queryKeys.alertRuleData.rules(),
       queryKeys.alerts.rules(),
       // 封存 repo 的警報不列、永久刪除連帶刪掉：鈴鐺與儀表板的已觸發警報也要跟著變
       queryKeys.notifications.polling(),
@@ -230,7 +215,6 @@ describe("invalidateTrackedRepos", () => {
 
     // digest 刻意不重取：重抓只回新項目，會蓋掉使用者正在看的這批
     expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([
-      true,
       true,
       true,
       true,

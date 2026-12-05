@@ -10,14 +10,21 @@ import { queryKeys } from "./react-query";
 
 const SYNC_STATUS_KEY = queryKeys.repos.syncStatus();
 
-/** 同步狀態裡會產生摘要項目的兩個寫入時間 */
+/** 同步狀態裡跟摘要項目有關的寫入時間：快照（抓取）、情境訊號（HN、新版本）、早期訊號偵測、警報 */
 export interface WrittenAt {
   snapshotAt: string | null;
   contextAt: string | null;
+  detectionAt: string | null;
+  alertAt: string | null;
 }
 
 export function writtenAt(status: SyncStatus): WrittenAt {
-  return { snapshotAt: status.last_snapshot_at, contextAt: status.last_context_signal_at };
+  return {
+    snapshotAt: status.last_snapshot_at,
+    contextAt: status.last_context_signal_at,
+    detectionAt: status.last_signal_detection_at,
+    alertAt: status.last_triggered_alert_at,
+  };
 }
 
 // 以 QueryClient 為 key 放模組層級：Dashboard 卸載再掛上不歸零，啟動頁的預抓也記得到

@@ -130,6 +130,7 @@ vi.mock("../../i18n", async () => {
           chartLoadFailed: "Couldn't load the comparison chart.",
           chartRefreshFailed: "Couldn't update the comparison. Showing what was loaded earlier.",
           download: "Download PNG",
+          downloadFailed: "Download failed",
           timeRangeLabels: {
             "7d": "7 days",
             "30d": "30 days",
@@ -912,5 +913,74 @@ describe("Compare when the watchlist cannot be read", () => {
       "Couldn't update your watchlist. Showing what was loaded earlier."
     );
     expect(screen.getByText("facebook/react")).toBeInTheDocument();
+  });
+});
+
+describe("Compare — 下載失敗只留在當時那張圖旁邊", () => {
+  const comparison = (runnerStars: number): ComparisonChartResponse => ({
+    repos: [
+      makeComparisonRepo({ repo_id: 1, repo_name: "facebook/react" }),
+      makeComparisonRepo({
+        repo_id: 2,
+        repo_name: "vuejs/vue",
+        color: "#dc2626",
+        current_stars: runnerStars,
+      }),
+    ],
+    time_range: "30d",
+    skipped_archived: [],
+  });
+  const downloadFailure = () => {
+    const wrapper = screen.getByTestId("compare-download-btn").parentElement;
+    if (!wrapper) throw new Error("the download button has no wrapper");
+    return within(wrapper).queryByRole("alert");
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRepos = [
+      makeRepo({ id: 1, full_name: "facebook/react" }),
+      makeRepo({ id: 2, full_name: "vuejs/vue" }),
+    ];
+    mockReposQueryState = null;
+    localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
+    mockComparisonReturn = { data: comparison(180000) };
+  });
+
+  // 這裡的 recharts 是假的、圖區裡沒有 svg：按下載一定失敗
+  async function failDownload() {
+    const view = render(<Compare />);
+    await userEvent.click(screen.getByTestId("compare-download-btn"));
+    expect(downloadFailure()).toHaveTextContent("Download failed");
+    return view;
+  }
+
+  it.each([
+    ["switching to the area chart", () => undefined, "Area"],
+    ["switching the metric", () => undefined, "Forks"],
+    [
+      "going back to a range read before (its data comes straight from the cache)",
+      () => {
+        mockComparisonReturn = { data: comparison(170000) };
+      },
+      "7 days",
+    ],
+  ])("drops the failure after %s", async (_, beforeClick, button) => {
+    await failDownload();
+
+    beforeClick();
+    await userEvent.click(screen.getByRole("button", { name: button }));
+
+    expect(downloadFailure()).toBeNull();
+  });
+
+  it("keeps the failure when the page draws the same chart again", async () => {
+    // 追蹤清單重讀（例如背景同步）時整頁重畫，圖沒有變
+    const { rerender } = await failDownload();
+
+    mockRepos = [...mockRepos];
+    rerender(<Compare />);
+
+    expect(downloadFailure()).toHaveTextContent("Download failed");
   });
 });

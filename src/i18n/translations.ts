@@ -525,6 +525,7 @@ export const translations = {
         description: "Description",
         noDescription: "No description available.",
         collapse: "Collapse",
+        language: "Language",
       },
       viewMode: {
         grid: "Grid",
@@ -1914,6 +1915,7 @@ export const translations = {
         description: "說明",
         noDescription: "無可用說明。",
         collapse: "收合",
+        language: "語言",
       },
       viewMode: {
         grid: "卡片",

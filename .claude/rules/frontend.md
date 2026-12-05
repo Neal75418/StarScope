@@ -54,7 +54,9 @@ paths:
   （WatchlistProvider 掛著）每分鐘讀一次同步狀態，`last_sync_at`、`last_snapshot_at`（最新快照的寫入時間）、
   `last_context_signal_at`（最新情境訊號〔HN、新版本〕的寫入時間：由另外的排程寫，快照時間不會跟著變；upsert 每次都更新，
   內容沒變也會觸發一輪）或 `last_signal_detection_at`（早期訊號最近一次偵測完成的時間：一輪抓取裡每個 repo 都剛抓過時
-  快照時間不變、只有偵測做完；每次做完都換新時間，沒有新訊號也會觸發一輪）變了才重讀追蹤名單、儀表板與 diagnostics。同步狀態的 key 也在 `repos.all` 底下，它呼叫 `invalidateTrackedRepos` 要帶
+  快照時間不變、只有偵測做完；每次做完都換新時間，沒有新訊號也會觸發一輪）或 `last_snapshot_cleanup_at`
+  （每天清理真的刪掉舊快照的時間：刪的是最舊的，最新快照的寫入時間不變）變了才重讀追蹤名單、儀表板與 diagnostics。
+  最新警報的觸發時間不比：儀表板的警報由鈴鐺每分鐘輪詢重讀。同步狀態的 key 也在 `repos.all` 底下，它呼叫 `invalidateTrackedRepos` 要帶
   `exceptSyncStatus`：抓取（排程、收集器、全部重新整理）逐筆寫快照的那幾秒裡，重讀自己會讀到新的值、又觸發一次，
   一路連到寫完。已知成本：app 自己寫快照或同步時間的操作（全部重新整理、單一 repo 重新整理、加入 repo、設定頁手動同步）
   之後用預設的 `invalidateTrackedRepos` 會讀到自己剛寫的值，watcher 當成背景變化再重讀一輪——只多花請求、不影響正確性，不是 bug
@@ -137,12 +139,11 @@ paths:
   （表沒有 AUTOINCREMENT，id 會重用）
 - `queryKeys.digest` 刻意不在 `dashboard` 底下：Dashboard 重整會 invalidate 整棵，重抓只回新項目會蓋掉這批；重整改走 `appendNew`
 - `useDigest` 只在 `canMarkSeen`（面板真的渲染）時送 seen，每個快取物件只送一次——重新掛載重送舊 cursor 會把壓低的游標抬回去
-- 自動附加：diagnostics 的 `fetch_in_progress` 由 true 轉 false（抓取結束）；同步狀態的 `last_context_signal_at` 跟基準不同
-  （HN 與新版本的排程不持有抓取的鎖，抓取結束那一刻還沒寫）；掛上後、讀到一份掛上之後才讀的同步狀態為止，`last_snapshot_at`
+- 自動附加：diagnostics 的 `fetch_in_progress` 由 true 轉 false（抓取結束）；同步狀態的 `last_context_signal_at`、`last_signal_detection_at`、
+  `last_triggered_alert_at` 任一個跟基準不同（HN 與新版本的排程、警報檢查都不持有抓取的鎖，抓取結束那一刻還沒寫；launchd
+  收集器在另一個行程抓取與偵測，`fetch_in_progress` 看不到）；掛上後、讀到一份掛上之後才讀的同步狀態為止，`last_snapshot_at`
   也比（在別頁開始並結束的抓取）。基準是讀到畫面上這份摘要時快取裡的同步狀態（`readDigest`，Dashboard 與啟動頁的預抓都用），
   以 QueryClient 為 key 放模組層級，離開再回來不歸零；讀的時候還不知道同步狀態就不更新基準（沒有基準時，讀到同步狀態時補一次）。
-  警報檢查也在鎖外：摘要一次回游標之後三張表的新項目，HN 每一輪都會重新 upsert，所以通常隨下一次 HN／新版本寫入一起補上
-  （30 分鐘內）；那一輪沒寫入時才要等抓取結束或按重整
 - 啟動頁先等 sidecarConnection 連上（最多到 `STARTUP_GRACE_MS`）再給 digest 1 秒：發行版 sidecar 冷啟動要好幾秒
 
 ## Watchlist Context + useReducer

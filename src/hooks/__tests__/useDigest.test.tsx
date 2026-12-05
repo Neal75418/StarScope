@@ -340,6 +340,8 @@ describe("useDigest", () => {
       last_snapshot_at: null,
       last_context_signal_at,
       last_signal_detection_at: null,
+      last_triggered_alert_at: null,
+      last_snapshot_cleanup_at: null,
       pending_local_only: [],
       name_held: [],
       name_held_by_deleted: [],
@@ -376,6 +378,40 @@ describe("useDigest", () => {
       });
 
       await waitFor(() => expect(result.current.digest?.items).toHaveLength(2));
+    });
+
+    it("appends when the background check sees signal detection finish or a new alert triggered", async () => {
+      // 收集器在另一個行程抓取、偵測、檢查警報，警報檢查也不持有抓取的鎖：抓取結束的轉換接不到，
+      // 新的早期訊號與觸發的警報要靠偵測完成的時間、最新警報的觸發時間
+      for (const field of ["last_signal_detection_at", "last_triggered_alert_at"] as const) {
+        vi.mocked(getDigest)
+          .mockReset()
+          .mockResolvedValueOnce(batch("release:1", 1))
+          .mockResolvedValueOnce(batch(`${field}:2`, 2));
+        const { qc, Wrapper } = withClient();
+        const at = (value: string): SyncStatus => ({
+          ...status("2026-11-26T03:05:00+00:00"),
+          [field]: value,
+        });
+        qc.setQueryData(queryKeys.repos.syncStatus(), at("2026-11-26T03:00:00+00:00"));
+        const { result, unmount } = renderHook(
+          () => useDigest({ isFetchInProgress: false, canMarkSeen: true }),
+          { wrapper: Wrapper }
+        );
+        await waitFor(() => expect(result.current.digest).toBeDefined());
+        await act(async () => {
+          qc.setQueryData(queryKeys.repos.syncStatus(), at("2026-11-26T03:00:00+00:00"));
+          await new Promise((r) => setTimeout(r, 20));
+        });
+        expect(getDigest).toHaveBeenCalledTimes(1);
+
+        act(() => {
+          qc.setQueryData(queryKeys.repos.syncStatus(), at("2026-11-26T03:30:00+00:00"));
+        });
+
+        await waitFor(() => expect(result.current.digest?.items).toHaveLength(2));
+        unmount();
+      }
     });
 
     it("appends once when no status was known at the read, then only when the context time changed", async () => {
@@ -422,6 +458,8 @@ describe("useDigest", () => {
       last_snapshot_at,
       last_context_signal_at,
       last_signal_detection_at: null,
+      last_triggered_alert_at: null,
+      last_snapshot_cleanup_at: null,
       pending_local_only: [],
       name_held: [],
       name_held_by_deleted: [],

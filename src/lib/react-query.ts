@@ -122,6 +122,7 @@ export const queryKeys = {
   // 警報
   alerts: {
     all: ["alerts"] as const,
+    /** 規則清單：設定頁的警報區塊與儀表板（判斷有沒有規則）讀同一份 */
     rules: () => [...queryKeys.alerts.all, "rules"] as const,
     triggered: () => [...queryKeys.alerts.all, "triggered"] as const,
     signalTypes: () => [...queryKeys.alerts.all, "signalTypes"] as const,
@@ -188,14 +189,6 @@ export const queryKeys = {
     signalThresholds: () => [...queryKeys.settings.all, "signalThresholds"] as const,
   },
 
-  // 警報規則資料
-  alertRuleData: {
-    all: ["alertRuleData"] as const,
-    rules: () => [...queryKeys.alertRuleData.all, "rules"] as const,
-    signalTypes: () => [...queryKeys.alertRuleData.all, "signalTypes"] as const,
-    repos: () => [...queryKeys.alertRuleData.all, "repos"] as const,
-  },
-
   // For You Feed
   feed: {
     all: ["feed"] as const,
@@ -228,7 +221,6 @@ export function repoCardsInvalidatedAt(client: QueryClient): number {
  * 重取 repo 清單。要重取時用這支，不要只 invalidate repos.all：
  * 警報規則看不看得到跟著 repo 走（後端把綁在封存 repo 上的規則當成不存在），
  * 規則清單留著舊資料的話，切換、編輯、刪除那條規則都會 404，復原的 repo 的規則也不會回來。
- * 兩份規則快取都要重取（設定頁的規則清單、Dashboard 判斷有沒有規則用的那份）。
  * 分類樹在 repos 前綴底下會一起重讀（分類成員就是各 repo 的 category_ids）；沒有畫面顯示的分類樹也先在背景重讀，
  * 回到 Watchlist 或 Dashboard 時第一眼就是新的數量。早期訊號同理不算封存的 repo，
  * 取消追蹤或復原之後「有訊號」要跟著變。已觸發警報也是（封存的不列、永久刪除連帶刪掉），見 invalidateTriggeredAlerts。
@@ -278,7 +270,6 @@ export function invalidateTrackedRepos(
     void client.cancelQueries({ queryKey });
     void client.invalidateQueries({ queryKey });
   }
-  void client.invalidateQueries({ queryKey: queryKeys.alertRuleData.rules() });
   void client.invalidateQueries({ queryKey: queryKeys.alerts.rules() });
   void invalidateTriggeredAlerts(client);
 }

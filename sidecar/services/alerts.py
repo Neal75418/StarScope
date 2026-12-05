@@ -6,12 +6,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Callable
 
-from sqlalchemy import exists, insert, literal, select
+from sqlalchemy import exists, func, insert, literal, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from constants import ALERT_COOLDOWN_GRACE_SECONDS, ALERT_COOLDOWN_SECONDS, MAX_ALERTS_PER_QUERY, AlertOperator
 from db.models import AlertRule, TriggeredAlert, Signal, Repo
+from schemas.time import to_utc_iso
 from utils.time import as_naive_utc, utc_now
 
 logger = logging.getLogger(__name__)
@@ -235,6 +236,16 @@ def _check_rule_batch(
         return _NOT_TRIGGERED
 
     return _PairCheck(attempted_write=True, triggered=_create_triggered_alert(db, rule, repo, signal_value))
+
+
+def latest_triggered_alert_at(db: Session) -> str | None:
+    """最晚觸發的那筆警報的觸發時間（帶時區的 ISO 字串）；還沒有警報時回 None。
+
+    警報檢查（排程、launchd 收集器）不持有抓取的鎖，寫入時快照與情境訊號的時間都不變：「自上次以來」靠這個
+    變了沒補上剛觸發的警報。只比變了沒，刪掉警報讓它變小也算一次
+    """
+    latest = db.query(func.max(TriggeredAlert.triggered_at)).scalar()
+    return to_utc_iso(latest) if latest else None
 
 
 def get_unacknowledged_alerts(db: Session, limit: int = MAX_ALERTS_PER_QUERY) -> list[TriggeredAlert]:
