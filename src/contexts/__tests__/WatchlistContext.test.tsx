@@ -68,8 +68,10 @@ vi.mock("../../hooks/useReposQuery", () => {
   };
 });
 
+/** 資料引擎的狀態（useAppStatus 每次 render 讀它） */
+let mockAppStatus: { isSidecarUp: boolean; level: string } = { isSidecarUp: true, level: "online" };
 vi.mock("../AppStatusContext", () => ({
-  useAppStatus: () => ({ isSidecarUp: true, level: "online" }),
+  useAppStatus: () => mockAppStatus,
 }));
 
 /**
@@ -825,6 +827,27 @@ describe("WatchlistContext 追蹤清單讀不到時", () => {
 
   afterEach(() => {
     mockReposQueryState = null;
+    mockAppStatus = { isSidecarUp: true, level: "online" };
+  });
+
+  // 追蹤清單頁只在連上過資料引擎之後才掛上（見 App）：這裡沒連上就是之後沒有回應
+  it.each<[string, Record<string, unknown>]>([
+    // 頁面說正在重新連線、給重試；當成初始化中的話一直轉圈
+    ["there is no watchlist yet", { data: undefined }],
+    // 已經送出的第一次讀取不會因為沒連上而中止，isLoading 照樣是 true（React Query 停用查詢、離線都不中止進行中的請求）
+    [
+      "the first load is still on its way",
+      { data: undefined, isLoading: true, isPending: true, fetchStatus: "fetching" },
+    ],
+    // 清單照樣顯示，不整頁換成載入畫面
+    ["the watchlist was already read", { data: [{ id: 1 }] }],
+  ])("is not initializing when the engine stops responding and %s", (_name, queryState) => {
+    mockAppStatus = { isSidecarUp: false, level: "sidecar-down" };
+    mockReposQueryState = queryState;
+    const { result } = renderHook(() => ({ state: useWatchlistState() }), { wrapper });
+
+    expect(result.current.state.loadingState.type).toBe("idle");
+    expect(result.current.state.isConnected).toBe(false);
   });
 
   it("reports the failed load through reposLoad, not through state.error", () => {

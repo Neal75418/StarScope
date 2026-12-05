@@ -89,6 +89,12 @@ export function useWindowedBatchRepoData(
   // 世代計數：error 同時是 batchOwnsData（=false 時整頁掉回每卡自抓的 N+1 模式），
   // 只允許「最新一批」的失敗寫入，否則被取代批次的暫時性失敗會蓋掉當前視窗的健康狀態
   const generationRef = useRef(0);
+  // 被取代的批次失敗時，那批的 id 從 loadingIdsRef 拿掉了，但 ref 變了不會重畫，下面的 missingIds 不會重算、不會再抓。
+  // 只有「沒有別的批次在路上、最新一批也沒失敗」時才加一讓它重算：還有批次在路上的話，交給它回來時處理（成功換資料會重算、
+  // 最新一批失敗設 error、被取代的失敗再走一次這個判斷）——兩批都一直失敗時在這裡加，每一批失敗當下都已被另一批取代，
+  // 會互相重送、永遠設不了 error；最新一批失敗過的話，error 已經讓卡片改走自己讀，再抓會把 error 清掉、卡片又改回等批次
+  const [supersededFailures, setSupersededFailures] = useState(0);
+  const latestFailedRef = useRef(false);
   // 每個 id 是在哪個資料版本送出時讀到的：跟目前版本不同就算沒載入、會重抓，抓到之前先顯示舊的
   const loadedVersionRef = useRef<Map<number, number | undefined>>(new Map());
   // 每個 id 目前的資料是哪一批讀到的（送出的先後），跟 loadedVersionRef 在同一處寫入。記在這批送出的每個 id 上：
@@ -111,7 +117,7 @@ export function useWindowedBatchRepoData(
     return allRepoIds.slice(start, stop);
   }, [allRepoIds, debouncedVisibleRange, bufferSize]);
 
-  // 過濾出尚未載入且未在載入中的 IDs
+  // 過濾出尚未載入且未在載入中的 IDs。supersededFailures 只用來重算（見上）
   const missingIds = useMemo(() => {
     return targetIds.filter((id) => {
       const key = String(id);
@@ -120,7 +126,8 @@ export function useWindowedBatchRepoData(
       const isLoading = loadingIdsRef.current.has(id);
       return !isLoaded && !isLoading;
     });
-  }, [targetIds, badgesMap, signalsMap, dataVersion]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetIds, badgesMap, signalsMap, dataVersion, supersededFailures]);
 
   // 穩定化引用，避免重複載入。帶上資料版本：途中那批回來時剛好換版本、兩個更新合成一次畫面的話，
   // 缺的 id 跟那批送出時一模一樣，只看 id 不會再抓
@@ -145,6 +152,7 @@ export function useWindowedBatchRepoData(
 
     setLoading(true);
     setError(null);
+    latestFailedRef.current = false;
 
     const chunks = chunkArray(missingIds, MAX_BATCH_SIZE);
 
@@ -181,7 +189,12 @@ export function useWindowedBatchRepoData(
         if (controller.signal.aborted) return;
         const errorObj = err instanceof Error ? err : new Error(String(err));
         logger.error("[useWindowedBatchRepoData] 批次資料抓取失敗:", errorObj);
-        if (generation === generationRef.current) setError(errorObj);
+        if (generation === generationRef.current) {
+          latestFailedRef.current = true;
+          setError(errorObj);
+        } else if (inFlightCountRef.current === 0 && !latestFailedRef.current) {
+          setSupersededFailures((n) => n + 1);
+        }
         if (inFlightCountRef.current === 0) setLoading(false);
       });
 

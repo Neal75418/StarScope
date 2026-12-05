@@ -155,7 +155,8 @@ export function Watchlist() {
     return <LoadingState />;
   }
 
-  if (!state.isConnected) {
+  // 已經讀到過清單時，資料引擎沒有回應也照樣顯示清單（全域橫幅會說）
+  if (!state.isConnected && !state.reposLoad.ready) {
     return <ConnectionError onRetry={actions.retry} />;
   }
 

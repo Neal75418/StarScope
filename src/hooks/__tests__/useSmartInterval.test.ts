@@ -3,7 +3,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createElement, type ReactNode } from "react";
 import { renderHook, act } from "@testing-library/react";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useSmartInterval, useVisibleInterval } from "../useSmartInterval";
 
 vi.mock("../../utils/logger", () => ({
@@ -55,7 +57,56 @@ describe("useSmartInterval", () => {
     rerender();
     expect(result.current).toBe(first);
   });
+
+  it("pauses when the page is hidden and resumes when it is visible again", () => {
+    const { result } = renderHook(() => useSmartInterval(60_000));
+
+    act(() => setPageHidden(true));
+    expect(result.current()).toBe(false);
+
+    act(() => setPageHidden(false));
+    expect(result.current()).toBe(60_000);
+  });
+
+  it("keeps polling after the page comes back, even if the query was read again while hidden", async () => {
+    // React Query 只在第一次訂閱、查詢更新與 setOptions 時重算間隔：隱藏期間重讀過（逾時後的定期重讀、重新連線）時算到 false、
+    // 停掉計時；視窗重新聚焦時重讀是關掉的，回到可見之後要有東西讓它再算一次
+    vi.useFakeTimers();
+    try {
+      // 跟 app 一樣不在視窗重新聚焦時重讀（lib/react-query）：開著的話回到可見就重讀，順帶重算了間隔
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+      });
+      const queryFn = vi.fn().mockResolvedValue("status");
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children);
+      renderHook(
+        () => useQuery({ queryKey: ["polled"], queryFn, refetchInterval: useSmartInterval(1_000) }),
+        { wrapper }
+      );
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(queryFn).toHaveBeenCalledTimes(1);
+
+      act(() => setPageHidden(true));
+      await act(() => client.refetchQueries({ queryKey: ["polled"] }));
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      const callsWhileHidden = queryFn.mock.calls.length;
+      act(() => setPageHidden(false));
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+
+      expect(queryFn.mock.calls.length - callsWhileHidden).toBe(3);
+      client.clear();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
+
+/** 設定 document.hidden 並派發 visibilitychange（jsdom 不會自己派發） */
+function setPageHidden(hidden: boolean) {
+  Object.defineProperty(document, "hidden", { value: hidden, writable: true, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
 
 describe("useVisibleInterval", () => {
   const originalHidden = document.hidden;

@@ -7,8 +7,19 @@
  *   這類計時器與網路無關，離線時倒數仍該繼續走。
  */
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useOnlineStatus } from "./useOnlineStatus";
+
+/** 頁面是否可見；切換時重畫 */
+function usePageVisible(): boolean {
+  const [visible, setVisible] = useState(() => typeof document === "undefined" || !document.hidden);
+  useEffect(() => {
+    const handleVisibilityChange = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, []);
+  return visible;
+}
 
 /**
  * 回傳 visibility + online aware 的 refetchInterval 函式。
@@ -17,18 +28,15 @@ import { useOnlineStatus } from "./useOnlineStatus";
  */
 export function useSmartInterval(intervalMs: number): () => number | false {
   const isOnline = useOnlineStatus();
+  const isVisible = usePageVisible();
 
+  // 可見與上線都是 state：變了，用它的元件跟著重畫，React Query 在那次 setOptions 重算間隔、重啟計時。
+  // React Query 只在第一次訂閱、查詢更新與 setOptions 時呼叫這個函式：只在呼叫當下看 document.hidden、不讓元件重畫的話，
+  // 隱藏期間查詢更新過（算到 false、停掉計時）之後回到可見，沒有東西讓它再算一次，輪詢就停著（視窗重新聚焦時重讀是關掉的）
   return useCallback(() => {
-    // 頁面不可見時暫停
-    if (typeof document !== "undefined" && document.hidden) {
-      return false;
-    }
-    // 離線時暫停（isOnline 在 deps 中，上線時產生新 reference 通知 React Query 重啟 timer）
-    if (!isOnline) {
-      return false;
-    }
+    if (!isVisible || !isOnline) return false;
     return intervalMs;
-  }, [intervalMs, isOnline]);
+  }, [intervalMs, isOnline, isVisible]);
 }
 
 /**

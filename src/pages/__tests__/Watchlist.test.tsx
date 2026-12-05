@@ -643,9 +643,10 @@ describe("Watchlist", () => {
     expect(screen.getByText("Loading...")).toBeInTheDocument();
   });
 
-  it("shows connection error with retry button", async () => {
+  it("shows connection error with retry button when there is no watchlist yet", async () => {
     const user = userEvent.setup();
     mockState.isConnected = false;
+    mockState.reposLoad = { ready: false, failed: false, inProgress: false, retry: vi.fn() };
     render(<Watchlist />);
     expect(screen.getByText("Connecting...")).toBeInTheDocument();
     expect(
@@ -655,11 +656,24 @@ describe("Watchlist", () => {
     expect(mockHandleRetry).toHaveBeenCalled();
   });
 
+  it("keeps showing the watchlist when the engine stops responding after it was read", () => {
+    // 中途斷線：清單照樣在，全域橫幅會說資料引擎沒有回應；換成連不上的畫面的話，已經讀到的清單跟著不見
+    mockState.isConnected = false;
+    mockState.repos = [makeRepo()];
+    mockSelectors.displayedRepos = mockState.repos;
+
+    render(<Watchlist />);
+
+    expect(screen.getByText("facebook/react")).toBeInTheDocument();
+    expect(screen.queryByText("Retry Now")).not.toBeInTheDocument();
+  });
+
   it("says it is connecting to the engine, not that it shows cached data, while offline", () => {
     // 這個畫面只在資料引擎沒連上時出現，那時連線狀態不會是 offline（sidecar 的狀態排在斷網前面）：
     // 這條防的是有人再讓它依連線狀態換說法，不是重現一個走得到的情境
     mockLevel = "offline";
     mockState.isConnected = false;
+    mockState.reposLoad = { ready: false, failed: false, inProgress: false, retry: vi.fn() };
     render(<Watchlist />);
     expect(screen.getByText("Connecting to StarScope engine. Please wait...")).toBeInTheDocument();
     expect(screen.queryByText(/Showing cached data/)).not.toBeInTheDocument();
@@ -711,7 +725,14 @@ describe("Watchlist", () => {
 
   it.each([
     ["still loading", { isInitializing: true }, {}],
-    ["cannot reach the engine", {}, { isConnected: false }],
+    [
+      "cannot reach the engine",
+      {},
+      {
+        isConnected: false,
+        reposLoad: { ready: false, failed: false, inProgress: false, retry: vi.fn() },
+      },
+    ],
   ])("does not claim its notices show while it is %s", (_name, selectors, state) => {
     // 這兩種畫面沒有橫幅：登記了的話，全部重新整理失敗就哪裡都沒說
     mockSelectors = { ...mockSelectors, ...selectors };

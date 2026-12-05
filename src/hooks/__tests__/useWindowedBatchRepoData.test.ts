@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { useWindowedBatchRepoData } from "../useWindowedBatchRepoData";
@@ -213,6 +213,181 @@ describe("useWindowedBatchRepoData", () => {
 
     expect(result.current.error).toBeNull();
     expect(result.current.batchOwnsData).toBe(true);
+  });
+
+  describe("when a batch fails", () => {
+    // 兩個批次端點對每個要求的 id 都回一格：只回一部分的話，沒回的那幾個一直算沒載入、一直重抓
+    const badgesFor = (ids: number[]) =>
+      Object.fromEntries(ids.map((id) => [String(id), { repo_id: id, badges: [] }]));
+    const signalsFor = (ids: number[]) =>
+      Object.fromEntries(ids.map((id) => [String(id), { signals: [], total: 0 }]));
+
+    afterEach(async () => {
+      const { getContextBadgesBatch, getRepoSignalsBatch } = await import("../../api/client");
+      vi.mocked(getContextBadgesBatch).mockReset();
+      vi.mocked(getRepoSignalsBatch).mockReset();
+    });
+
+    it("fetches again what a replaced batch failed to load while it is still in view", async () => {
+      // A 抓 1、2 還沒回來，視窗多了 3 由 B 抓、B 先成功；A 才失敗：1、2 放回了，但沒有 state 變，不重抓的話一直沒有資料
+      const { getContextBadgesBatch, getRepoSignalsBatch } = await import("../../api/client");
+      let rejectA: ((e: Error) => void) | undefined;
+      vi.mocked(getRepoSignalsBatch).mockImplementation((ids) => Promise.resolve(signalsFor(ids)));
+      vi.mocked(getContextBadgesBatch)
+        .mockImplementationOnce(
+          () =>
+            new Promise((_, rej) => {
+              rejectA = rej;
+            })
+        )
+        .mockImplementation((ids) => Promise.resolve(badgesFor(ids)));
+
+      const { result, rerender } = renderHook(
+        ({ ids }: { ids: number[] }) => useWindowedBatchRepoData(ids, { debounceMs: 0 }),
+        { initialProps: { ids: [1, 2] } }
+      );
+      await waitFor(() => expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(1));
+      rerender({ ids: [1, 2, 3] });
+      await waitFor(() => expect(result.current.dataMap[3]).toBeDefined());
+
+      await act(async () => {
+        rejectA?.(new Error("stale batch failure"));
+      });
+
+      await waitFor(() => expect(result.current.dataMap[1]).toBeDefined());
+      expect(vi.mocked(getContextBadgesBatch).mock.calls.map(([ids]) => ids)).toEqual([
+        [1, 2],
+        [3],
+        [1, 2],
+      ]);
+      expect(result.current.error).toBeNull();
+    });
+
+    it("does not fetch again when the latest batch fails", async () => {
+      // 最新一批失敗時卡片改走自己讀（batchOwnsData false）；批次這邊再抓的話，一直失敗就一直送
+      const { getContextBadgesBatch } = await import("../../api/client");
+      let rejectLatest: ((e: Error) => void) | undefined;
+      vi.mocked(getContextBadgesBatch).mockImplementationOnce(
+        () =>
+          new Promise((_, rej) => {
+            rejectLatest = rej;
+          })
+      );
+
+      // 同一個陣列：Watchlist 傳的是 useMemo 過的；每次 render 都給新的陣列的話，任何重畫都會重算要抓的、再抓一次
+      const ids = [1, 2];
+      const { result } = renderHook(() => useWindowedBatchRepoData(ids, { debounceMs: 0 }));
+      await waitFor(() => expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(1));
+      // 等視窗範圍的 debounce 做完再失敗：之前就失敗的話，失敗後重算出來要抓的跟送出時一樣、不會再送，
+      // 就算失敗後多重算了一次也看不出來
+      await act(() => new Promise((r) => setTimeout(r, 20)));
+      await act(async () => {
+        rejectLatest?.(new Error("down"));
+      });
+      await waitFor(() => expect(result.current.error).not.toBeNull());
+      await act(() => new Promise((r) => setTimeout(r, 50)));
+
+      expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(1);
+      expect(result.current.batchOwnsData).toBe(false);
+    });
+
+    // A 抓 1、2，視窗多了 3 由 B 抓，兩批都停著、由測試決定什麼時候失敗；之後的每一批 10ms 後失敗（資料引擎一直回錯）。
+    // 格狀檢視一打開就是這樣：先抓前面一段，接著把範圍設成整份、再送一批
+    async function twoBatchesOnTheirWay() {
+      const { getContextBadgesBatch, getRepoSignalsBatch } = await import("../../api/client");
+      const rejects: ((e: Error) => void)[] = [];
+      const held = () =>
+        new Promise<never>((_, rej) => {
+          rejects.push(rej);
+        });
+      vi.mocked(getRepoSignalsBatch).mockImplementation((ids) => Promise.resolve(signalsFor(ids)));
+      vi.mocked(getContextBadgesBatch)
+        .mockImplementationOnce(held)
+        .mockImplementationOnce(held)
+        .mockImplementation(
+          () => new Promise((_, rej) => setTimeout(() => rej(new Error("down")), 10))
+        );
+      const { result, rerender } = renderHook(
+        ({ ids }: { ids: number[] }) => useWindowedBatchRepoData(ids, { debounceMs: 0 }),
+        { initialProps: { ids: [1, 2] } }
+      );
+      await waitFor(() => expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(1));
+      rerender({ ids: [1, 2, 3] });
+      await waitFor(() => expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(2));
+      const fail = (i: number) =>
+        act(async () => {
+          rejects[i]?.(new Error("down"));
+        });
+      return { result, getContextBadgesBatch, failA: () => fail(0), failB: () => fail(1) };
+    }
+
+    it("stops when both batches on their way fail", async () => {
+      // A 失敗時 B 還在路上：B 回來時本來就會重算，這時重抓的話，每一批失敗當下都已被另一批取代，兩邊一直互相重送
+      const { result, getContextBadgesBatch, failA, failB } = await twoBatchesOnTheirWay();
+      await failA();
+      await failB();
+      await waitFor(() => expect(result.current.error).not.toBeNull());
+      await act(() => new Promise((r) => setTimeout(r, 100)));
+
+      expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(2);
+      expect(result.current.batchOwnsData).toBe(false);
+    });
+
+    it("does not fetch again when the latest batch failed before the replaced one", async () => {
+      // B（最新）先失敗、卡片已改走自己讀；A 才失敗時再抓的話，會把 error 清掉、卡片又改回等批次
+      const { result, getContextBadgesBatch, failA, failB } = await twoBatchesOnTheirWay();
+      await failB();
+      await waitFor(() => expect(result.current.error).not.toBeNull());
+      await failA();
+      await act(() => new Promise((r) => setTimeout(r, 100)));
+
+      expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(2);
+      expect(result.current.batchOwnsData).toBe(false);
+    });
+
+    it("fetches again what a replaced batch failed to load, even after an earlier batch failed", async () => {
+      // 之前有一批失敗過，之後又開始新的批次：「最新一批失敗過」要跟著新批次重算，否則之後被取代的那批失敗時不會再抓
+      const { getContextBadgesBatch, getRepoSignalsBatch } = await import("../../api/client");
+      const rejects: ((e: Error) => void)[] = [];
+      const held = () =>
+        new Promise<never>((_, rej) => {
+          rejects.push(rej);
+        });
+      vi.mocked(getRepoSignalsBatch).mockImplementation((ids) => Promise.resolve(signalsFor(ids)));
+      vi.mocked(getContextBadgesBatch)
+        .mockImplementationOnce(held)
+        .mockImplementationOnce(held)
+        .mockImplementation((ids) => Promise.resolve(badgesFor(ids)));
+
+      const { result, rerender } = renderHook(
+        ({ ids }: { ids: number[] }) => useWindowedBatchRepoData(ids, { debounceMs: 0 }),
+        { initialProps: { ids: [1, 2] } }
+      );
+      await waitFor(() => expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(1));
+      // 等視窗範圍的 debounce 做完再失敗（見上）
+      await act(() => new Promise((r) => setTimeout(r, 20)));
+      await act(async () => {
+        rejects[0]?.(new Error("down"));
+      });
+      await waitFor(() => expect(result.current.error).not.toBeNull());
+
+      rerender({ ids: [1, 2, 3] });
+      await waitFor(() => expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(2));
+      rerender({ ids: [1, 2, 3, 4] });
+      await waitFor(() => expect(result.current.dataMap[4]).toBeDefined());
+      await act(async () => {
+        rejects[1]?.(new Error("stale batch failure"));
+      });
+
+      await waitFor(() => expect(result.current.dataMap[1]).toBeDefined());
+      expect(vi.mocked(getContextBadgesBatch).mock.calls.map(([ids]) => ids)).toEqual([
+        [1, 2],
+        [1, 2, 3],
+        [4],
+        [1, 2, 3],
+      ]);
+      expect(result.current.error).toBeNull();
+    });
   });
 
   describe("追蹤清單重讀過（dataVersion 變了）", () => {
