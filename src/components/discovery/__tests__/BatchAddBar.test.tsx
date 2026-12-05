@@ -2,7 +2,7 @@
  * BatchAddBar 的單元測試：批次加入的每一種結果各顯示什麼、留不留在選取模式。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { userEvent } from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -25,6 +25,11 @@ vi.mock("../../../api/client", () => ({
 }));
 
 const repos = [
+  { id: 1, owner: "a", name: "b" },
+  { id: 2, owner: "c", name: "d" },
+];
+/** 送給後端的只有名稱：id 是做完時從選取拿掉用的 */
+const sentRepos = [
   { owner: "a", name: "b" },
   { owner: "c", name: "d" },
 ];
@@ -61,9 +66,7 @@ function renderBar(
   props: Partial<React.ComponentProps<typeof BatchAddBar>> = {},
   client = createTestQueryClient()
 ) {
-  const ui: ReactElement = (
-    <BatchAddBar selectedRepos={repos} selectedCount={repos.length} onDone={vi.fn()} {...props} />
-  );
+  const ui: ReactElement = <BatchAddBar selectedRepos={repos} onDone={vi.fn()} {...props} />;
   // 用真的 ToastProvider：mock 掉 useToast 只能驗「有呼叫」，看不出訊息有沒有出現在畫面上
   return render(
     <QueryClientProvider client={client}>
@@ -89,7 +92,7 @@ describe("BatchAddBar", () => {
   });
 
   it("renders nothing when nothing is selected", () => {
-    renderBar({ selectedRepos: [], selectedCount: 0 });
+    renderBar({ selectedRepos: [] });
     // 外層的 ToastProvider 有常駐的空容器，所以看的是這條 bar 自己的內容
     expect(screen.queryByText(/selected/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
@@ -108,8 +111,8 @@ describe("BatchAddBar", () => {
 
     await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
 
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(mockBatchAddRepos).toHaveBeenCalledWith(repos);
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith([1, 2]));
+    expect(mockBatchAddRepos).toHaveBeenCalledWith(sentRepos);
     expect(shownToasts("success")).toEqual(["Added 2 to your watchlist"]);
     expect(shownToasts("warning")).toEqual([]);
     expect(shownToasts("error")).toEqual([]);
@@ -191,7 +194,9 @@ describe("BatchAddBar", () => {
   // GitHub 限流時後端停止送出：叫人「再按一次重試」會馬上又撞上，要說是配額用完、稍後再試
   it("stopped by GitHub's limit: says the quota is used up instead of suggesting to press again", async () => {
     const onDone = vi.fn();
-    mockBatchAddRepos.mockResolvedValue(batchResult({ success: 1, failed: 1, rate_limited: true }));
+    mockBatchAddRepos.mockResolvedValue(
+      batchResult({ success: 1, failures: failuresOf("GITHUB_RATE_LIMIT", 1), rate_limited: true })
+    );
     renderBar({ onDone });
 
     await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
@@ -206,7 +211,13 @@ describe("BatchAddBar", () => {
 
   it("stopped by GitHub's limit with some already tracked: says all three counts and why", async () => {
     mockBatchAddRepos.mockResolvedValue(
-      batchResult({ success: 1, skipped: 1, failed: 1, total: 3, rate_limited: true })
+      batchResult({
+        success: 1,
+        skipped: 1,
+        total: 3,
+        failures: failuresOf("GITHUB_RATE_LIMIT", 1),
+        rate_limited: true,
+      })
     );
     renderBar();
 
@@ -220,7 +231,9 @@ describe("BatchAddBar", () => {
   });
 
   it("stopped by GitHub's limit before anything was added: an error toast that says why", async () => {
-    mockBatchAddRepos.mockResolvedValue(batchResult({ failed: 2, rate_limited: true }));
+    mockBatchAddRepos.mockResolvedValue(
+      batchResult({ failures: failuresOf("GITHUB_RATE_LIMIT", 2), rate_limited: true })
+    );
     renderBar();
 
     await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
@@ -232,6 +245,87 @@ describe("BatchAddBar", () => {
     );
     expect(shownToasts("warning")).toEqual([]);
   });
+
+  // 限流之外還有別的原因沒加入的：配額的數字只算限流的那幾個，別的原因另外說（找不到的稍後再試也不會好）
+  it.each<[string, { skipped: number; total: number }, string]>([
+    [
+      "",
+      { skipped: 0, total: 3 },
+      "Added 1; 1 not added because GitHub's API quota is used up. Try again later.",
+    ],
+    [
+      " and some already tracked",
+      { skipped: 1, total: 4 },
+      "Added: 1. Already on your watchlist: 1. Not added: 1 — GitHub's API quota is used up. Try again later.",
+    ],
+  ])(
+    "stopped by GitHub's limit after one wasn't found%s: says the two reasons apart",
+    async (_label, counts, quotaPart) => {
+      mockBatchAddRepos.mockResolvedValue(
+        batchResult({
+          success: 1,
+          ...counts,
+          rate_limited: true,
+          failures: [
+            { full_name: "x/gone", code: "GITHUB_NOT_FOUND" },
+            { full_name: "x/late", code: "GITHUB_RATE_LIMIT" },
+          ],
+        })
+      );
+      renderBar();
+
+      await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+      await waitFor(() =>
+        expect(shownToasts("warning")).toEqual([
+          `${quotaPart} Not added for other reasons: 1. GitHub can't find the ones not added — they may have been deleted, renamed or made private.`,
+        ])
+      );
+    }
+  );
+
+  // 限流停下時，別的原因的說法不能叫人馬上再按或現在逐一加入：那樣會再撞上限流
+  it.each<[string, BatchImportResult["failures"], string]>([
+    [
+      "something unexpected",
+      [{ full_name: "x/odd", code: "UNEXPECTED" }],
+      "Not added for other reasons: 1. Try them again later as well.",
+    ],
+    [
+      "GitHub refusing",
+      [{ full_name: "x/refused", code: "GITHUB_FORBIDDEN" }],
+      "Not added for other reasons: 1. GitHub refused them — it may be a permissions problem or too many requests in a short time. Try again later; if it keeps happening, check the GitHub connection in Settings.",
+    ],
+    [
+      "different reasons",
+      [
+        { full_name: "x/gone", code: "GITHUB_NOT_FOUND" },
+        { full_name: "x/held", code: "NAME_HELD" },
+      ],
+      "Not added for other reasons: 2. They failed for different reasons — once the quota is back, add them one at a time from their cards to see each reason.",
+    ],
+  ])(
+    "stopped by GitHub's limit after others failed for %s: says to wait for the quota",
+    async (_label, others, otherPart) => {
+      mockBatchAddRepos.mockResolvedValue(
+        batchResult({
+          success: 1,
+          total: others.length + 2,
+          rate_limited: true,
+          failures: [...others, { full_name: "x/late", code: "GITHUB_RATE_LIMIT" }],
+        })
+      );
+      renderBar();
+
+      await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+      await waitFor(() =>
+        expect(shownToasts("warning")).toEqual([
+          `Added 1; 1 not added because GitHub's API quota is used up. Try again later. ${otherPart}`,
+        ])
+      );
+    }
+  );
 
   it("all fail: error toast, stays in selection mode", async () => {
     const onDone = vi.fn();
@@ -530,10 +624,11 @@ describe("BatchAddBar", () => {
   // 後端一次最多收 BATCH_ADD_MAX_REPOS 個，多的整批回 422；探索頁沒有全選，要一個一個勾才會超過
   it("more than the limit selected: the button is off and says how many can go at once", async () => {
     const many = Array.from({ length: BATCH_ADD_MAX_REPOS + 1 }, (_, i) => ({
+      id: i,
       owner: "o",
       name: `r${i}`,
     }));
-    renderBar({ selectedRepos: many, selectedCount: many.length });
+    renderBar({ selectedRepos: many });
 
     const button = screen.getByRole("button", { name: `Add ${many.length} to Watchlist` });
     expect(button).toBeDisabled();
@@ -546,17 +641,20 @@ describe("BatchAddBar", () => {
 
   it("exactly the limit selected: can be sent", async () => {
     const most = Array.from({ length: BATCH_ADD_MAX_REPOS }, (_, i) => ({
+      id: i,
       owner: "o",
       name: `r${i}`,
     }));
     mockBatchAddRepos.mockResolvedValue(batchResult({ success: most.length, total: most.length }));
-    renderBar({ selectedRepos: most, selectedCount: most.length });
+    renderBar({ selectedRepos: most });
 
     const button = screen.getByRole("button", { name: `Add ${most.length} to Watchlist` });
     expect(button).toBeEnabled();
     expect(screen.queryByText(/at a time/)).not.toBeInTheDocument();
     await userEvent.setup().click(button);
-    expect(mockBatchAddRepos).toHaveBeenCalledWith(most);
+    expect(mockBatchAddRepos).toHaveBeenCalledWith(
+      most.map(({ owner, name }) => ({ owner, name }))
+    );
   });
 
   it("uses the same limit as the engine", () => {
@@ -575,5 +673,60 @@ describe("BatchAddBar", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
 
     expect(screen.getByRole("button", { name: "Adding..." })).toBeDisabled();
+  });
+
+  it("pressed twice before the button turns off: sends the batch once", async () => {
+    mockBatchAddRepos.mockReturnValue(new Promise(() => {}));
+    renderBar();
+    const button = screen.getByRole("button", { name: "Add 2 to Watchlist" });
+
+    // 兩下之間還沒重畫（React Query 通知元件要等下一個 setTimeout）：按鈕還沒停用，第二下照樣進到處理函式
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    expect(button).toBeEnabled();
+    // 送出在 mutation 的幾個 await 之後；按鈕換成送出中時，兩下各自的送出都已經跑過了
+    expect(await screen.findByRole("button", { name: "Adding..." })).toBeDisabled();
+    expect(mockBatchAddRepos).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaving selection mode and coming back while a batch is being sent: still shows it is sending and doesn't send it again", async () => {
+    let finishBatch: (result: BatchImportResult) => void = () => {};
+    mockBatchAddRepos.mockReturnValue(
+      new Promise<BatchImportResult>((resolve) => {
+        finishBatch = resolve;
+      })
+    );
+    const onDone = vi.fn();
+    const client = createTestQueryClient();
+    // 探索頁只在選取模式時放批次列：離開選取模式＝卸載，再進入是新的實例。提示放在批次列外面（app 裡在最外層）
+    const page = (inSelectionMode: boolean) => (
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          {inSelectionMode && <BatchAddBar selectedRepos={repos} onDone={onDone} />}
+        </ToastProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page(true));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+
+    rerender(page(false));
+    rerender(page(true));
+
+    const button = screen.getByRole("button", { name: "Adding..." });
+    expect(button).toBeDisabled();
+    await user.click(button);
+    expect(mockBatchAddRepos).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finishBatch(batchResult({ success: 2 }));
+    });
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith([1, 2]));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(shownToasts("success")).toEqual(["Added 2 to your watchlist"]);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Add 2 to Watchlist" })).toBeEnabled()
+    );
   });
 });

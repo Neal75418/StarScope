@@ -32,6 +32,8 @@ const mockUnstarRepo = vi.fn();
 let mockDiscoveryReturn: Record<string, unknown>;
 let mockWatchlistRepos: { id: number; full_name: string; github_id?: number | null }[];
 let mockReposLoad: { ready: boolean; failed: boolean; inProgress: boolean; retry: () => void };
+/** 最近一次渲染的批次列拿到的 onDone：批次列離開選取模式就卸載，處理中的那一批做完時呼叫的還是這一個 */
+let mockBatchDone: ((ids: number[]) => void) | null = null;
 
 // noinspection JSUnusedGlobalSymbols
 vi.mock("../../hooks/useDiscovery", () => ({
@@ -171,6 +173,11 @@ vi.mock("../../components/discovery", () => ({
     watchlistGithubIds,
     onAddToWatchlist,
     addingRepoIds,
+    isSelectionMode,
+    selectedIds,
+    onToggleSelection,
+    onEnterSelectionMode,
+    onExitSelectionMode,
   }: {
     repos: { id: number; full_name: string; owner: string; name: string }[];
     hasSearched: boolean;
@@ -183,12 +190,34 @@ vi.mock("../../components/discovery", () => ({
       name: string;
     }) => void;
     addingRepoIds: Set<number>;
+    isSelectionMode: boolean;
+    selectedIds: Set<number>;
+    onToggleSelection: (id: number) => void;
+    onEnterSelectionMode: () => void;
+    onExitSelectionMode: () => void;
   }) => (
     <div data-testid="discovery-results">
       {hasSearched ? `${repos.length} results` : "Start searching"}
+      {isSelectionMode ? (
+        <button data-testid="exit-selection" onClick={onExitSelectionMode}>
+          Cancel
+        </button>
+      ) : (
+        <button data-testid="enter-selection" onClick={onEnterSelectionMode}>
+          Select
+        </button>
+      )}
       {repos.map((r) => (
         <div key={r.id} data-testid={`result-${r.id}`}>
           {r.full_name}
+          {isSelectionMode && (
+            <input
+              type="checkbox"
+              data-testid={`select-${r.id}`}
+              checked={selectedIds.has(r.id)}
+              onChange={() => onToggleSelection(r.id)}
+            />
+          )}
           {watchlistFullNames.has(r.full_name.toLowerCase()) || watchlistGithubIds?.has(r.id) ? (
             <span data-testid={`in-watchlist-${r.id}`}>In Watchlist</span>
           ) : (
@@ -205,7 +234,21 @@ vi.mock("../../components/discovery", () => ({
     </div>
   ),
   RecommendedForYou: () => null,
-  BatchAddBar: () => null,
+  BatchAddBar: ({
+    selectedRepos,
+    onDone,
+  }: {
+    selectedRepos: { id: number }[];
+    onDone: (ids: number[]) => void;
+  }) => {
+    mockBatchDone = onDone;
+    return (
+      <div data-testid="batch-bar">
+        <span data-testid="batch-count">{selectedRepos.length}</span>
+        <span data-testid="batch-ids">{selectedRepos.map((r) => r.id).join(",")}</span>
+      </div>
+    );
+  },
   // 讓 mock 能觸發真正的 handler：Discovery 的 feed 處理邏輯（要不要重抓全部）
   // 只有在這裡才測得到
   ForYouFeed: ({
@@ -255,6 +298,7 @@ describe("Discovery", () => {
     vi.clearAllMocks();
     mockWatchlistRepos = [];
     mockReposLoad = { ready: true, failed: false, inProgress: false, retry: vi.fn() };
+    mockBatchDone = null;
     mockDiscoveryReturn = {
       repos: [],
       totalCount: 0,
@@ -384,6 +428,193 @@ describe("Discovery", () => {
     ];
     renderDiscovery();
     expect(screen.getByText("2 results")).toBeInTheDocument();
+  });
+
+  describe("selecting results to add together", () => {
+    const result = (id: number) => ({
+      id,
+      full_name: `o/r${id}`,
+      owner: "o",
+      name: `r${id}`,
+    });
+
+    beforeEach(() => {
+      mockDiscoveryReturn.keyword = "react";
+      mockDiscoveryReturn.hasSearched = true;
+    });
+
+    function select(...ids: number[]) {
+      fireEvent.click(screen.getByTestId("enter-selection"));
+      for (const id of ids) fireEvent.click(screen.getByTestId(`select-${id}`));
+    }
+
+    it("a new search keeps only the selected results it still shows: the count matches what would be sent", () => {
+      mockDiscoveryReturn.repos = [result(1), result(2)];
+      const { rerender } = renderDiscovery();
+      select(1, 2);
+      expect(screen.getByTestId("batch-count")).toHaveTextContent("2");
+
+      mockDiscoveryReturn.repos = [result(2), result(3)];
+      rerender(
+        <ToastProvider>
+          <Discovery />
+        </ToastProvider>
+      );
+
+      expect(screen.getByTestId("batch-count")).toHaveTextContent("1");
+      expect(screen.getByTestId("batch-ids")).toHaveTextContent("2");
+    });
+
+    /** 換成新條件、還沒讀到的那一段：結果是空的 */
+    function showUnreadSearch(load: { inProgress: boolean; failed: boolean }, loading: boolean) {
+      const status = mockDiscoveryReturn.status as { load: object };
+      mockDiscoveryReturn.repos = [];
+      mockDiscoveryReturn.loading = loading;
+      mockDiscoveryReturn.status = { ...status, load: { ...status.load, ready: false, ...load } };
+    }
+
+    function rerenderPage(rerender: (ui: ReactNode) => void) {
+      rerender(
+        <ToastProvider>
+          <Discovery />
+        </ToastProvider>
+      );
+    }
+
+    // 新條件（含切換介面語言）讀到之前結果是空的：這時修剪的話，新結果裡也有的會一起被清掉，讀不到之後重試成功也回不來
+    it.each<[string, { inProgress: boolean; failed: boolean }, boolean]>([
+      ["are being read", { inProgress: true, failed: false }, true],
+      // 斷線暫停：fetchStatus 是 paused，isFetching（loading）是 false
+      ["wait for the connection", { inProgress: true, failed: false }, false],
+      ["couldn't be read", { inProgress: false, failed: true }, false],
+    ])(
+      "a new search keeps the selection while its results %s, then only the ones it shows stay",
+      (_label, load, loading) => {
+        mockDiscoveryReturn.repos = [result(1), result(2)];
+        const settledStatus = mockDiscoveryReturn.status;
+        const { rerender } = renderDiscovery();
+        select(1, 2);
+
+        showUnreadSearch(load, loading);
+        rerenderPage(rerender);
+        mockDiscoveryReturn.repos = [result(1), result(3)];
+        mockDiscoveryReturn.loading = false;
+        mockDiscoveryReturn.status = settledStatus;
+        rerenderPage(rerender);
+
+        expect(screen.getByTestId("batch-ids")).toHaveTextContent("1");
+        expect(screen.getByTestId("select-1")).toBeChecked();
+        expect(screen.getByTestId("select-3")).not.toBeChecked();
+      }
+    );
+
+    // 回到看過但過期的條件：畫面上先是以前讀到的快取，同時在重讀；用快取修剪的話，新結果裡才有的會先被清掉
+    it.each<[string, boolean]>([
+      ["being read again", true],
+      ["waiting for the connection to read them again", false],
+    ])(
+      "going back to an earlier search whose cached results are %s keeps the selection until the new ones arrive",
+      (_label, loading) => {
+        mockDiscoveryReturn.repos = [result(1), result(2)];
+        const settledStatus = mockDiscoveryReturn.status as { load: object };
+        const { rerender } = renderDiscovery();
+        select(1);
+
+        mockDiscoveryReturn.repos = [result(5), result(6)];
+        mockDiscoveryReturn.loading = loading;
+        mockDiscoveryReturn.status = {
+          ...settledStatus,
+          load: { ...settledStatus.load, ready: true, inProgress: true },
+        };
+        rerenderPage(rerender);
+        mockDiscoveryReturn.repos = [result(1), result(5)];
+        mockDiscoveryReturn.loading = false;
+        mockDiscoveryReturn.status = settledStatus;
+        rerenderPage(rerender);
+
+        expect(screen.getByTestId("select-1")).toBeChecked();
+        expect(screen.getByTestId("batch-ids")).toHaveTextContent("1");
+      }
+    );
+
+    it("going back to the recommendations clears the selection", () => {
+      mockDiscoveryReturn.repos = [result(1), result(2)];
+      const settledStatus = mockDiscoveryReturn.status;
+      const { rerender } = renderDiscovery();
+      select(1, 2);
+
+      mockDiscoveryReturn.keyword = "";
+      showUnreadSearch({ inProgress: false, failed: false }, false);
+      rerenderPage(rerender);
+      expect(screen.getByTestId("for-you-feed")).toBeInTheDocument();
+      mockDiscoveryReturn.keyword = "react";
+      mockDiscoveryReturn.repos = [result(1), result(2)];
+      mockDiscoveryReturn.status = settledStatus;
+      rerenderPage(rerender);
+
+      expect(screen.getByTestId("select-1")).not.toBeChecked();
+      expect(screen.getByTestId("select-2")).not.toBeChecked();
+    });
+
+    it("what was selected in an earlier search doesn't keep selection mode on after the batch", () => {
+      // 上一組條件的選取看不到也不會送出：留著的話，送出這一組之後還算有選取，停在選取模式
+      mockDiscoveryReturn.repos = [result(1), result(2)];
+      const { rerender } = renderDiscovery();
+      select(1);
+      mockDiscoveryReturn.repos = [result(3), result(4)];
+      rerender(
+        <ToastProvider>
+          <Discovery />
+        </ToastProvider>
+      );
+      fireEvent.click(screen.getByTestId("select-3"));
+
+      act(() => mockBatchDone?.([3]));
+
+      expect(screen.queryByTestId("batch-bar")).not.toBeInTheDocument();
+      expect(screen.getByTestId("enter-selection")).toBeInTheDocument();
+    });
+
+    it("loading more results keeps the selection", () => {
+      mockDiscoveryReturn.repos = [result(1), result(2)];
+      const { rerender } = renderDiscovery();
+      select(1, 2);
+
+      mockDiscoveryReturn.repos = [result(1), result(2), result(3)];
+      rerender(
+        <ToastProvider>
+          <Discovery />
+        </ToastProvider>
+      );
+
+      expect(screen.getByTestId("batch-count")).toHaveTextContent("2");
+      expect(screen.getByTestId("batch-ids")).toHaveTextContent("1,2");
+    });
+
+    it("the batch finishing leaves selection mode", () => {
+      mockDiscoveryReturn.repos = [result(1), result(2)];
+      renderDiscovery();
+      select(1, 2);
+
+      act(() => mockBatchDone?.([1, 2]));
+
+      expect(screen.queryByTestId("batch-bar")).not.toBeInTheDocument();
+      expect(screen.getByTestId("enter-selection")).toBeInTheDocument();
+    });
+
+    it("left and came back while the batch was being sent: its finishing keeps what was selected since", () => {
+      mockDiscoveryReturn.repos = [result(1), result(2), result(3)];
+      renderDiscovery();
+      select(1, 2);
+      const finishFirstBatch = mockBatchDone;
+      fireEvent.click(screen.getByTestId("exit-selection"));
+      select(3);
+
+      act(() => finishFirstBatch?.([1, 2]));
+
+      expect(screen.getByTestId("exit-selection")).toBeInTheDocument();
+      expect(screen.getByTestId("batch-ids")).toHaveTextContent("3");
+    });
   });
 
   it("passes getPeriodLabel result to ActiveFilters when period is set", () => {

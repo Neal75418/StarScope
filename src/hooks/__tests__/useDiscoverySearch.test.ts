@@ -18,6 +18,14 @@ import { translations } from "../../i18n/translations";
 
 const t = translations.en;
 
+/** 介面語言：搜尋的 query key 帶著它，換語言會整批重讀 */
+let mockLanguage: "en" | "zh-TW" = "en";
+vi.mock("../../i18n", async () => {
+  const { createI18nMock } = await import("../../test/mockI18n");
+  const i18n = createI18nMock();
+  return { ...i18n, useI18n: () => ({ ...i18n.useI18n(), language: mockLanguage }) };
+});
+
 vi.mock("../../utils/searchHelpers", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../utils/searchHelpers")>();
   return {
@@ -62,6 +70,7 @@ describe("useDiscoverySearch", () => {
   beforeEach(() => {
     // resetAllMocks：clearAllMocks 不清 mockResolvedValueOnce 的佇列，前一條沒用完的會漏到下一條
     vi.resetAllMocks();
+    mockLanguage = "en";
   });
 
   it("has correct initial state", () => {
@@ -348,6 +357,42 @@ describe("useDiscoverySearch", () => {
     );
   });
 
+  // 探索頁讀到這組條件的結果才修剪選取（Discovery 看 load.ready）：換了條件、新的還沒讀到時不能算讀到
+  it("switching the interface language reads the results again and counts as not loaded until they arrive", async () => {
+    mockFetchResults.mockResolvedValue({
+      repos: [makeDiscoveryRepo()],
+      totalCount: 1,
+      hasMore: false,
+    });
+    const { result, rerender } = renderHook(() => useDiscoverySearch(), {
+      wrapper: createWrapper(),
+    });
+    act(() => {
+      result.current.executeSearch("react", undefined, {});
+    });
+    await waitFor(() => expect(result.current.repos).toHaveLength(1));
+
+    let finishRead: () => void = () => {};
+    mockFetchResults.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRead = () =>
+            resolve({ repos: [makeDiscoveryRepo()], totalCount: 1, hasMore: false });
+        })
+    );
+    mockLanguage = "zh-TW";
+    rerender();
+
+    expect(result.current.repos).toEqual([]);
+    expect(result.current.status.load.ready).toBe(false);
+
+    await act(async () => {
+      finishRead();
+    });
+    await waitFor(() => expect(result.current.repos).toHaveLength(1));
+    expect(result.current.status.load.ready).toBe(true);
+  });
+
   it("re-uses query key and returns data on re-navigation", async () => {
     mockFetchResults.mockResolvedValue({
       repos: [makeDiscoveryRepo()],
@@ -391,6 +436,7 @@ describe("useDiscoverySearch when the search fails", () => {
   beforeEach(() => {
     // resetAllMocks：clearAllMocks 不清 mockResolvedValueOnce 的佇列，前一條沒用完的會漏到下一條
     vi.resetAllMocks();
+    mockLanguage = "en";
   });
 
   const page = (names: string[], hasMore: boolean) => ({

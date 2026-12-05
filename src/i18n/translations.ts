@@ -274,6 +274,15 @@ export const translations = {
           "Added {count}; {failed} not added because GitHub's API quota is used up. Try again later.",
         rateLimitedSomeTracked:
           "Added: {count}. Already on your watchlist: {skipped}. Not added: {failed} — GitHub's API quota is used up. Try again later.",
+        // 不是因為限流而沒加入的（接在上面兩句後面，再接那些的原因）
+        alsoNotAdded: "Not added for other reasons: {count}.",
+        // 限流停下時那些的原因說這三句，不說 retry／mixedCauses／failure.githubForbidden：馬上再按、現在逐一加入
+        // 或過一分鐘再試，都會再撞上限流
+        retryLater: "Try them again later as well.",
+        forbiddenLater:
+          "GitHub refused them — it may be a permissions problem or too many requests in a short time. Try again later; if it keeps happening, check the GitHub connection in Settings.",
+        mixedCausesLater:
+          "They failed for different reasons — once the quota is back, add them one at a time from their cards to see each reason.",
         interrupted: "The batch didn't complete, so it's unclear how many were added.",
         stillProcessing: "Still adding — your watchlist will update over the next few minutes",
       },
@@ -1682,6 +1691,11 @@ export const translations = {
         rateLimited: "已加入 {count} 個，{failed} 個沒有加入：GitHub API 配額用完了，稍後再試。",
         rateLimitedSomeTracked:
           "新加入 {count} 個，本來就在追蹤清單 {skipped} 個，沒有加入 {failed} 個：GitHub API 配額用完了，稍後再試。",
+        alsoNotAdded: "另外 {count} 個是別的原因沒有加入：",
+        retryLater: "稍後一起再試。",
+        forbiddenLater:
+          "GitHub 拒絕加入，可能是權限不足，或短時間內操作太多次。稍後再試；還是不行就到設定頁檢查 GitHub 連結。",
+        mixedCausesLater: "原因不只一種，等配額恢復後在卡片上逐一加入，可以看到各自的原因。",
         interrupted: "批次加入沒有完成，不確定加入了幾個。",
         stillProcessing: "仍在新增中，追蹤清單接下來幾分鐘會陸續更新",
       },

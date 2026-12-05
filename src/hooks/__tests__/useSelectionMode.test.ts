@@ -198,6 +198,103 @@ describe("useSelectionMode", () => {
     expect(result.current.selectedCount).toBe(0);
   });
 
+  // 批次全部完成：拿掉送出的那幾個，選取因此空了才離開。處理中使用者可能另選了別的、或離開又重新進入
+  describe("finish", () => {
+    it("takes out the sent IDs and leaves selection mode when nothing else is selected", () => {
+      const { result } = renderHook(() => useSelectionMode());
+      act(() => {
+        result.current.enter();
+        result.current.toggleSelection(1);
+        result.current.toggleSelection(2);
+      });
+
+      act(() => {
+        result.current.finish([1, 2]);
+      });
+
+      expect(result.current.isActive).toBe(false);
+      expect(result.current.selectedCount).toBe(0);
+    });
+
+    it("stays in selection mode with what was selected while the batch was being sent", () => {
+      const { result } = renderHook(() => useSelectionMode());
+      act(() => {
+        result.current.enter();
+        result.current.toggleSelection(1);
+        result.current.toggleSelection(2);
+      });
+      act(() => {
+        result.current.toggleSelection(3);
+      });
+
+      act(() => {
+        result.current.finish([1, 2]);
+      });
+
+      expect(result.current.isActive).toBe(true);
+      expect([...result.current.selectedIds]).toEqual([3]);
+    });
+
+    it("left and came back meanwhile, selected others: keeps them", () => {
+      const { result } = renderHook(() => useSelectionMode());
+      act(() => {
+        result.current.enter();
+        result.current.toggleSelection(1);
+        result.current.toggleSelection(2);
+      });
+      act(() => {
+        result.current.exit();
+        result.current.enter();
+        result.current.toggleSelection(5);
+      });
+
+      act(() => {
+        result.current.finish([1, 2]);
+      });
+
+      expect(result.current.isActive).toBe(true);
+      expect([...result.current.selectedIds]).toEqual([5]);
+    });
+
+    it("came back meanwhile and hasn't selected anything yet: stays in selection mode", () => {
+      // 拿掉的不是這一次選的：離開的話，剛按的「選取」會自己跳回去
+      const { result } = renderHook(() => useSelectionMode());
+      act(() => {
+        result.current.enter();
+        result.current.toggleSelection(1);
+      });
+      act(() => {
+        result.current.exit();
+        result.current.enter();
+      });
+
+      act(() => {
+        result.current.finish([1]);
+      });
+
+      expect(result.current.isActive).toBe(true);
+      expect(result.current.selectedCount).toBe(0);
+    });
+
+    it("left meanwhile: stays out of selection mode", () => {
+      const { result } = renderHook(() => useSelectionMode());
+      act(() => {
+        result.current.enter();
+        result.current.toggleSelection(1);
+      });
+      act(() => {
+        result.current.exit();
+      });
+
+      act(() => {
+        result.current.finish([1]);
+      });
+
+      expect(result.current.isActive).toBe(false);
+      expect(result.current.selectedCount).toBe(0);
+    });
+  });
+
   it("enter clears any previous selections", () => {
     const { result } = renderHook(() => useSelectionMode());
 

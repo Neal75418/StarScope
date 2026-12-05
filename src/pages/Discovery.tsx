@@ -334,14 +334,26 @@ export function Discovery() {
     [discovery.keyword, discoveryFilters, isBrowsingTrending]
   );
 
-  // Batch add：收集已選 repo 的 { owner, name }
+  // Batch add：收集已選 repo 的 { id, owner, name }（id 給做完時從選取拿掉）
   const selectedReposForBatch = useMemo(
     () =>
       discovery.repos
         .filter((r) => selection.selectedIds.has(r.id))
-        .map((r) => ({ owner: r.owner, name: r.name })),
+        .map((r) => ({ id: r.id, owner: r.owner, name: r.name })),
     [discovery.repos, selection.selectedIds]
   );
+
+  // 換了搜尋條件，選取只留下現在結果裡還有的：上一組的選取看不到也不會送出，留著的話回到那組條件時又冒出來，
+  // 批次做完也會因為還有選取而停在選取模式。這組條件還沒讀到結果時不修剪：新條件（含切換介面語言）讀到之前
+  // （讀取中、等連線恢復、讀不到）結果是空的，這時修剪會連新結果裡也有的一起清掉，讀不到之後重試成功也回不來。
+  // 正在重讀時也不修剪：回到看過但過期的條件時，畫面上先是以前讀到的快取。回到推薦時清掉
+  const resultIdSet = useMemo(() => new Set(discovery.repos.map((r) => r.id)), [discovery.repos]);
+  const resultsLoaded =
+    !discovery.status.load.inProgress && (discovery.status.load.ready || !hasActiveSearch);
+  const { reconcile: reconcileSelection } = selection;
+  useEffect(() => {
+    if (resultsLoaded) reconcileSelection(resultIdSet);
+  }, [resultIdSet, resultsLoaded, reconcileSelection]);
 
   // 排序/篩選切換時的動畫 key — loadMore 不會改變 key
   const resultsKey = useMemo(
@@ -447,11 +459,7 @@ export function Discovery() {
       )}
 
       {selection.isActive && (
-        <BatchAddBar
-          selectedRepos={selectedReposForBatch}
-          selectedCount={selection.selectedCount}
-          onDone={selection.exit}
-        />
+        <BatchAddBar selectedRepos={selectedReposForBatch} onDone={selection.finish} />
       )}
     </AnimatedPage>
   );
