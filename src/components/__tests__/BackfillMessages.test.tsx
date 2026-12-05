@@ -37,6 +37,8 @@ describe("BackfillMessages", () => {
 
     expect(screen.getByText(/Offline/)).toBeInTheDocument();
     expect(screen.getByText(/Offline/).closest("span")).toHaveClass("backfill-offline-badge");
+    // 警告符號是裝飾，報讀只念「Offline」
+    expect(screen.getByText("⚠️")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("shows error message when error is provided", () => {

@@ -95,4 +95,20 @@ describe("RecommendedForYou", () => {
 
     expect(screen.getByText("+ Watchlist")).toBeInTheDocument();
   });
+
+  it("reads the star count with a word instead of the star symbol", () => {
+    render(<RecommendedForYou watchlistFullNames={new Set()} onAddToWatchlist={vi.fn()} />);
+
+    const star = screen.getByText("★");
+    expect(star).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("Stars")).toHaveClass("sr-only");
+    // ★ 不念，念到的是「Stars 200.0K」：標籤與數字之間要有空白
+    expect(star.parentElement).toHaveTextContent("★Stars 200.0K");
+  });
+
+  it("names the trend arrow by its direction", () => {
+    render(<RecommendedForYou watchlistFullNames={new Set()} onAddToWatchlist={vi.fn()} />);
+
+    expect(screen.getByRole("img", { name: "Up" })).toHaveTextContent("↑");
+  });
 });

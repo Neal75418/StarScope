@@ -14,7 +14,7 @@ import { Skeleton } from "../Skeleton";
 import { LoadError } from "../LoadError";
 import { formatNumber, formatDelta, normalizeRepoName } from "../../utils/format";
 import { safeOpenUrl } from "../../utils/url";
-import { TREND_ARROWS } from "../../constants/trends";
+import { TrendSymbol } from "../TrendSymbol";
 import type { PersonalizedRecommendation } from "../../api/types";
 import styles from "./Discovery.module.css";
 
@@ -96,14 +96,21 @@ const RecCard = memo(function RecCard({
       </div>
       {rec.description && <div className={styles.recCardDesc}>{rec.description}</div>}
       <div className={styles.recCardMetrics}>
-        {rec.stars != null && <span className={styles.recMetric}>★ {formatNumber(rec.stars)}</span>}
+        {rec.stars != null && (
+          <span className={styles.recMetric}>
+            <span aria-hidden="true">★</span>
+            <span className="sr-only">{t.repo.stars}</span> {formatNumber(rec.stars)}
+          </span>
+        )}
         {rec.velocity != null && (
           <span className={styles.recMetric}>
             {t.discovery.recommendations.velocity}: {formatDelta(rec.velocity)}
           </span>
         )}
         {rec.trend != null && (
-          <span className={styles.recMetric}>{TREND_ARROWS[rec.trend] ?? "→"}</span>
+          <span className={styles.recMetric}>
+            <TrendSymbol trend={rec.trend} />
+          </span>
         )}
         <span className={`${styles.recMetric} ${styles.recSimilarity}`}>
           {t.discovery.recommendations.matchScore} {Math.round(rec.similarity_score * 100)}%

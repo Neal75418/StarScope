@@ -6,6 +6,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { DiscoveryResults } from "../DiscoveryResults";
 import type { DiscoveryRepo } from "../../../api/client";
 import type { SearchStatus } from "../../../hooks/useDiscoverySearch";
+import type { WatchlistSignal } from "../DiscoveryResults";
 
 // 自動捲動的 sentinel：jsdom 沒有 IntersectionObserver 會改走按鈕，這裡直接看它被要求開著還是關著
 const intersection = vi.hoisted(() => ({ enabled: undefined as boolean | undefined }));
@@ -49,6 +50,7 @@ const REPO: DiscoveryRepo = {
 function renderResults(props: {
   watchlistFullNames: Set<string>;
   watchlistGithubIds?: Set<number>;
+  watchlistSignalMap?: Map<string, WatchlistSignal>;
   repos?: DiscoveryRepo[];
   hasMore?: boolean;
   status?: SearchStatus;
@@ -82,6 +84,17 @@ describe("DiscoveryResults", () => {
     renderResults({ watchlistFullNames: new Set(["a/old"]), watchlistGithubIds: new Set([5]) });
 
     expect(screen.getByRole("button", { name: "+ Watchlist" })).toBeEnabled();
+  });
+
+  it("names the trend arrow of a tracked result by its direction", () => {
+    renderResults({
+      watchlistFullNames: new Set(["a/new"]),
+      watchlistSignalMap: new Map([["a/new", { velocity: 5, trend: -1 }]]),
+    });
+
+    const arrow = screen.getByRole("img", { name: "Down" });
+    expect(arrow).toHaveTextContent("↓");
+    expect(arrow.parentElement).toHaveTextContent("+5/d ↓");
   });
 
   it("shows the failure message it is given, with a retry, when the first page could not be read", () => {

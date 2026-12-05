@@ -484,7 +484,7 @@ export const translations = {
       exportHistory: "Export",
       remove: "Remove",
       removeFromCategory: "Remove from Category",
-      activeSignals: "{count} active signal(s)",
+      activeSignals: "Active signals: {count}",
       loadingBadges: "Loading badges...",
       delta7d: "7d",
       relative7d: "7d %",
@@ -904,6 +904,7 @@ export const translations = {
         statusSkipped: "Skipped (already tracked)",
         statusUncertain: "Unclear whether it was imported",
         uncertain: "Unclear",
+        largeImport: "Large import",
         noValidRepos: "No valid repositories found in file",
         noValidReposText: "No valid repositories found",
         parseFailed: "File parsing failed",
@@ -1400,6 +1401,8 @@ export const translations = {
       tooltipWithLabel: "{tooltip} ({label})",
       untitled: "Untitled",
       hnScore: "Hacker News score",
+      points: "Points: {count}",
+      comments: "Comments: {count}",
     },
     // 圖表
     chart: {
@@ -2278,6 +2281,7 @@ export const translations = {
         statusSkipped: "已跳過（已追蹤）",
         statusUncertain: "不確定有沒有匯入",
         uncertain: "不確定",
+        largeImport: "大量匯入",
         noValidRepos: "檔案中未找到有效的 Repository",
         noValidReposText: "未找到有效的 Repository",
         parseFailed: "檔案解析失敗",
@@ -2739,6 +2743,8 @@ export const translations = {
       tooltipWithLabel: "{tooltip}（{label}）",
       untitled: "無標題",
       hnScore: "Hacker News 討論分數",
+      points: "分數 {count}",
+      comments: "{count} 則留言",
     },
     // 圖表
     chart: {

@@ -37,6 +37,12 @@ describe("Toast", () => {
     expect(screen.getByText("✓")).toBeInTheDocument();
   });
 
+  it("doesn't read the type icon: the message already says what happened", () => {
+    render(<Toast toast={mockToast} onDismiss={mockOnDismiss} />);
+
+    expect(screen.getByText("✓")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("shows error icon", () => {
     render(<Toast toast={{ ...mockToast, type: "error" }} onDismiss={mockOnDismiss} />);
 

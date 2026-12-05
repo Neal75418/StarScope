@@ -173,6 +173,24 @@ describe.each(sections)("$name after saving", (s) => {
   });
 });
 
+describe("ScheduledRefreshSection before saving", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("hides the arrow in front of the chosen interval from screen readers", async () => {
+    vi.mocked(client.getFetchInterval).mockResolvedValue({ interval_minutes: 360 });
+    renderSection(<ScheduledRefreshSection onToast={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("combobox")).toHaveValue("360"));
+
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "720" } });
+
+    const arrow = screen.getByText("→");
+    expect(arrow).toHaveAttribute("aria-hidden", "true");
+    expect(arrow.parentElement).toHaveTextContent("→ Every 12 hours");
+  });
+});
+
 describe("SignalThresholdsSection after resetting to defaults", () => {
   beforeEach(() => {
     vi.clearAllMocks();

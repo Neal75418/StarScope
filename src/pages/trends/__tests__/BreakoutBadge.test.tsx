@@ -108,6 +108,12 @@ describe("BreakoutBadge", () => {
     expect(screen.queryByText(/\+\d+ more/)).not.toBeInTheDocument();
   });
 
+  it("names each badge by its label for screen readers", () => {
+    render(<BreakoutBadge signals={[makeSignal({ id: 1, signal_type: "sudden_spike" })]} />);
+
+    expect(screen.getByRole("img", { name: "Spike" })).toBeInTheDocument();
+  });
+
   it("applies correct CSS class for each signal type", () => {
     const signals = [
       makeSignal({ id: 1, signal_type: "sudden_spike" }),

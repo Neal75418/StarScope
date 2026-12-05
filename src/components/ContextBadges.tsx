@@ -81,9 +81,21 @@ function HnDiscussionPanel({
             {signal.title || t.contextBadges.untitled}
           </a>
           <div className="hn-discussion-meta">
-            {signal.score != null && <span className="hn-meta-item">▲ {signal.score}</span>}
+            {signal.score != null && (
+              <span className="hn-meta-item">
+                <span aria-hidden="true">▲ {signal.score}</span>
+                <span className="sr-only">
+                  {interpolate(t.contextBadges.points, { count: signal.score })}
+                </span>
+              </span>
+            )}
             {signal.comment_count != null && (
-              <span className="hn-meta-item">💬 {signal.comment_count}</span>
+              <span className="hn-meta-item">
+                <span aria-hidden="true">💬 {signal.comment_count}</span>
+                <span className="sr-only">
+                  {interpolate(t.contextBadges.comments, { count: signal.comment_count })}
+                </span>
+              </span>
             )}
             {signal.author && <span className="hn-meta-item hn-meta-author">{signal.author}</span>}
             {signal.published_at && (
@@ -156,6 +168,8 @@ export function ContextBadges({ badges, repoId }: ContextBadgesProps) {
                 label: badge.label,
               })}
               aria-label={badge.label}
+              // aria-label 蓋掉了按鈕裡的展開箭頭：展開與否由 aria-expanded 說，不能展開時不給
+              aria-expanded={repoId ? expanded : undefined}
               onClick={repoId ? toggleExpand : undefined}
             >
               <span className="badge-icon">{config.icon}</span>

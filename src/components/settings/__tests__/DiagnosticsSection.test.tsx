@@ -138,6 +138,8 @@ describe("DiagnosticsSection", () => {
     await waitFor(() => {
       expect(screen.getByText(/Export successful|匯出成功/)).toBeInTheDocument();
     });
+    // 勾號是裝飾，報讀只念「匯出成功」
+    expect(screen.getByText("✓")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("hands the logs to saveFile instead of a web download", async () => {

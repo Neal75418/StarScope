@@ -290,6 +290,11 @@ describe("NotificationCenter", () => {
     mockReturnValue.notifications = [makeNotification({ type: "alert" })];
     render(<NotificationCenter onNavigate={mockOnNavigate} />);
     expect(screen.getByText("!")).toBeInTheDocument();
+    // 圖示是裝飾：通知是哪一則、說什麼，由標題與內容講
+    expect(screen.getByText("!").closest(".notification-icon")).toHaveAttribute(
+      "aria-hidden",
+      "true"
+    );
   });
 
   it("renders signal notification icon", () => {
@@ -297,6 +302,10 @@ describe("NotificationCenter", () => {
     mockReturnValue.notifications = [makeNotification({ type: "signal" })];
     render(<NotificationCenter onNavigate={mockOnNavigate} />);
     expect(screen.getByText("⚡")).toBeInTheDocument();
+    expect(screen.getByText("⚡").closest(".notification-icon")).toHaveAttribute(
+      "aria-hidden",
+      "true"
+    );
   });
 
   it("renders system notification icon", () => {
@@ -304,6 +313,10 @@ describe("NotificationCenter", () => {
     mockReturnValue.notifications = [makeNotification({ type: "system" })];
     render(<NotificationCenter onNavigate={mockOnNavigate} />);
     expect(screen.getByText("ℹ")).toBeInTheDocument();
+    expect(screen.getByText("ℹ").closest(".notification-icon")).toHaveAttribute(
+      "aria-hidden",
+      "true"
+    );
   });
 
   it("formats time as 'Just now' for recent notifications", () => {

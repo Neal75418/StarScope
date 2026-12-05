@@ -103,7 +103,9 @@ export function ScheduledRefreshSection({ onToast }: ScheduledRefreshSectionProp
             </button>
           </div>
           {selected !== null && selected !== currentInterval && (
-            <div className="settings-field-hint">→ {intervalLabel}</div>
+            <div className="settings-field-hint">
+              <span aria-hidden="true">→</span> {intervalLabel}
+            </div>
           )}
         </div>
       )}

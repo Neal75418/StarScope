@@ -71,7 +71,7 @@ export function FeedItemCard({
             data-testid={`feed-dismiss-${item.id}`}
             onClick={() => onDismiss(item)}
           >
-            🚫 {t.discovery.forYou.dismiss}
+            <span aria-hidden="true">🚫</span> {t.discovery.forYou.dismiss}
           </button>
           <button
             className={`${styles.addButton} ${isInWatchlist ? styles.inWatchlist : ""}`}
@@ -92,7 +92,8 @@ export function FeedItemCard({
               }
             }}
           >
-            ⭐ {isInWatchlist ? t.discovery.inWatchlist : t.discovery.forYou.addToWatchlist}
+            <span aria-hidden="true">⭐</span>{" "}
+            {isInWatchlist ? t.discovery.inWatchlist : t.discovery.forYou.addToWatchlist}
           </button>
         </div>
       </div>

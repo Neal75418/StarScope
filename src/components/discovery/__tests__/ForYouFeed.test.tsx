@@ -129,6 +129,23 @@ describe("ForYouFeed", () => {
     expect(screen.getByTestId("feed-age-1")).not.toHaveTextContent("days old");
   });
 
+  it("names the card buttons by their text, without the emoji", async () => {
+    // emoji 不藏起來會算進按鈕名稱，被念成字元名（prohibited、star）
+    renderWithClient(
+      <ForYouFeed
+        onAddToWatchlist={vi.fn()}
+        onUnstar={vi.fn()}
+        watchlistFullNames={new Set(["a/one"])}
+      />
+    );
+    await screen.findByText("a/one");
+
+    expect(screen.getByTestId("feed-dismiss-1")).toHaveAccessibleName("Not interested");
+    expect(screen.getByTestId("feed-star-1")).toHaveAccessibleName("In Watchlist");
+    expect(screen.getByTestId("feed-dismiss-1")).toHaveTextContent("🚫 Not interested");
+    expect(screen.getByTestId("feed-star-1")).toHaveTextContent("⭐ In Watchlist");
+  });
+
   it("dismiss button sends feedback", async () => {
     vi.mocked(client.sendFeedFeedback).mockResolvedValue({ ...ITEM, feedback: "dismissed" });
     renderWithClient(

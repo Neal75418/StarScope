@@ -113,6 +113,24 @@ describe("RepoSelector", () => {
     expect(chip.closest("button")?.querySelector(".compare-chip-x")).toBeInTheDocument();
   });
 
+  it("tells screen readers which chips are selected, without reading the ×", () => {
+    render(
+      <RepoSelector
+        repos={repos}
+        selectedIds={[1]}
+        onToggle={vi.fn()}
+        onGoDiscover={vi.fn()}
+        t={mockT as never}
+      />
+    );
+    const selected = screen.getByRole("button", { name: "facebook/react" });
+    expect(selected).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "vuejs/vue" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+  });
+
   it("disables chips when max repos reached", () => {
     render(
       <RepoSelector

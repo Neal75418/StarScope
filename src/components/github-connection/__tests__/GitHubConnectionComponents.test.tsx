@@ -13,6 +13,12 @@ describe("ConnectionDisconnected", () => {
     expect(screen.getByText("Connect GitHub")).toBeInTheDocument();
   });
 
+  it("doesn't read the ! icon: the text already says it isn't connected", () => {
+    render(<ConnectionDisconnected onConnect={vi.fn()} />);
+
+    expect(screen.getByText("!").closest(".status-icon")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("calls onConnect when button is clicked", () => {
     const onConnect = vi.fn();
     render(<ConnectionDisconnected onConnect={onConnect} />);

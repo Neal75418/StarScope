@@ -153,3 +153,37 @@ describe("SignalSpotlight 的確認", () => {
     expect(onAcknowledge).toHaveBeenCalledWith(7, "2026-12-01T00:00:00.123456+00:00");
   });
 });
+
+describe("SignalSpotlight 的圖示", () => {
+  it("類型圖示不念：旁邊已經有類型名稱與說明", () => {
+    const signal: EarlySignal = {
+      id: 1,
+      repo_id: 1,
+      repo_name: "a/one",
+      signal_type: "sudden_spike",
+      severity: "low",
+      description: "d",
+      velocity_value: null,
+      star_count: null,
+      percentile_rank: null,
+      baseline_value: null,
+      context_title: null,
+      detected_at: "2026-12-01T00:00:00+00:00",
+      expires_at: null,
+      acknowledged: false,
+      acknowledged_at: null,
+    };
+    render(
+      <SignalSpotlight
+        signals={[signal]}
+        summary={summary({ total_active: 1, by_type: { sudden_spike: 1 } })}
+        onAcknowledge={vi.fn()}
+      />
+    );
+
+    // 類型摘要的 chip 與訊號列各一個
+    const icons = screen.getAllByText("⚡");
+    expect(icons).toHaveLength(2);
+    for (const icon of icons) expect(icon).toHaveAttribute("aria-hidden", "true");
+  });
+});

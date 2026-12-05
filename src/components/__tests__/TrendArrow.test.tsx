@@ -31,6 +31,16 @@ describe("TrendArrow", () => {
     expect(arrow).toHaveClass("trend-arrow-neutral");
   });
 
+  it.each([
+    [1, "Up"],
+    [-1, "Down"],
+    [0, "Stable"],
+  ])("names trend %i as %s for screen readers", (trend, name) => {
+    render(<TrendArrow trend={trend} />);
+
+    expect(screen.getByRole("img", { name })).toBeInTheDocument();
+  });
+
   it("shows dash for null trend", () => {
     render(<TrendArrow trend={null} />);
 

@@ -138,7 +138,8 @@ export const DigestPanel = memo(function DigestPanel({
             aria-expanded={othersOpen}
             onClick={() => setOthersOpen((open) => !open)}
           >
-            {othersOpen ? "▾" : "▸"} {interpolate(copy.others, { count: digest.other_total })}
+            <span aria-hidden="true">{othersOpen ? "▾" : "▸"}</span>{" "}
+            {interpolate(copy.others, { count: digest.other_total })}
           </button>
           {othersOpen && (
             <ul className="digest-list digest-list--others">

@@ -55,7 +55,9 @@ export const SummaryPanel = memo(function SummaryPanel({ repos }: SummaryPanelPr
         data-testid="summary-toggle"
       >
         {t.watchlist.summary.title}
-        <span className="summary-panel-arrow">{collapsed ? "▸" : "▾"}</span>
+        <span className="summary-panel-arrow" aria-hidden="true">
+          {collapsed ? "▸" : "▾"}
+        </span>
       </button>
 
       <div

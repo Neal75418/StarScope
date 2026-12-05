@@ -216,7 +216,7 @@ export function DiagnosticsSection() {
           </button>
           {exportStatus === "success" && (
             <span className="diagnostics-feedback success" role="status">
-              ✓ {t.settings.diagnostics.exportSuccess}
+              <span aria-hidden="true">✓</span> {t.settings.diagnostics.exportSuccess}
             </span>
           )}
           {exportStatus === "empty" && (

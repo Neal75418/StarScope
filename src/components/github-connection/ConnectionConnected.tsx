@@ -67,7 +67,7 @@ export function ConnectionConnected({ status, onDisconnect, onRefresh }: Connect
 
   return (
     <div className="github-status connected">
-      <div className="status-icon">
+      <div className="status-icon" aria-hidden="true">
         <span className="icon-connected">✓</span>
       </div>
       <div className="status-content">

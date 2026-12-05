@@ -73,11 +73,17 @@ export const RepoCardHeader = memo(function RepoCardHeader({
           nameLink
         )}
         {activeSignalCount > 0 && (
-          <span
-            className="signal-badge"
-            title={interpolate(t.repo.activeSignals, { count: activeSignalCount })}
-          >
-            ⚡ {activeSignalCount}
+          <span className="signal-badge">
+            {/* 報讀只念 sr-only 這句（title 報讀軟體不一定念）：title 掛在藏起來的那段，滑鼠停上去照樣有提示，也不會被當說明再念一次 */}
+            <span
+              aria-hidden="true"
+              title={interpolate(t.repo.activeSignals, { count: activeSignalCount })}
+            >
+              ⚡ {activeSignalCount}
+            </span>
+            <span className="sr-only">
+              {interpolate(t.repo.activeSignals, { count: activeSignalCount })}
+            </span>
           </span>
         )}
       </div>

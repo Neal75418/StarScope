@@ -112,7 +112,9 @@ export const NotificationItem = memo(function NotificationItem({
         aria-describedby={`notif-msg-${notification.id} notif-time-${notification.id}`}
         onKeyDown={handleKeyDown}
       >
-        <div className="notification-icon">{renderNotificationIcon(notification.type)}</div>
+        <div className="notification-icon" aria-hidden="true">
+          {renderNotificationIcon(notification.type)}
+        </div>
         <div className="notification-content">
           <div className="notification-title" id={`notif-title-${notification.id}`}>
             {notification.title}

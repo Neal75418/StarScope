@@ -6,7 +6,7 @@ import { useMemo, memo } from "react";
 import { useI18n } from "../../i18n";
 import type { ComparisonRepoData, EarlySignal } from "../../api/types";
 import { formatNumber, formatDelta, formatAcceleration, trendClass } from "../../utils/format";
-import { TREND_ARROWS } from "../../constants/trends";
+import { TrendSymbol } from "../../components/TrendSymbol";
 import { BreakoutBadge } from "../trends/BreakoutBadge";
 
 // 指標比較表
@@ -60,23 +60,7 @@ export const MetricsTable = memo(function MetricsTable({
                 </td>
                 <td>{r.velocity != null ? r.velocity.toFixed(1) : "—"}</td>
                 <td>{formatAcceleration(r.acceleration)}</td>
-                <td>
-                  {r.trend != null ? (
-                    <span
-                      aria-label={
-                        r.trend > 0
-                          ? t.compare.trendLabels.up
-                          : r.trend < 0
-                            ? t.compare.trendLabels.down
-                            : t.compare.trendLabels.stable
-                      }
-                    >
-                      {TREND_ARROWS[r.trend] ?? "→"}
-                    </span>
-                  ) : (
-                    "—"
-                  )}
-                </td>
+                <td>{r.trend != null ? <TrendSymbol trend={r.trend} /> : "—"}</td>
               </tr>
             ))}
           </tbody>

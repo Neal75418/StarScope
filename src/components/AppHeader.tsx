@@ -117,7 +117,7 @@ export function AppHeader({
             {/* 離線指示器 */}
             {!isOnline && (
               <span className="offline-indicator" role="status">
-                ⚠ {t.common.offline}
+                <span aria-hidden="true">⚠</span> {t.common.offline}
               </span>
             )}
 

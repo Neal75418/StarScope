@@ -76,6 +76,8 @@ describe("CategorySummary", () => {
 
     expect(await screen.findByText("AI")).toBeInTheDocument();
     expect(document.querySelector(".dashboard-section--fit")).toBeNull();
+    // 分類圖示是裝飾，名稱就在旁邊
+    expect(screen.getByText("🤖")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("shows the tree the Watchlist sidebar already loaded instead of keeping its own copy", () => {

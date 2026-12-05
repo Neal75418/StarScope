@@ -559,6 +559,28 @@ describe("Watchlist", () => {
     expect(within(notice).getByRole("button", { name: "Retrying…" })).toBeInTheDocument();
   });
 
+  it("names the summary toggle without its arrow: aria-expanded says whether it is open", async () => {
+    const user = userEvent.setup();
+    mockState.repos = [makeRepo()];
+
+    render(<Watchlist />);
+
+    const toggle = screen.getByTestId("summary-toggle");
+    const stats = screen.getByTestId("summary-top-velocity");
+    expect(toggle).not.toHaveAccessibleName(/[▸▾]/);
+    // 箭頭不念，報讀只能從 aria-expanded 知道開著沒有：值要跟面板一起變
+    expect(stats).toBeVisible();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(toggle);
+    expect(stats).not.toBeVisible();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    // 收合會記在 localStorage：點回去，不把收合狀態留給同檔之後的測試
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("does not show the summary, nor read how many repos have signals, while nothing is tracked", () => {
     // 摘要面板自己讀訊號摘要：清單是空的時候不掛上，也就不多打一次請求
     mockState.repos = [];

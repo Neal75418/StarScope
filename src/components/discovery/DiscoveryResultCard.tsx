@@ -11,7 +11,7 @@ import { useI18n } from "../../i18n";
 import { safeOpenUrl } from "../../utils/url";
 import { formatNumber, formatDelta, formatRelativeTime } from "../../utils/format";
 import { getLanguageColor } from "../../constants/languageColors";
-import { TREND_ARROWS } from "../../constants/trends";
+import { TrendSymbol } from "../TrendSymbol";
 import type { WatchlistSignal } from "./DiscoveryResults";
 import styles from "./Discovery.module.css";
 import { isLicenseSentinel } from "../../utils/license";
@@ -130,7 +130,12 @@ export const DiscoveryResultCard = memo(function DiscoveryResultCard({
         {signal && signal.velocity != null && (
           <span className={styles.signalBadge}>
             {formatDelta(signal.velocity)}/d
-            {signal.trend != null && ` ${TREND_ARROWS[signal.trend] ?? "→"}`}
+            {signal.trend != null && (
+              <>
+                {" "}
+                <TrendSymbol trend={signal.trend} />
+              </>
+            )}
           </span>
         )}
       </div>

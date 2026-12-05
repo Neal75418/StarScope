@@ -91,6 +91,18 @@ describe("RepoCardHeader", () => {
     expect(screen.getByText("⚡ 3")).toBeInTheDocument();
   });
 
+  it("reads the signal count as a sentence, not as the symbol and a bare number", () => {
+    // 只有 title 的話報讀不一定念：念 sr-only 的整句，看到的「⚡ 3」不念
+    render(<RepoCardHeader {...defaultProps} activeSignalCount={3} />);
+
+    const visible = screen.getByText("⚡ 3");
+    expect(visible).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("Active signals: 3")).toHaveClass("sr-only");
+    // 滑鼠提示掛在藏起來的那段：掛在外層的話，報讀可能把同一句當說明再念一次
+    expect(visible).toHaveAttribute("title", "Active signals: 3");
+    expect(visible.parentElement).not.toHaveAttribute("title");
+  });
+
   it("does not show signal badge when activeSignalCount is 0", () => {
     render(<RepoCardHeader {...defaultProps} activeSignalCount={0} />);
     expect(screen.queryByText(/⚡/)).not.toBeInTheDocument();

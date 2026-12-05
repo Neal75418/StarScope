@@ -112,6 +112,12 @@ describe("MetricsTable", () => {
     expect(screen.getByText("↑")).toBeInTheDocument();
   });
 
+  it("names the trend arrow as an image, so screen readers say the direction", () => {
+    // 沒有 role 的 span 不允許有名稱：報讀軟體可能不理 aria-label、直接念箭頭字元
+    render(<MetricsTable repos={[makeComparisonRepo({ trend: -1 })]} t={mockT as never} />);
+    expect(screen.getByRole("img", { name: "Down" })).toHaveTextContent("↓");
+  });
+
   it("renders delta values with trend classes", () => {
     const { container } = render(
       <MetricsTable repos={[makeComparisonRepo({ stars_delta_7d: 100 })]} t={mockT as never} />
@@ -202,6 +208,8 @@ describe("MetricsTable", () => {
       <MetricsTable repos={[makeComparisonRepo({ trend: 999 as never })]} t={mockT as never} />
     );
     expect(screen.getByText("→")).toBeInTheDocument();
+    // 畫的是持平的箭頭，念出來的也要是持平，不能說上升
+    expect(screen.getByRole("img", { name: "Stable" })).toHaveTextContent("→");
   });
 });
 

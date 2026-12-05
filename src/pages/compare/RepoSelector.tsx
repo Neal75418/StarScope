@@ -102,10 +102,15 @@ export const RepoSelector = memo(
                 className={`compare-repo-chip ${isSelected ? "selected" : ""}${isDisabled ? " disabled" : ""}`}
                 onClick={() => onToggle(repo.id)}
                 disabled={isDisabled}
+                aria-pressed={isSelected}
                 title={repo.full_name}
               >
                 {repo.full_name}
-                {isSelected && <span className="compare-chip-x">×</span>}
+                {isSelected && (
+                  <span className="compare-chip-x" aria-hidden="true">
+                    ×
+                  </span>
+                )}
               </button>
             );
           })}

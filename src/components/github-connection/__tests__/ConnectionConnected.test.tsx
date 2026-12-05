@@ -42,6 +42,18 @@ describe("ConnectionConnected", () => {
     expect(screen.getByText("@testuser")).toBeInTheDocument();
   });
 
+  it("hides the connected check mark from screen readers, next to the text that says so", () => {
+    render(
+      <ConnectionConnected
+        status={makeStatus()}
+        onDisconnect={onDisconnect}
+        onRefresh={onRefresh}
+      />
+    );
+
+    expect(screen.getByText("✓").closest(".status-icon")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("renders rate limit info", () => {
     render(
       <ConnectionConnected

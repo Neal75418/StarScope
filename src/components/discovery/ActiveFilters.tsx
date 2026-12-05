@@ -2,6 +2,7 @@
  * 顯示目前啟用的篩選條件，含移除按鈕。
  */
 
+import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import styles from "./Discovery.module.css";
 
@@ -10,7 +11,7 @@ function FilterTag({
   onRemove,
   filterType,
 }: {
-  label: string;
+  label: ReactNode;
   onRemove: () => void;
   filterType: string;
 }) {
@@ -79,14 +80,21 @@ export function ActiveFilters({
     return null;
   }
 
-  // 建立星數標籤：範圍、僅最小值、或僅最大值
+  // 星數標籤：範圍、僅最小值、或僅最大值。★ 不念，報讀念 t.repo.stars（同推薦卡片）。
+  // 包一層 span：標籤是 inline-flex＋gap，拆成各自的 flex item 的話，★ 與數字之間會變成 gap 的寬度
+  const starsTag = (text: string): ReactNode => (
+    <span>
+      <span aria-hidden="true">★</span>
+      <span className="sr-only">{t.repo.stars}</span> {text}
+    </span>
+  );
   const starLabel =
     minStars && maxStars
-      ? `\u2605 ${minStars.toLocaleString()} - ${maxStars.toLocaleString()}`
+      ? starsTag(`${minStars.toLocaleString()} - ${maxStars.toLocaleString()}`)
       : minStars
-        ? `\u2605 \u2265 ${minStars.toLocaleString()}`
+        ? starsTag(`≥ ${minStars.toLocaleString()}`)
         : null;
-  const maxStarLabel = !minStars && maxStars ? `\u2605 \u2264 ${maxStars.toLocaleString()}` : null;
+  const maxStarLabel = !minStars && maxStars ? starsTag(`≤ ${maxStars.toLocaleString()}`) : null;
 
   return (
     <div className={styles.activeFilters}>

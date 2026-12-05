@@ -27,7 +27,7 @@ function StatusIcon({ status }: { status: ParsedRepo["status"] }) {
     uncertain: "?",
   };
   return (
-    <span className={`import-status ${status}`} aria-label={labels[status]}>
+    <span className={`import-status ${status}`} role="img" aria-label={labels[status]}>
       {icons[status]}
     </span>
   );
@@ -61,7 +61,14 @@ function ImportPreview({ repos }: { repos: ParsedRepo[] }) {
         <span>{t.settings.import.preview}</span>
         <span className="import-count">
           {repos.length} {t.settings.import.repos}
-          {isLargeImport && " ⚠️"}
+          {isLargeImport && (
+            <>
+              {" "}
+              <span role="img" aria-label={t.settings.import.largeImport}>
+                ⚠️
+              </span>
+            </>
+          )}
         </span>
       </div>
       <div className="import-preview-list">

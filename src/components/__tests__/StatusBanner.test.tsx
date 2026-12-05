@@ -99,4 +99,18 @@ describe("StatusBanner", () => {
     expect(banner).toHaveAttribute("role", "alert");
     expect(banner).toHaveAttribute("aria-live", "assertive");
   });
+
+  it("does not read the icon aloud before the message", () => {
+    // 圖示是裝飾（訊息本身已說明狀態）：不藏起來的話 alert 一開頭就念出「high voltage」之類的字元名
+    status.current = {
+      level: "offline",
+      showBanner: true,
+      bannerMessage: "offline",
+      isSidecarUp: true,
+      isOnline: false,
+    };
+    render(<StatusBanner />);
+
+    expect(screen.getByText("⚡")).toHaveAttribute("aria-hidden", "true");
+  });
 });

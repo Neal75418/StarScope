@@ -35,7 +35,9 @@ function CategoryCard({ category }: CategoryCardProps) {
       className="category-summary-card"
       style={hasColor ? { borderLeftColor: category.color ?? undefined } : undefined}
     >
-      <div className="category-summary-icon">{category.icon ?? "📁"}</div>
+      <div className="category-summary-icon" aria-hidden="true">
+        {category.icon ?? "📁"}
+      </div>
       <div className="category-summary-info">
         <div className="category-summary-name">{category.name}</div>
         <div className="category-summary-count">

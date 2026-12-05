@@ -91,7 +91,9 @@ export const SignalSpotlight = memo(function SignalSpotlight({
           const config = getSignalTypeConfig(type);
           return (
             <div key={type} className={`signal-type-chip ${config.className}`}>
-              <span className="signal-type-icon">{config.icon}</span>
+              <span className="signal-type-icon" aria-hidden="true">
+                {config.icon}
+              </span>
               <span className="signal-type-label">{signalTypeLabels[type] || type}</span>
               <span className="signal-type-count">{count}</span>
             </div>
@@ -107,7 +109,9 @@ export const SignalSpotlight = memo(function SignalSpotlight({
             const severityClass = SEVERITY_CLASS[signal.severity] || "";
             return (
               <div key={signal.id} className={`signal-item ${config.className}`}>
-                <span className="signal-item-icon">{config.icon}</span>
+                <span className="signal-item-icon" aria-hidden="true">
+                  {config.icon}
+                </span>
                 <div className="signal-item-content">
                   <div className="signal-item-header">
                     <span className="signal-item-repo">{signal.repo_name}</span>

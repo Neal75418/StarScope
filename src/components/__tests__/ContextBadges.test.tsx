@@ -199,6 +199,22 @@ describe("ContextBadges", () => {
     });
   });
 
+  it("reads the discussion's points and comments as words, not as the symbols", async () => {
+    // ▲、💬 拿掉就不知道數字是什麼：符號與數字不念，改念 sr-only 的整句
+    const user = userEvent.setup();
+    mockGetContextSignals.mockResolvedValueOnce(
+      answer({ ...discussion(1, "Show HN", 42), comment_count: 13 })
+    );
+
+    renderWithClient(<ContextBadges badges={[mockHnBadge]} repoId={1} />);
+    await user.click(screen.getByRole("button"));
+
+    expect(await screen.findByText("Points: 42")).toHaveClass("sr-only");
+    expect(screen.getByText("Comments: 13")).toHaveClass("sr-only");
+    expect(screen.getByText("▲ 42")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("💬 13")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("changes expand arrow after toggle", async () => {
     const user = userEvent.setup();
 
@@ -211,6 +227,29 @@ describe("ContextBadges", () => {
     await waitFor(() => {
       expect(screen.getByText("▾")).toBeInTheDocument();
     });
+  });
+
+  it("tells screen readers whether the discussion is open: the button's name hides the arrow", async () => {
+    const user = userEvent.setup();
+
+    renderWithClient(<ContextBadges badges={[mockHnBadge]} repoId={1} />);
+    const button = screen.getByRole("button");
+    expect(button).toHaveAccessibleName("HN: 500 pts");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(button);
+    expect(button).toHaveAccessibleName("HN: 500 pts");
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByText("▾")).toBeInTheDocument();
+
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("has no expanded state when the badge can't open anything", () => {
+    renderWithClient(<ContextBadges badges={[mockHnBadge]} />);
+
+    expect(screen.getByRole("button")).not.toHaveAttribute("aria-expanded");
   });
 
   it("says it is loading the discussions while they load", async () => {

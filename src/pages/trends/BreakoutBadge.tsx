@@ -38,6 +38,7 @@ export const BreakoutBadge = memo(function BreakoutBadge({ signals }: BreakoutBa
             key={type}
             className={`breakout-badge breakout-badge-${type}`}
             title={description}
+            role="img"
             aria-label={label}
             aria-describedby={description ? descId : undefined}
           >

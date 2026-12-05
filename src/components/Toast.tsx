@@ -70,7 +70,9 @@ export function Toast({ toast, onDismiss, paused = false }: ToastProps) {
       role={toast.type === "error" ? "alert" : undefined}
       data-toast-id={toast.id}
     >
-      <span className="toast-icon">{icons[toast.type]}</span>
+      <span className="toast-icon" aria-hidden="true">
+        {icons[toast.type]}
+      </span>
       <span className="toast-message">{toast.message}</span>
       <button
         className="toast-dismiss"

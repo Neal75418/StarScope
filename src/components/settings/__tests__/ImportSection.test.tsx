@@ -49,6 +49,36 @@ describe("ImportSection", () => {
     expect(note).not.toHaveClass("import-item-error");
   });
 
+  it("names each row's status symbol as an image", () => {
+    // 沒有 role 的 span 不允許有名稱：報讀軟體可能不理 aria-label、直接念 ✓ ✗ 這些字元
+    importState.parsedRepos = [repo("owner/ok", "success"), repo("owner/bad", "error")];
+    render(<ImportSection />);
+
+    expect(screen.getByRole("img", { name: t.settings.import.statusSuccess })).toHaveTextContent(
+      "✓"
+    );
+    expect(screen.getByRole("img", { name: t.settings.import.statusError })).toHaveTextContent("✗");
+  });
+
+  it("says in words that a large import is large, where the warning sign is shown", () => {
+    // 畫面上只有一個警告符號，沒有別的字說明為什麼：符號本身要有名稱
+    importState.parsedRepos = Array.from({ length: 101 }, (_, i) => repo(`owner/r${i}`, "pending"));
+    render(<ImportSection />);
+
+    expect(screen.getByRole("img", { name: t.settings.import.largeImport })).toHaveTextContent(
+      "⚠️"
+    );
+  });
+
+  it("shows no warning sign for an import of 100 or fewer", () => {
+    importState.parsedRepos = Array.from({ length: 100 }, (_, i) => repo(`owner/r${i}`, "pending"));
+    render(<ImportSection />);
+
+    expect(
+      screen.queryByRole("img", { name: t.settings.import.largeImport })
+    ).not.toBeInTheDocument();
+  });
+
   it("counts unclear repos on their own, only when there are any", () => {
     importState.result = { total: 3, success: 1, skipped: 0, failed: 1, uncertain: 1 };
     const { unmount } = render(<ImportSection />);

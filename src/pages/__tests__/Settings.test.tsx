@@ -8,6 +8,7 @@ import { Settings } from "../Settings";
 import { createTestQueryClient } from "../../lib/react-query";
 
 let mockAlertsReturn: Record<string, unknown>;
+let mockOSNotificationGranted = false;
 
 // noinspection JSUnusedGlobalSymbols
 vi.mock("../../hooks/useAlertRules", () => ({
@@ -44,7 +45,7 @@ vi.mock("../../components/ConfirmDialog", () => ({
 vi.mock("../../hooks/useOSNotification", () => ({
   useOSNotification: () => ({
     sendOSNotification: vi.fn(),
-    isGranted: false,
+    isGranted: mockOSNotificationGranted,
     requestPermission: vi.fn(),
   }),
 }));
@@ -160,6 +161,7 @@ describe("Settings", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", unexpectedFetch);
     vi.clearAllMocks();
+    mockOSNotificationGranted = false;
     mockAlertsReturn = {
       rules: [],
       isSubmitting: false,
@@ -204,6 +206,15 @@ describe("Settings", () => {
     expect(screen.getByTestId("star-sync-section")).toBeInTheDocument();
     expect(screen.getByTestId("archived-repos")).toBeInTheDocument();
     expect(screen.getByTestId("alerts-section")).toBeInTheDocument();
+  });
+
+  it("does not read the check mark aloud next to the enabled system notifications", () => {
+    mockOSNotificationGranted = true;
+    renderWithClient(<Settings />);
+
+    const check = screen.getByText("✓");
+    expect(check).toHaveAttribute("aria-hidden", "true");
+    expect(check.parentElement).toHaveTextContent("✓ Enabled");
   });
 
   it("renders alert rules section with create button", () => {

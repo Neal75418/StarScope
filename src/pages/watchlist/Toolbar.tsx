@@ -216,17 +216,22 @@ export function Toolbar({
                 title={empty ? sortLabels.notEnoughData : undefined}
               >
                 {sortLabels[key]}
+                {/* 空白放在 img 外面：img 的名稱只取 aria-label，放在裡面的空白不算進按鈕名稱（Chromium 會自己補空白，測試算名稱用的 dom-accessibility-api 不會） */}
                 {sortKey === key && (
-                  <span
-                    className="sort-direction"
-                    aria-label={
-                      sortDirection === "asc"
-                        ? t.watchlist.sort.ascending
-                        : t.watchlist.sort.descending
-                    }
-                  >
-                    {sortDirection === "asc" ? " ↑" : " ↓"}
-                  </span>
+                  <>
+                    {" "}
+                    <span
+                      className="sort-direction"
+                      role="img"
+                      aria-label={
+                        sortDirection === "asc"
+                          ? t.watchlist.sort.ascending
+                          : t.watchlist.sort.descending
+                      }
+                    >
+                      {sortDirection === "asc" ? "↑" : "↓"}
+                    </span>
+                  </>
                 )}
               </button>
             );

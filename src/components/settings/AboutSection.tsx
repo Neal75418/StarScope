@@ -33,7 +33,9 @@ export function AboutSection() {
       <h2>{t.settings.about.title}</h2>
       <div className="about-body">
         <div className="about-logo-wrap">
-          <span className="about-logo">★</span>
+          <span className="about-logo" aria-hidden="true">
+            ★
+          </span>
           <span className="about-app-name">StarScope</span>
         </div>
         <div className="about-meta">

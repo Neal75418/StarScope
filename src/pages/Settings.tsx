@@ -209,7 +209,7 @@ export function Settings() {
                   </span>
                 ) : osNotification.isGranted ? (
                   <span className="os-notification-status enabled">
-                    {`✓ ${t.settings.osNotification.enabled}`}
+                    <span aria-hidden="true">✓</span> {t.settings.osNotification.enabled}
                   </span>
                 ) : (
                   <button

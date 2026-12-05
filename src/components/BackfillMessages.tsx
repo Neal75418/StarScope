@@ -25,7 +25,7 @@ export function BackfillMessages({
       {/* 離線狀態指示 */}
       {isOffline && (
         <span className="backfill-offline-badge" title={t.starHistory.offlineHint}>
-          ⚠️ {t.starHistory.offlineLabel}
+          <span aria-hidden="true">⚠️</span> {t.starHistory.offlineLabel}
         </span>
       )}
 

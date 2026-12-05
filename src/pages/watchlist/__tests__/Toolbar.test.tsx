@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { Toolbar } from "../Toolbar";
 
@@ -99,5 +99,14 @@ describe("Toolbar", () => {
   it("shows ascending aria-label when sort direction is asc", () => {
     render(<Toolbar {...defaultProps} sortKey="stars" sortDirection="asc" />);
     expect(screen.getByLabelText("Ascending")).toBeInTheDocument();
+  });
+
+  it("names the sort arrow as an image, so the button reads the direction instead of the arrow", () => {
+    // 沒有 role 的 span 不允許有名稱：報讀軟體可能不理 aria-label、直接念箭頭字元
+    render(<Toolbar {...defaultProps} sortKey="stars" sortDirection="desc" />);
+    const button = screen.getByTestId("sort-tab-stars");
+
+    expect(within(button).getByRole("img", { name: "Descending" })).toHaveTextContent("↓");
+    expect(button).toHaveAccessibleName("Stars Descending");
   });
 });

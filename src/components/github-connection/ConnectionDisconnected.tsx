@@ -13,7 +13,7 @@ export function ConnectionDisconnected({ onConnect }: ConnectionDisconnectedProp
 
   return (
     <div className="github-status disconnected">
-      <div className="status-icon">
+      <div className="status-icon" aria-hidden="true">
         <span className="icon-disconnected">!</span>
       </div>
       <div className="status-content">

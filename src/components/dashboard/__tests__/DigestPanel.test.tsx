@@ -153,8 +153,12 @@ describe("DigestPanel", () => {
     expect(screen.getAllByTestId("digest-item")).toHaveLength(1);
     const toggle = screen.getByTestId("digest-others-toggle");
     expect(toggle).toHaveTextContent("2");
+    // 展開與否由 aria-expanded 說，箭頭不算進按鈕名稱
+    expect(toggle).not.toHaveAccessibleName(/[▸▾]/);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(toggle);
     expect(screen.getAllByTestId("digest-item")).toHaveLength(3);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
   });
 
   it("says how many others were cut off", () => {

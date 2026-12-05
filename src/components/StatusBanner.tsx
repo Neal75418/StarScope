@@ -33,7 +33,9 @@ export const StatusBanner = memo(function StatusBanner() {
       aria-live={level === "sidecar-starting" ? "polite" : "assertive"}
       data-testid="status-banner"
     >
-      <span className="status-banner-icon">{ICONS[level]}</span>
+      <span className="status-banner-icon" aria-hidden="true">
+        {ICONS[level]}
+      </span>
       <span className="status-banner-message">{message}</span>
     </div>
   );
