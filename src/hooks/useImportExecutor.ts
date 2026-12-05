@@ -2,15 +2,16 @@
  * 匯入流程執行器，協調解析與批次匯入。
  */
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
 import type { ParsedRepo } from "../utils/importHelpers";
 import { executeImportFlow } from "../utils/importExecutorHelpers";
 import { useImportState } from "./useImportState";
-import { useWatchlistActions } from "../contexts/WatchlistContext";
+import { useWatchlistActions, useWatchlistState } from "../contexts/WatchlistContext";
 import { useI18n } from "../i18n";
 import { keepRefetchingAfterTimeout } from "../lib/react-query";
+import { normalizeRepoName } from "../utils/format";
 
 interface UseImportExecutorOptions {
   parsedRepos: ParsedRepo[];
@@ -20,7 +21,43 @@ interface UseImportExecutorOptions {
 export function useImportExecutor({ parsedRepos, setParsedRepos }: UseImportExecutorOptions) {
   const { isImporting, result, setResult, reset, cancel, complete } = useImportState();
   const { invalidateRepos } = useWatchlistActions();
+  const { repos } = useWatchlistState();
   const { t } = useI18n();
+
+  // 匯入跑完之後，等不到回應的那幾列（「?」）追蹤清單上已經有了＝伺服器後來加完了：改成已匯入、說明清掉，統計跟著改。
+  // 在畫上去之前改；改了之後清單再變（例如取消追蹤）也不會變回「?」。名稱大小寫不分（GitHub 不分）；
+  // 用改名前的舊名匯入的話清單上是新名，比不到、照舊。匯入中不動：計數在迴圈裡，中途改列會跟最後的統計對不上
+  const listedNames = useMemo(
+    () => new Set(repos.map((repo) => normalizeRepoName(repo.full_name))),
+    [repos]
+  );
+  const addedSince = useMemo(
+    () =>
+      isImporting
+        ? []
+        : parsedRepos
+            .filter(
+              (r) => r.status === "uncertain" && listedNames.has(normalizeRepoName(r.fullName))
+            )
+            .map((r) => r.fullName),
+    [isImporting, parsedRepos, listedNames]
+  );
+  useLayoutEffect(() => {
+    if (addedSince.length === 0) return;
+    const added = new Set(addedSince);
+    setParsedRepos((prev) =>
+      prev.map((r) => (added.has(r.fullName) ? { ...r, status: "success", error: undefined } : r))
+    );
+    // 取消的匯入沒有統計（null）：只改列
+    setResult(
+      (prev) =>
+        prev && {
+          ...prev,
+          success: prev.success + added.size,
+          uncertain: prev.uncertain - added.size,
+        }
+    );
+  }, [addedSince, setParsedRepos, setResult]);
 
   // 依 fullName 更新特定 repo 狀態
   const updateRepo = useCallback(

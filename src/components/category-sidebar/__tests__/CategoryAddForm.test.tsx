@@ -6,6 +6,7 @@ import { ApiError } from "../../../api/types";
 import { API_ERROR_MESSAGES } from "../../../constants/api";
 import { interpolate } from "../../../i18n";
 import { translations } from "../../../i18n/translations";
+import type { CategoryTreeNode } from "../../../api/types";
 
 const t = translations.en;
 const copy = t.categories.createFailed;
@@ -19,8 +20,8 @@ describe("CategoryAddForm", () => {
     vi.resetAllMocks();
   });
 
-  function renderForm() {
-    return render(<CategoryAddForm onSubmit={mockOnSubmit} onCancel={mockOnCancel} />);
+  function renderForm(tree: CategoryTreeNode[] = []) {
+    return render(<CategoryAddForm onSubmit={mockOnSubmit} onCancel={mockOnCancel} tree={tree} />);
   }
 
   it("renders input and buttons", () => {
@@ -158,5 +159,127 @@ describe("CategoryAddForm", () => {
 
     expect(mockOnCancel).toHaveBeenCalled();
     expect(screen.getByRole("textbox")).toHaveValue("");
+  });
+
+  describe("after no response, once the category list read again shows it was added", () => {
+    const node = (
+      id: number,
+      name: string,
+      children: CategoryTreeNode[] = []
+    ): CategoryTreeNode => ({
+      id,
+      name,
+      description: null,
+      icon: null,
+      color: null,
+      sort_order: id,
+      repo_count: 0,
+      children,
+    });
+    const FRONTEND = node(1, "Frontend", [node(2, "React")]);
+
+    async function addWithoutAnswer(tree: CategoryTreeNode[], typed = "Backend") {
+      const user = userEvent.setup();
+      mockOnSubmit.mockResolvedValue({
+        ok: false,
+        error: new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT),
+      });
+      const view = renderForm(tree);
+      await user.type(screen.getByRole("textbox"), typed);
+      await user.click(screen.getByRole("button", { name: /Add|新增/ }));
+      await screen.findByRole("status");
+      const rerenderWith = (next: CategoryTreeNode[]) =>
+        view.rerender(
+          <CategoryAddForm onSubmit={mockOnSubmit} onCancel={mockOnCancel} tree={next} />
+        );
+      return { user, rerenderWith };
+    }
+
+    it("closes as if it was added once a new category with that name shows up", async () => {
+      // 分類名稱可以重複：說明清掉、表單還開著的話，再按一次會多一個同名的。送出的是去掉前後空白的名稱
+      const { rerenderWith } = await addWithoutAnswer([FRONTEND], " Backend ");
+
+      rerenderWith([FRONTEND, node(7, "Backend")]);
+
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.getByRole("textbox")).toHaveValue("");
+    });
+
+    it("only stops saying it is unclear when the name was changed meanwhile", async () => {
+      // 使用者已經在打別的名稱：不關表單、不丟掉打的字
+      const { user, rerenderWith } = await addWithoutAnswer([FRONTEND]);
+      await user.type(screen.getByRole("textbox"), " API");
+
+      rerenderWith([FRONTEND, node(7, "Backend")]);
+
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(mockOnCancel).not.toHaveBeenCalled();
+      expect(screen.getByRole("textbox")).toHaveValue("Backend API");
+
+      // 清掉了就不會再冒出來
+      rerenderWith([FRONTEND]);
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it.each([
+      ["no category with that name shows up", [FRONTEND], [FRONTEND, node(7, "Backends")]],
+      [
+        "the category with that name was already there when pressed",
+        [FRONTEND, node(3, "Backend")],
+        [FRONTEND, node(3, "Backend")],
+      ],
+      [
+        "an existing category is renamed to it",
+        [FRONTEND, node(3, "Old")],
+        [FRONTEND, node(3, "Backend")],
+      ],
+      [
+        "an existing child category is renamed to it",
+        [FRONTEND],
+        [node(1, "Frontend", [node(2, "Backend")])],
+      ],
+    ])("keeps saying it is unclear when %s", async (_label, before, after) => {
+      const { rerenderWith } = await addWithoutAnswer(before);
+
+      rerenderWith(after);
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        interpolate(copy.timedOut, { name: "Backend" })
+      );
+      expect(mockOnCancel).not.toHaveBeenCalled();
+    });
+
+    it("finds it among child categories too", async () => {
+      const { rerenderWith } = await addWithoutAnswer([FRONTEND]);
+
+      rerenderWith([node(1, "Frontend", [node(2, "React"), node(7, "Backend")])]);
+
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps saying it was not added when the server said so", async () => {
+      // 自己收起來的只有「不確定」：伺服器明說沒做成的那一次，就是沒做成
+      const user = userEvent.setup();
+      mockOnSubmit.mockResolvedValue({
+        ok: false,
+        error: new ApiError(500, "Internal server error"),
+      });
+      const view = renderForm([FRONTEND]);
+      await user.type(screen.getByRole("textbox"), "Backend");
+      await user.click(screen.getByRole("button", { name: /Add|新增/ }));
+      await screen.findByRole("alert");
+
+      view.rerender(
+        <CategoryAddForm
+          onSubmit={mockOnSubmit}
+          onCancel={mockOnCancel}
+          tree={[FRONTEND, node(7, "Backend")]}
+        />
+      );
+
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+      expect(mockOnCancel).not.toHaveBeenCalled();
+    });
   });
 });

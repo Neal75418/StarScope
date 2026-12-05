@@ -154,6 +154,14 @@ export function Watchlist() {
     },
     [actions, t.toast.repoAdded, t.discovery.addFailed.alreadyTracked]
   );
+  // 加入等不到回應、清單重讀看到已經在了：跟伺服器有回應時一樣關掉對話框並說明，按下去時就在清單上的說已在追蹤
+  //（輸入框改過的話對話框不會叫這個）
+  const addedMeanwhile = state.dialogAddedMeanwhile;
+  const handleAddedMeanwhile = useCallback(() => {
+    actions.closeDialog();
+    if (addedMeanwhile === "alreadyTracked") actions.info(t.discovery.addFailed.alreadyTracked);
+    else actions.success(t.toast.repoAdded);
+  }, [actions, addedMeanwhile, t.toast.repoAdded, t.discovery.addFailed.alreadyTracked]);
 
   if (isInitializing) {
     return <LoadingState />;
@@ -308,6 +316,8 @@ export function Watchlist() {
         onAdd={handleAddRepo}
         isLoading={state.loadingState.type === "adding"}
         error={state.ui.dialog.error}
+        addedMeanwhile={addedMeanwhile !== null}
+        onAddedMeanwhile={handleAddedMeanwhile}
       />
 
       <ConfirmDialog

@@ -5,15 +5,17 @@
 import type { RepoWithSignals } from "../api/client";
 import type { ToastMessage } from "../components/Toast";
 import type { FailureNotice } from "../utils/writeFailure";
+import { normalizeRepoName } from "../utils/format";
 
 // 型別定義
 
 /**
  * 逾時的說明另外記著怎麼確認伺服器後來做完了（重讀追蹤清單時比對，見 isNoticeSettled）：
- * 取消追蹤＝那個 repo 不在清單上了；重新整理（單一或全部）＝按下去時在清單上、現在還在的每一個上次抓取時間都變了
- * （至少要還有一個在）
+ * 加入＝清單上有這個名稱（大小寫不分；wasListed 是按下去時就在清單上，伺服器有回應的話會說已在追蹤）；
+ * 取消追蹤＝那個 repo 不在清單上了；重新整理（單一或全部）＝按下去時在清單上、現在還在的每一個上次抓取時間都變了（至少要還有一個在）
  */
 export type NoticeSettlesWhen =
+  | { kind: "added"; fullName: string; wasListed: boolean }
   | { kind: "removed"; repoId: number }
   | { kind: "fetched"; before: { repoId: number; lastFetched: string | null }[] };
 
@@ -103,6 +105,8 @@ export type WatchlistAction =
   | { type: "CLEAR_ERROR" }
   /** 逾時的說明確認做完了：只清這一則 */
   | { type: "SETTLE_ERROR"; payload: { error: WatchlistNotice } }
+  /** 同 SETTLE_ERROR，清的是加入對話框裡的說明；這裡不關對話框（要不要關由對話框看輸入框決定，見 WatchlistState.dialogAddedMeanwhile） */
+  | { type: "SETTLE_DIALOG_ERROR"; payload: { error: WatchlistNotice } }
 
   // 全域重置（data reset 後清除 in-memory 篩選狀態）
   | { type: "RESET_FILTERS" };
@@ -410,6 +414,12 @@ export function watchlistReducer(
     case "SETTLE_ERROR":
       return state.error === action.payload.error ? { ...state, error: null } : state;
 
+    // 只清說明、不關對話框：輸入框還是送出的那個時由頁面關掉（AddRepoDialog 的 onAddedMeanwhile）；改過輸入的，打的字留著
+    case "SETTLE_DIALOG_ERROR":
+      return state.ui.dialog.error === action.payload.error
+        ? { ...state, ui: { ...state.ui, dialog: { ...state.ui.dialog, error: null } } }
+        : state;
+
     // 全域重置 — data reset 後清除 in-memory 篩選與 UI 狀態
     case "RESET_FILTERS":
       return {
@@ -435,6 +445,11 @@ export function isNoticeSettled(
 ): boolean {
   const settles = notice?.settlesWhen;
   if (settles === undefined || repos === undefined) return false;
+  if (settles.kind === "added") {
+    // 用改名前的舊名加入的話，清單上是 GitHub 上現在的名稱，比不到：確認不了，說明照舊
+    const name = normalizeRepoName(settles.fullName);
+    return repos.some((repo) => normalizeRepoName(repo.full_name) === name);
+  }
   if (settles.kind === "removed") return !repos.some((repo) => repo.id === settles.repoId);
   // 按下去時在清單上、現在還在的每一個都抓過了。之間離開清單的不用等；一個都不在了就沒得比，分不出有沒有抓到
   const listed = new Map(repos.map((repo) => [repo.id, repo]));

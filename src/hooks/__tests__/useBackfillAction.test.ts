@@ -36,6 +36,7 @@ describe("useBackfillAction", () => {
     repoId: 1,
     isOffline: false,
     onSuccess: mockOnSuccess,
+    backfilledRows: 10,
   };
 
   beforeEach(() => {
@@ -380,6 +381,81 @@ describe("useBackfillAction", () => {
     expect(client.getQueryState(queryKeys.starsChart.data(2, "30d"))?.isInvalidated).toBe(false);
     // 回填狀態（徽章「已有 N 天資料」）也一起：回填動作的說明是 hook 自己的 state，狀態讀回來不會清掉它
     expect(client.getQueryState(queryKeys.backfill.status(1))?.isInvalidated).toBe(true);
+  });
+
+  describe("after no response, once the status read again shows it was done", () => {
+    // 回填做完會新建快照列：重讀到回填新建的列比按下去時多，就是做完了
+    async function pressAndTimeOut(backfilledRows: number | null) {
+      vi.mocked(apiClient.backfillStarHistory).mockRejectedValue(
+        new apiClient.ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
+      );
+      const hook = renderHook((props) => useBackfillAction(props), {
+        wrapper,
+        initialProps: { ...defaultProps, backfilledRows },
+      });
+      await act(async () => {
+        await hook.result.current.handleBackfill();
+      });
+      expect(hook.result.current.warningMessage).toBe(t.starHistory.backfillFailure.timedOut);
+      return hook;
+    }
+
+    it("stops saying it is unclear once the status shows more backfilled rows than when pressed", async () => {
+      const { result, rerender } = await pressAndTimeOut(10);
+
+      rerender({ ...defaultProps, backfilledRows: 40 });
+
+      expect(result.current.warningMessage).toBeNull();
+    });
+
+    it.each([
+      ["the same backfilled rows", 10],
+      // 舊快照依保留天數被清掉：少了不是做完
+      ["fewer backfilled rows", 8],
+    ])("keeps saying it is unclear while the status shows %s", async (_label, rows) => {
+      const { result, rerender } = await pressAndTimeOut(10);
+
+      rerender({ ...defaultProps, backfilledRows: rows });
+
+      expect(result.current.warningMessage).toBe(t.starHistory.backfillFailure.timedOut);
+    });
+
+    it("keeps saying it is unclear when the status had not been read when pressed", async () => {
+      const { result, rerender } = await pressAndTimeOut(null);
+
+      rerender({ ...defaultProps, backfilledRows: 40 });
+
+      expect(result.current.warningMessage).toBe(t.starHistory.backfillFailure.timedOut);
+    });
+
+    it("does not say it is unclear again when the backfilled rows change later", async () => {
+      const { result, rerender } = await pressAndTimeOut(10);
+      rerender({ ...defaultProps, backfilledRows: 40 });
+
+      rerender({ ...defaultProps, backfilledRows: 10 });
+
+      expect(result.current.warningMessage).toBeNull();
+    });
+
+    it("keeps saying it did not go through when more backfilled rows show up some other way", async () => {
+      // 自己收起來的只有「不確定」：伺服器明說沒做成的那一次，就是沒做成
+      vi.mocked(apiClient.backfillStarHistory).mockRejectedValue(
+        new apiClient.ApiError(500, "Server error")
+      );
+      const { result, rerender } = renderHook((props) => useBackfillAction(props), {
+        wrapper,
+        initialProps: defaultProps,
+      });
+      await act(async () => {
+        await result.current.handleBackfill();
+      });
+      const said = result.current.errorMessage;
+      expect(said).not.toBeNull();
+
+      rerender({ ...defaultProps, backfilledRows: 40 });
+
+      expect(result.current.errorMessage).toBe(said);
+    });
   });
 
   it("does not report backfill failure when onSuccess refresh throws", async () => {

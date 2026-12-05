@@ -121,6 +121,8 @@ export interface BackfillStatus {
   max_stars_allowed: number;
   has_backfilled_data: boolean;
   backfilled_days: number;
+  /** 回填新建的列數：抓取不會讓它變多（backfilled_days 是全部的快照列，抓取每個 UTC 日也加一列） */
+  backfilled_rows: number;
   message: string;
 }
 

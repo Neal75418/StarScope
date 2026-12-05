@@ -249,7 +249,11 @@ export const CategorySidebar = memo(function CategorySidebar({
       )}
 
       {showAddForm && (
-        <CategoryAddForm onSubmit={handleCreate} onCancel={() => setShowAddForm(false)} />
+        <CategoryAddForm
+          onSubmit={handleCreate}
+          onCancel={() => setShowAddForm(false)}
+          tree={tree}
+        />
       )}
 
       <div className="category-list">

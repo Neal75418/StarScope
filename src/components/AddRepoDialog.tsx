@@ -2,7 +2,7 @@
  * 新增 repo 到 watchlist 的 dialog。
  */
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import type { SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../i18n";
@@ -18,11 +18,25 @@ interface AddRepoDialogProps {
   isLoading?: boolean;
   /** 加入失敗的說明；逾時（不確定有沒有加入）是 warning */
   error?: WatchlistNotice | null;
+  /** 等不到回應之後清單重讀看到這次要加的已經在清單上了（只在那一次 render 是 true，見 WatchlistState.dialogAddedMeanwhile） */
+  addedMeanwhile?: boolean;
+  /** addedMeanwhile 時輸入框還是那次送出的：照伺服器有回應時那樣處理（呼叫端關掉對話框並說明） */
+  onAddedMeanwhile?: () => void;
 }
 
-export function AddRepoDialog({ isOpen, onClose, onAdd, isLoading, error }: AddRepoDialogProps) {
+export function AddRepoDialog({
+  isOpen,
+  onClose,
+  onAdd,
+  isLoading,
+  error,
+  addedMeanwhile,
+  onAddedMeanwhile,
+}: AddRepoDialogProps) {
   const { t } = useI18n();
   const [input, setInput] = useState("");
+  // 最近一次送出的（去掉前後空白）：說明是那一次的
+  const [submitted, setSubmitted] = useState<string | null>(null);
   const focusTrapRef = useFocusTrap(isOpen, false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -37,6 +51,11 @@ export function AddRepoDialog({ isOpen, onClose, onAdd, isLoading, error }: AddR
     if (isOpen) setInput("");
   }, [isOpen]);
 
+  // 等不到回應之後清單重讀看到在清單上了：輸入框還是那次送出的就照有回應時那樣處理；改過輸入（要加別的）就不叫，說明照樣收起
+  useLayoutEffect(() => {
+    if (addedMeanwhile && input.trim() === submitted) onAddedMeanwhile?.();
+  }, [addedMeanwhile, input, submitted, onAddedMeanwhile]);
+
   // 按 ESC 關閉 dialog
   useEscapeKey(onClose, isOpen && !isLoading);
   const overlayDismiss = useOverlayDismiss(onClose, !isLoading);
@@ -45,8 +64,10 @@ export function AddRepoDialog({ isOpen, onClose, onAdd, isLoading, error }: AddR
 
   const handleSubmit = async (e: SyntheticEvent) => {
     e.preventDefault();
-    if (!input.trim()) return;
-    await onAdd(input.trim());
+    const trimmed = input.trim();
+    if (!trimmed) return;
+    setSubmitted(trimmed);
+    await onAdd(trimmed);
     // 不清空 input — 失敗時保留讓使用者可修改重試
     // 成功時 reducer 關閉 dialog，下次開啟由 useEffect 清空
   };

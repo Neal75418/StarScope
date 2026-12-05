@@ -4,17 +4,23 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createElement } from "react";
 import type { ReactNode } from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { StarHistoryBackfill } from "../StarHistoryBackfill";
 import * as apiClient from "../../api/client";
 import { createTestQueryClient, queryKeys } from "../../lib/react-query";
 import { translations } from "../../i18n/translations";
+import { API_ERROR_MESSAGES } from "../../constants/api";
 
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
   return { ...actual, getBackfillStatus: vi.fn(), backfillStarHistory: vi.fn() };
 });
+// 逾時之後的定期重讀用真的計時器會在測試結束後繼續跑：這裡只看失敗當下那次重讀
+vi.mock("../../lib/react-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/react-query")>()),
+  keepRefetchingAfterTimeout: vi.fn(),
+}));
 
 const t = translations.en;
 
@@ -58,6 +64,7 @@ describe("StarHistoryBackfill", () => {
         max_stars_allowed: 5000,
         has_backfilled_data: false,
         backfilled_days: 0,
+        backfilled_rows: 0,
         message: "",
       })
       .mockRejectedValue(new apiClient.ApiError(500, "Internal server error"));
@@ -163,6 +170,7 @@ describe("StarHistoryBackfill", () => {
           max_stars_allowed: 5000,
           has_backfilled_data: false,
           backfilled_days: 0,
+          backfilled_rows: 0,
           message: "",
         }))
       );
@@ -181,6 +189,47 @@ describe("StarHistoryBackfill", () => {
       expect(screen.queryByText(t.starHistory.statusLoadFailed)).not.toBeInTheDocument()
     );
     expect(screen.getByText(reason, { exact: false })).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "stops saying it is unclear once the status read again shows more backfilled rows",
+      40,
+      30,
+      false,
+    ],
+    // 新的一個 UTC 日抓取過：快照多一列，回填新建的列沒變
+    ["keeps saying it is unclear when only a fetch added a row", 11, 0, true],
+  ])("after a backfill got no response, %s", async (_label, daysAfter, rowsAfter, stillUnclear) => {
+    // 接線：回填動作拿到的是讀到的狀態裡回填新建的列數（按下去時與重讀之後），不是全部的快照列
+    const status = (backfilled_days: number, backfilled_rows: number) => ({
+      repo_id: 1,
+      repo_name: "test/repo",
+      can_backfill: true,
+      current_stars: 100,
+      max_stars_allowed: 5000,
+      has_backfilled_data: backfilled_days > 1,
+      backfilled_days,
+      backfilled_rows,
+      message: "",
+    });
+    let answerReread: (value: ReturnType<typeof status>) => void = () => {};
+    vi.mocked(apiClient.getBackfillStatus)
+      .mockResolvedValueOnce(status(10, 0))
+      .mockImplementation(() => new Promise((resolve) => (answerReread = resolve)));
+    vi.mocked(apiClient.backfillStarHistory).mockRejectedValue(
+      new apiClient.ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
+    );
+    renderBackfill();
+    await screen.findByText(t.starHistory.alreadyBackfilled.replace("{days}", "10"));
+
+    fireEvent.click(screen.getByRole("button", { name: t.starHistory.backfill }));
+    await screen.findByText(t.starHistory.backfillFailure.timedOut);
+    await waitFor(() => expect(apiClient.getBackfillStatus).toHaveBeenCalledTimes(2));
+    await act(async () => answerReread(status(daysAfter, rowsAfter)));
+
+    await screen.findByText(t.starHistory.alreadyBackfilled.replace("{days}", String(daysAfter)));
+    expect(screen.queryByText(t.starHistory.backfillFailure.timedOut) !== null).toBe(stillUnclear);
   });
 
   it("says the status is offline when the engine can't be reached", async () => {
@@ -205,6 +254,7 @@ describe("StarHistoryBackfill", () => {
       max_stars_allowed: 5000,
       has_backfilled_data: false,
       backfilled_days: 0,
+      backfilled_rows: 0,
       message: "",
     });
     onlineManager.setOnline(false);

@@ -60,6 +60,31 @@ describe("watchlistReducer", () => {
     });
   });
 
+  describe("SETTLE_DIALOG_ERROR", () => {
+    // 加入對話框的說明：同 SETTLE_ERROR 只清同一則，對話框照開著（輸入框裡打的字留著）
+    const unclear = { message: "unclear", tone: "warning" as const };
+    const failed = { message: "failed", tone: "error" as const };
+    const withDialogError = (error: typeof unclear | typeof failed) => ({
+      ...initialState,
+      ui: { ...initialState.ui, dialog: { isOpen: true, error } },
+    });
+
+    it("clears the notice it was given and keeps the dialog open", () => {
+      const next = watchlistReducer(withDialogError(unclear), {
+        type: "SETTLE_DIALOG_ERROR",
+        payload: { error: unclear },
+      });
+      expect(next.ui.dialog).toEqual({ isOpen: true, error: null });
+    });
+
+    it("leaves a different notice alone", () => {
+      const state = withDialogError(failed);
+      expect(
+        watchlistReducer(state, { type: "SETTLE_DIALOG_ERROR", payload: { error: unclear } })
+      ).toBe(state);
+    });
+  });
+
   // ==================== Repo 操作 ====================
 
   describe("add repo", () => {

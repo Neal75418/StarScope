@@ -30,6 +30,7 @@ export function StarHistoryBackfill({ repoId, currentStars }: StarHistoryBackfil
       repoId,
       isOffline,
       onSuccess: loadStatus,
+      backfilledRows: status?.backfilled_rows ?? null,
     });
 
   // star 數超過上限時不顯示

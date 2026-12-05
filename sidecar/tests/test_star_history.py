@@ -29,6 +29,42 @@ class TestStarHistoryStatus:
         assert data["current_stars"] == snapshots[-1].stars
         assert data["has_backfilled_data"] is True
         assert data["backfilled_days"] == len(snapshots)
+        assert data["backfilled_rows"] == 0
+
+    def test_backfilled_rows_grow_with_a_backfill_not_with_a_fetch(self, client, test_db, mock_repo):
+        """前端逾時之後拿回填的列數確認伺服器後來做完了回填：抓取每個 UTC 日寫一列（新的一天第一次抓取也是），
+        不能讓它變多；回填新建了列就變多。別的 repo 回填的列不算進來"""
+        from db.models import Repo
+        from services.github import StargazersFetch
+        from services.snapshot import create_or_update_snapshot
+
+        def status() -> dict:
+            data: dict = client.get(f"/api/star-history/{mock_repo.id}/status").json()["data"]
+            return data
+
+        other = Repo(owner="otherowner", name="otherrepo", full_name="otherowner/otherrepo",
+                     url="https://github.com/otherowner/otherrepo", github_id=67890,
+                     created_at=utc_now(), added_at=utc_now(), updated_at=utc_now())
+        test_db.add(other)
+        test_db.flush()
+        test_db.add(RepoSnapshot(repo_id=other.id, stars=7, forks=0, watchers=0, open_issues=0,
+                                 snapshot_date=utc_now().date() - timedelta(days=3), fetched_at=utc_now()))
+        create_or_update_snapshot(mock_repo, {"stargazers_count": 3}, test_db)
+        test_db.commit()
+        fetched = status()
+        assert (fetched["backfilled_days"], fetched["backfilled_rows"]) == (1, 0)
+
+        mock_service = AsyncMock()
+        mock_service.token_unreadable = False
+        mock_service.get_stargazers_with_dates = AsyncMock(return_value=StargazersFetch(stargazers=[
+            {"starred_at": "2025-01-01T10:00:00Z", "user": {"login": "user1"}},
+            {"starred_at": "2025-01-02T12:00:00Z", "user": {"login": "user2"}},
+        ]))
+        with patch("routers.star_history.get_github_service", return_value=mock_service):
+            assert client.post(f"/api/star-history/{mock_repo.id}/backfill").json()["data"]["snapshots_created"] == 2
+
+        backfilled = status()
+        assert (backfilled["backfilled_days"], backfilled["backfilled_rows"]) == (3, 2)
 
     def test_get_status_repo_not_found(self, client):
         """Test getting backfill status for a nonexistent repo returns 404."""

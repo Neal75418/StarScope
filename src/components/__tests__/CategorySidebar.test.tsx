@@ -10,6 +10,8 @@ import type { CategoryTreeNode } from "../../api/client";
 import * as apiClient from "../../api/client";
 import { ApiError } from "../../api/types";
 import { API_ERROR_MESSAGES } from "../../constants/api";
+import { interpolate } from "../../i18n";
+import { translations } from "../../i18n/translations";
 
 // Mock API client (getCategory is still called internally for edit)
 // 分類操作失敗的 toast 走 WatchlistContext；這裡沒有 provider
@@ -199,6 +201,33 @@ describe("CategorySidebar", () => {
     await waitFor(() => {
       expect(mockCreate).toHaveBeenCalledWith("New Category");
     });
+  });
+
+  it("closes the add form once the category list read again shows the one that got no response", async () => {
+    // 接線：表單拿到的是側欄讀到的分類樹（按下去時與重讀之後）
+    const user = userEvent.setup();
+    const mockCreate = vi.fn().mockResolvedValue({
+      ok: false,
+      error: new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT),
+    });
+    const sidebar = (tree: CategoryTreeNode[]) => (
+      <CategorySidebar
+        selectedCategoryId={null}
+        onSelectCategory={mockOnSelectCategory}
+        categoryTree={makeCategoryTreeData({ tree, handleCreateCategory: mockCreate })}
+      />
+    );
+    const { rerender } = render(sidebar(mockTree));
+    await user.click(screen.getByTitle("Add category"));
+    await user.type(screen.getByPlaceholderText("Category name"), "Ops");
+    await user.click(screen.getByText("Add"));
+    await screen.findByText(
+      interpolate(translations.en.categories.createFailed.timedOut, { name: "Ops" })
+    );
+
+    rerender(sidebar([...mockTree, { ...mockTree[1], id: 9, name: "Ops", children: [] }]));
+
+    expect(screen.queryByPlaceholderText("Category name")).toBeNull();
   });
 
   it("shows repo count for each category", () => {

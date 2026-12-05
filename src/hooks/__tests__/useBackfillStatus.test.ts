@@ -47,6 +47,7 @@ describe("useBackfillStatus", () => {
     max_stars_allowed: 5000,
     has_backfilled_data: false,
     backfilled_days: 0,
+    backfilled_rows: 0,
     message: "Ready to backfill",
   };
 

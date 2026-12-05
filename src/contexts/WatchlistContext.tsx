@@ -45,6 +45,7 @@ import {
 } from "../utils/writeFailure";
 import { useToast, type ToastMessage } from "../components/Toast";
 import { parseRepoString } from "../utils/importHelpers";
+import { normalizeRepoName } from "../utils/format";
 import { useI18n, interpolate } from "../i18n";
 import { DATA_RESET_EVENT } from "../constants/events";
 import {
@@ -66,6 +67,12 @@ export interface WatchlistState extends WatchlistReducerState {
    * 這裡的 inProgress 只代表讀不到之後的重讀；平常的背景重讀不算
    */
   reposLoad: LoadStatus;
+  /**
+   * 加入對話框等不到回應之後，讀到的清單上有那個 repo 了（之後重讀到，或按下去時就在）：按下去時就在清單上的是 alreadyTracked
+   * （伺服器有回應的話會這樣說），其餘是 added。只在清掉說明之前的那一次 render 不是 null（在畫上去之前就清掉）：
+   * 對話框在那一次決定要不要當成做完了
+   */
+  dialogAddedMeanwhile: "added" | "alreadyTracked" | null;
 }
 
 // Context 定義
@@ -123,6 +130,12 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
   // 否則每次背景重讀（同步、invalidate）一開始一結束，state 各換一次，所有讀 state 的元件白白重畫
   const reposRetrying = reposFailed && reposInProgress;
   const refetchRepos = reposQuery.refetch;
+  const settledDialogError = isNoticeSettled(reducerState.ui.dialog.error, reposQuery.data)
+    ? reducerState.ui.dialog.error
+    : null;
+  const dialogSettles = settledDialogError?.settlesWhen;
+  const dialogAddedMeanwhile =
+    dialogSettles?.kind !== "added" ? null : dialogSettles.wasListed ? "alreadyTracked" : "added";
   const state: WatchlistState = useMemo(() => {
     // 判斷載入狀態：連上了、清單第一次讀取還在跑。失敗之後的重試不算——還沒有資料時重試一開始 isLoading 又是 true，
     // 當成初始化中的話整頁換成載入畫面，頁面上的「讀不到＋重試」跟著消失。沒連上也不算：追蹤清單頁只在這次開 app
@@ -144,6 +157,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
         inProgress: reposRetrying,
         retry: () => void refetchRepos(),
       },
+      dialogAddedMeanwhile,
     };
   }, [
     reducerState,
@@ -154,6 +168,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
     reposFailed,
     reposRetrying,
     refetchRepos,
+    dialogAddedMeanwhile,
   ]);
 
   // 逾時的說明確認做完了就清掉：在畫上去之前清；清掉之後清單再變回去（例如從封存清單重新追蹤）也不會又冒出來
@@ -163,6 +178,11 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
   useLayoutEffect(() => {
     if (settledError) dispatch({ type: "SETTLE_ERROR", payload: { error: settledError } });
   }, [settledError]);
+  useLayoutEffect(() => {
+    if (settledDialogError) {
+      dispatch({ type: "SETTLE_DIALOG_ERROR", payload: { error: settledDialogError } });
+    }
+  }, [settledDialogError]);
 
   // 用 ref 持有最新 state，讓 actions 不依賴 state 變化
   const stateRef = useRef(state);
@@ -224,10 +244,13 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
           };
         }
 
-        dispatch({
-          type: "ADD_REPO_START",
-          payload: { fullName: `${parsed.owner}/${parsed.name}` },
-        });
+        const fullName = `${parsed.owner}/${parsed.name}`;
+        // 按下去時就在清單上的，逾時之後看到它時照伺服器會回的說已在追蹤，不說加入了。要在等回應之前算：
+        // 等的這段時間清單可能已經重讀到它，那要當成這一次加進去的
+        const wasListed = stateRef.current.repos.some(
+          (repo) => normalizeRepoName(repo.full_name) === normalizeRepoName(fullName)
+        );
+        dispatch({ type: "ADD_REPO_START", payload: { fullName } });
 
         try {
           await addRepo({ owner: parsed.owner, name: parsed.name });
@@ -241,7 +264,11 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
             dispatch({ type: "ADD_REPO_SUCCESS" });
             return { success: true, alreadyTracked: true };
           }
-          const error = failureNotice(err, t.discovery.addFailed);
+          const error = settleOnTimeout(err, failureNotice(err, t.discovery.addFailed), {
+            kind: "added",
+            fullName,
+            wasListed,
+          });
           dispatch({ type: "ADD_REPO_FAILURE", payload: { error } });
           return { success: false, error: error.message };
         }

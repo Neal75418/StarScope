@@ -39,6 +39,8 @@ class BackfillStatus(BaseModel):
     max_stars_allowed: int
     has_backfilled_data: bool
     backfilled_days: int
+    # 回填新建的列（不是觀測列，見 RepoSnapshot.observed）：抓取不會讓它變多，前端逾時之後拿它確認回填後來做完了
+    backfilled_rows: int
     message: str
 
 
@@ -260,6 +262,9 @@ def get_backfill_status(
     snapshot_count = db.query(RepoSnapshot).filter(
         RepoSnapshot.repo_id == repo_id
     ).count()
+    backfilled_rows = db.query(RepoSnapshot).filter(
+        RepoSnapshot.repo_id == repo_id, ~RepoSnapshot.observed
+    ).count()
 
     can_backfill = current_stars <= MAX_STARS_FOR_BACKFILL
     has_data = snapshot_count > 1  # 不只有今天的快照
@@ -277,6 +282,7 @@ def get_backfill_status(
         max_stars_allowed=MAX_STARS_FOR_BACKFILL,
         has_backfilled_data=has_data,
         backfilled_days=snapshot_count,
+        backfilled_rows=backfilled_rows,
         message=message,
     )
     return success_response(data=status_data)

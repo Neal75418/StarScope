@@ -2,7 +2,7 @@
  * Star 歷史回填操作。
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useLayoutEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { backfillStarHistory } from "../api/client";
@@ -49,9 +49,22 @@ interface UseBackfillActionProps {
   repoId: number;
   isOffline: boolean;
   onSuccess: () => Promise<void>;
+  /** 讀到的回填狀態裡回填新建的列數（還沒讀到是 null）：逾時之後拿來確認伺服器後來做完了 */
+  backfilledRows: number | null;
 }
 
-export function useBackfillAction({ repoId, isOffline, onSuccess }: UseBackfillActionProps) {
+/** 等不到回應時的說明，連同按下去時讀到的列數（還沒讀到是 null，那就確認不了） */
+interface UnclearBackfill {
+  message: string;
+  rowsBefore: number | null;
+}
+
+export function useBackfillAction({
+  repoId,
+  isOffline,
+  onSuccess,
+  backfilledRows,
+}: UseBackfillActionProps) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const [backfilling, setBackfilling] = useState(false);
@@ -59,10 +72,22 @@ export function useBackfillAction({ repoId, isOffline, onSuccess }: UseBackfillA
   // 回填動作自己的說明，跟讀回填狀態的說明（離線）分開：狀態讀回來不會清掉回填失敗的原因
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // 等不到回應時的說明：不確定不是失敗，用警告顯示，不走錯誤（紅字＋role=alert）
-  const [warningMessage, setWarningMessage] = useState<string | null>(null);
+  const [unclear, setUnclear] = useState<UnclearBackfill | null>(null);
+
+  // 逾時之後重讀到回填新建的列比按下去時多＝回填做完了（抓取寫的列不算在內）：說明清掉，在畫上去之前清；清掉之後列數再變也不會又冒出來。
+  // 確認不了的照舊：按下去時還沒讀到狀態、回填只補了已有那幾天的星數（沒有新建列）、這之間保留天數清理刪掉了回填列（淨增不到一列）
+  const backfillDone =
+    unclear !== null &&
+    unclear.rowsBefore !== null &&
+    backfilledRows !== null &&
+    backfilledRows > unclear.rowsBefore;
+  useLayoutEffect(() => {
+    if (backfillDone) setUnclear(null);
+  }, [backfillDone]);
 
   const handleBackfill = useCallback(async () => {
-    setWarningMessage(null);
+    const rowsBefore = backfilledRows;
+    setUnclear(null);
     // 離線時不允許回填
     if (isOffline) {
       setErrorMessage(t.starHistory.offlineNoBackfill);
@@ -96,7 +121,7 @@ export function useBackfillAction({ repoId, isOffline, onSuccess }: UseBackfillA
     } catch (err) {
       logger.error("[BackfillAction] 回填失敗:", err);
       const message = getBackfillErrorMessage(err, t);
-      if (isRequestTimeout(err)) setWarningMessage(message);
+      if (isRequestTimeout(err)) setUnclear({ message, rowsBefore });
       else setErrorMessage(message);
       // 失敗也可能已經寫了：重讀這個 repo 的圖表、比較頁的圖表與回填狀態（徽章的「已有 N 天資料」），逾時時伺服器多半還在做，
       // 接下來一陣子定期重讀。走 queryClient（元件卸載後仍有效）；這裡的說明是自己的 state，狀態讀回來不會清掉它
@@ -111,13 +136,13 @@ export function useBackfillAction({ repoId, isOffline, onSuccess }: UseBackfillA
     } finally {
       setBackfilling(false);
     }
-  }, [repoId, isOffline, t, onSuccess, queryClient]);
+  }, [repoId, isOffline, t, onSuccess, queryClient, backfilledRows]);
 
   return {
     backfilling,
     errorMessage,
     successMessage,
-    warningMessage,
+    warningMessage: unclear?.message ?? null,
     handleBackfill,
   };
 }

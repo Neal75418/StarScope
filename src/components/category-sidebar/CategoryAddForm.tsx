@@ -2,23 +2,64 @@
  * 新增分類的表單。
  */
 
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { SyntheticEvent } from "react";
 import { interpolate, useI18n } from "../../i18n";
+import type { CategoryTreeNode } from "../../api/types";
 import type { CategoryWriteResult } from "../../hooks/useCategoryTree";
-import { describeWriteFailure, failureTone } from "../../utils/writeFailure";
+import { describeWriteFailure, failureTone, isRequestTimeout } from "../../utils/writeFailure";
 import type { FailureNotice } from "../../utils/writeFailure";
 
 interface CategoryAddFormProps {
   onSubmit: (name: string) => Promise<CategoryWriteResult>;
   onCancel: () => void;
+  /** 讀到的分類樹（側欄讀到了才掛上表單）：逾時之後拿來確認伺服器後來建好了 */
+  tree: CategoryTreeNode[];
 }
 
-export function CategoryAddForm({ onSubmit, onCancel }: CategoryAddFormProps) {
+/** 等不到回應的那次新增：送出的名稱與按下去時樹裡所有分類的 id（含子分類） */
+interface UnclearCreate {
+  name: string;
+  idsBefore: Set<number>;
+}
+
+function allIds(nodes: CategoryTreeNode[], into = new Set<number>()): Set<number> {
+  for (const node of nodes) {
+    into.add(node.id);
+    allIds(node.children, into);
+  }
+  return into;
+}
+
+/** 樹裡有沒有這個名稱、而且 id 不在 idsBefore 的分類（新建的；改名成同名的舊分類不算） */
+function hasNewNamed(nodes: CategoryTreeNode[], { name, idsBefore }: UnclearCreate): boolean {
+  return nodes.some(
+    (node) =>
+      (node.name === name && !idsBefore.has(node.id)) ||
+      hasNewNamed(node.children, { name, idsBefore })
+  );
+}
+
+export function CategoryAddForm({ onSubmit, onCancel, tree }: CategoryAddFormProps) {
   const { t } = useI18n();
   const [name, setName] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [failure, setFailure] = useState<FailureNotice | null>(null);
+  const [unclear, setUnclear] = useState<UnclearCreate | null>(null);
+
+  // 逾時之後重讀的樹裡出現了按下去時沒有的同名分類＝建好了：說明清掉，在畫上去之前清；清掉之後樹再變也不會又冒出來。
+  // 輸入框還是送出的名稱就照成功處理（清空、關表單）：分類名稱可以重複，留著再按會多一個同名的。
+  // 已經改成別的名稱就只清說明，不丟掉使用者打的字
+  const created = unclear !== null && hasNewNamed(tree, unclear);
+  useLayoutEffect(() => {
+    if (!created) return;
+    setFailure(null);
+    setUnclear(null);
+    if (name.trim() === unclear.name) {
+      setName("");
+      onCancel();
+    }
+  }, [created, name, unclear, onCancel]);
 
   const handleSubmit = async (e: SyntheticEvent) => {
     e.preventDefault();
@@ -27,8 +68,11 @@ export function CategoryAddForm({ onSubmit, onCancel }: CategoryAddFormProps) {
 
     setIsSubmitting(true);
     setFailure(null);
+    setUnclear(null);
+    const idsBefore = allIds(tree);
     // 說沒加入、為什麼；逾時只是不確定（伺服器可能已經建好了，再按會多一個同名的），用警告
     const describe = (error: unknown) => {
+      if (isRequestTimeout(error)) setUnclear({ name: trimmed, idsBefore });
       const copy = t.categories.createFailed;
       setFailure({
         message: describeWriteFailure(error, t, {

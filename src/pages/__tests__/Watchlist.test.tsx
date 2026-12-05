@@ -299,8 +299,23 @@ vi.mock("../../components/RepoCard", () => ({
 }));
 
 vi.mock("../../components/AddRepoDialog", () => ({
-  AddRepoDialog: ({ onAdd }: { onAdd: (input: string) => void }) => (
-    <button data-testid="dialog-add" onClick={() => onAdd("o/n")} />
+  AddRepoDialog: ({
+    onAdd,
+    addedMeanwhile,
+    onAddedMeanwhile,
+  }: {
+    onAdd: (input: string) => void;
+    addedMeanwhile?: boolean;
+    onAddedMeanwhile?: () => void;
+  }) => (
+    <>
+      <button data-testid="dialog-add" onClick={() => onAdd("o/n")} />
+      <button
+        data-testid="dialog-added-meanwhile"
+        data-added-meanwhile={String(addedMeanwhile)}
+        onClick={() => onAddedMeanwhile?.()}
+      />
+    </>
   ),
 }));
 
@@ -350,6 +365,7 @@ describe("Watchlist", () => {
       error: null,
       isConnected: true,
       reposLoad: { ready: true, failed: false, inProgress: false, retry: vi.fn() },
+      dialogAddedMeanwhile: null,
       ui: {
         dialog: {
           isOpen: false,
@@ -1019,6 +1035,49 @@ describe("Watchlist", () => {
 
     await userEvent.click(screen.getByTestId("dialog-add"));
 
+    expect(mockInfo).toHaveBeenCalledWith("Already on your watchlist.");
+    expect(mockSuccess).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["added" as const, "true"],
+    ["alreadyTracked" as const, "true"],
+    [null, "false"],
+  ])(
+    "tells the dialog whether the watchlist read again shows the repo after no response (%s)",
+    (said, passed) => {
+      mockState.dialogAddedMeanwhile = said;
+      render(<Watchlist />);
+
+      expect(screen.getByTestId("dialog-added-meanwhile")).toHaveAttribute(
+        "data-added-meanwhile",
+        passed
+      );
+    }
+  );
+
+  it("treats a repo the dialog finds added after no response like one just added: closes and says it was added", async () => {
+    const { rerender } = render(<Watchlist />);
+    mockState = { ...mockState, dialogAddedMeanwhile: "added" };
+    rerender(<Watchlist />);
+
+    await userEvent.click(screen.getByTestId("dialog-added-meanwhile"));
+
+    expect(mockCloseDialog).toHaveBeenCalledTimes(1);
+    expect(mockSuccess).toHaveBeenCalledWith("Repository added to watchlist");
+    expect(mockInfo).not.toHaveBeenCalled();
+  });
+
+  it("says it was already on the watchlist when it was there when pressed, as the server would have", async () => {
+    // 先在沒有訊號時畫過一次：對話框叫的要是有訊號那一次 render 的 callback。舊的 callback 拿到的是 null、會說加入了，
+    // 所以只有這條分得出來
+    const { rerender } = render(<Watchlist />);
+    mockState = { ...mockState, dialogAddedMeanwhile: "alreadyTracked" };
+    rerender(<Watchlist />);
+
+    await userEvent.click(screen.getByTestId("dialog-added-meanwhile"));
+
+    expect(mockCloseDialog).toHaveBeenCalledTimes(1);
     expect(mockInfo).toHaveBeenCalledWith("Already on your watchlist.");
     expect(mockSuccess).not.toHaveBeenCalled();
   });

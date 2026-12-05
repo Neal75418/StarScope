@@ -278,4 +278,35 @@ describe("AddRepoDialog", () => {
 
     expect(mockOnClose).not.toHaveBeenCalled();
   });
+
+  describe("once the watchlist read again shows the repo got added after no response", () => {
+    async function sendThenSeeItAdded(typed: string, typedAfter = "") {
+      const user = userEvent.setup();
+      mockOnAdd.mockResolvedValue(undefined);
+      const onAddedMeanwhile = vi.fn();
+      const props = { isOpen: true, onClose: mockOnClose, onAdd: mockOnAdd, onAddedMeanwhile };
+      const { rerender } = render(<AddRepoDialog {...props} addedMeanwhile={false} />);
+      const input = screen.getByPlaceholderText("owner/repo or GitHub URL");
+      await user.type(input, typed);
+      await user.click(screen.getByText("Add"));
+      if (typedAfter) await user.type(input, typedAfter);
+
+      rerender(<AddRepoDialog {...props} addedMeanwhile={true} />);
+      return onAddedMeanwhile;
+    }
+
+    it("treats it as added while the input is still what was sent", async () => {
+      // 送出的是去掉前後空白的
+      const onAddedMeanwhile = await sendThenSeeItAdded(" facebook/react ");
+
+      expect(mockOnAdd).toHaveBeenCalledWith("facebook/react");
+      expect(onAddedMeanwhile).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the dialog open once the input was changed to add another", async () => {
+      const onAddedMeanwhile = await sendThenSeeItAdded("facebook/react", "-native");
+
+      expect(onAddedMeanwhile).not.toHaveBeenCalled();
+    });
+  });
 });

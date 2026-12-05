@@ -7,12 +7,14 @@
  */
 import type { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderHook, act, waitFor, screen } from "@testing-library/react";
+import { renderHook, render, act, waitFor, screen, fireEvent } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient, queryKeys } from "../../lib/react-query";
 import { ApiError } from "../../api/types";
 import { WatchlistProvider, useWatchlistActions, useWatchlistState } from "../WatchlistContext";
+import type { WatchlistState } from "../WatchlistContext";
 import { ToastProvider } from "../../components/Toast";
+import { AddRepoDialog } from "../../components/AddRepoDialog";
 import { translations } from "../../i18n/translations";
 import { API_ERROR_MESSAGES, BATCH_ADD_FOLLOWUP_INTERVAL_MS } from "../../constants/api";
 import type { RepoWithSignals } from "../../api/client";
@@ -307,7 +309,7 @@ describe("WatchlistContext actions", () => {
 
         expect(ret?.error).toBe(translations.en.discovery.addFailed.timedOut);
         // 對話框裡的說明用 warning：不確定有沒有加入，不是確定沒有
-        expect(result.current.state.ui.dialog.error).toEqual({
+        expect(result.current.state.ui.dialog.error).toMatchObject({
           message: translations.en.discovery.addFailed.timedOut,
           tone: "warning",
         });
@@ -1129,6 +1131,182 @@ describe("WatchlistContext: a write that got no response, once reading the watch
       rerender();
 
       expect(result.current.state.error).toBeNull();
+    });
+  });
+
+  describe("adding from the dialog", () => {
+    beforeEach(() => {
+      mockAddRepo.mockRejectedValue(timedOut());
+    });
+    async function add(result: ReturnType<typeof renderCtx>["result"], input: string) {
+      act(() => result.current.actions.openDialog());
+      await act(async () => {
+        await result.current.actions.addRepo(input);
+      });
+    }
+
+    it("stops saying it is unclear once the repo is on the watchlist, keeping the dialog open", async () => {
+      // 名稱大小寫跟輸入的不同也算（GitHub 不分大小寫）；對話框照開著，輸入框裡打的字留著
+      listed(OTHER);
+      const { result, rerender } = renderCtx();
+      await add(result, "O/N");
+      expect(result.current.state.ui.dialog.error?.message).toBe(en.discovery.addFailed.timedOut);
+
+      listed(REPO, OTHER);
+      rerender();
+
+      expect(result.current.state.ui.dialog).toEqual({ isOpen: true, error: null });
+    });
+
+    it("keeps saying it is unclear while the repo is not on the watchlist", async () => {
+      listed(OTHER);
+      const { result, rerender } = renderCtx();
+      await add(result, "o/n");
+
+      listed(OTHER);
+      rerender();
+
+      expect(result.current.state.ui.dialog.error?.message).toBe(en.discovery.addFailed.timedOut);
+    });
+
+    it("does not say it is unclear again when the repo leaves the watchlist later", async () => {
+      listed(OTHER);
+      const { result, rerender } = renderCtx();
+      await add(result, "o/n");
+      listed(REPO, OTHER);
+      rerender();
+
+      listed(OTHER);
+      rerender();
+
+      expect(result.current.state.ui.dialog.error).toBeNull();
+    });
+
+    it("keeps saying it did not go through when the repo shows up on the watchlist some other way", async () => {
+      // 自己收起來的只有「不確定」：伺服器明說沒做成的那一次，就是沒做成
+      mockAddRepo.mockRejectedValue(new ApiError(502, "Upstream service unreachable"));
+      listed(OTHER);
+      const { result, rerender } = renderCtx();
+      await add(result, "o/n");
+
+      listed(REPO, OTHER);
+      rerender();
+
+      expect(result.current.state.ui.dialog.error?.tone).toBe("error");
+    });
+
+    function renderSeeing() {
+      const seen: WatchlistState["dialogAddedMeanwhile"][] = [];
+      const view = renderHook(
+        () => {
+          const state = useWatchlistState();
+          seen.push(state.dialogAddedMeanwhile);
+          return { actions: useWatchlistActions(), state };
+        },
+        { wrapper }
+      );
+      return { ...view, seen };
+    }
+
+    it("tells the dialog the repo got added in the render that clears the message, and only then", async () => {
+      listed(OTHER);
+      const { result, rerender, seen } = renderSeeing();
+      await add(result, "o/n");
+      expect(seen.every((said) => said === null)).toBe(true);
+
+      listed(REPO, OTHER);
+      rerender();
+
+      expect(seen).toContain("added");
+      expect(seen).not.toContain("alreadyTracked");
+      expect(result.current.state.dialogAddedMeanwhile).toBeNull();
+      expect(result.current.state.ui.dialog.error).toBeNull();
+    });
+
+    it("tells the dialog it was already on the watchlist when it was there before and after", async () => {
+      // 伺服器有回應的話會說「已在追蹤」：名稱大小寫跟清單上的不同也算
+      listed(REPO, OTHER);
+      const { result, seen } = renderSeeing();
+
+      await add(result, "O/N");
+
+      expect(seen).toContain("alreadyTracked");
+      expect(seen).not.toContain("added");
+      expect(result.current.state.ui.dialog.error).toBeNull();
+    });
+
+    describe("with the dialog", () => {
+      // 接到頁面上的樣子（頁面測試把對話框換掉了）：那一次 render 的值要讓對話框接得到，說明在同一次 commit 裡清掉。
+      // 對話框叫的時候交出那一次 render 的值（頁面照它決定說加入了還是已在追蹤）
+      function DialogOnPage({
+        onAddedMeanwhile,
+      }: {
+        onAddedMeanwhile: (said: WatchlistState["dialogAddedMeanwhile"]) => void;
+      }) {
+        const state = useWatchlistState();
+        const actions = useWatchlistActions();
+        return (
+          <>
+            <button onClick={actions.openDialog}>open</button>
+            <AddRepoDialog
+              isOpen={state.ui.dialog.isOpen}
+              onClose={actions.closeDialog}
+              onAdd={async (input) => {
+                await actions.addRepo(input);
+              }}
+              isLoading={state.loadingState.type === "adding"}
+              error={state.ui.dialog.error}
+              addedMeanwhile={state.dialogAddedMeanwhile !== null}
+              onAddedMeanwhile={() => onAddedMeanwhile(state.dialogAddedMeanwhile)}
+            />
+          </>
+        );
+      }
+      function sendFromDialog() {
+        const onAddedMeanwhile = vi.fn();
+        const view = render(<DialogOnPage onAddedMeanwhile={onAddedMeanwhile} />, { wrapper });
+        fireEvent.click(screen.getByText("open"));
+        fireEvent.change(screen.getByPlaceholderText("owner/repo or GitHub URL"), {
+          target: { value: "o/n" },
+        });
+        fireEvent.click(screen.getByText("Add"));
+        return { ...view, onAddedMeanwhile };
+      }
+
+      it("gets to treat it as added once the watchlist read again shows it", async () => {
+        listed(OTHER);
+        const { rerender, onAddedMeanwhile } = sendFromDialog();
+        await screen.findByText(en.discovery.addFailed.timedOut);
+
+        listed(REPO, OTHER);
+        rerender(<DialogOnPage onAddedMeanwhile={onAddedMeanwhile} />);
+
+        expect(onAddedMeanwhile).toHaveBeenCalledTimes(1);
+        expect(onAddedMeanwhile).toHaveBeenCalledWith("added");
+      });
+
+      it("gets to treat it as added when the watchlist read again showed it before the add gave up", async () => {
+        // 說明根本沒畫出來的那一種：不能只是轉圈停了、什麼都沒發生。按下去時不在清單上，等回應的這段時間重讀到的
+        // 是這一次加進去的，要說加入了、不是已在追蹤。mock 裡的 listed() 要在第一個 await 之前：mock 的清單變了不會
+        // 自己讓 provider 重畫，擺到 await 之後的話，失敗之前沒有 render 讀到新清單，失敗時才算 wasListed 也照樣綠
+        listed(OTHER);
+        mockAddRepo.mockImplementation(async () => {
+          listed(REPO, OTHER);
+          throw timedOut();
+        });
+        const { onAddedMeanwhile } = sendFromDialog();
+
+        await waitFor(() => expect(onAddedMeanwhile).toHaveBeenCalledTimes(1));
+        expect(onAddedMeanwhile).toHaveBeenCalledWith("added");
+      });
+
+      it("gets to say it was already on the watchlist when it was there before and after", async () => {
+        listed(REPO, OTHER);
+        const { onAddedMeanwhile } = sendFromDialog();
+
+        await waitFor(() => expect(onAddedMeanwhile).toHaveBeenCalledTimes(1));
+        expect(onAddedMeanwhile).toHaveBeenCalledWith("alreadyTracked");
+      });
     });
   });
 });
