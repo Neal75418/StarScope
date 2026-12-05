@@ -4,22 +4,24 @@ For You feed 產生管線。
 每日流程：讀興趣 → 每個興趣打一次 GitHub search →
 去重/黑名單/seen/watchlist 過濾 → 評分排序 → 多樣性上限 → 寫 feed_items + seen_repos。
 """
+import hashlib
 import json
 import re
 import logging
 import math
 from datetime import date, datetime, timedelta
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from db.soft_delete import include_archived
 from db.models import (
-    Interest, InterestKind, ExcludeTerm, FeedCandidate, FeedItem, SeenRepo, Repo,
+    AppSettingKey, Interest, InterestKind, ExcludeTerm, FeedCandidate, FeedItem, SeenRepo, Repo,
 )
 from services.feed_defaults import ensure_default_exclude_terms
 from services.github import GitHubAPIError, GitHubRateLimitError, github_rejection_code
 from services.feed_scoring import score_candidate
+from services.settings import get_setting, set_setting
 from utils.time import utc_now
 
 logger = logging.getLogger(__name__)
@@ -136,6 +138,11 @@ class InterestsRejectedError(GitHubAPIError):
         super().__init__("GitHub rejected every interest as a search query", status_code=422)
 
 
+def _is_query_rejected(error: Exception) -> bool:
+    """GitHub 不收這個興趣的搜尋條件（422）：同一個條件再搜也一樣"""
+    return isinstance(error, GitHubAPIError) and error.status_code == 422
+
+
 def _explain_unsearched(errors: list[Exception]) -> Exception:
     """每個興趣都沒搜到時，挑最說得出怎麼處理的那個錯誤：授權失效、被拒絕（每個興趣都一樣，要使用者處理）
     優先；其次是 GitHub 出錯、連不上這類暫時的（再試可能就好）；全部都是條件被拒才說要改興趣"""
@@ -143,25 +150,29 @@ def _explain_unsearched(errors: list[Exception]) -> Exception:
         if isinstance(error, GitHubAPIError) and github_rejection_code(error) is not None:
             return error
     for error in errors:
-        if not (isinstance(error, GitHubAPIError) and error.status_code == 422):
+        if not _is_query_rejected(error):
             return error
     rejected = InterestsRejectedError()
     rejected.__cause__ = errors[-1]
     return rejected
 
 
-async def _fetch_candidates(github, interests: list[Interest],
-                            created_after: str) -> tuple[dict[int, dict], bool, Exception | None]:
+async def _fetch_candidates(
+    github, interests: list[Interest], created_after: str,
+) -> tuple[dict[int, dict], bool, Exception | None, bool]:
     """每個興趣打一次 search，以 github_id 去重合併。
 
     Returns:
-        ``(merged, quota_tripped, unsearched_error)``。``quota_tripped`` 為 True 表示 fan-out 是被
+        ``(merged, quota_tripped, unsearched_error, incomplete)``。``quota_tripped`` 為 True 表示 fan-out 是被
         GitHub 配額中止的——呼叫端必須據此決定要不要讓錯誤浮出去，否則前端會把「配額用盡」說成
         今天沒有新的推薦。``unsearched_error`` 是每個興趣都因為配額以外的原因沒搜到時要拋出的錯誤
-        （見 _explain_unsearched；有任何一個搜到就是 None），理由同上
+        （見 _explain_unsearched；有任何一個搜到就是 None），理由同上。``incomplete`` 是有興趣沒搜完、
+        而且再搜可能就有結果（配額中止、GitHub 出錯、連不上、授權失效、GitHub 搜尋逾時只回了一部分）；
+        條件被 GitHub 拒收的再搜也一樣，不算
     """
     merged: dict[int, dict] = {}
     searched_any = False
+    cut_short = False
     errors: list[Exception] = []
     for interest in interests:
         base_q = f"created:>{created_after}"
@@ -185,15 +196,18 @@ async def _fetch_candidates(github, interests: list[Interest],
             logger.warning(
                 f"[Feed] GitHub 配額耗盡，於興趣 {interest.term!r} 中止；"
                 f"保留已取得的 {len(merged)} 個候選")
-            return merged, True, None
+            return merged, True, None, True
         except Exception as e:  # 單一查詢失敗不拖垮整批
             logger.warning(f"[Feed] 興趣 {interest.term} 搜尋失敗: {e}")
             errors.append(e)
             continue
         searched_any = True
+        # GitHub 搜尋超過它的時間上限時照樣回 200，只給逾時前找到的，incomplete_results 是 true
+        cut_short = cut_short or bool(result.get("incomplete_results"))
         for item in result.get("items", []):
             merged.setdefault(item["id"], item)
-    return merged, False, None if searched_any or not errors else _explain_unsearched(errors)
+    unsearched_error = None if searched_any or not errors else _explain_unsearched(errors)
+    return merged, False, unsearched_error, cut_short or any(not _is_query_rejected(e) for e in errors)
 
 
 def _upsert_candidate(db: Session, item: dict) -> FeedCandidate:
@@ -217,9 +231,48 @@ def _upsert_candidate(db: Session, item: dict) -> FeedCandidate:
     return cand
 
 
+def feed_inputs_fingerprint(db: Session) -> str:
+    """興趣（種類、字詞、權重）與排除字詞的指紋。產生過的標記帶著它：之後新增、刪除或改了任何一個就對不上"""
+    interests = sorted((i.kind, i.term, i.weight) for i in db.query(Interest).all())
+    excludes = sorted(e.term for e in db.query(ExcludeTerm).all())
+    raw = json.dumps({"interests": interests, "excludes": excludes}, ensure_ascii=False)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _generated_with(db: Session, feed_date: date, inputs: str) -> bool:
+    raw = get_setting(AppSettingKey.FEED_GENERATED_FOR, db)
+    if not raw:
+        return False
+    try:
+        mark = json.loads(raw)
+    except ValueError:
+        return False
+    return isinstance(mark, dict) and mark.get("date") == feed_date.isoformat() and mark.get("inputs") == inputs
+
+
+def is_feed_generated(db: Session, feed_date: date) -> bool:
+    """這一天已經用目前的興趣與排除字詞產生過（做完了，一筆都沒寫也算）。前端靠它決定空的推薦要不要再產生"""
+    return _generated_with(db, feed_date, feed_inputs_fingerprint(db))
+
+
+def _record_generated(db: Session, feed_date: date, inputs: str) -> None:
+    value = json.dumps({"date": feed_date.isoformat(), "inputs": inputs})
+    try:
+        set_setting(AppSettingKey.FEED_GENERATED_FOR, value, db)
+    except SQLAlchemyError:
+        # 推薦已經寫進去了，這次照樣回寫入幾筆：沒記到的話，今天是空的時下次進探索頁會再搜一遍
+        logger.warning(f"[Feed] {feed_date} 產生完但沒記下產生過，今天的推薦是空的時會再產生一次")
+
+
 async def generate_feed(db: Session, github, feed_date: date,
                         now: datetime | None = None) -> int:
-    """產生指定日期的 feed。當日已存在則回傳既有數量（不重打 API）。"""
+    """產生指定日期的 feed。當日已存在則回傳既有數量（不重打 API）。
+
+    做完、每個興趣都搜過（條件被 GitHub 拒收的除外，再搜也一樣）就記下這一天與當時的興趣、排除字詞：
+    寫入 0 筆（搜到的都推薦過、已追蹤或被排除）時，之後同一天、興趣與排除字詞沒變就直接回 0，不再把每個興趣搜一遍
+    （只用「當日已有 FeedItem」短路的話，前端每次掛上探索頁都會再產生一次）。有興趣沒搜完、再搜可能就有結果
+    （見 _fetch_candidates 的 incomplete）時不記：今天是空的話，下次進探索頁再搜
+    """
     existing = db.query(FeedItem).filter(FeedItem.feed_date == feed_date).count()
     if existing > 0:
         return existing
@@ -230,12 +283,16 @@ async def generate_feed(db: Session, github, feed_date: date,
         return 0
 
     ensure_default_exclude_terms(db)
+    # 補完預設排除字詞之後才算：GET /feed 算的時候它們已經在了
+    inputs = feed_inputs_fingerprint(db)
+    if _generated_with(db, feed_date, inputs):
+        return 0
     exclude_patterns = compile_exclusions({e.term.lower() for e in db.query(ExcludeTerm).all()})
     seen_ids = {s.github_id for s in db.query(SeenRepo).all()}
     watchlist_ids, watchlist_names = collect_watchlist_keys(db)
 
     created_after = (now - timedelta(days=CANDIDATE_WINDOW_DAYS)).date().isoformat()
-    merged, quota_tripped, unsearched_error = await _fetch_candidates(github, interests, created_after)
+    merged, quota_tripped, unsearched_error, incomplete = await _fetch_candidates(github, interests, created_after)
     if unsearched_error is not None:
         # 每個興趣都沒搜到（授權失效、GitHub 出錯、連不上、條件都被拒）：回 0 的話前端會說今天沒有新的推薦，
         # 真正的原因在 GitHub 那端。拋出去由 main.py 的 handler 回應（授權失效、被拒絕、條件都被拒帶 code）。
@@ -324,5 +381,7 @@ async def generate_feed(db: Session, github, feed_date: date,
     if quota_tripped:
         logger.warning(
             f"[Feed] {feed_date} 因配額中止，僅產生 {written} 條（部分結果已保留）")
+    if not incomplete:
+        _record_generated(db, feed_date, inputs)
     logger.info(f"[Feed] {feed_date} 產生 {written} 條（候選 {len(merged)}）")
     return written

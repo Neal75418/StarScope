@@ -60,6 +60,7 @@ beforeEach(() => {
   vi.mocked(client.getFeed).mockResolvedValue({
     feed_date: "2026-08-01",
     has_interests: true,
+    generated: false,
     items: [ITEM],
   });
   vi.mocked(client.getFeedStats).mockResolvedValue({
@@ -89,6 +90,7 @@ describe("ForYouFeed", () => {
     vi.mocked(client.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [{ ...ITEM, reason: { ...ITEM.reason, matched: ["topic:tauri", "language:rust"] } }],
     });
     renderWithClient(
@@ -102,6 +104,7 @@ describe("ForYouFeed", () => {
     vi.mocked(client.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [{ ...ITEM, reason: { ...ITEM.reason, age_days: 0 } }],
     });
     renderWithClient(
@@ -163,6 +166,7 @@ describe("ForYouFeed", () => {
     vi.mocked(client.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: false,
+      generated: false,
       items: [],
     });
     renderWithClient(
@@ -179,6 +183,7 @@ describe("ForYouFeed", () => {
     vi.mocked(client.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [],
     });
     vi.mocked(client.generateFeed).mockResolvedValue({
@@ -207,6 +212,7 @@ describe("ForYouFeed", () => {
     vi.mocked(client.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [{ ...ITEM, reason: { ...ITEM.reason, pushed_at: null } }],
     });
     renderWithClient(
@@ -278,6 +284,7 @@ describe("ForYouFeed", () => {
     vi.mocked(client.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [{ ...ITEM, feedback: "dismissed" }],
     });
     renderWithClient(

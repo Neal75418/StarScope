@@ -13,10 +13,14 @@ from sqlalchemy.orm import sessionmaker
 from db.database import sqlite_url
 
 from db.models import (
-    Base, Interest, InterestKind, ExcludeTerm, FeedItem, SeenRepo, Repo, FeedCandidate,
+    AppSettingKey, Base, Interest, InterestKind, ExcludeTerm, FeedItem, SeenRepo, Repo, FeedCandidate,
 )
-from services.feed_generator import generate_feed, FEED_SIZE, MAX_PER_TERM, InterestsRejectedError
-from services.github import GitHubAPIError
+from services.feed_generator import (
+    generate_feed, is_feed_generated, FEED_SIZE, MAX_PER_TERM, InterestsRejectedError,
+)
+from services.github import GitHubAPIError, GitHubRateLimitError
+from services.settings import set_setting
+from sqlalchemy.exc import SQLAlchemyError
 
 NOW = datetime(2026, 8, 1, 12, 0, 0)
 TODAY = date(2026, 8, 1)
@@ -565,3 +569,198 @@ class TestCandidateWindowMustNotTruncate:
         expected = (NOW - timedelta(days=CANDIDATE_WINDOW_DAYS)).date().isoformat()
         assert gh.calls, "沒有對 GitHub 發出任何查詢"
         assert f"created:>{expected}" in gh.calls[0]["query"]
+
+
+# ── 寫 0 筆的那一天：記下產生過，同一天、興趣與排除字詞沒變就不再把每個興趣搜一遍 ──
+
+def _seed_nothing_new(db) -> FakeGitHub:
+    """兩個興趣，搜到的都推薦過：產生會寫 0 筆"""
+    db.add(Interest(term="rust", kind=InterestKind.TOPIC, weight=2))
+    db.add(Interest(term="go", kind=InterestKind.TOPIC, weight=2))
+    db.add(SeenRepo(github_id=1, full_name="a/one"))
+    db.commit()
+    return FakeGitHub({"rust": [_gh_item(1, "a/one", topics=["rust"])], "go": []})
+
+
+@pytest.mark.asyncio
+async def test_a_day_with_nothing_new_is_not_searched_again(test_db):
+    """前端每次掛上探索頁、今天又是空的就會產生：不記的話每次都把每個興趣搜一遍、計入本機限流"""
+    gh = _seed_nothing_new(test_db)
+
+    assert await generate_feed(test_db, gh, TODAY, now=NOW) == 0
+    assert is_feed_generated(test_db, TODAY)
+    assert await generate_feed(test_db, gh, TODAY, now=NOW) == 0
+    assert len(gh.calls) == 2  # 第一次兩個興趣各一次，第二次沒有
+
+
+@pytest.mark.asyncio
+async def test_the_next_day_is_generated_again(test_db):
+    gh = _seed_nothing_new(test_db)
+    await generate_feed(test_db, gh, TODAY, now=NOW)
+    tomorrow = TODAY + timedelta(days=1)
+
+    assert not is_feed_generated(test_db, tomorrow)
+    await generate_feed(test_db, gh, tomorrow, now=NOW + timedelta(days=1))
+    assert len(gh.calls) == 4
+
+
+def _add_interest(db):
+    db.add(Interest(term="zig", kind=InterestKind.TOPIC, weight=2))
+
+
+def _remove_interest(db):
+    db.delete(db.query(Interest).filter_by(term="go").one())
+
+
+def _rename_interest(db):
+    db.query(Interest).filter_by(term="go").one().term = "golang"
+
+
+def _change_kind(db):
+    db.query(Interest).filter_by(term="go").one().kind = InterestKind.LANGUAGE
+
+
+def _change_weight(db):
+    db.query(Interest).filter_by(term="go").one().weight = 3
+
+
+def _add_exclusion(db):
+    db.add(ExcludeTerm(term="zzz-not-a-default"))
+
+
+def _remove_exclusion(db):
+    db.delete(db.query(ExcludeTerm).first())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", [
+    _add_interest, _remove_interest, _rename_interest, _change_kind, _change_weight,
+    _add_exclusion, _remove_exclusion,
+], ids=lambda f: f.__name__.lstrip("_"))
+async def test_changing_interests_or_exclusions_generates_again(test_db, change):
+    """新增興趣、拿掉排除字詞可能就有新的可推；不分哪一種改動，改了就再產生一次"""
+    gh = _seed_nothing_new(test_db)
+    await generate_feed(test_db, gh, TODAY, now=NOW)
+    searched = len(gh.calls)
+
+    change(test_db)
+    test_db.commit()
+
+    assert not is_feed_generated(test_db, TODAY)
+    await generate_feed(test_db, gh, TODAY, now=NOW)
+    assert len(gh.calls) > searched
+    assert is_feed_generated(test_db, TODAY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [
+    GitHubAPIError("server error", status_code=502),
+    GitHubRateLimitError("quota exhausted"),
+], ids=["every-search-failed", "quota-before-anything-written"])
+async def test_a_failed_generation_is_tried_again(test_db, error):
+    """拋出去的（每個興趣都沒搜到、配額用完一筆都沒寫）不算產生過：前端說原因，重試或下次進探索頁再產生"""
+    test_db.add(Interest(term="rust", kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+    github = _FailingSearch(error)
+
+    for _ in range(2):
+        with pytest.raises(type(error)):
+            await generate_feed(test_db, github, TODAY, now=NOW)
+
+    assert github.calls == 2
+    assert not is_feed_generated(test_db, TODAY)
+
+
+@pytest.mark.asyncio
+async def test_a_condition_github_never_accepts_does_not_keep_the_day_open(test_db):
+    """有興趣的條件被 GitHub 拒收（422）、其餘沒有新的：再搜也一樣，照樣記下產生過"""
+    for term in ("rust", "tauri"):
+        test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
+    test_db.add(SeenRepo(github_id=1, full_name="a/one"))
+    test_db.commit()
+    github = _FailingSearch(GitHubAPIError("validation failed", status_code=422),
+                            succeed_for={"rust": [_gh_item(1, "a/one", topics=["rust"])]})
+
+    assert await generate_feed(test_db, github, TODAY, now=NOW) == 0
+    assert await generate_feed(test_db, github, TODAY, now=NOW) == 0
+    assert github.calls == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [
+    GitHubAPIError("server error", status_code=502),
+    httpx.ConnectError("connection refused"),
+    GitHubAPIError("bad credentials", status_code=401),
+], ids=["5xx", "connect-error", "401"])
+async def test_an_interest_that_could_not_be_searched_is_searched_again(test_db, error):
+    """部分興趣沒搜成（例如喚醒後網路還在重連時補跑排程、授權失效）、其餘沒有新的：不記，下次進探索頁再搜，恢復了就找得到"""
+    for term in ("rust", "tauri"):
+        test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
+    test_db.add(SeenRepo(github_id=1, full_name="a/one"))
+    test_db.commit()
+    flaky = _FailingSearch(error, succeed_for={"rust": [_gh_item(1, "a/one", topics=["rust"])]})
+
+    assert await generate_feed(test_db, flaky, TODAY, now=NOW) == 0
+    assert not is_feed_generated(test_db, TODAY)
+
+    recovered = FakeGitHub({"tauri": [_gh_item(2, "b/two", topics=["tauri"])]})
+    assert await generate_feed(test_db, recovered, TODAY, now=NOW) == 1
+
+
+@pytest.mark.asyncio
+async def test_not_recording_the_day_still_answers_and_generates_next_time(test_db, monkeypatch):
+    """推薦已經寫進去了，記不下產生過不能讓這次失敗；下次照沒有記號時一樣再產生"""
+    gh = _seed_nothing_new(test_db)
+
+    def broken(*_args, **_kwargs):
+        raise SQLAlchemyError("database is locked")
+
+    with monkeypatch.context() as patched:
+        patched.setattr("services.feed_generator.set_setting", broken)
+        assert await generate_feed(test_db, gh, TODAY, now=NOW) == 0
+
+    assert not is_feed_generated(test_db, TODAY)
+    await generate_feed(test_db, gh, TODAY, now=NOW)
+    assert len(gh.calls) == 4
+
+
+@pytest.mark.parametrize("raw", ["not json", "null", "[]", '{"date": "2026-08-01"}'])
+def test_an_unreadable_mark_counts_as_not_generated(test_db, raw):
+    test_db.add(Interest(term="rust", kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+    set_setting(AppSettingKey.FEED_GENERATED_FOR, raw, test_db)
+
+    assert not is_feed_generated(test_db, TODAY)
+
+
+class _CutShortSearch(FakeGitHub):
+    """GitHub 搜尋超過它的時間上限：照樣回 200，只給逾時前找到的，incomplete_results 是 true"""
+
+    def __init__(self, items_by_term: dict[str, list[dict]], cut_short: set[str]):
+        super().__init__(items_by_term)
+        self.cut_short = cut_short
+
+    async def search_repos(self, **kwargs):
+        result = await super().search_repos(**kwargs)
+        term = kwargs.get("topic") or kwargs.get("language") or kwargs.get("query", "").split()[0]
+        return {**result, "incomplete_results": term in self.cut_short}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cut_term", ["rust", "tauri"], ids=["first-searched", "last-searched"])
+async def test_a_search_github_cut_short_is_searched_again(test_db, cut_term):
+    """GitHub 那端逾時只回了一部分：沒有例外，但其餘的可能還在，不記，下次進探索頁再搜。
+    先搜的、後搜的被截斷都要算：後面完整的那次不能蓋掉前面的"""
+    for term in ("rust", "tauri"):
+        test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
+    test_db.add(SeenRepo(github_id=1, full_name="a/one"))
+    test_db.commit()
+    rust_items = [_gh_item(1, "a/one", topics=["rust"])]
+    cut = _CutShortSearch({"rust": rust_items, "tauri": []}, cut_short={cut_term})
+
+    assert await generate_feed(test_db, cut, TODAY, now=NOW) == 0
+    assert not is_feed_generated(test_db, TODAY)
+
+    whole = _CutShortSearch({"rust": rust_items, "tauri": [_gh_item(2, "b/two", topics=["tauri"])]}, cut_short=set())
+    assert await generate_feed(test_db, whole, TODAY, now=NOW) == 1
+    assert is_feed_generated(test_db, TODAY)

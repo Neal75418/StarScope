@@ -355,5 +355,7 @@ def reset_all_data(body: ResetDataConfirmation, db: Annotated[Session, Depends(g
     # 之後加入的專案還沒檢查過訊號：留著的話儀表板會說「上次檢查了 N 個、沒有訊號」
     delete_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, db)
     delete_setting(AppSettingKey.LAST_SIGNAL_DETECTION_CHECKED, db)
+    # 追蹤清單清空後，之前因為已在追蹤而沒推薦的專案可以推了：今天的推薦是空的時要再產生
+    delete_setting(AppSettingKey.FEED_GENERATED_FOR, db)
 
     return success_response(data=ResetDataResponse(status="reset", deleted_repos=repo_count))

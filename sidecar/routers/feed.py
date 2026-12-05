@@ -12,7 +12,7 @@ from db.database import get_db
 from db.models import FeedItem, Interest, SeenRepo, FeedFeedback
 from middleware.rate_limit import limiter
 from schemas.response import ApiResponse, success_response
-from services.feed_generator import generate_feed
+from services.feed_generator import generate_feed, is_feed_generated
 from services.github import get_github_service
 from utils.time import local_today, utc_now
 
@@ -53,6 +53,9 @@ class FeedResponse(BaseModel):
     # 沒有興趣時前端不自動產生（產生也只會回 0，還會計入限流），空的時說去新增興趣；
     # 有興趣、今天卻是空的，說的是沒有新的推薦
     has_interests: bool
+    # 這一天已經用目前的興趣與排除字詞產生過、每個興趣都搜過（一筆都沒寫也算）：空的時前端不再產生，
+    # 明天的排程、或改了興趣與排除字詞才再找
+    generated: bool
 
 
 class FeedStats(BaseModel):
@@ -119,7 +122,8 @@ def get_feed(db: Annotated[Session, Depends(get_db)],
              .all())
     has_interests = db.query(Interest.id).first() is not None
     return success_response(FeedResponse(
-        feed_date=target.isoformat(), items=[_to_out(i) for i in items], has_interests=has_interests))
+        feed_date=target.isoformat(), items=[_to_out(i) for i in items], has_interests=has_interests,
+        generated=is_feed_generated(db, target)))
 
 
 @router.post("/generate", response_model=ApiResponse[GenerateResult])
@@ -127,8 +131,8 @@ def get_feed(db: Annotated[Session, Depends(get_db)],
 async def trigger_generate(request: Request, db: Annotated[Session, Depends(get_db)]) -> dict:
     """觸發當日 feed 產生。
 
-    限流理由：本端點會對「每個興趣」各打一次 GitHub search，而前端在 feed 為空時
-    每次掛載 Discovery 都會自動呼叫，換頁來回幾次就能把與搜尋共用的 30 次/分鐘
+    限流理由：本端點會對「每個興趣」各打一次 GitHub search，而前端在 feed 為空、這一天還沒產生過時
+    每次掛載 Discovery 都會自動呼叫（產生失敗時也是），換頁來回幾次就能把與搜尋共用的 30 次/分鐘
     配額吃光。
 
     ⚠️ 兩個已知限制，別把這個數字當成配額保證：

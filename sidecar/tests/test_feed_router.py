@@ -1,10 +1,11 @@
 """Feed API 端點測試。generate 以 patch generate_feed 隔離，不打真 API。"""
+import asyncio
 import json
 from datetime import date
 from unittest.mock import AsyncMock, patch
 
 from db.models import FeedCandidate, FeedItem, Interest, InterestKind, SeenRepo
-from services.feed_generator import InterestsRejectedError
+from services.feed_generator import InterestsRejectedError, generate_feed, is_feed_generated
 
 TODAY = date(2026, 8, 1)
 
@@ -44,6 +45,41 @@ def test_get_feed_says_there_are_interests(client, test_db):
     test_db.commit()
     resp = client.get("/api/feed", params={"feed_date": "2026-08-01"})
     assert resp.json()["data"]["has_interests"] is True
+
+
+class _NothingFound:
+    async def search_repos(self, **_kwargs):
+        return {"items": [], "total_count": 0}
+
+
+def test_get_feed_says_whether_today_was_generated(client, test_db):
+    """有興趣、今天卻是空的時，前端看它決定要不要產生：產生過（一筆都沒寫）就不再產生"""
+    test_db.add(Interest(term="rust", kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+
+    def generated(feed_date: str) -> object:
+        return client.get("/api/feed", params={"feed_date": feed_date}).json()["data"]["generated"]
+
+    assert generated("2026-08-01") is False
+    asyncio.run(generate_feed(test_db, _NothingFound(), TODAY))
+    assert generated("2026-08-01") is True
+    assert generated("2026-08-02") is False
+
+    test_db.add(Interest(term="go", kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+    assert generated("2026-08-01") is False
+
+
+def test_reset_data_lets_today_be_generated_again(client, test_db):
+    """追蹤清單清空後，之前因為已在追蹤而沒推薦的專案可以推了：記號留著的話今天不會再產生"""
+    test_db.add(Interest(term="rust", kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+    asyncio.run(generate_feed(test_db, _NothingFound(), TODAY))
+    assert is_feed_generated(test_db, TODAY)
+
+    client.post("/api/settings/reset-data", json={"confirm": "RESET"})
+
+    assert not is_feed_generated(test_db, TODAY)
 
 
 def test_generate_with_every_interest_rejected_says_so_with_a_code(client):

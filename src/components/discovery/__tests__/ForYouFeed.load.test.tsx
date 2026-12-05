@@ -59,6 +59,7 @@ const ITEM: FeedItem = {
 const feed = (items: FeedItem[]): FeedResponse => ({
   feed_date: "2026-08-01",
   has_interests: true,
+  generated: false,
   items,
 });
 const generated = (count: number): GenerateFeedResult => ({
@@ -76,9 +77,8 @@ function later<T>() {
   return { promise, resolve };
 }
 
-function renderFeed() {
-  // 與正式設定一致的 mutation（networkMode always：斷線時產生直接失敗、不排隊）
-  const client = createTestQueryClient();
+// 與正式設定一致的 mutation（networkMode always：斷線時產生直接失敗、不排隊）
+function renderFeed(client = createTestQueryClient()) {
   render(
     <QueryClientProvider client={client}>
       <ToastProvider>
@@ -105,6 +105,26 @@ afterEach(() => {
 });
 
 describe("ForYouFeed loading", () => {
+  it("does not say there is nothing new while an outdated empty feed is being read again", async () => {
+    // 在設定頁改了興趣之後回來：快取裡的空推薦是舊的，「今天沒有新的推薦」「去新增興趣」都要等重讀回來才說得準
+    const answer = later<FeedResponse>();
+    vi.mocked(getFeed).mockReturnValueOnce(answer.promise);
+    const client = createTestQueryClient();
+    client.setQueryDefaults(queryKeys.feed.today(), { gcTime: Infinity });
+    client.setQueryData(queryKeys.feed.today(), { ...feed([]), generated: true });
+    await client.invalidateQueries({ queryKey: queryKeys.feed.today() });
+    renderFeed(client);
+
+    expect(screen.getAllByTestId("skeleton")).not.toHaveLength(0);
+    await waitFor(() => expect(getFeed).toHaveBeenCalled());
+    expect(screen.queryByTestId("feed-empty-state")).toBeNull();
+    expect(screen.queryByText(copy.generating)).toBeNull();
+
+    answer.resolve({ ...feed([]), generated: true });
+
+    expect(await screen.findByTestId("feed-empty-state")).toHaveTextContent(copy.nothingNew);
+  });
+
   it("says today's feed could not be loaded and offers a retry, keeping both while retrying", async () => {
     const retry = later<FeedResponse>();
     vi.mocked(getFeed)

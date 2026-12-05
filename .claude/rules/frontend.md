@@ -120,17 +120,22 @@ paths:
 ## For You Feed 資料層
 
 - `useFeed()` 的 `stats` 尚未載到時是 `null`，**不要用 0 佔位**——那會被讀成「真的是 0 次」
-- **自動產生機制**：只在 GET /feed 的 `has_interests` 為 true、今日 feed 是空的、且這次掛載裡這一天還沒產生過（看產生
-  mutation 的 `variables` 與它回的 `feed_date`：快取是前一天的空推薦時，送出的是前一天、後端產生的是今天）時才
-  `generateFeed`；`requestedFor` ref 擋 StrictMode 掛載時 effect 連跑兩次。沒有興趣時不產生
+- **自動產生機制**：只在 GET /feed 的 `has_interests` 為 true、`generated` 為 false（後端記下這一天用目前的興趣與排除字詞
+  產生過、每個興趣都搜過時是 true，見 `feed_generator.generate_feed`）、今日 feed 是空的、沒有在重讀（`fetchStatus` 不是 idle
+  時快取裡的值可能是改興趣之前的，含斷線暫停）、且這次掛載裡這一天還沒產生過（看產生 mutation 的 `variables` 與它回的
+  `feed_date`：快取是前一天的空推薦時，送出的是前一天、後端產生的是今天）時才 `generateFeed`。沒有興趣時不產生
   （只會回 0，還計入本機 6 次／分鐘限流）。因連不上資料引擎而失敗時，`useSidecarPhase()` 從非 up 變回 up 才再產生一次。
   真的空時不給重試鈕，依 `has_interests` 說去新增興趣或今天沒有新的；讀不到給 `load.retry`，產生失敗給 `generate.retry`。
   後端每個興趣都沒搜到時拋錯（見 `_explain_unsearched`），不回 0
-- `useFeed()` 分開回傳 `load`（今日 feed）與 `generate`（`inProgress`／`failure`／`retry`）：產生失敗時查詢仍成功回傳空清單，
-  只看 `load` 會把 API 失敗誤報成「還沒設定興趣」。`generate.inProgress` 也涵蓋「讀到空清單、還沒產生過」與「產生完等今日 feed
-  重讀回來」（用 `refetch`：斷線時 `invalidateQueries` 碰到暫停的查詢會直接 resolve），畫面才不會先閃一下空狀態
-- `useInterests()` 的 `create`/`remove` 用 `mutateAsync` 回傳 Promise（呼叫端依實際結果決定 toast）；兩者都一併失效
-  `feed.today`：`has_interests` 在快取裡 5 分鐘內算新鮮
+- ⚠️ 產生的 mutation 刻意用**共用的** `GENERATE_FEED_KEY`，不用 `useInstanceMutationKey`：產生中離開探索頁再回來，新的掛載要把
+  舊實例還在跑的那一個算進去，才不會再送一次（後端兩個一起把每個興趣搜一遍）。送出前同步問 `queryClient.isMutating`
+  （擋 StrictMode 掛載時 effect 連跑兩次、重試連按）；effect 依賴 `useIsMutating`，別處的那一個做完時才會重新判斷
+- `useFeed()` 分開回傳 `load`（今日 feed）、`rereadingEmpty` 與 `generate`（`inProgress`／`failure`／`retry`）：產生失敗時查詢仍成功
+  回傳空清單，只看 `load` 會把 API 失敗誤報成「還沒設定興趣」。`generate.inProgress` 也涵蓋「讀到空清單、還沒產生過」、「產生完等
+  今日 feed 重讀回來」（用 `refetch`：斷線時 `invalidateQueries` 碰到暫停的查詢會直接 resolve）與別的掛載送的還在跑；
+  `rereadingEmpty`（空的今日 feed 正在重讀）時畫面也是骨架，才不會照舊快取先閃一下空狀態
+- `useInterests()` 的寫入用 `mutateAsync` 回傳 Promise（呼叫端依實際結果決定 toast）；興趣與排除字詞的新增、移除（成功或失敗）
+  都一併失效 `feed.today`：`has_interests`、`generated` 在快取裡 5 分鐘內算新鮮。不另外猜要寫什麼進快取，重讀回來才算數
 
 ## 自上次以來摘要（Dashboard 段一）
 

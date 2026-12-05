@@ -571,7 +571,7 @@ async def fetch_releases_job() -> str | None:
 async def generate_feed_job() -> None:
     """
     背景工作：每日產生 For You feed。
-    當日已存在 feed 時，generate_feed 內部直接跳過（不重打 GitHub API）。
+    當日已存在 feed、或已經用同一組興趣與排除字詞產生過時，generate_feed 內部直接跳過（不重打 GitHub API）。
     """
     job_id = uuid.uuid4().hex[:8]
     log = logging.LoggerAdapter(logger, {"job_id": job_id})

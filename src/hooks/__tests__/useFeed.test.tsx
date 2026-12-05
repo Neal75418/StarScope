@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useFeed } from "../useFeed";
 import * as apiClient from "../../api/client";
@@ -36,6 +36,14 @@ vi.mock("../../api/sidecarConnection", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/sidecarConnection")>()),
   useSidecarPhase: () => sidecar.phase,
 }));
+
+function later<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
 
 function createWrapper() {
   const client = createTestQueryClient();
@@ -79,6 +87,7 @@ describe("useFeed", () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [FEED_ITEM],
     });
 
@@ -91,8 +100,18 @@ describe("useFeed", () => {
 
   it("auto-generates when today's feed is empty", async () => {
     vi.mocked(apiClient.getFeed)
-      .mockResolvedValueOnce({ feed_date: "2026-08-01", has_interests: true, items: [] })
-      .mockResolvedValue({ feed_date: "2026-08-01", has_interests: true, items: [FEED_ITEM] });
+      .mockResolvedValueOnce({
+        feed_date: "2026-08-01",
+        has_interests: true,
+        generated: false,
+        items: [],
+      })
+      .mockResolvedValue({
+        feed_date: "2026-08-01",
+        has_interests: true,
+        generated: false,
+        items: [FEED_ITEM],
+      });
     vi.mocked(apiClient.generateFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       generated: 1,
@@ -108,6 +127,7 @@ describe("useFeed", () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [],
     });
     vi.mocked(apiClient.generateFeed).mockResolvedValue({
@@ -127,6 +147,7 @@ describe("useFeed", () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [],
     });
     let resolveGenerate!: (value: { feed_date: string; generated: number }) => void;
@@ -149,6 +170,7 @@ describe("useFeed", () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [FEED_ITEM],
     });
     vi.mocked(apiClient.sendFeedFeedback).mockResolvedValue({
@@ -168,6 +190,7 @@ describe("useFeed", () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [FEED_ITEM],
     });
     vi.mocked(apiClient.sendFeedFeedback).mockResolvedValue({
@@ -196,6 +219,7 @@ describe("useFeed", () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [],
     });
     vi.mocked(apiClient.generateFeed).mockResolvedValue({
@@ -220,9 +244,10 @@ describe("useFeed", () => {
 });
 
 describe("useFeed building today's feed", () => {
-  const empty = (feed_date: string, has_interests = true) => ({
+  const empty = (feed_date: string, has_interests = true, generated = false) => ({
     feed_date,
     has_interests,
+    generated,
     items: [],
   });
   const unreachable = () => new ApiError(0, `${API_ERROR_MESSAGES.NETWORK_ERROR}: Failed to fetch`);
@@ -253,6 +278,8 @@ describe("useFeed building today's feed", () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue(empty("2026-08-01"));
     vi.mocked(apiClient.generateFeed).mockReturnValue(new Promise(() => {}));
     const { client, wrapper } = setup();
+    // 快取要算新鮮（app 的 staleTime 是 5 分鐘，測試 client 是 0）：過期的話掛載時先重讀，讀回來才產生，effect 不會連跑兩次
+    client.setQueryDefaults(queryKeys.feed.today(), { staleTime: Infinity });
     client.setQueryData(queryKeys.feed.today(), empty("2026-08-01"));
     // StrictMode 要包在最外層（app 的 main.tsx 也是）：放在 wrapper 元件裡的話，effect 不會連跑兩次
     renderHook(() => useFeed(), { wrapper, reactStrictMode: true });
@@ -287,7 +314,8 @@ describe("useFeed building today's feed", () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue(empty("2026-08-02"));
     vi.mocked(apiClient.generateFeed).mockResolvedValue({ feed_date: "2026-08-02", generated: 0 });
     const { client, wrapper } = setup();
-    client.setQueryDefaults(queryKeys.feed.today(), { gcTime: Infinity });
+    // 跨過午夜前幾分鐘讀到的還算新鮮、掛載時不重讀（過期的話先重讀，讀回來已經是今天）
+    client.setQueryDefaults(queryKeys.feed.today(), { gcTime: Infinity, staleTime: Infinity });
     client.setQueryData(queryKeys.feed.today(), empty("2026-08-01"));
     const { result } = renderHook(() => useFeed(), { wrapper });
 
@@ -318,6 +346,169 @@ describe("useFeed building today's feed", () => {
     finishFirst({ feed_date: "2026-08-01", generated: 0 });
 
     await waitFor(() => expect(apiClient.generateFeed).toHaveBeenCalledTimes(2));
+  });
+
+  it("does not build it again when today was already built for these interests and nothing was found", async () => {
+    // 搜到的都推薦過、已追蹤或被排除：後端記下產生過，再產生只是把每個興趣再搜一遍、計入本機限流
+    vi.mocked(apiClient.getFeed).mockResolvedValue(empty("2026-08-01", true, true));
+    const { result } = renderHook(() => useFeed(), { wrapper: setup().wrapper });
+
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apiClient.generateFeed).not.toHaveBeenCalled();
+    expect(result.current.generate.inProgress).toBe(false);
+  });
+
+  it("does not send a second build when the page comes back while the first is still running", async () => {
+    // 產生中切到別頁再回來：新的掛載看到今日推薦還是空的，只看自己的 mutation 的話會再送一次，後端兩個一起搜
+    const reread = later<ReturnType<typeof empty>>();
+    vi.mocked(apiClient.getFeed)
+      .mockResolvedValueOnce(empty("2026-08-01"))
+      .mockResolvedValueOnce(empty("2026-08-01"))
+      .mockReturnValueOnce(reread.promise)
+      .mockResolvedValue(empty("2026-08-01", true, true));
+    let finishFirst!: (value: { feed_date: string; generated: number }) => void;
+    vi.mocked(apiClient.generateFeed).mockReturnValueOnce(
+      new Promise((resolve) => (finishFirst = resolve))
+    );
+    const { wrapper } = setup();
+    const first = renderHook(() => useFeed(), { wrapper });
+    await waitFor(() => expect(apiClient.generateFeed).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    const { result } = renderHook(() => useFeed(), { wrapper });
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apiClient.generateFeed).toHaveBeenCalledTimes(1);
+    expect(result.current.generate.inProgress).toBe(true);
+
+    // 它做完之後在等今日推薦重讀回來：還算進行中，「正在產生」的說明不會中途消失
+    finishFirst({ feed_date: "2026-08-01", generated: 0 });
+    await waitFor(() => expect(apiClient.getFeed).toHaveBeenCalledTimes(3));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(result.current.generate.inProgress).toBe(true);
+
+    reread.resolve(empty("2026-08-01", true, true));
+
+    await waitFor(() => expect(result.current.generate.inProgress).toBe(false));
+    expect(apiClient.generateFeed).toHaveBeenCalledTimes(1);
+  });
+
+  it("builds it once when the build the page came back to fails", async () => {
+    // 前一次掛載送的失敗了：這次掛載還沒產生過，照樣產生一次（跟失敗後切走再回來一樣），不會一直等下去
+    vi.mocked(apiClient.getFeed).mockResolvedValue(empty("2026-08-01"));
+    let failFirst!: (error: unknown) => void;
+    vi.mocked(apiClient.generateFeed)
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (failFirst = reject)))
+      .mockResolvedValue({ feed_date: "2026-08-01", generated: 0 });
+    const { client, wrapper } = setup();
+    // 照 app 的設定：回來時快取還在、算新鮮，不重讀（重讀做完也會觸發判斷，就看不出前一次做完時有沒有重新判斷）
+    client.setQueryDefaults(queryKeys.feed.today(), { gcTime: Infinity, staleTime: Infinity });
+    const first = renderHook(() => useFeed(), { wrapper });
+    await waitFor(() => expect(apiClient.generateFeed).toHaveBeenCalledTimes(1));
+    first.unmount();
+    const { result } = renderHook(() => useFeed(), { wrapper });
+    await waitFor(() => expect(result.current.load.ready).toBe(true));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apiClient.getFeed).toHaveBeenCalledTimes(1);
+    expect(result.current.generate.inProgress).toBe(true);
+
+    failFirst(new ApiError(502, "GitHub API error"));
+
+    await waitFor(() => expect(apiClient.generateFeed).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.generate.inProgress).toBe(false));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apiClient.generateFeed).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends one build when retry is pressed twice before the screen updates", async () => {
+    vi.mocked(apiClient.getFeed).mockResolvedValue(empty("2026-08-01"));
+    vi.mocked(apiClient.generateFeed)
+      .mockRejectedValueOnce(new ApiError(502, "GitHub API error"))
+      .mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useFeed(), { wrapper: setup().wrapper });
+    await waitFor(() => expect(result.current.generate.failure).not.toBeNull());
+
+    act(() => {
+      result.current.generate.retry();
+      result.current.generate.retry();
+    });
+
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apiClient.generateFeed).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["no interests left", empty("2026-08-01", false)],
+    ["today already built for these interests", empty("2026-08-01", true, true)],
+  ])(
+    "waits for an outdated empty feed to be read again before building it (%s)",
+    async (_label, reread) => {
+      // 在設定頁改了興趣之後回來：快取裡還寫著有興趣、還沒產生過，照它的話重讀回來之前就先送一次產生
+      const answer = later<ReturnType<typeof empty>>();
+      vi.mocked(apiClient.getFeed).mockReturnValue(answer.promise);
+      const { client, wrapper } = setup();
+      client.setQueryDefaults(queryKeys.feed.today(), { gcTime: Infinity });
+      client.setQueryData(queryKeys.feed.today(), empty("2026-08-01"));
+      await client.invalidateQueries({ queryKey: queryKeys.feed.today() });
+      const { result } = renderHook(() => useFeed(), { wrapper });
+
+      await waitFor(() => expect(apiClient.getFeed).toHaveBeenCalled());
+      expect(result.current.rereadingEmpty).toBe(true);
+      expect(result.current.generate.inProgress).toBe(false);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(apiClient.generateFeed).not.toHaveBeenCalled();
+
+      answer.resolve(reread);
+
+      await waitFor(() => expect(result.current.rereadingEmpty).toBe(false));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(apiClient.generateFeed).not.toHaveBeenCalled();
+    }
+  );
+
+  it("waits for the data engine before deciding on an outdated empty feed", async () => {
+    // 連不上資料引擎時重讀會暫停：照快取裡舊的「有興趣、還沒產生過」去產生，請求只會因為連不上而失敗
+    vi.mocked(apiClient.getFeed).mockResolvedValue(empty("2026-08-01", false));
+    const { client, wrapper } = setup();
+    client.setQueryDefaults(queryKeys.feed.today(), { gcTime: Infinity });
+    client.setQueryData(queryKeys.feed.today(), empty("2026-08-01"));
+    await client.invalidateQueries({ queryKey: queryKeys.feed.today() });
+    onlineManager.setOnline(false);
+    try {
+      const { result } = renderHook(() => useFeed(), { wrapper });
+
+      await waitFor(() => expect(result.current.rereadingEmpty).toBe(true));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(apiClient.getFeed).not.toHaveBeenCalled();
+      expect(apiClient.generateFeed).not.toHaveBeenCalled();
+
+      onlineManager.setOnline(true);
+
+      await waitFor(() => expect(result.current.hasInterests).toBe(false));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(apiClient.generateFeed).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("builds it once an outdated empty feed read again says it is still needed", async () => {
+    // 加了興趣之後回來：快取寫著產生過（用的是舊的興趣），重讀回來說還沒產生過才產生
+    const answer = later<ReturnType<typeof empty>>();
+    vi.mocked(apiClient.getFeed).mockReturnValue(answer.promise);
+    vi.mocked(apiClient.generateFeed).mockReturnValue(new Promise(() => {}));
+    const { client, wrapper } = setup();
+    client.setQueryDefaults(queryKeys.feed.today(), { gcTime: Infinity });
+    client.setQueryData(queryKeys.feed.today(), empty("2026-08-01", true, true));
+    await client.invalidateQueries({ queryKey: queryKeys.feed.today() });
+    const { result } = renderHook(() => useFeed(), { wrapper });
+    await waitFor(() => expect(result.current.rereadingEmpty).toBe(true));
+
+    answer.resolve(empty("2026-08-01"));
+
+    await waitFor(() => expect(apiClient.generateFeed).toHaveBeenCalledTimes(1));
+    expect(result.current.rereadingEmpty).toBe(false);
   });
 
   it("builds it again once the data engine is back after it could not be reached", async () => {
@@ -383,6 +574,7 @@ describe("useFeed feedback that fails", () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [FEED_ITEM],
     });
     const error = new ApiError(500, "boom");
@@ -407,6 +599,7 @@ describe("useFeed feedback that fails", () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [FEED_ITEM, { ...FEED_ITEM, id: 2, github_id: 20, full_name: "b/two" }],
     });
     const timedOut = new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT);
@@ -433,6 +626,7 @@ describe("useFeed feedback that fails", () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [FEED_ITEM],
     });
     vi.mocked(apiClient.sendFeedFeedback).mockRejectedValue(
@@ -461,6 +655,7 @@ describe("useFeed 30-day summary", () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
+      generated: false,
       items: [FEED_ITEM],
     });
     vi.mocked(apiClient.getFeedStats)

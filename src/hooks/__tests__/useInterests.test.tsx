@@ -121,9 +121,20 @@ describe("useInterests keeps today's feed in step", () => {
     return { client, wrapper, feedInvalidated, invalidate };
   }
 
+  // 有沒有興趣、這一天用目前的興趣與排除字詞產生過沒，都由今日推薦回：改了就要重讀，探索頁才知道要不要再產生
+  const actions = {
+    create: (r: ReturnType<typeof useInterests>) =>
+      r.create({ term: "rust", kind: "language", weight: 2 }),
+    remove: (r: ReturnType<typeof useInterests>) => r.remove(1),
+    addExclude: (r: ReturnType<typeof useInterests>) => r.addExclude("x"),
+    removeExclude: (r: ReturnType<typeof useInterests>) => r.removeExclude(1),
+  };
+
   it.each([
     ["adding an interest", "create"],
     ["removing an interest", "remove"],
+    ["adding an exclusion", "addExclude"],
+    ["removing an exclusion", "removeExclude"],
   ] as const)("%s makes today's feed read again", async (_label, action) => {
     vi.mocked(apiClient.createInterest).mockResolvedValue({
       id: 2,
@@ -132,106 +143,71 @@ describe("useInterests keeps today's feed in step", () => {
       weight: 2,
     });
     vi.mocked(apiClient.deleteInterest).mockResolvedValue(undefined);
+    vi.mocked(apiClient.addExclusion).mockResolvedValue({ id: 2, term: "x" });
+    vi.mocked(apiClient.removeExclusion).mockResolvedValue(undefined);
     const { wrapper, feedInvalidated } = setup();
     const { result } = renderHook(() => useInterests(), { wrapper });
     await waitFor(() => expect(result.current.interests).toHaveLength(1));
 
     await act(async () => {
-      if (action === "create")
-        await result.current.create({ term: "rust", kind: "language", weight: 2 });
-      else await result.current.remove(1);
+      await actions[action](result.current);
     });
 
     expect(feedInvalidated()).toBe(true);
-  });
-
-  it("marks the cached feed as having interests once one is added", async () => {
-    // 剛加了第一個興趣回探索頁：重讀回來之前，快取裡的 has_interests 還是 false 的話會先閃一下「去新增興趣」
-    vi.mocked(apiClient.createInterest).mockResolvedValue({
-      id: 2,
-      term: "rust",
-      kind: "language",
-      weight: 2,
-    });
-    const { client, wrapper } = setup();
-    // 在設定頁時探索頁沒掛著，今日推薦的快取照 app 的 gcTime 留著（測試 client 預設 0，會馬上被清掉）
-    client.setQueryDefaults(queryKeys.feed.today(), { gcTime: Infinity });
-    client.setQueryData(queryKeys.feed.today(), {
-      feed_date: "2026-08-01",
-      has_interests: false,
-      items: [],
-    });
-    const { result } = renderHook(() => useInterests(), { wrapper });
-    await waitFor(() => expect(result.current.interests).toHaveLength(1));
-
-    await act(async () => {
-      await result.current.create({ term: "rust", kind: "language", weight: 2 });
-    });
-
-    expect(client.getQueryData(queryKeys.feed.today())).toEqual({
-      feed_date: "2026-08-01",
-      has_interests: true,
-      items: [],
-    });
-    // 先記再失效：反過來的話 setQueryData 會把它當成剛讀到的，5 分鐘內回探索頁不會重讀
-    expect(client.getQueryState(queryKeys.feed.today())?.isInvalidated).toBe(true);
   });
 
   it.each([
-    ["the last interest", [{ id: 1, term: "tauri", kind: "topic", weight: 3 }], false],
-    [
-      "one of two interests",
-      [
-        { id: 1, term: "tauri", kind: "topic", weight: 3 },
-        { id: 2, term: "rust", kind: "language", weight: 2 },
-      ],
-      true,
-    ],
+    ["adding an exclusion", "addExclude"],
+    ["removing an exclusion", "removeExclude"],
   ] as const)(
-    "after removing %s, the cached feed says whether any are left",
-    async (_label, interests, stillHasInterests) => {
-      // 刪掉最後一個興趣回探索頁：快取還寫著有興趣的話，重讀回來之前會先送一次產生（只會回 0，還計入限流）
-      vi.mocked(apiClient.getInterests).mockResolvedValue({ interests: [...interests] });
-      vi.mocked(apiClient.deleteInterest).mockResolvedValue(undefined);
-      const { client, wrapper } = setup();
-      client.setQueryDefaults(queryKeys.feed.today(), { gcTime: Infinity });
-      client.setQueryData(queryKeys.feed.today(), {
-        feed_date: "2026-08-01",
-        has_interests: true,
-        items: [],
-      });
+    "makes today's feed read again when %s fails, since it may have been done",
+    async (_label, action) => {
+      vi.mocked(apiClient.addExclusion).mockRejectedValue(new ApiError(500, "boom"));
+      vi.mocked(apiClient.removeExclusion).mockRejectedValue(new ApiError(500, "boom"));
+      const { wrapper, feedInvalidated } = setup();
       const { result } = renderHook(() => useInterests(), { wrapper });
-      await waitFor(() => expect(result.current.interests).toHaveLength(interests.length));
+      await waitFor(() => expect(result.current.interests).toHaveLength(1));
 
       await act(async () => {
-        await result.current.remove(1);
+        await actions[action](result.current).catch(() => {});
       });
 
-      expect(client.getQueryData(queryKeys.feed.today())).toEqual({
-        feed_date: "2026-08-01",
-        has_interests: stillHasInterests,
-        items: [],
-      });
-      expect(client.getQueryState(queryKeys.feed.today())?.isInvalidated).toBe(true);
+      expect(feedInvalidated()).toBe(true);
     }
   );
 
-  it("makes today's feed read again when adding an interest fails, since it may have been added", async () => {
-    vi.mocked(apiClient.createInterest).mockRejectedValue(new ApiError(500, "boom"));
-    const { wrapper, feedInvalidated } = setup();
-    const { result } = renderHook(() => useInterests(), { wrapper });
-    await waitFor(() => expect(result.current.interests).toHaveLength(1));
+  it.each([
+    ["adding an interest", "create"],
+    ["removing an interest", "remove"],
+  ] as const)(
+    "makes today's feed read again when %s fails, since it may have been done",
+    async (_label, action) => {
+      // 刪最後一個時回 404（上一次逾時其實已經刪了）：有沒有興趣只能等今日推薦重讀回來才知道
+      vi.mocked(apiClient.createInterest).mockRejectedValue(new ApiError(500, "boom"));
+      vi.mocked(apiClient.deleteInterest).mockRejectedValue(
+        new ApiError(404, "Interest not found")
+      );
+      const { wrapper, feedInvalidated } = setup();
+      const { result } = renderHook(() => useInterests(), { wrapper });
+      await waitFor(() => expect(result.current.interests).toHaveLength(1));
 
-    await act(async () => {
-      await result.current.create({ term: "rust", kind: "language", weight: 2 }).catch(() => {});
-    });
+      await act(async () => {
+        await actions[action](result.current).catch(() => {});
+      });
 
-    expect(feedInvalidated()).toBe(true);
-  });
+      expect(feedInvalidated()).toBe(true);
+    }
+  );
 
-  it("keeps reading today's feed too when adding an interest got no response", async () => {
-    // 伺服器可能晚一點才加好：之後幾分鐘的定期重讀也要讓探索頁知道有興趣了
+  it.each([
+    ["adding an interest", "create"],
+    ["removing an interest", "remove"],
+  ] as const)("keeps reading today's feed too when %s got no response", async (_label, action) => {
+    // 伺服器可能晚一點才做完：之後幾分鐘的定期重讀也要讓探索頁知道有沒有興趣
     vi.mocked(apiClient.createInterest).mockRejectedValue(
+      new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
+    );
+    vi.mocked(apiClient.deleteInterest).mockRejectedValue(
       new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
     );
     const { wrapper, feedInvalidated, invalidate } = setup();
@@ -239,26 +215,12 @@ describe("useInterests keeps today's feed in step", () => {
     await waitFor(() => expect(result.current.interests).toHaveLength(1));
 
     await act(async () => {
-      await result.current.create({ term: "rust", kind: "language", weight: 2 }).catch(() => {});
+      await actions[action](result.current).catch(() => {});
     });
     expect(keepRefetchingMock).toHaveBeenCalledTimes(1);
     invalidate.mockClear();
     (keepRefetchingMock.mock.calls[0][0] as () => void)();
 
     expect(feedInvalidated()).toBe(true);
-  });
-
-  it("leaves today's feed alone when an exclusion changes", async () => {
-    // 排除字詞不影響有沒有興趣，也不會改今天已經產生的推薦
-    vi.mocked(apiClient.addExclusion).mockResolvedValue({ id: 2, term: "x" });
-    const { wrapper, feedInvalidated } = setup();
-    const { result } = renderHook(() => useInterests(), { wrapper });
-    await waitFor(() => expect(result.current.interests).toHaveLength(1));
-
-    await act(async () => {
-      await result.current.addExclude("x");
-    });
-
-    expect(feedInvalidated()).toBe(false);
   });
 });

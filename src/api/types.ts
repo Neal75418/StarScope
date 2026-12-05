@@ -726,6 +726,8 @@ export interface FeedResponse {
   items: FeedItem[];
   /** 有沒有設定興趣：沒有時不自動產生，空的時說去新增興趣 */
   has_interests: boolean;
+  /** 這一天已經用目前的興趣與排除字詞產生過、每個興趣都搜過（一筆都沒寫也算）：空的時不再產生 */
+  generated: boolean;
 }
 
 export interface GenerateFeedResult {

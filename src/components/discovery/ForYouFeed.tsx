@@ -36,7 +36,17 @@ export function ForYouFeed({
   const { t } = useI18n();
   const { level } = useAppStatus();
   const toast = useToast();
-  const { items, feedDate, hasInterests, load, generate, feedback, stats, statsLoad } = useFeed();
+  const {
+    items,
+    feedDate,
+    hasInterests,
+    load,
+    rereadingEmpty,
+    generate,
+    feedback,
+    stats,
+    statsLoad,
+  } = useFeed();
   const copy = t.discovery.forYou;
   const statsCopy = copy.stats;
   const aboutItem = (item: FeedItem, message: string) =>
@@ -74,8 +84,8 @@ export function ForYouFeed({
         />
       );
     }
-    // 還沒讀到（含斷線暫停）或正在產生：骨架
-    if (!load.ready || generate.inProgress) {
+    // 還沒讀到（含斷線暫停）、空的但正在重讀，或正在產生：骨架
+    if (!load.ready || rereadingEmpty || generate.inProgress) {
       return (
         <div className={styles.recSection} data-testid="for-you-feed">
           {generate.inProgress && <p className={styles.recSubtitle}>{copy.generating}</p>}
@@ -85,8 +95,8 @@ export function ForYouFeed({
         </div>
       );
     }
-    // 真的是空的時不給重試：沒有興趣時產生只會回 0；有興趣卻是空的（搜到的都推薦過、已追蹤或被排除），
-    // 這次掛載已經產生過，再按只是把每個興趣再搜一遍，下次進探索頁或明天的排程會再找
+    // 真的是空的時不給重試：沒有興趣時產生只會回 0；有興趣卻是空的（搜到的都推薦過、已追蹤或被排除）時，
+    // 這一天已經產生過，今天不再產生。改了興趣或排除字詞、明天的排程才再找（有興趣暫時沒搜到時，下次進探索頁也會）
     return (
       <div className={styles.emptyState} data-testid="feed-empty-state">
         <p>{hasInterests ? copy.nothingNew : copy.empty}</p>
