@@ -12,7 +12,7 @@ import { useI18n } from "../i18n";
 import type { TranslationKeys } from "../i18n";
 import { loadStatus, queryKeys } from "../lib/react-query";
 import type { LoadStatus } from "../lib/react-query";
-import { describeWriteFailure } from "../utils/writeFailure";
+import { describeWriteFailure, retryWontHelp } from "../utils/writeFailure";
 
 interface SearchParams {
   query: string;
@@ -32,6 +32,11 @@ export interface SearchStatus {
   retryNextPage: () => void;
   /** 目前這種失敗的說明（第一頁讀不到、載入更多失敗、沒有更新成功）；沒有失敗時是 null */
   failureMessage: string | null;
+  /**
+   * 這種失敗給不給重試鈕：第一頁讀不到、載入更多失敗時，原因是 GitHub 不收這組條件就不給（說明叫使用者改條件，
+   * 同樣的條件再試多半又被拒；要再試的話，照樣可以用同樣的條件再搜一次）。沒有更新成功的說明不說原因，照樣給
+   */
+  canRetry: boolean;
 }
 
 /**
@@ -174,6 +179,7 @@ export function useDiscoverySearch() {
       nextPageInProgress: failure?.kind === "loadMore" && inProgress,
       retryNextPage: () => void fetchNextPage(),
       failureMessage,
+      canRetry: failure === null || failure.kind === "refresh" || !retryWontHelp(failure.error),
     };
   }, [failure, ready, inProgress, t, refetch, fetchNextPage]);
 

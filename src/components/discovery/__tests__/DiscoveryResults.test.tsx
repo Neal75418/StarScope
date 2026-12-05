@@ -23,6 +23,7 @@ const READ: SearchStatus = {
   nextPageInProgress: false,
   retryNextPage: vi.fn(),
   failureMessage: null,
+  canRetry: true,
 };
 
 const REPO: DiscoveryRepo = {
@@ -100,6 +101,36 @@ describe("DiscoveryResults", () => {
     fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
     expect(retry).toHaveBeenCalled();
   });
+
+  it.each([
+    ["the first page could not be read", "discovery-search-failed", {}],
+    ["loading more failed", "discovery-load-more-failed", { nextPageFailed: true }],
+  ] as const)(
+    "offers no retry when %s because GitHub does not accept the search",
+    (_case, testId, failure) => {
+      // 說明叫使用者改條件：再按一次送出的是同一組多半又被拒的條件
+      renderResults({
+        watchlistFullNames: new Set(),
+        repos: "nextPageFailed" in failure ? [REPO] : [],
+        status: {
+          ...READ,
+          load: {
+            ready: "nextPageFailed" in failure,
+            failed: true,
+            inProgress: false,
+            retry: vi.fn(),
+          },
+          ...failure,
+          failureMessage: "GitHub doesn't accept this search. Change the search and try again.",
+          canRetry: false,
+        },
+      });
+
+      const error = screen.getByTestId(testId);
+      expect(error).toHaveTextContent("GitHub doesn't accept this search.");
+      expect(within(error).queryByRole("button")).toBeNull();
+    }
+  );
 
   it("keeps the message and shows retrying the first page as in progress", () => {
     renderResults({

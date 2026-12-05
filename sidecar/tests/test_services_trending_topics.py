@@ -14,11 +14,22 @@ global_count 為 0 也照算。
 它產出的主題會經由 TrendingTopics 的 onAdd 進入興趣清單，而興趣清單是
 For You feed 的評分輸入。
 """
+import asyncio
+from contextlib import contextmanager
+from typing import cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from services.trending_topics import compute_trending_topics
+from services import trending_topics
+from services.github import GitHubService
+from services.trending_topics import (
+    TrendingTopic,
+    compute_trending_topics,
+    load_cached,
+    load_progress,
+    refresh_trending_topics,
+)
 
 
 def _run(db, *, head, tail, global_counts):
@@ -113,3 +124,124 @@ class TestCandidateSelection:
         results = _run(test_db, head={"a": 5}, tail={"b": 5},
                        global_counts={"a": 100, "b": 100})
         assert results == []
+
+
+def _press(label: str) -> GitHubService:
+    """當成 github 參數傳進去的標籤：假的計算記下它，看得出是哪一次按下的那一輪在跑"""
+    return cast(GitHubService, label)
+
+
+class TestOneRefreshAtATime:
+    """重算同時只跑一輪：前端等到逾時就中止請求、按鈕又能按，但後端那一輪照樣跑完。
+
+    再按時另外開一輪的話，兩輪各自把取樣與全站總量搜一遍，多用一倍與每日推薦、探索搜尋共用的搜尋配額。
+    """
+
+    @pytest.fixture(autouse=True)
+    def no_run_in_progress(self, monkeypatch):
+        monkeypatch.setattr(trending_topics, "_running_refresh", None)
+
+    @staticmethod
+    def _runs(test_db, outcome):
+        """把計算換成等 release 才結束的假的；回傳 (每次計算拿到的 github, started, release, patches)"""
+        calls: list[object] = []
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def fake_compute(db, github, on_progress=None):
+            calls.append(github)
+            if on_progress:
+                on_progress("sampling", 1, 6)
+            started.set()
+            await release.wait()
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        @contextmanager
+        def same_session():
+            yield test_db
+
+        patches = (
+            patch("services.trending_topics.compute_trending_topics", new=fake_compute),
+            patch("services.trending_topics.get_db_session", new=same_session),
+        )
+        return calls, started, release, patches
+
+    def test_pressing_again_while_one_is_running_waits_for_it(self, test_db):
+        topics = [TrendingTopic("claude", sample_count=12, global_count=900, heat=1333.3)]
+        calls, started, release, (p1, p2) = self._runs(test_db, topics)
+
+        async def scenario():
+            first = asyncio.create_task(refresh_trending_topics(_press("first press")))
+            await started.wait()
+            second = asyncio.create_task(refresh_trending_topics(_press("second press")))
+            await asyncio.sleep(0)
+            # 第二個在等，還沒有結果
+            assert not second.done()
+            release.set()
+            return await asyncio.gather(first, second)
+
+        with p1, p2:
+            first_result, second_result = asyncio.run(scenario())
+
+        assert calls == ["first press"]
+        assert first_result == second_result
+        assert first_result[0] == topics
+        assert load_cached(test_db)[0][0]["topic"] == "claude"
+
+    def test_pressing_after_it_finished_runs_again(self, test_db):
+        calls, _started, release, (p1, p2) = self._runs(test_db, [])
+        release.set()
+
+        async def scenario():
+            await refresh_trending_topics(_press("first press"))
+            await refresh_trending_topics(_press("second press"))
+
+        with p1, p2:
+            asyncio.run(scenario())
+
+        assert calls == ["first press", "second press"]
+
+    def test_a_failed_run_fails_for_everyone_waiting_and_the_next_press_runs_again(self, test_db):
+        calls, started, release, (p1, p2) = self._runs(test_db, RuntimeError("GitHub is down"))
+
+        async def scenario():
+            first = asyncio.create_task(refresh_trending_topics(_press("first press")))
+            await started.wait()
+            second = asyncio.create_task(refresh_trending_topics(_press("second press")))
+            await asyncio.sleep(0)
+            release.set()
+            results = await asyncio.gather(first, second, return_exceptions=True)
+            assert [type(r) for r in results] == [RuntimeError, RuntimeError]
+            # 失敗了也要清進度，否則前端以為還在跑
+            assert load_progress(test_db) is None
+            await refresh_trending_topics(_press("third press"))
+
+        with p1, p2, pytest.raises(RuntimeError):
+            asyncio.run(scenario())
+
+        assert calls == ["first press", "third press"]
+
+    def test_a_waiting_request_cancelled_does_not_stop_the_run(self, test_db):
+        topics = [TrendingTopic("claude", sample_count=12, global_count=900, heat=1333.3)]
+        calls, started, release, (p1, p2) = self._runs(test_db, topics)
+
+        async def scenario():
+            first = asyncio.create_task(refresh_trending_topics(_press("first press")))
+            await started.wait()
+            second = asyncio.create_task(refresh_trending_topics(_press("second press")))
+            await asyncio.sleep(0)
+            first.cancel()
+            await asyncio.sleep(0)
+            release.set()
+            return await second
+
+        with p1, p2:
+            result = asyncio.run(scenario())
+
+        assert calls == ["first press"]
+        assert result[0] == topics
+        assert load_cached(test_db)[0][0]["topic"] == "claude"
+        assert load_progress(test_db) is None
+

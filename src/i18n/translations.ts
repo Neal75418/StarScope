@@ -354,7 +354,7 @@ export const translations = {
       refreshing: "Refreshing...",
       recalculateAll: "Recalculate",
       recalculating: "Calculating...",
-      recalculateComplete: "Processed {repos} repos, found {similarities} similarities",
+      recalculateComplete: "Similarities recalculated.",
       fetchFailed: {
         notDone: "Couldn't refresh this repository.",
         goneFromGitHub:
@@ -1762,7 +1762,7 @@ export const translations = {
       refreshing: "重新整理中...",
       recalculateAll: "重算相似度",
       recalculating: "計算中...",
-      recalculateComplete: "已處理 {repos} 個儲存庫，找到 {similarities} 個相似項目",
+      recalculateComplete: "相似度重算完成。",
       fetchFailed: {
         notDone: "沒有重新整理這個儲存庫。",
         goneFromGitHub: "沒有重新整理這個儲存庫。GitHub 上找不到它，可能已被刪除、改名或設為私人。",

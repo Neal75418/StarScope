@@ -464,6 +464,74 @@ describe("useDiscoverySearch when the search fails", () => {
     );
   });
 
+  it("offers a retry for a failed first page unless GitHub does not accept the search", async () => {
+    // 說明叫使用者改條件：再按一次重試送出的是同一組多半又被拒的條件
+    mockFetchResults
+      .mockRejectedValueOnce(new ApiError(429, "GitHub API rate limit exceeded"))
+      .mockRejectedValueOnce(
+        new ApiError(400, "GitHub rejected the search query", "SEARCH_QUERY_REJECTED")
+      );
+    const { result } = renderHook(() => useDiscoverySearch(), { wrapper: createWrapper() });
+    act(() => {
+      result.current.executeSearch("react", undefined, {});
+    });
+    await waitFor(() => expect(result.current.status.load.failed).toBe(true));
+    expect(result.current.status.canRetry).toBe(true);
+
+    act(() => {
+      result.current.executeSearch("react user:nobody", undefined, {});
+    });
+
+    await waitFor(() =>
+      expect(result.current.status.failureMessage).toContain(t.failure.searchQueryRejected)
+    );
+    expect(result.current.status.canRetry).toBe(false);
+  });
+
+  it("offers no retry when loading more is not accepted by GitHub", async () => {
+    mockFetchResults
+      .mockResolvedValueOnce(page(["page1/repo1"], true))
+      .mockRejectedValueOnce(
+        new ApiError(400, "GitHub rejected the search query", "SEARCH_QUERY_REJECTED")
+      );
+    const { result } = renderHook(() => useDiscoverySearch(), { wrapper: createWrapper() });
+    act(() => {
+      result.current.executeSearch("react", undefined, {});
+    });
+    await waitFor(() => expect(result.current.repos).toHaveLength(1));
+
+    act(() => {
+      result.current.loadMore();
+    });
+
+    await waitFor(() => expect(result.current.status.nextPageFailed).toBe(true));
+    expect(result.current.status.canRetry).toBe(false);
+  });
+
+  it("still offers a retry when a re-read fails, since that message gives no cause", async () => {
+    mockFetchResults
+      .mockResolvedValueOnce(page(["page1/repo1"], false))
+      .mockRejectedValueOnce(
+        new ApiError(400, "GitHub rejected the search query", "SEARCH_QUERY_REJECTED")
+      );
+    const client = createTestQueryClient();
+    const { result } = renderHook(() => useDiscoverySearch(), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children),
+    });
+    act(() => {
+      result.current.executeSearch("react", undefined, {});
+    });
+    await waitFor(() => expect(result.current.repos).toHaveLength(1));
+
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["discovery"] });
+    });
+
+    await waitFor(() => expect(result.current.status.refreshFailed).toBe(true));
+    expect(result.current.status.canRetry).toBe(true);
+  });
+
   it("reads again when the same words are searched again after a failure", async () => {
     mockFetchResults
       .mockRejectedValueOnce(new Error("boom"))

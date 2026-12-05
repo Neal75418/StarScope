@@ -30,6 +30,7 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
+from db.database import get_db_session
 from db.models import AppSettingKey, Interest
 from services.github import GitHubService
 from services.settings import get_setting, set_setting
@@ -255,3 +256,36 @@ def load_progress(db: Session) -> dict | None:
         return payload
     except ValueError:  # 設定值不是合法 JSON（JSONDecodeError 是 ValueError 的子類）
         return None
+
+
+# 正在跑的那一輪重算（見 refresh_trending_topics）
+_running_refresh: asyncio.Task[tuple[list[TrendingTopic], str]] | None = None
+
+
+async def _compute_and_save(github: GitHubService) -> tuple[list[TrendingTopic], str]:
+    # 自己開 session：發起的請求可能比這一輪先結束（例如被取消），它的 session 那時會被關掉
+    with get_db_session() as db:
+        try:
+            topics = await compute_trending_topics(
+                db, github, on_progress=lambda phase, done, total: save_progress(db, phase, done, total)
+            )
+            computed_at = save_cache(db, topics)
+        finally:
+            # 失敗也要清，否則進度會永遠卡在中途，前端誤以為還在跑
+            clear_progress(db)
+    return topics, computed_at
+
+
+async def refresh_trending_topics(github: GitHubService) -> tuple[list[TrendingTopic], str]:
+    """重新計算熱門主題並存下，回傳結果與查詢時間。同時只跑一輪：已經有一輪在跑時接上它、等它的結果。
+
+    前端等到逾時（4 分鐘）就中止請求、按鈕又能按，但中止請求不會停下處理中的端點，這一輪照樣跑完；
+    再開一輪的話兩輪各自搜尋，多用一倍與每日推薦、探索搜尋共用的搜尋配額。
+    等的請求被取消時不中止這一輪（shield）：別的請求可能也在等它
+    """
+    global _running_refresh
+    task = _running_refresh
+    if task is None or task.done():
+        task = asyncio.create_task(_compute_and_save(github))
+        _running_refresh = task
+    return await asyncio.shield(task)

@@ -125,7 +125,7 @@ paths:
   時快取裡的值可能是改興趣之前的，含斷線暫停）、且這次掛載裡這一天還沒產生過（看產生 mutation 的 `variables` 與它回的
   `feed_date`：快取是前一天的空推薦時，送出的是前一天、後端產生的是今天）時才 `generateFeed`。沒有興趣時不產生
   （只會回 0，還計入本機 6 次／分鐘限流）。因連不上資料引擎而失敗時，`useSidecarPhase()` 從非 up 變回 up 才再產生一次。
-  真的空時不給重試鈕，依 `has_interests` 說去新增興趣或今天沒有新的；讀不到給 `load.retry`，產生失敗給 `generate.retry`。
+  真的空時不給重試鈕，依 `has_interests` 說去新增興趣或今天沒有新的；讀不到給 `load.retry`，產生失敗給 `generate.retry`（每個興趣都被 GitHub 拒收時不給：說明叫使用者到設定頁改興趣，見 `retryWontHelp`）。
   後端每個興趣都沒搜到時拋錯（見 `_explain_unsearched`），不回 0
 - ⚠️ 產生的 mutation 刻意用**共用的** `GENERATE_FEED_KEY`，不用 `useInstanceMutationKey`：產生中離開探索頁再回來，新的掛載要把
   舊實例還在跑的那一個算進去，才不會再送一次（後端兩個一起把每個興趣搜一遍）。送出前同步問 `queryClient.isMutating`

@@ -631,6 +631,84 @@ describe("WatchlistContext actions", () => {
     });
   });
 
+  describe("recalculateAll keeps the recommendations on Discover in step", () => {
+    const en = translations.en;
+
+    function renderWithClient() {
+      const client = createTestQueryClient();
+      const invalidate = vi.spyOn(client, "invalidateQueries");
+      const cancel = vi.spyOn(client, "cancelQueries");
+      const Wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <ToastProvider>
+            <WatchlistProvider>{children}</WatchlistProvider>
+          </ToastProvider>
+        </QueryClientProvider>
+      );
+      const hook = renderHook(() => useWatchlistActions(), { wrapper: Wrapper });
+      const onRecommendations = (spy: typeof invalidate | typeof cancel) => () =>
+        spy.mock.calls.filter(
+          (call) =>
+            JSON.stringify(call[0]?.queryKey) === JSON.stringify(queryKeys.recommendations.all)
+        ).length;
+      return {
+        actions: () => hook.result.current,
+        rereads: onRecommendations(invalidate),
+        cancels: onRecommendations(cancel),
+      };
+    }
+
+    it("reads the recommendations again and says it is done once recalculated", async () => {
+      const { actions, rereads, cancels } = renderWithClient();
+
+      await act(async () => {
+        await actions().recalculateAll();
+      });
+
+      expect(rereads()).toBe(1);
+      // 先中止：還在途中的那一次是重算之前送的
+      expect(cancels()).toBe(1);
+      const toast = (await screen.findByText(en.watchlist.recalculateComplete)).closest(".toast");
+      expect(toast).toHaveClass("toast-success");
+    });
+
+    it("keeps reading the recommendations again for a while when there was no response", async () => {
+      await withFakeTimers(async () => {
+        mockRecalculate.mockRejectedValue(new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT));
+        const { actions, rereads } = renderWithClient();
+
+        await act(async () => {
+          await actions().recalculateAll();
+        });
+        expect(rereads()).toBe(1);
+
+        // 伺服器可能晚一點才算完
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(BATCH_ADD_FOLLOWUP_INTERVAL_MS);
+        });
+        expect(rereads()).toBe(2);
+        expect(screen.queryByText(en.watchlist.recalculateComplete)).toBeNull();
+      });
+    });
+
+    it("does not read the recommendations again when the recalculation changed nothing", async () => {
+      await withFakeTimers(async () => {
+        mockRecalculate.mockRejectedValue(new ApiError(500, "boom"));
+        const { actions, rereads } = renderWithClient();
+
+        await act(async () => {
+          await actions().recalculateAll();
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(BATCH_ADD_FOLLOWUP_INTERVAL_MS);
+        });
+
+        expect(rereads()).toBe(0);
+        expect(screen.queryByText(en.watchlist.recalculateComplete)).toBeNull();
+      });
+    });
+  });
+
   describe("confirmRemove", () => {
     it("says the repo is already gone when it was removed elsewhere", async () => {
       // 不帶 GITHUB_NOT_FOUND 的 404＝本機已經沒有這一列（連按兩次、或背景同步先封存了）：結果就是使用者要的

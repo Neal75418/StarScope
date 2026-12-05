@@ -79,14 +79,14 @@ export const DiscoveryResults = memo(function DiscoveryResults({
   });
 
   // 第一頁就讀不到：說原因並給重試，重試中說明、原因與按鈕都留著（useDiscoverySearch 記住最後一次讀完時的原因）；
-  // 後端的原字不上畫面
+  // 後端的原字不上畫面。GitHub 不收這組條件時不給重試（同樣條件再搜一次、改了條件都會重新讀）
   if (hasSearched && !status.load.ready && status.load.failed) {
     return (
       <div className={styles.emptyState}>
         <LoadError
           testId="discovery-search-failed"
           message={status.failureMessage ?? ""}
-          onRetry={status.load.retry}
+          onRetry={status.canRetry ? status.load.retry : undefined}
           isRetrying={status.load.inProgress}
         />
       </div>
@@ -207,7 +207,7 @@ export const DiscoveryResults = memo(function DiscoveryResults({
           <LoadError
             testId="discovery-load-more-failed"
             message={status.failureMessage ?? ""}
-            onRetry={status.retryNextPage}
+            onRetry={status.canRetry ? status.retryNextPage : undefined}
             isRetrying={status.nextPageInProgress}
           />
         </div>

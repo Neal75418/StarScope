@@ -1091,8 +1091,7 @@ export async function getTrendingProgress(signal?: AbortSignal): Promise<Trendin
  * 重新計算熱門主題。
  *
  * 首次約 135 秒（36 次搜尋 × 節流），全站總量命中週快取後約 36 秒——
- * 所以逾時要放到 4 分鐘，且不重試：它有副作用（寫快取）又不冪等，
- * 逾時重試會讓兩輪計算同時在跑、把搜尋配額吃光。
+ * 所以逾時要放到 4 分鐘，且不重試：後端同時只跑一輪，逾時後重送只會接上還在跑的那一輪、再等一次 4 分鐘。
  */
 export async function refreshTrendingTopics(): Promise<TrendingResponse> {
   return apiCall<TrendingResponse>(

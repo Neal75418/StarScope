@@ -6,7 +6,12 @@ import { useI18n, interpolate } from "../../i18n";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { LoadError } from "../LoadError";
 import { normalizeRepoName } from "../../utils/format";
-import { describeWriteFailure, failureTone, isRequestTimeout } from "../../utils/writeFailure";
+import {
+  describeWriteFailure,
+  failureTone,
+  isRequestTimeout,
+  retryWontHelp,
+} from "../../utils/writeFailure";
 import { useFeed } from "../../hooks/useFeed";
 import { useToast } from "../Toast";
 import { useAppStatus } from "../../contexts/AppStatusContext";
@@ -70,7 +75,8 @@ export function ForYouFeed({
         />
       );
     }
-    // 產生失敗：說原因（GitHub 配額、操作太頻繁、連不上資料引擎、逾時）並給重試，重試中說明與按鈕留著
+    // 產生失敗：說原因（GitHub 配額、操作太頻繁、連不上資料引擎、逾時）並給重試，重試中說明與按鈕留著。
+    // 每個興趣都被 GitHub 拒收時不給重試：說明叫使用者到設定頁改興趣，改完回來會再產生
     if (generate.failure !== null) {
       return (
         <LoadError
@@ -79,7 +85,7 @@ export function ForYouFeed({
             notDone: copy.generateFailed,
             timedOut: copy.generateTimedOut,
           })}
-          onRetry={generate.retry}
+          onRetry={retryWontHelp(generate.failure.error) ? undefined : generate.retry}
           isRetrying={generate.inProgress}
         />
       );

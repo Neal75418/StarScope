@@ -71,10 +71,12 @@ const withCause = (outcome: string, cause: string) =>
 
 function later<T>() {
   let resolve: (value: T) => void = () => {};
-  const promise = new Promise<T>((r) => {
-    resolve = r;
+  let reject: (error: unknown) => void = () => {};
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 // 與正式設定一致的 mutation（networkMode always：斷線時產生直接失敗、不排隊）
@@ -277,6 +279,44 @@ describe("ForYouFeed building today's feed", () => {
     });
     expect(await screen.findByText("a/one")).toBeInTheDocument();
     expect(screen.queryByTestId("feed-generate-error")).toBeNull();
+  });
+
+  it("sends the user to settings without a retry when GitHub rejects every interest", async () => {
+    // 再按一次只會把每個興趣再搜一遍、多半照樣被拒
+    vi.mocked(getFeed).mockResolvedValue(feed([]));
+    vi.mocked(generateFeed).mockRejectedValueOnce(
+      new ApiError(400, "every interest was rejected", "INTERESTS_REJECTED")
+    );
+    renderFeed();
+
+    const error = await screen.findByTestId("feed-generate-error");
+    expect(error).toHaveTextContent(withCause(copy.generateFailed, t.failure.interestsRejected));
+    expect(within(error).queryByRole("button")).toBeNull();
+  });
+
+  it("moves focus to the message when the retry it was on turns out rejected", async () => {
+    // 先是暫時的原因（給重試），按下重試之後這次是每個興趣都被拒：按鈕消失，焦點不能掉到 body
+    const retry = later<GenerateFeedResult>();
+    vi.mocked(getFeed).mockResolvedValue(feed([]));
+    vi.mocked(generateFeed)
+      .mockRejectedValueOnce(
+        new ApiError(429, "GitHub API rate limit exceeded", "GITHUB_RATE_LIMIT")
+      )
+      .mockReturnValueOnce(retry.promise);
+    renderFeed();
+    const error = await screen.findByTestId("feed-generate-error");
+    const button = within(error).getByRole("button", { name: "Retry" });
+    button.focus();
+    fireEvent.click(button);
+    await within(error).findByRole("button", { name: "Retrying…" });
+
+    await act(async () => {
+      retry.reject(new ApiError(400, "every interest was rejected", "INTERESTS_REJECTED"));
+    });
+
+    await waitFor(() => expect(within(error).queryByRole("button")).toBeNull());
+    expect(error).toHaveTextContent(t.failure.interestsRejected);
+    expect(document.activeElement).toBe(within(error).getByRole("alert"));
   });
 
   it("shows the empty state once a retry builds nothing, instead of the earlier failure", async () => {

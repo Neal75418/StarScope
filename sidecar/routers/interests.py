@@ -13,12 +13,9 @@ from services.feed_defaults import ensure_default_exclude_terms
 from services.feed_generator import is_usable_exclude_term
 from services.github import get_github_service
 from services.trending_topics import (
-    clear_progress,
-    compute_trending_topics,
     load_cached,
     load_progress,
-    save_cache,
-    save_progress,
+    refresh_trending_topics,
     with_membership,
 )
 from middleware.rate_limit import limiter
@@ -210,18 +207,10 @@ async def refresh_trending(request: Request, db: Annotated[Session, Depends(get_
 
     限流理由：搜尋配額是每分鐘 30 次，且與 feed 產生、探索頁搜尋共用。
     連按更新會把配額吃光，症狀會出現在別的頁面（探索搜尋突然失敗），
-    很難聯想到是這裡造成的。
+    很難聯想到是這裡造成的。前一輪還在跑時不另外開始，接上那一輪（見 refresh_trending_topics）。
     """
     _ = request  # 由 @limiter.limit decorator 隱式使用
-    github = get_github_service()
-    try:
-        topics = await compute_trending_topics(
-            db, github, on_progress=lambda phase, done, total: save_progress(db, phase, done, total)
-        )
-        computed_at = save_cache(db, topics)
-    finally:
-        # 失敗也要清，否則進度會永遠卡在中途，前端誤以為還在跑
-        clear_progress(db)
+    topics, computed_at = await refresh_trending_topics(get_github_service())
     rows = with_membership([asdict(t) for t in topics], db)
     return success_response(
         TrendingResponse(

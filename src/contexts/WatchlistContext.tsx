@@ -34,6 +34,7 @@ import {
   invalidateTrackedRepos,
   keepRefetchingAfterTimeout,
   loadStatus,
+  queryKeys,
   type LoadStatus,
 } from "../lib/react-query";
 import {
@@ -182,6 +183,12 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
     invalidateTrackedRepos(qc);
   }, [qc]);
 
+  // 探索頁的「為你推薦」從相似度算：重算相似度做完之後重讀。理由同 invalidateTrackedRepos，先中止再失效
+  const rereadRecommendations = useCallback(() => {
+    void qc.cancelQueries({ queryKey: queryKeys.recommendations.all });
+    void qc.invalidateQueries({ queryKey: queryKeys.recommendations.all });
+  }, [qc]);
+
   // 寫入失敗的說明：照 describeWriteFailure（後端的原字不上畫面）；逾時不確定有沒有做完，用 warning
   const failureNotice = useCallback(
     (err: unknown, copy: Parameters<typeof describeWriteFailure>[2]): WatchlistNotice => ({
@@ -322,8 +329,16 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
         try {
           await recalculateAllSimilarities();
           dispatch({ type: "RECALCULATE_SUCCESS" });
+          rereadRecommendations();
+          // 追蹤清單頁上看不出相似度變了：不說的話只看得到按鈕從「計算中」變回來
+          showToastFn("success", t.watchlist.recalculateComplete);
         } catch (err) {
-          // 相似度只在本機算、不改追蹤清單：不重讀
+          // 相似度只在本機算、不改追蹤清單：不重讀追蹤清單。其他失敗時什麼都沒改（後端最後才一次 commit、出錯就 rollback），推薦也不用重讀；
+          // 逾時時伺服器可能晚一點才算完，推薦接下來一陣子定期重讀
+          if (isRequestTimeout(err)) {
+            rereadRecommendations();
+            keepRefetchingAfterTimeout(rereadRecommendations);
+          }
           const error = failureNotice(err, t.watchlist.recalculateFailed);
           dispatch({ type: "RECALCULATE_FAILURE", payload: { error } });
         }
@@ -407,7 +422,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
         invalidateRepos();
       },
     }),
-    [t, showToastFn, invalidateRepos, failureNotice, rereadAfterFailure]
+    [t, showToastFn, invalidateRepos, rereadRecommendations, failureNotice, rereadAfterFailure]
   );
 
   // 監聽 Tauri tray「Refresh All」事件

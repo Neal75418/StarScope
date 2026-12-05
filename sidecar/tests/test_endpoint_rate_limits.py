@@ -20,7 +20,7 @@ def fresh_limiter():
 
 def test_trending_refresh_is_limited_to_two_per_minute(client, fresh_limiter):
     with patch("routers.interests.get_github_service", return_value=MagicMock()), \
-         patch("routers.interests.compute_trending_topics", new=AsyncMock(return_value=[])):
+         patch("services.trending_topics.compute_trending_topics", new=AsyncMock(return_value=[])):
         codes = [client.post("/api/interests/trending/refresh").status_code for _ in range(3)]
 
     assert codes == [200, 200, 429]

@@ -83,4 +83,196 @@ describe("LoadError", () => {
     expect(button).toHaveFocus();
     expect(button).not.toBeDisabled();
   });
+
+  describe("when there is no retry (the message asks to change the conditions)", () => {
+    it("shows only the message", () => {
+      renderLoadError({ onRetry: undefined });
+
+      expect(screen.getByRole("alert")).toHaveTextContent(/^Couldn't load the list\.$/);
+      expect(screen.queryByRole("button")).toBeNull();
+    });
+
+    it("moves focus to the message when the retry that had focus goes away", () => {
+      // 例如重試的結果是搜尋條件不被接受：按鈕消失，焦點不能掉到 body
+      const { rerenderWith } = renderLoadError();
+      screen.getByRole("button", { name: "Retry" }).focus();
+
+      rerenderWith({ onRetry: undefined });
+
+      expect(screen.getByRole("alert")).toHaveFocus();
+    });
+
+    it("moves focus to the message when the retry was pressed without taking focus", () => {
+      // webkit 點按鈕不會給它焦點：按下去之後焦點本來就在 body
+      const { rerenderWith } = renderLoadError();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(document.body).toHaveFocus();
+      rerenderWith({ isRetrying: true });
+
+      rerenderWith({ onRetry: undefined, isRetrying: false });
+
+      expect(screen.getByRole("alert")).toHaveFocus();
+    });
+
+    it("moves focus to the message when a later press on the retry that kept focus makes it go away", () => {
+      // 鍵盤按重試，這次是別的原因失敗、按鈕留著，焦點也還在它上面；再按一次，這次的結果讓按鈕消失
+      const { rerenderWith } = renderLoadError();
+      screen.getByRole("button", { name: "Retry" }).focus();
+      rerenderWith({ isRetrying: true });
+      rerenderWith({ isRetrying: false });
+      rerenderWith({ isRetrying: true });
+
+      rerenderWith({ onRetry: undefined, isRetrying: false });
+
+      expect(screen.getByRole("alert")).toHaveFocus();
+    });
+
+    it("does not take focus when the retry goes away later, after a press that already had its answer", () => {
+      // webkit 用滑鼠按重試、這次是別的原因失敗、按鈕留著；之後沒有人按，按鈕自己消失
+      //（例如資料引擎重新連上後自動再產生）：不把焦點拉到說明、把它捲進畫面
+      const { rerenderWith } = renderLoadError();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      rerenderWith({ isRetrying: true });
+      rerenderWith({ isRetrying: false });
+
+      rerenderWith({ onRetry: undefined });
+
+      expect(document.body).toHaveFocus();
+    });
+
+    it("does not take focus when the retry goes away after focus left it for nothing in particular", () => {
+      // 按過重試之後焦點移開、又點了空白處（焦點在 body）；之後按鈕自己消失
+      const onRetry = vi.fn();
+      const ui = (retry?: () => void) => (
+        <>
+          <input aria-label="Search" />
+          <LoadError message="Couldn't load the list." isRetrying={false} onRetry={retry} />
+        </>
+      );
+      const view = render(ui(onRetry));
+      screen.getByRole("button", { name: "Retry" }).focus();
+      screen.getByRole("textbox", { name: "Search" }).focus();
+      screen.getByRole("textbox", { name: "Search" }).blur();
+      expect(document.body).toHaveFocus();
+
+      view.rerender(ui(undefined));
+
+      expect(document.body).toHaveFocus();
+    });
+
+    it("still moves focus when the retry got a blur but kept focus", () => {
+      // 例如整個視窗暫時失去焦點：頁面裡拿著焦點的還是這顆按鈕，重試的結果讓它消失時照樣把焦點移到說明
+      const { rerenderWith } = renderLoadError();
+      const retry = screen.getByRole("button", { name: "Retry" });
+      retry.focus();
+      fireEvent.blur(retry);
+      expect(retry).toHaveFocus();
+      rerenderWith({ isRetrying: true });
+
+      rerenderWith({ onRetry: undefined, isRetrying: false });
+
+      expect(screen.getByRole("alert")).toHaveFocus();
+    });
+
+    it("keeps the message focusable when a retry is offered again", () => {
+      // 焦點移到說明之後同一個實例又能重試：說明拿不到焦點的話，瀏覽器會把焦點丟回 body
+      const { rerenderWith } = renderLoadError();
+      screen.getByRole("button", { name: "Retry" }).focus();
+      rerenderWith({ onRetry: undefined });
+      expect(screen.getByRole("alert")).toHaveFocus();
+
+      rerenderWith({});
+
+      expect(screen.getByRole("alert")).toHaveAttribute("tabindex", "-1");
+    });
+
+    it("leaves focus where it went in the meantime", () => {
+      const onRetry = vi.fn();
+      const ui = (retry?: () => void) => (
+        <>
+          <input aria-label="Search" />
+          <LoadError message="Couldn't load the list." isRetrying={false} onRetry={retry} />
+        </>
+      );
+      const view = render(ui(onRetry));
+      screen.getByRole("button", { name: "Retry" }).focus();
+      screen.getByRole("textbox", { name: "Search" }).focus();
+
+      view.rerender(ui(undefined));
+
+      expect(screen.getByRole("textbox", { name: "Search" })).toHaveFocus();
+    });
+
+    it("leaves focus where it went while a retry pressed without taking focus was running", () => {
+      // webkit 用滑鼠按重試（焦點不在按鈕上、之後也不會有 blur），等結果時點進搜尋框；這次的結果讓按鈕消失
+      const onRetry = vi.fn();
+      const ui = (retry: (() => void) | undefined, isRetrying: boolean) => (
+        <>
+          <input aria-label="Search" />
+          <LoadError message="Couldn't load the list." isRetrying={isRetrying} onRetry={retry} />
+        </>
+      );
+      const view = render(ui(onRetry, false));
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      view.rerender(ui(onRetry, true));
+      screen.getByRole("textbox", { name: "Search" }).focus();
+
+      view.rerender(ui(undefined, false));
+
+      expect(screen.getByRole("textbox", { name: "Search" })).toHaveFocus();
+    });
+
+    it("does not take focus the next time the retry goes away, once it was used", () => {
+      // 按過、結果讓按鈕消失時焦點已經在搜尋框，沒有移；之後同一個實例又出現重試中的按鈕、再消失：這次沒有人用過
+      const onRetry = vi.fn();
+      const ui = (retry: (() => void) | undefined, isRetrying: boolean) => (
+        <>
+          <input aria-label="Search" />
+          <LoadError message="Couldn't load the list." isRetrying={isRetrying} onRetry={retry} />
+        </>
+      );
+      const view = render(ui(onRetry, false));
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      view.rerender(ui(onRetry, true));
+      screen.getByRole("textbox", { name: "Search" }).focus();
+      view.rerender(ui(undefined, false));
+      expect(screen.getByRole("textbox", { name: "Search" })).toHaveFocus();
+      screen.getByRole("textbox", { name: "Search" }).blur();
+      view.rerender(ui(onRetry, true));
+
+      view.rerender(ui(undefined, false));
+
+      expect(document.body).toHaveFocus();
+    });
+
+    it("moves focus to the message when the retry pressed while already retrying goes away", () => {
+      // 重試中（例如自動再產生）用滑鼠按了按鈕：不會再送一次，但使用者等的就是這次的結果
+      const { rerenderWith, onRetry } = renderLoadError({ isRetrying: true });
+      fireEvent.click(screen.getByRole("button", { name: "Retrying…" }));
+      expect(onRetry).not.toHaveBeenCalled();
+
+      rerenderWith({ onRetry: undefined, isRetrying: false });
+
+      expect(screen.getByRole("alert")).toHaveFocus();
+    });
+
+    it("does not scroll the page when it moves focus to the message", () => {
+      // 焦點還在按鈕上就算剛用過（chromium 用滑鼠按也給按鈕焦點），使用者可能已經捲到別處
+      const { rerenderWith } = renderLoadError();
+      const focus = vi.spyOn(screen.getByRole("alert"), "focus");
+      screen.getByRole("button", { name: "Retry" }).focus();
+
+      rerenderWith({ onRetry: undefined });
+
+      expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    });
+
+    it("does not take focus when the retry was never used", () => {
+      const { rerenderWith } = renderLoadError();
+
+      rerenderWith({ onRetry: undefined });
+
+      expect(document.body).toHaveFocus();
+    });
+  });
 });

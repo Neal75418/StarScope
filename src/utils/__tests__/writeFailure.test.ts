@@ -8,6 +8,7 @@ import {
   describeWriteFailure,
   isEngineUnreachable,
   isRequestTimeout,
+  retryWontHelp,
 } from "../writeFailure";
 import { ApiError } from "../../api/types";
 import { API_ERROR_MESSAGES } from "../../constants/api";
@@ -215,6 +216,39 @@ describe("describeWriteFailure", () => {
     expect(describeWriteFailure(new Error("boom"), zh, zh.discovery.unstarFailed)).toBe(
       "沒有取消追蹤。請再試一次。"
     );
+  });
+});
+
+describe("retryWontHelp", () => {
+  // 讀不到的說明旁不給重試鈕的那幾種，要剛好是說明叫使用者改條件的那幾種：
+  // 不給按鈕卻說「請再試一次」，或叫人改條件卻又給重試，都是說法跟按鈕對不上
+  const asksToChangeConditions = (error: unknown) => {
+    const message = describeFailure(error);
+    return (
+      message.includes(t.failure.searchQueryRejected) ||
+      message.includes(t.failure.interestsRejected)
+    );
+  };
+
+  it.each([
+    ["a search GitHub does not accept", new ApiError(400, "x", "SEARCH_QUERY_REJECTED")],
+    ["every interest rejected by GitHub", new ApiError(400, "x", "INTERESTS_REJECTED")],
+    ["the same code on another status", new ApiError(409, "x", "SEARCH_QUERY_REJECTED")],
+    ["a bad request without a code", new ApiError(400, "Bad request")],
+    ["GitHub's rate limit", new ApiError(429, "x", "GITHUB_RATE_LIMIT")],
+    ["GitHub being unavailable", new ApiError(502, "x")],
+    ["a window the engine does not recognise", new ApiError(403, "x", "SESSION_REJECTED")],
+    ["something that is not an API error", new TypeError("boom")],
+  ])(
+    "offers a retry exactly unless the message asks to change the conditions: %s",
+    (_case, error) => {
+      expect(retryWontHelp(error)).toBe(asksToChangeConditions(error));
+    }
+  );
+
+  it("does not offer a retry for the two kinds that ask to change the conditions", () => {
+    expect(retryWontHelp(new ApiError(400, "x", "SEARCH_QUERY_REJECTED"))).toBe(true);
+    expect(retryWontHelp(new ApiError(400, "x", "INTERESTS_REJECTED"))).toBe(true);
   });
 });
 

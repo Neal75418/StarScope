@@ -135,3 +135,53 @@ test.describe("Discovery Flow", () => {
     });
   });
 });
+
+test.describe("Discovery search GitHub does not accept", () => {
+  test("drops the retry and keeps keyboard focus on the message when a retry turns out rejected", async ({
+    page,
+  }) => {
+    // 先是一般的失敗（給重試），用鍵盤按重試之後這次是 GitHub 不收這組條件：按鈕消失，焦點不能掉到 body。
+    // 要在真的瀏覽器看：移除拿著焦點的按鈕時 chromium 會發 blur、webkit 不發
+    let probes = 0;
+    await page.route("**/api/discovery/search*", async (route) => {
+      if (!route.request().url().includes("rejected-probe")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: true,
+            data: { repos: [], total_count: 0, page: 1, per_page: 30, has_more: false },
+            message: null,
+          }),
+        });
+        return;
+      }
+      probes += 1;
+      await route.fulfill({
+        status: 400,
+        contentType: "application/json",
+        body: JSON.stringify(
+          probes === 1
+            ? { detail: "Bad request" }
+            : { detail: "GitHub rejected the search query", code: "SEARCH_QUERY_REJECTED" }
+        ),
+      });
+    });
+    await page.goto("/");
+    await page.waitForSelector('[data-testid="page-title"]', { timeout: 15000 });
+    await page.locator('[data-testid="nav-discovery"]').click();
+
+    await page.locator('[data-testid="discovery-search-input"]').fill("rejected-probe");
+    await page.locator('[data-testid="discovery-search-submit"]').click();
+    const failed = page.locator('[data-testid="discovery-search-failed"]');
+    const retry = failed.getByRole("button");
+    await expect(retry).toBeVisible({ timeout: 15000 });
+
+    await retry.focus();
+    await page.keyboard.press("Enter");
+
+    await expect(retry).toHaveCount(0, { timeout: 15000 });
+    await expect(failed.getByRole("alert")).toBeFocused();
+    expect(probes).toBe(2);
+  });
+});
