@@ -99,10 +99,14 @@ export function Watchlist() {
     selection.selectAll(displayedRepos.map((r) => r.id));
   }, [selection, displayedRepos]);
 
-  const handleBatchDone = useCallback(() => {
-    selection.exit();
-    actions.success(t.watchlist.batch.done);
-  }, [selection, actions, t.watchlist.batch.done]);
+  // 全部完成：從選取拿掉做完的，拿掉後空了才離開選取模式（處理中又選的留著；處理中離開又重新進入的話不動新的選取，見 useSelectionMode）
+  const handleBatchDone = useCallback(
+    (doneIds: number[]) => {
+      selection.finish(doneIds);
+      actions.success(t.watchlist.batch.done);
+    },
+    [selection, actions, t.watchlist.batch.done]
+  );
 
   const handleBatchError = useCallback(
     (msg: string, tone: FailureTone = "error") => {

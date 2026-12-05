@@ -47,9 +47,14 @@ interface BatchActionBarProps {
   onBatchAddToCategory: (categoryId: number) => Promise<BatchResult & { doneIds: number[] }>;
   onBatchRefresh: () => Promise<GitHubBatchResult>;
   onBatchRemove: () => Promise<GitHubBatchResult>;
-  /** 從當下的選取拿掉做完的（處理中使用者改過的選取照樣留著） */
+  /**
+   * 從當下的選取拿掉做完的（處理中使用者改過的選取照樣留著）。批次列只在選取模式中掛著（離開就拿掉、再進入掛新的），
+   * 做完時呼叫的是按下時那一段選取的 onDeselect／onDone；它們只動那一段（見 useSelectionMode），
+   * 處理中離開又重新進入的話不動新的選取
+   */
   onDeselect: (doneIds: number[]) => void;
-  onDone: () => void;
+  /** 全部完成：做完的（就是送出的那幾個） */
+  onDone: (doneIds: number[]) => void;
   /** 沒做完的說明；逾時只是不確定有沒有做完，用 warning */
   onError: (msg: string, tone?: FailureTone) => void;
   categoryTree: CategoryTreeNode[];
@@ -122,7 +127,7 @@ export const BatchActionBar = memo(function BatchActionBar({
   const handleRefresh = useCallback(async () => {
     const result = await onBatchRefresh();
     if (result.success === result.total) {
-      onDone();
+      onDone(result.doneIds);
     } else {
       // 做完的從選取拿掉、沒做成的留著（同取消追蹤）：原因不只一種時要逐一試，才分得出是哪幾個
       onDeselect(result.doneIds);
@@ -135,7 +140,7 @@ export const BatchActionBar = memo(function BatchActionBar({
       closePicker();
       const result = await onBatchAddToCategory(categoryId);
       if (result.success === result.total) {
-        onDone();
+        onDone(result.doneIds);
       } else if (result.success > 0) {
         onDeselect(result.doneIds);
         onError(
@@ -159,22 +164,19 @@ export const BatchActionBar = memo(function BatchActionBar({
     try {
       const result = await onBatchRemove();
       if (result.success === result.total) {
-        setShowRemoveConfirm(false);
-        onDone();
-      } else if (result.success > 0) {
-        // 部分成功 — 關閉對話框，做完的從選取拿掉、沒做成的留著供重試
-        setShowRemoveConfirm(false);
-        onDeselect(result.doneIds);
-        reportFailures(result);
+        onDone(result.doneIds);
       } else {
-        // 全部失敗 — 保持對話框開啟供重試
+        // 做完的從選取拿掉、沒做成的留著（同重新整理）
+        onDeselect(result.doneIds);
         reportFailures(result);
       }
     } catch {
-      // 非預期錯誤 — 保持對話框開啟供重試
       onError(t.watchlist.batch.error);
     } finally {
       setIsRemoving(false);
+      // 做完就關上，一個都沒做成或出錯也一樣：結果另外用說明交代，留著確認框像在等人馬上再按一次確認。
+      // 沒做成的留在選取裡，要再試就再按一次「移除」
+      setShowRemoveConfirm(false);
     }
   }, [onBatchRemove, onDeselect, onDone, onError, reportFailures, t]);
 

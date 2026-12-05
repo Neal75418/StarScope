@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { BatchActionBar } from "../BatchActionBar";
 import { translations } from "../../../i18n/translations";
@@ -282,6 +282,7 @@ describe("BatchActionBar", () => {
     expect(confirmBtn).toBeInTheDocument();
     await user.click(confirmBtn);
     expect(defaultProps.onBatchRemove).toHaveBeenCalled();
+    expect(defaultProps.onDone).toHaveBeenCalledWith([1, 2, 3]);
   });
 
   it("does not call onBatchRemove when remove cancelled", async () => {
@@ -313,6 +314,7 @@ describe("BatchActionBar", () => {
     await user.click(screen.getByTestId("batch-add-to-category"));
     await user.click(screen.getByText("Frontend"));
     expect(defaultProps.onBatchAddToCategory).toHaveBeenCalledWith(1);
+    expect(defaultProps.onDone).toHaveBeenCalledWith([1, 2, 3]);
   });
 
   describe("category menu from the keyboard", () => {
@@ -402,8 +404,112 @@ describe("BatchActionBar", () => {
     render(<BatchActionBar {...defaultProps} />);
 
     await user.click(screen.getByTestId("batch-refresh"));
-    expect(defaultProps.onDone).toHaveBeenCalled();
+    expect(defaultProps.onDone).toHaveBeenCalledWith([1, 2, 3]);
     expect(defaultProps.onError).not.toHaveBeenCalled();
+  });
+
+  // 處理中離開選取模式時批次列卸載，重新進入時掛上新的一個、拿到新一段選取的 onDone／onDeselect（見 useSelectionMode）：
+  // 舊的那一個做完時要用自己按下時那一個，只動那一段的選取（取消追蹤處理中有確認框擋著碰不到，照樣用按下時那一個）
+  describe("when selection mode is left and entered again while a batch runs", () => {
+    type Batch = "refresh" | "addToCategory" | "remove";
+    const batchProp = {
+      refresh: "onBatchRefresh",
+      addToCategory: "onBatchAddToCategory",
+      remove: "onBatchRemove",
+    } as const;
+
+    async function press(batch: Batch, user: ReturnType<typeof userEvent.setup>) {
+      if (batch === "refresh") {
+        await user.click(screen.getByTestId("batch-refresh"));
+      } else if (batch === "addToCategory") {
+        await user.click(screen.getByTestId("batch-add-to-category"));
+        await user.click(screen.getByText("Frontend"));
+      } else {
+        await user.click(screen.getByTestId("batch-remove"));
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+      }
+    }
+
+    /**
+     * 按下 batch、它還沒回來時把批次列換成新的一個（給它 later），再讓它回來。
+     * 舊的已經卸載、拿不到新的 props，later 沒被呼叫是重新掛載本來就保證的；這裡守的是卸載之後還在跑的批次
+     * 照樣用按下時那一個交出結果（「動不到新一段的選取」由 useSelectionMode 的 session 與 Watchlist 頁的測試守）
+     */
+    async function runAcrossRemount(
+      batch: Batch,
+      result: unknown,
+      first: Partial<React.ComponentProps<typeof BatchActionBar>>,
+      later: Partial<React.ComponentProps<typeof BatchActionBar>>
+    ) {
+      const user = userEvent.setup();
+      let settle: (value: unknown) => void = () => {};
+      const pending = vi.fn().mockReturnValue(
+        new Promise((resolve) => {
+          settle = resolve;
+        })
+      );
+      const { rerender } = render(
+        <BatchActionBar
+          key="first"
+          {...defaultProps}
+          {...first}
+          {...{ [batchProp[batch]]: pending }}
+        />
+      );
+      await press(batch, user);
+      rerender(<BatchActionBar key="later" {...defaultProps} {...later} />);
+      await act(async () => {
+        settle(result);
+      });
+    }
+
+    it.each<Batch>(["refresh", "addToCategory", "remove"])(
+      "%s: finishes with the onDone it had when pressed",
+      async (batch) => {
+        const firstDone = vi.fn();
+        const laterDone = vi.fn();
+        await runAcrossRemount(
+          batch,
+          {
+            success: 3,
+            failed: 0,
+            total: 3,
+            doneIds: [1, 2, 3],
+            failures: NO_FAILURES,
+            otherErrors: [],
+          },
+          { onDone: firstDone },
+          { onDone: laterDone }
+        );
+
+        expect(firstDone).toHaveBeenCalledWith([1, 2, 3]);
+        expect(laterDone).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each<Batch>(["refresh", "addToCategory", "remove"])(
+      "%s: takes the done ones out with the onDeselect it had when pressed",
+      async (batch) => {
+        const firstDeselect = vi.fn();
+        const laterDeselect = vi.fn();
+        await runAcrossRemount(
+          batch,
+          {
+            success: 1,
+            failed: 2,
+            total: 3,
+            doneIds: [1],
+            failures: { ...NO_FAILURES, other: 2 },
+            otherErrors: [serverError(), serverError()],
+          },
+          { onDeselect: firstDeselect },
+          { onDeselect: laterDeselect }
+        );
+
+        expect(firstDeselect).toHaveBeenCalledWith([1]);
+        expect(laterDeselect).not.toHaveBeenCalled();
+      }
+    );
   });
 
   it("calls onError on partial failure (refresh)", async () => {
@@ -486,7 +592,18 @@ describe("BatchActionBar", () => {
     expect(props.onError).toHaveBeenCalled();
   });
 
-  it("calls onError on full failure (remove)", async () => {
+  // 有結果就關上確認框，一個都沒做成也一樣：結果另外用說明交代，留著確認框像在等人馬上再按一次確認。
+  // 沒做成的留在選取裡（拿掉的只有做完的，這裡一個都沒有）
+  it.each([
+    ["no answer for any of them", { timedOut: 3 }, []],
+    ["GitHub's quota used up from the first one", { quota: 3 }, []],
+    [
+      "a reason the user has to deal with",
+      { other: 3 },
+      [authFailed(), authFailed(), authFailed()],
+    ],
+    ["mixed reasons", { timedOut: 2, other: 1 }, [serverError()]],
+  ])("closes the confirmation when none were removed: %s", async (_name, failures, otherErrors) => {
     const user = userEvent.setup();
     const props = {
       ...defaultProps,
@@ -495,17 +612,56 @@ describe("BatchActionBar", () => {
         failed: 3,
         total: 3,
         doneIds: [],
-        failures: { ...NO_FAILURES, other: 3 },
-        otherErrors: [serverError(), serverError(), serverError()],
+        failures: { ...NO_FAILURES, ...failures },
+        otherErrors,
       }),
     };
     render(<BatchActionBar {...props} />);
 
     await user.click(screen.getByTestId("batch-remove"));
-    const confirmBtn = screen.getByRole("button", { name: "Confirm" });
-    await user.click(confirmBtn);
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(props.onError).toHaveBeenCalledTimes(1);
     expect(props.onDone).not.toHaveBeenCalled();
-    expect(props.onError).toHaveBeenCalled();
+    expect(props.onDeselect.mock.calls).toEqual([[[]]]);
+  });
+
+  it("says it is unclear, as a warning, when none of the removals got an answer", async () => {
+    const user = userEvent.setup();
+    const props = {
+      ...defaultProps,
+      onBatchRemove: vi.fn().mockResolvedValue({
+        success: 0,
+        failed: 3,
+        total: 3,
+        doneIds: [],
+        failures: { ...NO_FAILURES, timedOut: 3 },
+        otherErrors: [],
+      }),
+    };
+    render(<BatchActionBar {...props} />);
+
+    await user.click(screen.getByTestId("batch-remove"));
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(props.onError).toHaveBeenCalledWith(
+      "Completed 0 of 3. 3 unconfirmed: no response yet. Your watchlist will update on its own over the next few minutes.",
+      "warning"
+    );
+  });
+
+  it("closes the confirmation when removing fails unexpectedly", async () => {
+    const user = userEvent.setup();
+    const props = { ...defaultProps, onBatchRemove: vi.fn().mockRejectedValue(new Error("boom")) };
+    render(<BatchActionBar {...props} />);
+
+    await user.click(screen.getByTestId("batch-remove"));
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(props.onError).toHaveBeenCalledWith(t.watchlist.batch.error);
+    expect(props.onDone).not.toHaveBeenCalled();
   });
 
   // GitHub 限流時後面的沒有送出：說配額用完、稍後再試，不說「部分項目失敗」讓人馬上重按

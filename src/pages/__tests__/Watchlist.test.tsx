@@ -120,6 +120,12 @@ const selectionState = { isActive: false, selectedIds: new Set<number>(), select
 const mockExitSelection = vi.fn();
 const mockSelectAll = vi.fn();
 const mockDeselect = vi.fn();
+const mockFinish = vi.fn();
+/**
+ * deselect／finish 在每次重畫時從這裡拿：真的 hook 每一段選取給的是不同的一組，
+ * 測試換掉這裡就是「重新進入之後拿到的是新的那一組」。beforeEach 換回上面那兩個
+ */
+const selectionFns = { deselect: mockDeselect, finish: mockFinish };
 const mockBatchRefresh = vi.fn();
 
 vi.mock("../../hooks/useSelectionMode", () => ({
@@ -129,7 +135,8 @@ vi.mock("../../hooks/useSelectionMode", () => ({
     exit: mockExitSelection,
     toggleSelection: vi.fn(),
     selectAll: mockSelectAll,
-    deselect: mockDeselect,
+    deselect: selectionFns.deselect,
+    finish: selectionFns.finish,
     clearSelection: vi.fn(),
     reconcile: vi.fn(),
   }),
@@ -334,6 +341,7 @@ describe("Watchlist", () => {
     signalSummary.value = signalSummaryQuery({ data: { repos_with_signals: 0 } });
     unchecked.value = { releases: 0, hn: 0, signals: 0, any: 0, tracked: 1 };
     Object.assign(selectionState, { isActive: false, selectedIds: new Set(), selectedCount: 0 });
+    Object.assign(selectionFns, { deselect: mockDeselect, finish: mockFinish });
     vi.clearAllMocks();
 
     mockState = {
@@ -770,6 +778,89 @@ describe("Watchlist", () => {
     expect(mockSelectAll).not.toHaveBeenCalled();
     expect(mockExitSelection).not.toHaveBeenCalled();
   });
+
+  it("takes what a finished batch did out of the selection instead of leaving selection mode", async () => {
+    // 接到 useSelectionMode.finish（拿掉做完的、空了才離開）：接成 exit 的話處理中又選的一起清掉，
+    // 處理中離開又重新進入的選取模式也被關掉
+    const user = userEvent.setup();
+    const repos = [makeRepo({ id: 1 }), makeRepo({ id: 2, name: "vue", full_name: "vuejs/vue" })];
+    mockState.repos = repos;
+    mockSelectors.displayedRepos = repos;
+    Object.assign(selectionState, {
+      isActive: true,
+      selectedIds: new Set([1, 2]),
+      selectedCount: 2,
+    });
+    mockBatchRefresh.mockResolvedValue({
+      success: 2,
+      failed: 0,
+      total: 2,
+      doneIds: [1, 2],
+      rateLimited: false,
+      failures: { timedOut: 0, goneFromGitHub: 0, quota: 0, other: 0 },
+      otherErrors: [],
+    });
+    render(<Watchlist />);
+
+    await user.click(screen.getByTestId("batch-refresh"));
+
+    await waitFor(() => expect(mockFinish).toHaveBeenCalledWith([1, 2]));
+    expect(mockExitSelection).not.toHaveBeenCalled();
+    expect(mockSuccess).toHaveBeenCalledWith("Batch operation completed");
+  });
+
+  it.each([
+    { label: "all done: finish", success: 2, doneIds: [1, 2], pressed: "finish" as const },
+    { label: "partly done: deselect", success: 1, doneIds: [1], pressed: "deselect" as const },
+  ])(
+    "uses what it had when pressed after selection mode was left and entered again ($label)",
+    async ({ success, doneIds, pressed }) => {
+      // 處理中離開選取模式：批次列跟著拿掉，再進入時掛上新的一個。按下時那一個做完時要用按下時那一段的
+      // deselect／finish（它們只動那一段，見 useSelectionMode）；改成讀最新的選取的話，會動到重新進入之後選的
+      const user = userEvent.setup();
+      const repos = [makeRepo({ id: 1 }), makeRepo({ id: 2, name: "vue", full_name: "vuejs/vue" })];
+      mockState.repos = repos;
+      mockSelectors.displayedRepos = repos;
+      Object.assign(selectionState, {
+        isActive: true,
+        selectedIds: new Set([1, 2]),
+        selectedCount: 2,
+      });
+      let settle: (value: unknown) => void = () => {};
+      mockBatchRefresh.mockReturnValue(new Promise((resolve) => (settle = resolve)));
+      const { rerender } = render(<Watchlist />);
+      await user.click(screen.getByTestId("batch-refresh"));
+
+      Object.assign(selectionState, { isActive: false, selectedIds: new Set(), selectedCount: 0 });
+      rerender(<Watchlist />);
+      expect(screen.queryByTestId("batch-refresh")).not.toBeInTheDocument();
+      const later = { deselect: vi.fn(), finish: vi.fn() };
+      Object.assign(selectionFns, later);
+      Object.assign(selectionState, {
+        isActive: true,
+        selectedIds: new Set([1]),
+        selectedCount: 1,
+      });
+      rerender(<Watchlist />);
+
+      await act(async () =>
+        settle({
+          success,
+          failed: 2 - success,
+          total: 2,
+          doneIds,
+          rateLimited: false,
+          failures: { timedOut: 0, goneFromGitHub: 0, quota: 0, other: 2 - success },
+          otherErrors: success === 2 ? [] : [new Error("boom")],
+        })
+      );
+
+      const atPress = pressed === "finish" ? mockFinish : mockDeselect;
+      expect(atPress).toHaveBeenCalledWith(doneIds);
+      expect(later.finish).not.toHaveBeenCalled();
+      expect(later.deselect).not.toHaveBeenCalled();
+    }
+  );
 
   it("shows a timeout in the banner as a warning, not as a red alert", () => {
     mockState.error = { message: "No response yet", tone: "warning" };

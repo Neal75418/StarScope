@@ -615,6 +615,21 @@ describe("Discovery", () => {
       expect(screen.getByTestId("exit-selection")).toBeInTheDocument();
       expect(screen.getByTestId("batch-ids")).toHaveTextContent("3");
     });
+
+    it("left and came back while the batch was being sent, picked the same one again: its finishing keeps it", () => {
+      // 重新進入之後勾的是使用者這一次選的：拿掉的話選取空了，連選取模式一起離開
+      mockDiscoveryReturn.repos = [result(1), result(2)];
+      renderDiscovery();
+      select(1);
+      const finishFirstBatch = mockBatchDone;
+      fireEvent.click(screen.getByTestId("exit-selection"));
+      select(1);
+
+      act(() => finishFirstBatch?.([1]));
+
+      expect(screen.getByTestId("exit-selection")).toBeInTheDocument();
+      expect(screen.getByTestId("batch-ids")).toHaveTextContent("1");
+    });
   });
 
   it("passes getPeriodLabel result to ActiveFilters when period is set", () => {

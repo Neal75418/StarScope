@@ -157,6 +157,7 @@ describe("useSelectionMode", () => {
   });
 
   // 批次做完時從當下的選取拿掉做完的：處理中使用者改過的選取（加選、離開選取模式）不能被按下時的那一份蓋掉
+  // 批次列在按下時抓住當時的 deselect／finish、做完才呼叫：測試照這樣，在「按下」那一刻從 result.current 拿
   it("deselect takes only the given IDs out of the current selection", () => {
     const { result } = renderHook(() => useSelectionMode());
 
@@ -166,13 +167,14 @@ describe("useSelectionMode", () => {
       result.current.toggleSelection(2);
       result.current.toggleSelection(3);
     });
+    const deselectBatch = result.current.deselect;
     // 批次開始之後才選的
     act(() => {
       result.current.toggleSelection(4);
     });
 
     act(() => {
-      result.current.deselect([1, 2]);
+      deselectBatch([1, 2]);
     });
 
     expect([...result.current.selectedIds].sort()).toEqual([3, 4]);
@@ -186,16 +188,40 @@ describe("useSelectionMode", () => {
       result.current.toggleSelection(1);
       result.current.toggleSelection(2);
     });
+    const deselectBatch = result.current.deselect;
     act(() => {
       result.current.exit();
     });
 
     act(() => {
-      result.current.deselect([1]);
+      deselectBatch([1]);
     });
 
     expect(result.current.isActive).toBe(false);
     expect(result.current.selectedCount).toBe(0);
+  });
+
+  it("deselect leaves alone what was selected after leaving and coming back, even the same one", () => {
+    // 重新進入之後的選取不是這一批的：又勾了同一個也是使用者這一次選的
+    const { result } = renderHook(() => useSelectionMode());
+    act(() => {
+      result.current.enter();
+      result.current.toggleSelection(1);
+      result.current.toggleSelection(2);
+    });
+    const deselectBatch = result.current.deselect;
+    act(() => {
+      result.current.exit();
+      result.current.enter();
+      result.current.toggleSelection(1);
+      result.current.toggleSelection(3);
+    });
+
+    act(() => {
+      deselectBatch([1]);
+    });
+
+    expect([...result.current.selectedIds].sort()).toEqual([1, 3]);
   });
 
   // 批次全部完成：拿掉送出的那幾個，選取因此空了才離開。處理中使用者可能另選了別的、或離開又重新進入
@@ -207,9 +233,10 @@ describe("useSelectionMode", () => {
         result.current.toggleSelection(1);
         result.current.toggleSelection(2);
       });
+      const finishBatch = result.current.finish;
 
       act(() => {
-        result.current.finish([1, 2]);
+        finishBatch([1, 2]);
       });
 
       expect(result.current.isActive).toBe(false);
@@ -223,12 +250,13 @@ describe("useSelectionMode", () => {
         result.current.toggleSelection(1);
         result.current.toggleSelection(2);
       });
+      const finishBatch = result.current.finish;
       act(() => {
         result.current.toggleSelection(3);
       });
 
       act(() => {
-        result.current.finish([1, 2]);
+        finishBatch([1, 2]);
       });
 
       expect(result.current.isActive).toBe(true);
@@ -242,6 +270,7 @@ describe("useSelectionMode", () => {
         result.current.toggleSelection(1);
         result.current.toggleSelection(2);
       });
+      const finishBatch = result.current.finish;
       act(() => {
         result.current.exit();
         result.current.enter();
@@ -249,11 +278,33 @@ describe("useSelectionMode", () => {
       });
 
       act(() => {
-        result.current.finish([1, 2]);
+        finishBatch([1, 2]);
       });
 
       expect(result.current.isActive).toBe(true);
       expect([...result.current.selectedIds]).toEqual([5]);
+    });
+
+    it("left and came back meanwhile, selected the same one again: keeps it and stays", () => {
+      // 拿掉的話選取空了、還會離開選取模式：使用者剛勾的那一個連同選取模式一起不見
+      const { result } = renderHook(() => useSelectionMode());
+      act(() => {
+        result.current.enter();
+        result.current.toggleSelection(1);
+      });
+      const finishBatch = result.current.finish;
+      act(() => {
+        result.current.exit();
+        result.current.enter();
+        result.current.toggleSelection(1);
+      });
+
+      act(() => {
+        finishBatch([1]);
+      });
+
+      expect(result.current.isActive).toBe(true);
+      expect([...result.current.selectedIds]).toEqual([1]);
     });
 
     it("came back meanwhile and hasn't selected anything yet: stays in selection mode", () => {
@@ -263,13 +314,34 @@ describe("useSelectionMode", () => {
         result.current.enter();
         result.current.toggleSelection(1);
       });
+      const finishBatch = result.current.finish;
       act(() => {
         result.current.exit();
         result.current.enter();
       });
 
       act(() => {
-        result.current.finish([1]);
+        finishBatch([1]);
+      });
+
+      expect(result.current.isActive).toBe(true);
+      expect(result.current.selectedCount).toBe(0);
+    });
+
+    it("unselected them all meanwhile: stays in selection mode with nothing selected", () => {
+      // 這一批沒動到現在的選取（處理中取消勾選了，或換了篩選被修掉）：選取模式照使用者留下的樣子
+      const { result } = renderHook(() => useSelectionMode());
+      act(() => {
+        result.current.enter();
+        result.current.toggleSelection(1);
+      });
+      const finishBatch = result.current.finish;
+      act(() => {
+        result.current.toggleSelection(1);
+      });
+
+      act(() => {
+        finishBatch([1]);
       });
 
       expect(result.current.isActive).toBe(true);
@@ -282,12 +354,32 @@ describe("useSelectionMode", () => {
         result.current.enter();
         result.current.toggleSelection(1);
       });
+      const finishBatch = result.current.finish;
       act(() => {
         result.current.exit();
       });
 
       act(() => {
-        result.current.finish([1]);
+        finishBatch([1]);
+      });
+
+      expect(result.current.isActive).toBe(false);
+      expect(result.current.selectedCount).toBe(0);
+    });
+
+    it("a batch started in the new session still finishes it", () => {
+      // 重新進入之後按下的批次：抓住的是新一段的 finish，照常拿掉、空了離開
+      const { result } = renderHook(() => useSelectionMode());
+      act(() => {
+        result.current.enter();
+        result.current.exit();
+        result.current.enter();
+        result.current.toggleSelection(1);
+      });
+      const finishBatch = result.current.finish;
+
+      act(() => {
+        finishBatch([1]);
       });
 
       expect(result.current.isActive).toBe(false);

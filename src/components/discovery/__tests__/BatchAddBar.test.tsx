@@ -118,6 +118,36 @@ describe("BatchAddBar", () => {
     expect(shownToasts("error")).toEqual([]);
   });
 
+  it("finishes with the onDone it had when pressed, after selection mode was left and entered again", async () => {
+    // 處理中離開選取模式時這一列卸載，重新進入時掛上新的一個、拿到新一段選取的 onDone（見 useSelectionMode）：
+    // 舊的那一個做完時用自己按下時那一個，只動那一段的選取
+    const firstDone = vi.fn();
+    const laterDone = vi.fn();
+    let settle: (result: BatchImportResult) => void = () => {};
+    mockBatchAddRepos.mockReturnValue(
+      new Promise<BatchImportResult>((resolve) => {
+        settle = resolve;
+      })
+    );
+    const client = createTestQueryClient();
+    const { rerender } = renderBar({ onDone: firstDone }, client);
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 to Watchlist" }));
+    rerender(
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <BatchAddBar key="later" selectedRepos={repos} onDone={laterDone} />
+        </ToastProvider>
+      </QueryClientProvider>
+    );
+    await act(async () => {
+      settle(batchResult({ success: 2 }));
+    });
+
+    await waitFor(() => expect(firstDone).toHaveBeenCalledWith([1, 2]));
+    expect(laterDone).not.toHaveBeenCalled();
+  });
+
   it("some were already tracked and none failed: still a success, says how many were already there", async () => {
     // 本來就在追蹤清單的不算失敗：後端把它們算在 skipped，不在 success 也不在 failed
     const onDone = vi.fn();
