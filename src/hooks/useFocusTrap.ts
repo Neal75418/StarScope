@@ -4,15 +4,17 @@
 
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
+import {
+  isTopTrap,
+  pushTrap,
+  registerReturnTarget,
+  removeTrap,
+  runReturnPlan,
+  unregisterReturnTarget,
+} from "../lib/focusRescue";
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-/**
- * 作用中的 trap，由下到上。只有最上層的那個處理 Tab：疊著兩個對話框時，
- * 底下那個會把上層的焦點當成「在框外」搶回去。
- */
-const activeTraps: HTMLElement[] = [];
 
 export function useFocusTrap(
   isActive: boolean,
@@ -25,8 +27,11 @@ export function useFocusTrap(
     const container = containerRef.current;
     if (!isActive || !container) return;
 
-    // 儲存目前焦點元素，後續還原
-    previousFocusRef.current = document.activeElement as HTMLElement;
+    // 儲存目前焦點元素，後續還原。框開著時它可能被移除（例如確認刪除後那一列被重讀掉），
+    // 登記之後，包住它的標記元素被移除時會替它記下落點
+    const previous = document.activeElement;
+    previousFocusRef.current = previous as HTMLElement;
+    if (previous) registerReturnTarget(previous);
 
     // 聚焦容器內第一個可聚焦元素（呼叫端自行管理焦點時跳過）
     if (autoFocus) {
@@ -36,10 +41,11 @@ export function useFocusTrap(
       }
     }
 
-    activeTraps.push(container);
+    // 作用中的 trap 由 focusRescue 持有：救援的落點也只能在最上層的框裡
+    pushTrap(container);
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Tab" || activeTraps[activeTraps.length - 1] !== container) return;
+      if (e.key !== "Tab" || !isTopTrap(container)) return;
       // 容器已被移出 document（呼叫端另有條件控制渲染）：沒有框可以守，不攔
       if (!container.isConnected) return;
 
@@ -75,12 +81,17 @@ export function useFocusTrap(
 
     return () => {
       document.removeEventListener("keydown", handleKeyDown, true);
-      const index = activeTraps.lastIndexOf(container);
-      if (index !== -1) activeTraps.splice(index, 1);
+      removeTrap(container);
       // 還原先前的焦點元素。preventScroll：那個元素在對話框打開前就在視野內，
       // 而 .focus() 預設會把元素捲進視野——關閉確認框時把頁面捲走，使用者會
       // 突然找不到自己剛操作的那一列。
-      previousFocusRef.current?.focus({ preventScroll: true });
+      const target = previousFocusRef.current;
+      target?.focus({ preventScroll: true });
+      if (target) {
+        // 目標在框開著時被移除、焦點沒還回去時，照它被移除時記下的計畫走
+        runReturnPlan(target);
+        unregisterReturnTarget(target);
+      }
     };
   }, [isActive, autoFocus]);
 

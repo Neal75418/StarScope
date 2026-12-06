@@ -19,7 +19,9 @@ export function CategorySidebarHeader({
 
   return (
     <div className="category-sidebar-header">
-      <h3>{t.categories.title}</h3>
+      <h3 tabIndex={-1} data-focus-landing>
+        {t.categories.title}
+      </h3>
       <button
         className="btn btn-sm"
         onClick={onToggleAddForm}

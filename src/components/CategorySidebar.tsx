@@ -233,7 +233,7 @@ export const CategorySidebar = memo(function CategorySidebar({
   }
 
   return (
-    <div className="category-sidebar">
+    <div className="category-sidebar" data-focus-region>
       <CategorySidebarHeader
         showAddForm={showAddForm}
         onToggleAddForm={() => setShowAddForm(!showAddForm)}

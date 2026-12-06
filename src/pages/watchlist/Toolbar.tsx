@@ -170,7 +170,7 @@ export function Toolbar({
             <button className="btn btn-sm" onClick={onSelectAll} data-testid="select-all-btn">
               {t.watchlist.batch.selectAll}
             </button>
-            <span className="selection-count">
+            <span className="selection-count" tabIndex={-1} data-focus-name="selection-count">
               {interpolate(t.watchlist.batch.selected, { count: selectedCount ?? 0 })}
             </span>
             <button
@@ -186,6 +186,7 @@ export function Toolbar({
             className="btn btn-sm"
             onClick={onEnterSelectionMode}
             data-testid="enter-selection-btn"
+            data-focus-name="selection-enter"
             title={t.watchlist.batch.select}
           >
             {t.watchlist.batch.select}

@@ -1,0 +1,18 @@
+/**
+ * 頁首標題（h1）。也是焦點救援的頁面落點：頁面上拿著焦點的東西被移除、附近又沒有別的落點時，焦點落到這裡。
+ * 它在 App 的 `<main data-focus-region>` 底下、沒有別的區塊包住，所以也是 main 的區塊落點：換到已經載入過的別頁時，
+ * 焦點若還在舊頁裡、用預設落點的標記元素上（分類、警報規則、封存列），會落到新頁的標題。
+ */
+import type { ReactNode } from "react";
+import { focusRescueRef } from "../lib/focusRescue";
+
+// 同一頁有好幾個版面各帶一個標題（Dashboard 的載入中、空狀態與內容）：換版面時焦點若在舊標題上，交給新的
+const pageTitleRef = focusRescueRef({ to: ["page"] });
+
+export function PageTitle({ children }: { children: ReactNode }) {
+  return (
+    <h1 ref={pageTitleRef} tabIndex={-1} data-focus-landing="page" data-testid="page-title">
+      {children}
+    </h1>
+  );
+}

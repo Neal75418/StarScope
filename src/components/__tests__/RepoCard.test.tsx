@@ -2,7 +2,7 @@
  * 追蹤清單選取模式：點卡片本身、在卡片上按 Enter／空白鍵各只切換一次；勾選框、按鈕與連結各自做自己的事，不另外切換選取。
  */
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { useState } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -207,5 +207,55 @@ describe("RepoCard selection", () => {
 
     expect(openUrl).toHaveBeenCalledWith("https://github.com/facebook/react");
     expect(onToggle).not.toHaveBeenCalled();
+  });
+});
+
+/** 卡片在一個有標題落點的區塊裡（同 Watchlist 的清單與空狀態標題），shown 為 false 時卡片被拿掉 */
+function InList({ shown, listedIds }: { shown: boolean; listedIds?: ReadonlySet<number> }) {
+  const [client] = useState(createTestQueryClient);
+  const displayedIdsRef = listedIds ? { current: listedIds } : undefined;
+  return (
+    <QueryClientProvider client={client}>
+      <div data-focus-region>
+        <h3 tabIndex={-1} data-focus-landing>
+          Repos
+        </h3>
+        {shown && (
+          <RepoCard
+            repo={repo}
+            handlers={{ onFetch: noop, onRemove: noop }}
+            displayedIdsRef={displayedIdsRef}
+          />
+        )}
+      </div>
+    </QueryClientProvider>
+  );
+}
+
+describe("RepoCard focus when the card goes away", () => {
+  async function removeCardWithFocusOnRemove(listedIds?: ReadonlySet<number>) {
+    const view = render(<InList shown listedIds={listedIds} />);
+    screen.getByRole("button", { name: "Remove" }).focus();
+    view.rerender(<InList shown={false} listedIds={listedIds} />);
+    // 焦點在卡片被拿掉之後的 microtask 才移
+    await act(async () => {});
+  }
+
+  it("moves focus when its repo is no longer listed", async () => {
+    await removeCardWithFocusOnRemove(new Set());
+
+    expect(screen.getByRole("heading", { name: "Repos" })).toHaveFocus();
+  });
+
+  it("moves focus when the list does not say which repos are listed", async () => {
+    await removeCardWithFocusOnRemove(undefined);
+
+    expect(screen.getByRole("heading", { name: "Repos" })).toHaveFocus();
+  });
+
+  it("leaves focus alone when its repo is still listed (scrolled out of a virtual list)", async () => {
+    await removeCardWithFocusOnRemove(new Set([repo.id]));
+
+    expect(document.activeElement).toBe(document.body);
   });
 });

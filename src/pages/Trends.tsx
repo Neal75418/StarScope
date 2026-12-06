@@ -6,6 +6,7 @@ import { Fragment, useState, useMemo, useCallback } from "react";
 import { useVisibleInterval } from "../hooks/useSmartInterval";
 import { Skeleton } from "../components/Skeleton";
 import { AnimatedPage } from "../components/motion";
+import { PageTitle } from "../components/PageTitle";
 import { formatNumber } from "../utils/format";
 import { interpolate, useI18n } from "../i18n";
 import { useTrends, SortOption } from "../hooks/useTrends";
@@ -271,7 +272,7 @@ export function Trends() {
   return (
     <AnimatedPage className="page">
       <header className="page-header">
-        <h1 data-testid="page-title">{t.trends.title}</h1>
+        <PageTitle>{t.trends.title}</PageTitle>
         <p className="subtitle">{t.trends.subtitle}</p>
       </header>
 

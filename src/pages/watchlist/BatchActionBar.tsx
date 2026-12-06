@@ -14,6 +14,7 @@ import { LoadError } from "../../components/LoadError";
 import type { BatchFailures } from "../../hooks/useWatchlistBatchActions";
 import type { TranslationKeys } from "../../i18n";
 import { causeOfFailure } from "../../utils/writeFailure";
+import { focusRescueRef } from "../../lib/focusRescue";
 import type { FailureTone } from "../../utils/writeFailure";
 
 interface BatchResult {
@@ -61,6 +62,12 @@ interface BatchActionBarProps {
   /** 分類樹的讀取狀態：沒有分類可選時，選單裡說是讀不到、還在讀，還是真的沒有 */
   categoryLoad: LoadStatus;
 }
+
+/**
+ * 這一列整個拿掉（做完離開選取模式，或選取變成 0）時焦點若在列裡（或在列裡打開的確認框裡）：
+ * 落到工具列的「多選」，還在選取模式就落到「已選 N 項」。整頁換掉時不在這裡處理
+ */
+const batchBarRef = focusRescueRef({ to: ["@selection-enter", "@selection-count"] });
 
 export const BatchActionBar = memo(function BatchActionBar({
   selectedCount,
@@ -214,7 +221,7 @@ export const BatchActionBar = memo(function BatchActionBar({
   }
 
   return (
-    <div className="batch-action-bar" data-testid="batch-action-bar">
+    <div ref={batchBarRef} className="batch-action-bar" data-testid="batch-action-bar">
       <span className="batch-count">
         {interpolate(t.watchlist.batch.selected, { count: selectedCount })}
       </span>

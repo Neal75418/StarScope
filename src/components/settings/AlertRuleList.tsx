@@ -5,6 +5,9 @@
 import { memo, useId } from "react";
 import type { AlertRule } from "../../api/client";
 import { useI18n } from "../../i18n";
+import { focusRescueRef } from "../../lib/focusRescue";
+
+const alertRuleCardRef = focusRescueRef();
 
 interface AlertRuleCardProps {
   rule: AlertRule;
@@ -43,7 +46,11 @@ const AlertRuleCard = memo(function AlertRuleCard({
   };
 
   return (
-    <div className={`alert-rule-card ${rule.enabled ? "" : "disabled"}`}>
+    <div
+      className={`alert-rule-card ${rule.enabled ? "" : "disabled"}`}
+      ref={alertRuleCardRef}
+      data-focus-row="alert-rule"
+    >
       <div className="alert-rule-info">
         <div className="alert-rule-header">
           <span className="alert-rule-name">{rule.name}</span>
@@ -87,6 +94,7 @@ const AlertRuleCard = memo(function AlertRuleCard({
           className="btn btn-sm btn-danger"
           disabled={isEditing}
           onClick={() => onDelete(rule.id)}
+          data-focus-key="delete"
           aria-label={`${t.common.delete} ${rule.name}`}
         >
           {t.common.delete}

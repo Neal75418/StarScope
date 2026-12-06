@@ -87,6 +87,7 @@ export const CategoryNodeItem = memo(function CategoryNodeItem({
       <button
         className="category-delete-btn"
         data-testid="category-delete-btn"
+        data-focus-key="delete"
         onClick={(e) => onDelete(node.id, e)}
         title={t.categories.deleteCategory}
         aria-label={t.categories.deleteCategory}

@@ -32,9 +32,12 @@ import {
   isRequestTimeout,
 } from "../../utils/writeFailure";
 import { forgetRepoInStorage } from "../../utils/repoIdStorage";
+import { focusRescueRef } from "../../lib/focusRescue";
 
 const RESTAR_KEY = ["archivedRepos", "restar"] as const;
 const PURGE_KEY = ["archivedRepos", "purge"] as const;
+
+const archivedItemRef = focusRescueRef();
 
 export function ArchivedRepos() {
   const { t } = useI18n();
@@ -154,10 +157,12 @@ export function ArchivedRepos() {
   const load = loadStatus(query);
 
   return (
-    <div className="settings-section" data-testid="archived-repos">
+    <div className="settings-section" data-testid="archived-repos" data-focus-region>
       <div className="settings-section-header">
         <div>
-          <h2>{copy.title}</h2>
+          <h2 tabIndex={-1} data-focus-landing>
+            {copy.title}
+          </h2>
           <p className="settings-description">{copy.description}</p>
         </div>
       </div>
@@ -195,7 +200,12 @@ export function ArchivedRepos() {
       ) : (
         <div className="archived-list">
           {repos.map((repo) => (
-            <div key={repo.id} className="archived-item">
+            <div
+              key={repo.id}
+              className="archived-item"
+              ref={archivedItemRef}
+              data-focus-row="archived"
+            >
               <span className="archived-item-name">{repo.full_name}</span>
               <div className="archived-item-actions">
                 {/* 重新追蹤中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body */}
@@ -215,6 +225,7 @@ export function ArchivedRepos() {
                 <button
                   className="btn btn-sm btn-danger"
                   data-testid={`archived-delete-${repo.id}`}
+                  data-focus-key="delete"
                   onClick={() => setPendingDelete({ id: repo.id, name: repo.full_name })}
                 >
                   {copy.delete}

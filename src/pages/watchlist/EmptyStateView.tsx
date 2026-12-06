@@ -21,6 +21,7 @@ export function EmptyStateView({ hasRepos, hasSearch, onGoDiscover }: EmptyState
     return (
       <EmptyState
         title={t.watchlist.empty.noRepos}
+        focusLanding
         description={t.watchlist.empty.addPrompt}
         actionLabel={t.common.goDiscover}
         onAction={onGoDiscover}
@@ -31,6 +32,7 @@ export function EmptyStateView({ hasRepos, hasSearch, onGoDiscover }: EmptyState
     return (
       <EmptyState
         title={t.watchlist.empty.noSearch}
+        focusLanding
         description={t.watchlist.empty.noSearchDesc}
         icon={
           <svg
@@ -54,6 +56,7 @@ export function EmptyStateView({ hasRepos, hasSearch, onGoDiscover }: EmptyState
   return (
     <EmptyState
       title={t.watchlist.empty.noCategory}
+      focusLanding
       description={t.watchlist.empty.noCategoryDesc}
       icon={
         <svg

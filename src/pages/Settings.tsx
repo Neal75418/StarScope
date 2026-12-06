@@ -8,6 +8,7 @@ import { useToast, type ToastMessage } from "../components/Toast";
 import { GitHubConnection } from "../components/GitHubConnection";
 import { LoadError } from "../components/LoadError";
 import { AnimatedPage } from "../components/motion";
+import { PageTitle } from "../components/PageTitle";
 import {
   ImportSection,
   StarSyncSection,
@@ -105,7 +106,7 @@ export function Settings() {
   return (
     <AnimatedPage className="page">
       <header className="page-header">
-        <h1 data-testid="page-title">{t.settings.title}</h1>
+        <PageTitle>{t.settings.title}</PageTitle>
         <p className="subtitle">{t.settings.subtitle}</p>
       </header>
 
@@ -170,10 +171,17 @@ export function Settings() {
           </div>
 
           {/* 警示規則 */}
-          <section id="alerts" className="settings-section" data-testid="alerts-section">
+          <section
+            id="alerts"
+            className="settings-section"
+            data-testid="alerts-section"
+            data-focus-region
+          >
             <div className="settings-section-header">
               <div>
-                <h2>{t.settings.alerts.title}</h2>
+                <h2 tabIndex={-1} data-focus-landing>
+                  {t.settings.alerts.title}
+                </h2>
               </div>
               <div className="settings-section-actions">
                 {!isAlertFormVisible && (

@@ -10,6 +10,7 @@ import { useViewMode } from "../hooks/useViewMode";
 import { useWatchlistState, useWatchlistActions } from "../contexts/WatchlistContext";
 import { useToast } from "../components/Toast";
 import { AnimatedPage } from "../components/motion";
+import { PageTitle } from "../components/PageTitle";
 import { LoadError } from "../components/LoadError";
 import { normalizeRepoName } from "../utils/format";
 import {
@@ -369,7 +370,7 @@ export function Discovery() {
   return (
     <AnimatedPage className="page">
       <header className="page-header">
-        <h1 data-testid="page-title">{t.discovery.title}</h1>
+        <PageTitle>{t.discovery.title}</PageTitle>
         <p className="subtitle">{t.discovery.subtitle}</p>
       </header>
 

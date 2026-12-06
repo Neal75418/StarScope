@@ -10,9 +10,18 @@ interface EmptyStateProps {
   actionLabel?: string;
   onAction?: () => void;
   icon?: ReactNode;
+  /** 清單刪到空、換成這個空狀態時，焦點落在標題（標題可由程式聚焦，並標成所在區塊的落點） */
+  focusLanding?: boolean;
 }
 
-export function EmptyState({ title, description, actionLabel, onAction, icon }: EmptyStateProps) {
+export function EmptyState({
+  title,
+  description,
+  actionLabel,
+  onAction,
+  icon,
+  focusLanding = false,
+}: EmptyStateProps) {
   return (
     <div className="empty-state-container">
       <div className="empty-state-icon" aria-hidden="true">
@@ -34,7 +43,12 @@ export function EmptyState({ title, description, actionLabel, onAction, icon }: 
           </svg>
         )}
       </div>
-      <h3 className="empty-state-title">{title}</h3>
+      <h3
+        className="empty-state-title"
+        {...(focusLanding ? { tabIndex: -1, "data-focus-landing": true } : {})}
+      >
+        {title}
+      </h3>
       <p className="empty-state-description">{description}</p>
       {actionLabel && onAction && (
         <button className="btn btn-primary" onClick={onAction}>

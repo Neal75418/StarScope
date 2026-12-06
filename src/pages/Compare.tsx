@@ -22,6 +22,7 @@ import { useReposQuery } from "../hooks/useReposQuery";
 import { useTrendEarlySignals } from "../hooks/useTrendEarlySignals";
 import type { ComparisonTimeRange, ChartDataPoint } from "../api/types";
 import { AnimatedPage, FadeIn } from "../components/motion";
+import { PageTitle } from "../components/PageTitle";
 import { Skeleton } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
 import { loadStatus } from "../lib/react-query";
@@ -203,7 +204,7 @@ export function Compare() {
   return (
     <AnimatedPage className="page compare-page">
       <header className="page-header">
-        <h1 data-testid="page-title">{t.compare.title}</h1>
+        <PageTitle>{t.compare.title}</PageTitle>
         <p className="subtitle">{t.compare.subtitle}</p>
       </header>
 

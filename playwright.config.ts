@@ -18,6 +18,7 @@ const DB_MUTATING_SPECS = [
   "**/compare-flow.spec.ts",
   "**/watchlist-add.spec.ts",
   "**/settings-persistence.spec.ts",
+  "**/focus-rescue-delete.spec.ts",
 ];
 
 // noinspection JSUnusedGlobalSymbols — Playwright 依檔名慣例載入本檔，不經由 import。

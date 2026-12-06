@@ -10,6 +10,7 @@
  * 批次資料每到貨一次、勾選任一 checkbox 都會變）。
  */
 import { useCallback, useMemo, useState } from "react";
+import type { RefObject } from "react";
 import { List, RowComponentProps, useDynamicRowHeight } from "react-window";
 import { AutoSizer } from "react-virtualized-auto-sizer";
 import { RepoCard } from "../../components/RepoCard";
@@ -37,6 +38,7 @@ interface RepoRowProps {
     selectedIds: Set<number>;
     onToggleSelection: (repoId: number) => void;
   };
+  displayedIdsRef?: RefObject<ReadonlySet<number>>;
 }
 
 function RepoRow({
@@ -52,6 +54,7 @@ function RepoRow({
   handlers,
   categoryContext,
   selectionState,
+  displayedIdsRef,
 }: RowComponentProps<RepoRowProps>) {
   const repo = repos[index];
   if (!repo) return null;
@@ -71,6 +74,7 @@ function RepoRow({
         isSelectionMode={Boolean(selectionState)}
         isSelected={selectionState?.selectedIds.has(repo.id) ?? false}
         onToggleSelection={selectionState?.onToggleSelection}
+        displayedIdsRef={displayedIdsRef}
       />
     </div>
   );
@@ -83,6 +87,11 @@ function RepoRow({
  */
 function repoRowKey(index: number, { repos }: RepoRowProps): number {
   return repos[index].id;
+}
+
+interface RepoListProps extends RepoViewProps {
+  /** 清單上現在列出的 repo id。列被捲出畫面也會卸載，卡片靠它分辨「捲出去」與「從清單上拿掉」 */
+  displayedIdsRef?: RefObject<ReadonlySet<number>>;
 }
 
 export function RepoList({
@@ -98,7 +107,8 @@ export function RepoList({
   isSelectionMode,
   selectedIds,
   onToggleSelection,
-}: RepoViewProps) {
+  displayedIdsRef,
+}: RepoListProps) {
   // 追蹤哪些 repo 的圖表已展開。放在清單這一層：列被虛擬化卸載、再掛回來時圖表仍保持展開（放在卡片自己的 state 會跟著卸載）
   const [expandedCharts, setExpandedCharts] = useState<Set<number>>(new Set());
 
@@ -161,6 +171,7 @@ export function RepoList({
       handlers,
       categoryContext,
       selectionState,
+      displayedIdsRef,
     }),
     [
       repos,
@@ -172,6 +183,7 @@ export function RepoList({
       handlers,
       categoryContext,
       selectionState,
+      displayedIdsRef,
     ]
   );
 

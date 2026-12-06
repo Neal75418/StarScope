@@ -301,6 +301,23 @@ describe("ConfirmDialog", () => {
     expect(mockOnCancel).not.toHaveBeenCalled();
   });
 
+  it("opens with focus on Cancel, not on the destructive button", () => {
+    // 刪掉一列之後焦點落到下一列的同一顆刪除鈕，按住 Enter 也只會在開框與取消之間來回、不會連刪：
+    // 前提是確認框打開時焦點在取消
+    render(
+      <ConfirmDialog
+        isOpen={true}
+        title="Delete rule"
+        message="This cannot be undone"
+        variant="danger"
+        onConfirm={mockOnConfirm}
+        onCancel={mockOnCancel}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  });
+
   it("calls onCancel on ESC key while focus is inside the dialog", async () => {
     const user = userEvent.setup();
     render(

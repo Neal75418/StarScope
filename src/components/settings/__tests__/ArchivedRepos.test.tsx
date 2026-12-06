@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { ArchivedRepos } from "../ArchivedRepos";
@@ -955,5 +956,67 @@ describe("ArchivedRepos: a failure the server explained, once the repo has left 
 
     await waitFor(() => expect(screen.queryByText("a/one")).toBeNull());
     expect(screen.getByRole("alert")).toHaveTextContent(archivedCopy.restarFailed.gone);
+  });
+});
+
+describe("ArchivedRepos: keyboard focus after a row leaves the archive", () => {
+  // 重讀回來那一列消失時，焦點不掉到頁面最上層
+  let archived: (typeof ROW)[] = [];
+  beforeEach(() => {
+    archived = [ROW, SECOND];
+    vi.mocked(client.getArchivedRepos).mockImplementation(async () => ({
+      repos: archived,
+      total: archived.length,
+    }));
+    const leave = async (id: number) => {
+      archived = archived.filter((repo) => repo.id !== id);
+    };
+    vi.mocked(client.deleteArchivedRepo).mockImplementation(leave);
+    vi.mocked(client.restarRepo).mockImplementation(leave);
+  });
+
+  /** 用鍵盤永久刪除：在刪除鈕上按 Enter 打開確認框（焦點在取消），Tab 到確認再按 Enter */
+  async function deleteWithKeyboard(user: ReturnType<typeof userEvent.setup>, id: number) {
+    (await screen.findByTestId(`archived-delete-${id}`)).focus();
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await user.keyboard("{Tab}{Enter}");
+    await waitFor(() => expect(screen.queryByTestId(`archived-delete-${id}`)).toBeNull());
+  }
+
+  it("moves to the next row's delete button after a permanent delete", async () => {
+    const user = userEvent.setup();
+    renderWithClient(<ArchivedRepos />);
+
+    await deleteWithKeyboard(user, 7);
+
+    await waitFor(() => expect(screen.getByTestId("archived-delete-8")).toHaveFocus());
+  });
+
+  it("moves to the section heading after the last row is deleted", async () => {
+    archived = [ROW];
+    const user = userEvent.setup();
+    renderWithClient(<ArchivedRepos />);
+
+    await deleteWithKeyboard(user, 7);
+
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: archivedCopy.title })).toHaveFocus()
+    );
+  });
+
+  it("moves to the section heading after a repo is tracked again", async () => {
+    // 重新追蹤不經確認框；那一列還不是落點，退到區塊標題（不落到下一列可以按的按鈕上）
+    const user = userEvent.setup();
+    renderWithClient(<ArchivedRepos />);
+    (await screen.findByTestId("archived-restar-7")).focus();
+
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(screen.queryByTestId("archived-restar-7")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: archivedCopy.title })).toHaveFocus()
+    );
   });
 });

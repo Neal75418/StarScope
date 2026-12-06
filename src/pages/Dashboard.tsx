@@ -6,6 +6,7 @@ import { memo, useCallback, useState } from "react";
 import { useI18n } from "../i18n";
 import { useDashboard, DashboardStats, RecentActivity } from "../hooks/useDashboard";
 import { AnimatedPage, FadeIn } from "../components/motion";
+import { PageTitle } from "../components/PageTitle";
 import { Skeleton } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
 import type { LoadStatus } from "../lib/react-query";
@@ -258,7 +259,7 @@ export function Dashboard() {
     return (
       <AnimatedPage className="page dashboard-page">
         <header className="page-header">
-          <h1 data-testid="page-title">{t.dashboard.title}</h1>
+          <PageTitle>{t.dashboard.title}</PageTitle>
           <p className="subtitle">{t.dashboard.subtitle}</p>
         </header>
 
@@ -333,7 +334,7 @@ export function Dashboard() {
     return (
       <AnimatedPage className="page dashboard-page">
         <header className="page-header">
-          <h1 data-testid="page-title">{t.dashboard.title}</h1>
+          <PageTitle>{t.dashboard.title}</PageTitle>
           <p className="subtitle">{t.dashboard.subtitle}</p>
         </header>
         {refreshErrorFor(reposLoad)}
@@ -371,7 +372,7 @@ export function Dashboard() {
     <AnimatedPage className="page dashboard-page">
       <header className="page-header dashboard-page-header">
         <div>
-          <h1 data-testid="page-title">{t.dashboard.title}</h1>
+          <PageTitle>{t.dashboard.title}</PageTitle>
           <p className="subtitle">{t.dashboard.subtitle}</p>
         </div>
         <WidgetCustomizer visibility={widgetVisibility} onChange={setWidgetVisibility} />

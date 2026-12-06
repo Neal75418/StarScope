@@ -122,6 +122,7 @@ export const RepoCardHeader = memo(function RepoCardHeader({
           onClick={onRemove}
           disabled={isLoading}
           className="btn btn-sm btn-danger"
+          data-focus-key="remove"
           title={t.repo.remove}
           aria-label={t.repo.remove}
         >

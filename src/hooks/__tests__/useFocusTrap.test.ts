@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useFocusTrap } from "../useFocusTrap";
+import { detachFocusRescue } from "../../lib/focusRescue";
 
 function createContainer(...elements: string[]): HTMLDivElement {
   const container = document.createElement("div");
@@ -315,5 +316,155 @@ describe("useFocusTrap", () => {
       pressTabOn(buttons[1]);
     });
     expect(document.activeElement).toBe(buttons[0]);
+  });
+
+  describe("when the element to return focus to was removed while it was open", () => {
+    // 確認框開著時，打開它的刪除鈕連同那一列被移除（關框與重讀在同一次 commit）：陷阱還不回去，
+    // 照那一列移除時記下的計畫，落到下一列的刪除鈕
+    function mountRows() {
+      const list = document.createElement("section");
+      list.dataset.focusRegion = "";
+      list.innerHTML = [1, 2]
+        .map(
+          (n) =>
+            `<div data-focus-row="rule"><button data-focus-key="delete">Delete ${n}</button></div>`
+        )
+        .join("");
+      document.body.appendChild(list);
+      const [row1, row2] = Array.from(list.querySelectorAll<HTMLElement>("[data-focus-row]"));
+      return { row1, row2, delete1: within(row1), delete2: within(row2) };
+    }
+    function within(row: HTMLElement): HTMLButtonElement {
+      const button = row.querySelector("button");
+      if (!button) throw new Error("row has no button");
+      return button;
+    }
+
+    it("moves focus to the same button in the next row", () => {
+      const { row1, delete1, delete2 } = mountRows();
+      act(() => {
+        delete1.focus();
+      });
+      const dialog = createContainer("button");
+      const { unmount } = renderTrap(dialog, true);
+      expect(document.activeElement).toBe(dialog.querySelector("button"));
+
+      detachFocusRescue(row1, {});
+      row1.remove();
+      dialog.remove();
+      act(() => {
+        unmount();
+      });
+
+      expect(document.activeElement).toBe(delete2);
+    });
+
+    it("leaves focus where the trap put it when the target is still there", () => {
+      const { row1, delete1, delete2 } = mountRows();
+      // 計畫只在還不回去時才走：先走計畫再還焦點的話，焦點會先經過下一列，報讀軟體會先念出那一列
+      const visitedNextRow = vi.fn();
+      delete2.addEventListener("focus", visitedNextRow);
+      act(() => {
+        delete1.focus();
+      });
+      const dialog = createContainer("button");
+      const { unmount } = renderTrap(dialog, true);
+
+      detachFocusRescue(row1, {});
+      dialog.remove();
+      act(() => {
+        unmount();
+      });
+
+      expect(document.activeElement).toBe(delete1);
+      expect(visitedNextRow).not.toHaveBeenCalled();
+    });
+
+    it("can land outside its own container once it is closed", () => {
+      // 容器關閉後仍留在文件裡（呼叫端用 isActive 控制）：它已不是作用中的框，不擋框外的落點
+      const { row1, delete1, delete2 } = mountRows();
+      act(() => {
+        delete1.focus();
+      });
+      const dialog = createContainer("button");
+      const { rerender } = renderHook(
+        ({ active }) => {
+          const ref = useFocusTrap(active);
+          (ref as { current: HTMLDivElement | null }).current = dialog;
+          return ref;
+        },
+        { initialProps: { active: true } }
+      );
+
+      detachFocusRescue(row1, {});
+      row1.remove();
+      act(() => {
+        dialog.querySelector("button")?.blur();
+      });
+      act(() => {
+        rerender({ active: false });
+      });
+
+      expect(document.activeElement).toBe(delete2);
+    });
+
+    it("only lands inside the dialog that is still open below", () => {
+      // 下層的框裡打開上層的框：還焦點目標在下層框裡被移除，落點也只能在下層框裡
+      const lower = document.createElement("div");
+      lower.innerHTML =
+        '<div data-focus-row="rule"><button data-focus-key="delete">Delete 1</button></div>' +
+        '<span tabindex="-1" data-focus-name="inside">Inside</span>';
+      document.body.appendChild(lower);
+      const outside = document.createElement("span");
+      outside.tabIndex = -1;
+      outside.dataset.focusName = "outside";
+      document.body.appendChild(outside);
+      const row = lower.querySelector<HTMLElement>("[data-focus-row]");
+      const inside = lower.querySelector("[data-focus-name]");
+      if (!row || !inside) throw new Error("fixture is incomplete");
+      renderTrap(lower, true, false);
+      act(() => {
+        within(row).focus();
+      });
+      const upper = createContainer("button");
+      const { unmount } = renderTrap(upper, true);
+
+      detachFocusRescue(row, { to: ["@outside", "@inside"] });
+      row.remove();
+      upper.remove();
+      act(() => {
+        unmount();
+      });
+
+      expect(document.activeElement).toBe(inside);
+    });
+
+    it("does not use a plan recorded after it closed", async () => {
+      // 框關掉之後，那一列的 ref cleanup 跑了、元素卻沒被移除（例如 Suspense 暫時隱藏）：
+      // 這時記下的計畫不屬於任何框，下一次從同一顆按鈕打開的框不能拿來用
+      const { row1, delete1 } = mountRows();
+      act(() => {
+        delete1.focus();
+      });
+      const first = createContainer("button");
+      const firstTrap = renderTrap(first, true);
+      first.remove();
+      act(() => {
+        firstTrap.unmount();
+      });
+      expect(document.activeElement).toBe(delete1);
+
+      detachFocusRescue(row1, {});
+      await act(async () => {});
+      const second = createContainer("button");
+      const secondTrap = renderTrap(second, true);
+      delete1.remove();
+      second.remove();
+      act(() => {
+        secondTrap.unmount();
+      });
+
+      expect(document.body).toHaveFocus();
+    });
   });
 });

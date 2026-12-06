@@ -2,11 +2,12 @@
  * Watchlist 頁面，顯示所有追蹤中的 repo。
  */
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AddRepoDialog } from "../components/AddRepoDialog";
 import { CategorySidebar } from "../components/CategorySidebar";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AnimatedPage } from "../components/motion";
+import { PageTitle } from "../components/PageTitle";
 import { useI18n, interpolate } from "../i18n";
 import { useWatchlistState, useWatchlistActions } from "../contexts/WatchlistContext";
 import { useNavigation } from "../contexts/NavigationContext";
@@ -95,6 +96,13 @@ export function Watchlist() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayedRepoIdSet, selection.isActive, selection.reconcile]);
 
+  // 給虛擬清單的卡片分辨「捲出畫面」與「從清單上拿掉」。卡片被移除後的下一個 microtask 就要讀到新的集合，
+  // 那時 useEffect 可能還沒跑，所以在 layout 階段更新
+  const displayedIdsRef = useRef<ReadonlySet<number>>(displayedRepoIdSet);
+  useLayoutEffect(() => {
+    displayedIdsRef.current = displayedRepoIdSet;
+  });
+
   const handleSelectAll = useCallback(() => {
     selection.selectAll(displayedRepos.map((r) => r.id));
   }, [selection, displayedRepos]);
@@ -175,7 +183,7 @@ export function Watchlist() {
   return (
     <AnimatedPage className="page">
       <header className="page-header">
-        <h1 data-testid="page-title">{t.watchlist.title}</h1>
+        <PageTitle>{t.watchlist.title}</PageTitle>
         <p className="subtitle">{t.watchlist.subtitle}</p>
       </header>
 
@@ -246,7 +254,7 @@ export function Watchlist() {
             />
           )}
 
-          <div className="repo-list" data-testid="repo-list">
+          <div className="repo-list" data-testid="repo-list" data-focus-region>
             {displayedRepos.length === 0 ? (
               // 讀到了追蹤清單才談空不空：還沒讀到（查詢暫停）或讀不到時說「還沒有儲存庫」，
               // 使用者會以為追蹤的專案不見了
@@ -289,6 +297,7 @@ export function Watchlist() {
                 isSelectionMode={selection.isActive}
                 selectedIds={selection.selectedIds}
                 onToggleSelection={selection.toggleSelection}
+                displayedIdsRef={displayedIdsRef}
               />
             )}
           </div>

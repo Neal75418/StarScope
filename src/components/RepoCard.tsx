@@ -3,8 +3,9 @@
  */
 
 import { useState, useCallback, memo, useMemo } from "react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { KeyboardEvent, MouseEvent, RefObject } from "react";
 import type { ContextBadge, EarlySignal, RepoWithSignals } from "../api/client";
+import { useFocusRescue } from "../hooks/useFocusRescue";
 import { useRepoCardData } from "../hooks/useRepoCardData";
 import { isHeldRepeat } from "../lib/repeatKeyGuard";
 import { RepoCardHeader, RepoCardStats, RepoCardContent, RepoCardPanels } from "./repo-card";
@@ -52,6 +53,10 @@ interface RepoCardProps {
   isSelectionMode?: boolean;
   isSelected?: boolean;
   onToggleSelection?: (repoId: number) => void;
+  /**
+   * 清單上現在列出的 repo id（虛擬清單傳入）：卡片被移除時 id 還在，是捲出畫面而不是從清單上拿掉，不移焦點
+   */
+  displayedIdsRef?: RefObject<ReadonlySet<number>>;
 }
 
 export const RepoCard = memo(function RepoCard({
@@ -67,6 +72,7 @@ export const RepoCard = memo(function RepoCard({
   isSelectionMode,
   isSelected,
   onToggleSelection,
+  displayedIdsRef,
 }: RepoCardProps) {
   const { badges, badgesLoading, activeSignalCount } = useRepoCardData(
     repo.id,
@@ -110,6 +116,13 @@ export const RepoCard = memo(function RepoCard({
     [isSelectionMode, onToggleSelection, repo.id]
   );
 
+  // 卡片從清單上拿掉時，焦點若在卡片裡：落到下一張（沒有就上一張）卡片的同一顆按鈕（標了 data-focus-key 的才找得到，
+  // 目前是移除鈕）；找不到時落到清單的落點（清單空了才有：空狀態的標題），再不行落到頁首
+  const rescueRef = useFocusRescue<HTMLDivElement>({
+    to: ["row", "region", "page"],
+    when: () => !displayedIdsRef?.current.has(repo.id),
+  });
+
   const cardClassName = [
     "repo-card",
     compact ? "repo-card-compact" : "",
@@ -139,7 +152,9 @@ export const RepoCard = memo(function RepoCard({
 
   return (
     <div
+      ref={rescueRef}
       className={cardClassName}
+      data-focus-row="repo"
       {...(isSelectionMode
         ? {
             onClick: handleCardClick,

@@ -174,7 +174,8 @@ export function App() {
                     />
 
                     <StatusBanner />
-                    <main className="app-main" id="main-content">
+                    {/* 焦點救援最外層的區塊：區塊落點是當頁的 PageTitle */}
+                    <main className="app-main" id="main-content" data-focus-region>
                       <ErrorBoundary>
                         <Suspense fallback={<PageLoader text={t.common.loading} />}>
                           {sidecarBlock !== null ? (
