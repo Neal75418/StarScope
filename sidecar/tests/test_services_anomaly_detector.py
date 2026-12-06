@@ -509,6 +509,108 @@ class TestDetectAllBatchPath:
     def test_per_repo_path_signals_carry_template_params(self, test_db, spiking_repo):
         self._assert_template_params(AnomalyDetector().detect_all_for_repo(spiking_repo, test_db))
 
+    # ── 預載的份量：讀得到的才讀，沒有的不回查 ──
+
+    def test_batch_path_loads_only_the_snapshots_sudden_spike_looks_at(self, test_db, mock_repo):
+        """快照保留 90 天（可調），突然暴漲只看每個 repo 最近 30 筆：其餘的不從資料庫讀出來"""
+        from sqlalchemy import event
+
+        other = Repo(owner="o", name="other", full_name="o/other", url="https://github.com/o/other")
+        test_db.add(other)
+        test_db.commit()
+        today = utc_today()
+        # 兩個 repo 的快照日期錯開：只取全部 repo 裡最新的 30 筆的話，兩個各分到一部分
+        for repo_id, offset in ((mock_repo.id, 0), (other.id, 1)):
+            for days_ago in range(offset, offset + 45):
+                test_db.add(RepoSnapshot(
+                    repo_id=repo_id, snapshot_date=today - timedelta(days=days_ago),
+                    fetched_at=utc_now() - timedelta(days=days_ago),
+                    stars=5000 - days_ago, forks=0, watchers=0, open_issues=0,
+                ))
+        test_db.commit()
+        expected = {
+            mock_repo.id: [today - timedelta(days=d) for d in range(30)],
+            other.id: [today - timedelta(days=d) for d in range(1, 31)],
+        }
+        test_db.expunge_all()
+
+        loaded: dict[int, list] = {}
+
+        def _on_load(target, _context) -> None:
+            loaded.setdefault(target.repo_id, []).append(target.snapshot_date)
+
+        event.listen(RepoSnapshot, "load", _on_load)
+        try:
+            AnomalyDetector().detect_all(test_db)
+        finally:
+            event.remove(RepoSnapshot, "load", _on_load)
+
+        assert {repo_id: sorted(dates, reverse=True) for repo_id, dates in loaded.items()} == expected
+
+    def test_batch_path_takes_the_latest_30_snapshots_even_when_they_span_more_than_30_days(
+        self, test_db, mock_repo
+    ):
+        """取的是筆數不是天數：快照只在 App 開著或背景收集器執行時抓，有缺口，最近 30 筆可能跨兩個月。
+        批次與逐筆路徑都只看最近 30 筆、算出同一個平均，更早的不算進去"""
+        today = utc_today()
+        # 每兩天一筆。最近 30 筆跨 58 天，由舊到新：前 15 段每天 +5、接著 13 段每天 +50、最後一段每天 +1000
+        rates = [5] * 15 + [50] * 13 + [1000]
+        stars = 20000
+        # 再早 10 筆每天 +400：多算進一筆平均就變了
+        for k in range(10, -1, -1):
+            days_ago = 58 + 2 * k
+            test_db.add(RepoSnapshot(repo_id=mock_repo.id, snapshot_date=today - timedelta(days=days_ago),
+                                     fetched_at=utc_now() - timedelta(days=days_ago), stars=stars - 800 * k,
+                                     forks=0, watchers=0, open_issues=0))
+        for i, rate in enumerate(rates):
+            stars += rate * 2
+            days_ago = 58 - 2 * (i + 1)
+            test_db.add(RepoSnapshot(repo_id=mock_repo.id, snapshot_date=today - timedelta(days=days_ago),
+                                     fetched_at=utc_now() - timedelta(days=days_ago), stars=stars,
+                                     forks=0, watchers=0, open_issues=0))
+        test_db.commit()
+
+        single = AnomalyDetector.detect_sudden_spike(mock_repo, test_db)
+        batch = [s for s in AnomalyDetector().detect_all(test_db) if s.signal_type == EarlySignalType.SUDDEN_SPIKE]
+
+        assert single is not None, "前提：逐筆路徑要偵測到暴漲，不然比不出平均"
+        # 30 筆、扣掉最新一段後 28 段平均：(15×5 + 13×50) / 28 ≈ 25.9；只取近 30 天的話剩 14 段（13×50 + 5）、平均約 46.8
+        assert single.baseline_value == pytest.approx((15 * 5 + 13 * 50) / 28)
+        assert [s.baseline_value for s in batch] == [single.baseline_value]
+
+    @pytest.mark.parametrize("another_repo_has_snapshots", [False, True])
+    def test_batch_path_does_not_query_per_repo_that_has_no_data_yet(
+        self, test_db, count_queries, another_repo_has_snapshots
+    ):
+        """預載的 map 裡沒有的 repo（星標同步剛匯入、還沒抓到快照與訊號）就是沒有資料，不再逐筆回查：查詢數跟這種 repo 的數量無關。
+        另一個 repo 有快照時預載的 map 不是空的，沒有快照的照樣不回查"""
+        def track(name: str) -> Repo:
+            repo = Repo(owner="o", name=name, full_name=f"o/{name}", url=f"https://github.com/o/{name}")
+            test_db.add(repo)
+            test_db.commit()
+            return repo
+
+        if another_repo_has_snapshots:
+            tracked = track("with-snapshots")
+            for days_ago in range(3):
+                test_db.add(RepoSnapshot(repo_id=tracked.id, snapshot_date=utc_today() - timedelta(days=days_ago),
+                                         fetched_at=utc_now(), stars=100, forks=0, watchers=0, open_issues=0))
+            test_db.commit()
+
+        def detect() -> int:
+            test_db.expunge_all()
+            with count_queries() as statements:
+                AnomalyDetector().detect_all_counting_checked(test_db)
+            return len(statements)
+
+        track("new-0")
+        with_one = detect()
+        for i in range(1, 5):
+            track(f"new-{i}")
+        with_five = detect()
+
+        assert with_five == with_one
+
 
 class TestGetAnomalyDetector:
     """Tests for get_anomaly_detector function."""

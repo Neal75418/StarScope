@@ -31,7 +31,7 @@ from constants import (
 )
 from db.database import DATABASE_URL, get_db_session
 from db.models import AppSettingKey, Repo, RepoSnapshot
-from services.context_fetcher import fetch_all_context_signals
+from services.context_fetcher import fetch_all_context_signals, hn_fetched_recently
 from services.feed_generator import generate_feed
 from services.release_fetcher import fetch_all_releases, fetched_recently
 from services.github import fetch_repo_data, get_github_service, GitHubAPIError, GitHubRateLimitError
@@ -490,10 +490,14 @@ def check_alerts_job() -> str | None:
                 return "alert check failed"
 
 
-async def fetch_context_signals_job() -> str | None:
+async def fetch_context_signals_job(*, skip_if_recent: bool = False) -> str | None:
     """
     背景工作：為所有 repo 抓取情境訊號。
-    從 Hacker News 抓取並執行清理。回傳沒有全部做完時的一句說明（背景收集器併進心跳；排程不看回傳值），都做完回 None
+    從 Hacker News 抓取並執行清理。回傳沒有全部做完時的一句說明（背景收集器併進心跳；排程不看回傳值），都做完、
+    或因為剛查過而跳過時回 None
+
+    skip_if_recent：距上次整批查詢還不到排程間隔就跳過（見 hn_fetched_recently）。App 啟動與背景收集器帶 True；
+    排程登記時不帶，每個間隔照查
     """
     job_id = uuid.uuid4().hex[:8]
     log = logging.LoggerAdapter(logger, {"job_id": job_id})
@@ -501,6 +505,9 @@ async def fetch_context_signals_job() -> str | None:
 
     with get_db_session() as db:
         try:
+            if skip_if_recent and hn_fetched_recently(db):
+                log.info(f"[排程] [{job_id}] 距上次 HN 抓取未滿 {CONTEXT_FETCH_INTERVAL_MINUTES} 分鐘，這次跳過")
+                return None
             result = await fetch_all_context_signals(db)
             # 明講「新增」：這個數字是本輪新存下的訊號數，穩定運轉時本來就會是 0
             # （故事早就存過了）。只寫「HN=0」會讓一個健康的系統看起來像什麼都沒抓到。
@@ -691,7 +698,10 @@ def _register_alert_job(scheduler, interval_minutes: int) -> None:
 
 
 def _register_context_job(scheduler) -> None:
-    """註冊情境訊號工作（每 30 分鐘執行）。"""
+    """註冊情境訊號工作（每 30 分鐘執行）。
+
+    不帶 skip_if_recent：排程自己就是那個間隔，看上次的時間會隔一輪才查一次（見 hn_fetched_recently）
+    """
     scheduler.add_job(
         fetch_context_signals_job,
         trigger=IntervalTrigger(minutes=CONTEXT_FETCH_INTERVAL_MINUTES),
@@ -813,13 +823,13 @@ async def stop_scheduler() -> None:
 
 
 async def trigger_fetch_now() -> None:
-    """手動觸發立即抓取所有 repo 與情境訊號。"""
+    """立即抓取所有 repo、情境訊號與新版本（App 啟動時呼叫）。HN 與新版本在間隔內剛抓過時不重抓。"""
     logger.info("[排程] 手動抓取已觸發")
     await fetch_all_repos_job()
     # 在執行緒中執行同步警報檢查以避免阻塞 event loop
     await asyncio.to_thread(check_alerts_job)
-    # 同時抓取 HN 情境訊號
-    await fetch_context_signals_job()
+    # 同時抓取 HN 情境訊號。距上次整批查詢不到排程間隔（反覆開關、開發模式熱重載）就不重查，排程照樣每個間隔查一次
+    await fetch_context_signals_job(skip_if_recent=True)
     # 以及新版本。這個 job 的排程間隔是 3 小時，而這個 app 常常開不到 3 小時就關掉——
     # 少了這一行，「新版本」那一欄在很多使用方式下永遠是空的。
     # 重複開關不會重掃：fetch_releases_job 自己有時間戳擋著。

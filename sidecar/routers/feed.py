@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, field_validator
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from db.database import get_db
 from db.models import FeedItem, Interest, SeenRepo, FeedFeedback
@@ -116,7 +116,9 @@ def get_feed(db: Annotated[Session, Depends(get_db)],
     # feed_date 用本機日期而非 UTC 日期：cron 產生批次與使用者查詢
     # 必須用同一套日曆日鍵，否則在 UTC+8 等時區會整段時間對不上（見 local_today）
     target = feed_date or local_today()
+    # 候選資料跟著一起讀：_to_out 每則都要讀它，lazy load 的話每則多一次查詢
     items = (db.query(FeedItem)
+             .options(joinedload(FeedItem.candidate))
              .filter(FeedItem.feed_date == target)
              .order_by(FeedItem.score.desc())
              .all())

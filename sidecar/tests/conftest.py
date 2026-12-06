@@ -26,6 +26,7 @@ if "STARSCOPE_DATA_DIR" not in os.environ:
     os.environ["STARSCOPE_DATA_DIR"] = _data_dir
     atexit.register(lambda: shutil.rmtree(_data_dir, ignore_errors=True))
 
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Generator
 from unittest.mock import AsyncMock, patch
@@ -143,6 +144,29 @@ def test_db(test_engine) -> Generator[Session, None, None]:
 def test_session_local(test_engine):
     """Create a session factory bound to the test engine."""
     return sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=test_engine)
+
+
+@pytest.fixture
+def count_queries(test_engine):
+    """回傳 context manager：區塊內送到測試資料庫的 SQL 敘述（list，離開區塊後仍可讀）。
+
+    守 N+1 用：同一段操作在 1 筆與多筆資料下送出的敘述數要一樣。test_db 的 expire_on_commit 是 False，
+    種資料時建立的物件留在 identity map 裡，多對一的 lazy load 會直接從那裡拿、不送 SQL：量之前先 expunge_all()
+    """
+    @contextmanager
+    def _count() -> Generator[list[str], None, None]:
+        statements: list[str] = []
+
+        def _record(_conn, _cursor, statement, *_args) -> None:
+            statements.append(statement)
+
+        event.listen(test_engine, "before_cursor_execute", _record)
+        try:
+            yield statements
+        finally:
+            event.remove(test_engine, "before_cursor_execute", _record)
+
+    return _count
 
 
 @pytest.fixture

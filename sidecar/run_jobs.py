@@ -6,7 +6,7 @@ launchd 每小時執行一次（睡眠期間跳過，開蓋後補跑一次）。
 會漏掉剛同步進來的 repo），同步失敗不擋抓取。
 
 與開著的 App 併發是安全的：抓取的 skip 依據是 DB 裡的 fetched_at（不是行程內
-狀態），兩邊會透過 DB 自然互讓；fetch_releases_job 自己有時間戳擋著。
+狀態），兩邊會透過 DB 自然互讓；HN 與版本看上次整批抓取的時間戳，App 剛查過就不重查。
 fetch_all_lock 只擋行程內同時，跨行程極端同時的最壞情況是重複抓一輪相同的
 值，寫入冪等。
 
@@ -70,7 +70,7 @@ async def run_once() -> str:
         # ② 抓取（內含早期訊號偵測與 health 更新）→ ③ 警報 → ④ HN → ⑤ 版本
         fetch_counts = await fetch_all_repos_job()
         alert_problem = check_alerts_job()
-        context_problem = await fetch_context_signals_job()
+        context_problem = await fetch_context_signals_job(skip_if_recent=True)
         release_problem = await fetch_releases_job()
 
         # ⑥ 備份兜底：超過 24 小時沒備份就補一次

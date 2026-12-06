@@ -111,6 +111,27 @@ def test_get_feed_returns_items_with_reason(client, test_db):
     assert items[0]["topics"] == ["tauri"]
 
 
+def test_get_feed_query_count_does_not_grow_with_the_items(client, test_db, count_queries):
+    """每則推薦的候選資料跟著推薦一起讀，不是每則各查一次。"""
+    def read_feed() -> tuple[int, list[str]]:
+        # 種資料時建立的候選還在 identity map 裡，lazy load 會直接拿、不送 SQL：清掉才量得到
+        test_db.expunge_all()
+        with count_queries() as statements:
+            items = client.get("/api/feed", params={"feed_date": "2026-08-01"}).json()["data"]["items"]
+        return len(statements), [item["full_name"] for item in items]
+
+    _seed_item(test_db, gid=1, full_name="a/one")
+    one_item, names = read_feed()
+    assert names == ["a/one"]
+
+    for gid in range(2, 6):
+        _seed_item(test_db, gid=gid, full_name=f"a/n{gid}")
+    five_items, names = read_feed()
+    assert sorted(names) == ["a/n2", "a/n3", "a/n4", "a/n5", "a/one"]
+
+    assert five_items == one_item
+
+
 def test_get_feed_exposes_pushed_at_for_liveness_judgement(client, test_db):
     # 「這專案還活著嗎」是決定要不要追蹤的關鍵；pushed_at 早就寫在 reason_json，
     # 這個測試釘住它必須被輸出給前端。

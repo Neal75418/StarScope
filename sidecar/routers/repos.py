@@ -176,22 +176,31 @@ def _build_repo_with_signals(
     )
 
 
-def get_repo_with_signals(repo: Repo, db: Session) -> RepoWithSignals:
-    """
-    從 Repo model 建立 RepoWithSignals 回應。
-    用於單一 repo 查詢 — 使用個別查詢。
-    """
-    snapshot_map = build_snapshot_map(db, [repo.id])
-    observed_map = build_snapshot_map(db, [repo.id], observed_only=True)
-    signal_map = build_signal_map(db, [repo.id])
+def _repos_with_signals(db: Session, repos: list[Repo]) -> list[RepoWithSignals]:
+    """一批 repo 各自的 RepoWithSignals，順序同 repos。快照、觀測列、訊號、分類各查一次，跟筆數無關。"""
+    # noinspection PyTypeChecker
+    repo_ids: list[int] = [r.id for r in repos]
+    snapshot_map = build_snapshot_map(db, repo_ids)
+    observed_map = build_snapshot_map(db, repo_ids, observed_only=True)
+    signal_map = build_signal_map(db, repo_ids)
+    category_map = build_category_map(db, repo_ids)
 
-    return _build_repo_with_signals(
-        repo,
-        snapshot_map.get(repo.id),
-        observed_map.get(repo.id),
-        signal_map.get(repo.id, {}),
-        build_category_map(db, [repo.id]).get(repo.id, []),
-    )
+    # noinspection PyTypeChecker
+    return [
+        _build_repo_with_signals(
+            repo,
+            snapshot_map.get(repo.id),
+            observed_map.get(repo.id),
+            signal_map.get(repo.id, {}),
+            category_map.get(repo.id, []),
+        )
+        for repo in repos
+    ]
+
+
+def get_repo_with_signals(repo: Repo, db: Session) -> RepoWithSignals:
+    """從 Repo model 建立單一 repo 的 RepoWithSignals 回應。"""
+    return _repos_with_signals(db, [repo])[0]
 
 
 def _build_repo_list_response(
@@ -217,27 +226,8 @@ def _build_repo_list_response(
         repos = query.all()
         total_pages = None
 
-    # noinspection PyTypeChecker
-    repo_ids: list[int] = [r.id for r in repos]
-    snapshot_map = build_snapshot_map(db, repo_ids)
-    observed_map = build_snapshot_map(db, repo_ids, observed_only=True)
-    signal_map = build_signal_map(db, repo_ids)
-    category_map = build_category_map(db, repo_ids)
-
-    # noinspection PyTypeChecker
-    repos_with_signals = [
-        _build_repo_with_signals(
-            repo,
-            snapshot_map.get(repo.id),
-            observed_map.get(repo.id),
-            signal_map.get(repo.id, {}),
-            category_map.get(repo.id, []),
-        )
-        for repo in repos
-    ]
-
     return RepoListResponse(
-        repos=repos_with_signals,
+        repos=_repos_with_signals(db, repos),
         total=total,
         page=page,
         per_page=per_page,
@@ -595,8 +585,7 @@ def list_archived(db: Annotated[Session, Depends(get_db)]) -> dict:
     rows = (include_archived(db.query(Repo))
             .filter(Repo.unstarred_at.isnot(None))
             .order_by(Repo.unstarred_at.desc()).all())
-    return success_response(RepoListResponse(
-        repos=[get_repo_with_signals(r, db) for r in rows], total=len(rows)))
+    return success_response(RepoListResponse(repos=_repos_with_signals(db, rows), total=len(rows)))
 
 
 @router.get("/repos/{repo_id}", response_model=ApiResponse[RepoWithSignals])

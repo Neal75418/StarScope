@@ -587,6 +587,81 @@ class TestFetchContextSignalsJob:
         assert any("Network Error" in r.getMessage() for r in caplog.records)
 
 
+class TestHnScanSkipsWhenScannedRecently:
+    """App 啟動與背景收集器觸發的整批 HN 查詢，距上次整批查完不到排程間隔就不再查；排程自己那一輪照查。"""
+
+    @staticmethod
+    def _last_scan(db, minutes_ago: float) -> None:
+        from datetime import timedelta
+
+        from db.models import AppSettingKey
+        from schemas.time import to_utc_iso
+        from services.settings import set_setting
+        from utils.time import utc_now
+
+        set_setting(AppSettingKey.LAST_HN_FETCH_AT, to_utc_iso(utc_now() - timedelta(minutes=minutes_ago)), db)
+
+    @staticmethod
+    async def _run(db, **kwargs) -> tuple[str | None, AsyncMock]:
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(db)), \
+             patch('services.scheduler.fetch_all_context_signals', new_callable=AsyncMock,
+                   return_value={"repos_processed": 1, "new_hn_signals": 0, "errors": 0}) as fetch, \
+             patch('services.context_fetcher.cleanup_old_context_signals',
+                   return_value={"deleted_by_age": 0, "deleted_by_limit": 0}):
+            outcome = await fetch_context_signals_job(**kwargs)
+        return outcome, fetch
+
+    @pytest.mark.asyncio
+    async def test_skips_when_the_last_scan_is_within_the_interval(self, test_db):
+        from constants import CONTEXT_FETCH_INTERVAL_MINUTES
+
+        self._last_scan(test_db, CONTEXT_FETCH_INTERVAL_MINUTES - 1)
+
+        outcome, fetch = await self._run(test_db, skip_if_recent=True)
+
+        fetch.assert_not_called()
+        # 跳過不是沒做完：背景收集器的心跳照樣是 ok
+        assert outcome is None
+
+    @pytest.mark.asyncio
+    async def test_scans_once_the_interval_has_passed(self, test_db):
+        from constants import CONTEXT_FETCH_INTERVAL_MINUTES
+
+        self._last_scan(test_db, CONTEXT_FETCH_INTERVAL_MINUTES + 1)
+
+        _, fetch = await self._run(test_db, skip_if_recent=True)
+
+        fetch.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_scans_when_there_was_no_scan_yet(self, test_db):
+        _, fetch = await self._run(test_db, skip_if_recent=True)
+
+        fetch.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_the_scheduled_run_scans_even_right_after_a_scan(self, test_db):
+        """排程登記時不帶參數。記的是開始的時間：下一輪觸發時常常只差幾毫秒不到一個間隔，排程也看它的話會隔一輪才查一次"""
+        self._last_scan(test_db, 0)
+
+        _, fetch = await self._run(test_db)
+
+        fetch.assert_awaited_once()
+
+    def test_the_schedule_registers_the_job_without_arguments(self):
+        from apscheduler.schedulers.asyncio import AsyncIOScheduler
+        # noinspection PyProtectedMember
+        from services.scheduler import _register_context_job
+
+        scheduler = AsyncIOScheduler()
+        _register_context_job(scheduler)
+        job = scheduler.get_job("fetch_context_signals")
+
+        assert job is not None
+        assert job.func is fetch_context_signals_job
+        assert (tuple(job.args), dict(job.kwargs)) == ((), {})
+
+
 class TestTriggerFetchNow:
     """Tests for trigger_fetch_now function."""
 
@@ -595,13 +670,16 @@ class TestTriggerFetchNow:
         """Test triggers immediate fetch."""
         with patch('services.scheduler.fetch_all_repos_job', new_callable=AsyncMock) as mock_fetch, \
              patch('services.scheduler.check_alerts_job') as mock_alerts, \
-             patch('services.scheduler.fetch_context_signals_job', new_callable=AsyncMock) as mock_ctx:
+             patch('services.scheduler.fetch_context_signals_job', new_callable=AsyncMock) as mock_ctx, \
+             patch('services.scheduler.fetch_releases_job', new_callable=AsyncMock) as mock_releases:
 
             await trigger_fetch_now()
 
             mock_fetch.assert_called_once()
             mock_alerts.assert_called_once()
-            mock_ctx.assert_called_once()
+            # 啟動時（反覆開關 App、開發模式熱重載）剛查過就不重查 HN
+            mock_ctx.assert_awaited_once_with(skip_if_recent=True)
+            mock_releases.assert_awaited_once_with()
 
 
 class TestTrackRepoFailure:

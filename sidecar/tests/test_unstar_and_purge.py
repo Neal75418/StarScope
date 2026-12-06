@@ -146,6 +146,50 @@ def test_archived_list_shows_it_and_restar_brings_it_back(client, test_db, fake_
     assert test_db.query(Repo).count() == 1
 
 
+def test_archived_list_reads_every_row_in_the_same_number_of_queries(client, test_db, count_queries):
+    """封存清單的快照、訊號、分類整批讀，不是每列各查一次；每列拿到的是自己的資料，順序照封存時間由新到舊。"""
+    from datetime import datetime, timedelta
+
+    from constants import SignalType
+    from db.models import Category, RepoCategory, Signal
+
+    category = Category(name="tools")
+    test_db.add(category)
+    test_db.flush()
+
+    def archive(gid: int) -> None:
+        repo = Repo(owner="a", name=f"r{gid}", full_name=f"a/r{gid}", url=f"https://github.com/a/r{gid}",
+                    github_id=gid, unstarred_at=datetime(2026, 8, 1) + timedelta(minutes=gid))
+        test_db.add(repo)
+        test_db.flush()
+        # 觀測列（fetched_at 跟 snapshot_date 同一天）：forks 與上次抓取時間從它讀
+        test_db.add(RepoSnapshot(repo_id=repo.id, stars=gid * 100, forks=gid, snapshot_date=date(2026, 8, 16),
+                                 fetched_at=datetime(2026, 8, 16, 3)))
+        test_db.add(Signal(repo_id=repo.id, signal_type=SignalType.VELOCITY, value=float(gid)))
+        if gid % 2 == 0:
+            test_db.add(RepoCategory(repo_id=repo.id, category_id=category.id))
+        test_db.commit()
+
+    def read() -> tuple[int, list[tuple]]:
+        test_db.expunge_all()
+        with count_queries() as statements:
+            listed = client.get("/api/repos/archived").json()["data"]["repos"]
+        return len(statements), [(r["full_name"], r["stars"], r["forks"], r["velocity"], r["category_ids"])
+                                 for r in listed]
+
+    archive(1)
+    one_row, rows = read()
+    assert rows == [("a/r1", 100, 1, 1.0, [])]
+
+    for gid in range(2, 6):
+        archive(gid)
+    five_rows, rows = read()
+    assert rows == [(f"a/r{gid}", gid * 100, gid, float(gid), [category.id] if gid % 2 == 0 else [])
+                    for gid in range(5, 0, -1)]
+
+    assert five_rows == one_row
+
+
 def test_permanent_delete_refuses_a_repo_that_is_still_tracked(client, test_db):
     """不可逆的操作只能從封存清單發動，不能是追蹤清單上的一次誤點。"""
     repo = _tracked(test_db)

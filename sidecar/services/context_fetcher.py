@@ -13,14 +13,19 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from constants import CONTEXT_SIGNAL_MAX_AGE_DAYS, CONTEXT_SIGNAL_MAX_PER_REPO, ContextSignalType
+from constants import (
+    CONTEXT_FETCH_INTERVAL_MINUTES,
+    CONTEXT_SIGNAL_MAX_AGE_DAYS,
+    CONTEXT_SIGNAL_MAX_PER_REPO,
+    ContextSignalType,
+)
 from db.models import AppSettingKey, Repo, ContextSignal
 from db.soft_delete import include_archived
 from schemas.time import to_utc_iso
 from services.digest import lower_cursor_to_existing
 from services.hacker_news import fetch_hn_mentions, is_relevant_story, HNStory
-from services.settings import set_setting
-from utils.time import utc_now
+from services.settings import get_setting, set_setting
+from utils.time import as_naive_utc, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -275,6 +280,26 @@ async def fetch_all_context_signals(db: Session) -> dict[str, Any]:
         "new_hn_signals": total_hn,
         "errors": errors,
     }
+
+
+def hn_fetched_recently(db: Session, within_minutes: int = CONTEXT_FETCH_INTERVAL_MINUTES) -> bool:
+    """距上次整批查 HN（LAST_HN_FETCH_AT，那一輪開始的時間）是否還不到排程間隔。
+
+    排程以外的觸發看它：App 每次開啟（含開發模式熱重載）與背景收集器每小時都會叫整批查詢，反覆開關、或 App 開著時
+    收集器再查一遍，都是把追蹤清單裡每個 repo 重查一次（每個兩個請求）。排程自己那一輪不看：記的是開始的時間，
+    下一輪觸發時常常只差幾毫秒不到一個間隔，看了就會隔一輪才查一次。時間戳沒有、讀不懂、或在未來（寫下時系統時鐘快了、
+    之後校正回來）都當成「該查了」：在未來的話，背景收集器會一直跳過到真實時間追過它為止。
+    """
+    raw = get_setting(AppSettingKey.LAST_HN_FETCH_AT, db)
+    if not raw:
+        return False
+    try:
+        last = as_naive_utc(datetime.fromisoformat(raw))
+    except ValueError:
+        logger.warning(f"[上下文] 無法解析上次 HN 抓取時間 {raw!r}，視為需要重抓")
+        return False
+    elapsed = (utc_now() - last).total_seconds()
+    return 0 <= elapsed < within_minutes * 60
 
 
 def _cleanup_signals_by_age(db: Session, cutoff: datetime) -> int:

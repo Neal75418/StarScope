@@ -7,8 +7,11 @@ services/queries.py 的共用讀取函式。
 """
 from datetime import timedelta
 
-from db.models import RepoSnapshot
-from services.queries import get_snapshot_for_repo
+import pytest
+
+from constants import SignalType
+from db.models import RepoSnapshot, Signal
+from services.queries import get_signal_value, get_snapshot_for_repo
 from utils.time import utc_now, utc_today
 
 
@@ -55,11 +58,57 @@ class TestGetSnapshotForRepo:
         assert snap is not None
         assert snap.stars == 7777
 
-    def test_falls_back_to_the_query_when_the_map_misses(self, test_db, mock_repo):
-        _seed(test_db, mock_repo.id, [(0, 2000)])
-
+    def test_a_map_without_the_repo_means_no_snapshot_without_asking_the_database(
+        self, test_db, mock_repo, count_queries
+    ):
+        """預載的 map 是對整批 repo 讀的：裡面沒有這個 repo 就是它沒有快照，不再逐筆回查
+        （批次偵測時沒有快照的 repo 每個都會多查一次）。也不能拿到別的 repo 的快照。"""
         other = RepoSnapshot(repo_id=99999, stars=1, forks=0, watchers=0, open_issues=0, snapshot_date=utc_today())
-        snap = get_snapshot_for_repo(mock_repo.id, test_db, {99999: other})
 
-        assert snap is not None
-        assert snap.stars == 2000
+        with count_queries() as statements:
+            snap = get_snapshot_for_repo(mock_repo.id, test_db, {99999: other})
+
+        assert snap is None
+        assert statements == []
+
+
+class TestGetSignalValue:
+    def _velocity(self, db, repo_id: int, value: float) -> None:
+        db.add(Signal(repo_id=repo_id, signal_type=SignalType.VELOCITY, value=value))
+        db.commit()
+
+    def test_reads_the_database_without_a_map(self, test_db, mock_repo):
+        self._velocity(test_db, mock_repo.id, 12.5)
+
+        assert get_signal_value(mock_repo.id, SignalType.VELOCITY, test_db) == 12.5
+        assert get_signal_value(mock_repo.id, SignalType.ACCELERATION, test_db) is None
+
+    def test_preloaded_map_wins_over_the_query(self, test_db, mock_repo, count_queries):
+        self._velocity(test_db, mock_repo.id, 12.5)
+
+        with count_queries() as statements:
+            value = get_signal_value(mock_repo.id, SignalType.VELOCITY, test_db,
+                                     {mock_repo.id: {SignalType.VELOCITY: 7.0}})
+
+        assert value == 7.0
+        assert statements == []
+
+    @pytest.mark.parametrize(
+        "make_map",
+        [
+            pytest.param(lambda _repo_id: {}, id="repo-not-in-map"),
+            pytest.param(lambda _repo_id: {99999: {SignalType.VELOCITY: 7.0}}, id="only-another-repo"),
+            pytest.param(lambda repo_id: {repo_id: {SignalType.ACCELERATION: 3.0}}, id="repo-without-this-type"),
+        ],
+    )
+    def test_a_map_without_the_value_means_no_signal_without_asking_the_database(
+        self, test_db, mock_repo, count_queries, make_map
+    ):
+        """預載的 map 是對整批 repo 讀的：沒有這個值就是沒有這個訊號，不再逐筆回查。"""
+        self._velocity(test_db, mock_repo.id, 12.5)
+
+        with count_queries() as statements:
+            value = get_signal_value(mock_repo.id, SignalType.VELOCITY, test_db, make_map(mock_repo.id))
+
+        assert value is None
+        assert statements == []

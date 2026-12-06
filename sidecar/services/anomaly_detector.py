@@ -9,6 +9,7 @@ import threading
 from datetime import timedelta
 from typing import Any
 
+from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -37,6 +38,9 @@ RISING_STAR_VELOCITY_RATIO = 0.01  # velocity/stars 比率門檻
 
 SUDDEN_SPIKE_MULTIPLIER = 3  # 日增長須為平均值的 3 倍
 SUDDEN_SPIKE_MIN_ABSOLUTE = 100  # 最低絕對增長量
+# 突然暴漲看最近幾筆快照。是筆數不是天數：快照只在 App 開著或背景收集器執行時抓（關機、睡眠時沒有），
+# 有缺口時這幾筆跨的天數比較長
+SUDDEN_SPIKE_LOOKBACK_SNAPSHOTS = 30
 
 BREAKOUT_VELOCITY_THRESHOLD = 2  # 當週速度須 > 2
 
@@ -300,7 +304,7 @@ class AnomalyDetector:
         """
         偵測突然暴漲模式。
         條件：today_delta > 3 倍 avg_daily 且絕對值 > 100
-        recent_snapshots: 預載的近 30 天快照（desc），避免 N+1 查詢。
+        recent_snapshots: 預載的最近 SUDDEN_SPIKE_LOOKBACK_SNAPSHOTS 筆快照（desc），避免 N+1 查詢。
         """
         # 優先使用預載的快照序列（由 detect_all 批次載入），避免 N+1
         if recent_snapshots is not None:
@@ -308,7 +312,7 @@ class AnomalyDetector:
         else:
             snapshots = db.query(RepoSnapshot).filter(
                 RepoSnapshot.repo_id == repo.id
-            ).order_by(RepoSnapshot.snapshot_date.desc()).limit(30).all()
+            ).order_by(RepoSnapshot.snapshot_date.desc()).limit(SUDDEN_SPIKE_LOOKBACK_SNAPSHOTS).all()
 
         if len(snapshots) < 3:
             # 至少需要 3 筆快照才能計算歷史平均；2 筆只有 1 個 delta，無法比較
@@ -502,15 +506,17 @@ class AnomalyDetector:
         對單一 repo 執行所有偵測演算法。
         回傳偵測到的訊號列表（尚未儲存）。
 
+        預載的 map 是對整批 repo 讀的：給了就只看它，裡面沒有這個 repo（或這種訊號）就是沒有資料，不再逐筆回查。
+
         Args:
             repo: 要偵測的 repo。
-            db: 資料庫 session；預載的 map 沒命中時逐筆查詢用。
+            db: 資料庫 session；沒有給預載的 map 時逐筆查詢用。
             snapshot_map: 預載的 {repo_id: 最新一筆快照}。
             signal_map: 預載的 {repo_id: {signal_type: value}}。
             velocity_values: 全部 repo 的 velocity 值（由小到大排序，供 bisect 算百分位）。
             active_signals: 預載的 {(repo_id, signal_type): 最高嚴重度}，避免 N+1 查詢。
                             若為 None 則 fallback 至逐次 DB 查詢。
-            recent_snapshots_map: 預載的 {repo_id: 近 30 筆快照，由新到舊}，供 sudden_spike。
+            recent_snapshots_map: 預載的 {repo_id: 最近 SUDDEN_SPIKE_LOOKBACK_SNAPSHOTS 筆快照，由新到舊}，供 sudden_spike。
             hn_signal_map: 預載的 {repo_id: VIRAL_HN_CUTOFF_HOURS 內、score >= VIRAL_HN_MIN_SCORE
                            的最高分 HN 訊號}；命中就不再檢查門檻，若為 None 則 detect_viral_hn 自己查詢。
         """
@@ -537,9 +543,9 @@ class AnomalyDetector:
         except SQLAlchemyError as e:
             logger.exception(f"[異常偵測] {repo.full_name} rising_star 錯誤: {e}")
 
-        # detect_sudden_spike 需要 30 天快照序列
+        # detect_sudden_spike 需要最近幾筆快照的序列
         try:
-            repo_recent = recent_snapshots_map.get(repo.id) if recent_snapshots_map else None
+            repo_recent = recent_snapshots_map.get(repo.id, []) if recent_snapshots_map is not None else None
             signal = AnomalyDetector.detect_sudden_spike(repo, db, recent_snapshots=repo_recent)
             if signal and not _is_suppressed(signal):
                 signals.append(signal)
@@ -636,20 +642,29 @@ class AnomalyDetector:
         repo_ids: list[int] = [r.id for r in repos]
         signal_map = build_signal_map(db, repo_ids)
 
-        # 批次預載所有 repo 近 30 天快照（供 detect_sudden_spike 使用）
-        # 同時從中取最新一筆作為 snapshot_map（供其他偵測器使用）
+        # 批次預載每個 repo 最近 SUDDEN_SPIKE_LOOKBACK_SNAPSHOTS 筆快照（供 detect_sudden_spike 使用），
+        # 同時從中取最新一筆作為 snapshot_map（供其他偵測器使用）。
+        # 在資料庫裡就只取這幾筆：快照保留 90 天（可調），全部讀出來再截斷的話每輪多讀好幾倍用不到的列。
+        # 依筆數取、不用日期下界，跟逐筆路徑的 limit 一致
+        rank = func.row_number().over(
+            partition_by=RepoSnapshot.repo_id,
+            order_by=RepoSnapshot.snapshot_date.desc(),
+        ).label("rn")
+        ranked = (
+            db.query(RepoSnapshot.id, rank)
+            .filter(RepoSnapshot.repo_id.in_(repo_ids))
+            .subquery()
+        )
         all_recent_snapshots = (
             db.query(RepoSnapshot)
-            .filter(RepoSnapshot.repo_id.in_(repo_ids))
+            .join(ranked, RepoSnapshot.id == ranked.c.id)
+            .filter(ranked.c.rn <= SUDDEN_SPIKE_LOOKBACK_SNAPSHOTS)
             .order_by(RepoSnapshot.repo_id, RepoSnapshot.snapshot_date.desc())
             .all()
         )
-        # recent_snapshots_map: {repo_id: [snapshot_desc_ordered, ...]}（最多 30 筆）
         recent_snapshots_map: dict[int, list[RepoSnapshot]] = {}
         for snap in all_recent_snapshots:
-            lst = recent_snapshots_map.setdefault(snap.repo_id, [])
-            if len(lst) < 30:
-                lst.append(snap)
+            recent_snapshots_map.setdefault(snap.repo_id, []).append(snap)
         # snapshot_map 保留原始介面（最新一筆），供 rising_star/breakout/viral_hn 使用
         snapshot_map: dict[int, RepoSnapshot] = {
             rid: snaps[0] for rid, snaps in recent_snapshots_map.items() if snaps

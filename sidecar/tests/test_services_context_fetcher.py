@@ -297,3 +297,89 @@ class TestHnFailureIsNotZero:
             mock_hn.return_value = []
 
             assert await fetch_context_signals_for_repo(mock_repo, test_db) == 0
+
+
+class TestHnFetchedRecently:
+    """App 啟動與背景收集器看它決定要不要整批查 HN：距上次整批查完（記的是開始的時間）不到排程間隔就不查。"""
+
+    @pytest.mark.asyncio
+    async def test_true_right_after_a_scan_writes_its_time(self, test_db, mock_repo):
+        """用整批查詢實際寫下的格式（帶時區）判斷：拿 naive 的現在時間直接相減會丟 TypeError"""
+        assert context_fetcher_module.hn_fetched_recently(test_db) is False
+
+        with patch('services.context_fetcher.fetch_hn_mentions', new_callable=AsyncMock, return_value=[]):
+            await fetch_all_context_signals(test_db)
+
+        assert context_fetcher_module.hn_fetched_recently(test_db) is True
+
+    @pytest.mark.parametrize(
+        ("minutes_ago", "recent"),
+        [
+            pytest.param(29, True, id="within-the-interval"),
+            pytest.param(31, False, id="past-the-interval"),
+        ],
+    )
+    def test_compares_against_the_scheduled_interval(self, test_db, minutes_ago, recent):
+        from datetime import timedelta
+
+        from constants import CONTEXT_FETCH_INTERVAL_MINUTES
+        from db.models import AppSettingKey
+        from schemas.time import to_utc_iso
+        from services.settings import set_setting
+        from utils.time import utc_now
+
+        assert CONTEXT_FETCH_INTERVAL_MINUTES == 30, "前提：參數化的 29／31 分鐘夾著排程間隔"
+        set_setting(AppSettingKey.LAST_HN_FETCH_AT, to_utc_iso(utc_now() - timedelta(minutes=minutes_ago)), test_db)
+
+        assert context_fetcher_module.hn_fetched_recently(test_db) is recent
+
+    def test_exactly_one_interval_later_means_scan_again(self, test_db):
+        """剛好過了一個排程間隔就該查了"""
+        from datetime import timedelta
+
+        from constants import CONTEXT_FETCH_INTERVAL_MINUTES
+        from db.models import AppSettingKey
+        from schemas.time import to_utc_iso
+        from services.settings import set_setting
+
+        now = datetime(2026, 1, 1, 12, 0, 0)
+        set_setting(AppSettingKey.LAST_HN_FETCH_AT,
+                    to_utc_iso(now - timedelta(minutes=CONTEXT_FETCH_INTERVAL_MINUTES)), test_db)
+
+        with patch("services.context_fetcher.utc_now", return_value=now):
+            assert context_fetcher_module.hn_fetched_recently(test_db) is False
+
+    def test_a_time_in_the_future_means_scan_again(self, test_db):
+        """寫下時系統時鐘快了一天、之後校正回來：時間戳在未來，當成該查了，不是一直當成剛查過"""
+        from datetime import timedelta
+
+        from db.models import AppSettingKey
+        from schemas.time import to_utc_iso
+        from services.settings import set_setting
+        from utils.time import utc_now
+
+        set_setting(AppSettingKey.LAST_HN_FETCH_AT, to_utc_iso(utc_now() + timedelta(days=1)), test_db)
+
+        assert context_fetcher_module.hn_fetched_recently(test_db) is False
+
+    def test_another_offset_is_the_same_moment(self, test_db):
+        """比的是那個時刻：五分鐘前用 -08:00 寫，牆上時間比現在早八小時，照樣算剛查過"""
+        from datetime import timedelta
+
+        from db.models import AppSettingKey
+        from services.settings import set_setting
+
+        five_minutes_ago = datetime.now(timezone.utc) - timedelta(minutes=5)
+        set_setting(AppSettingKey.LAST_HN_FETCH_AT,
+                    five_minutes_ago.astimezone(timezone(timedelta(hours=-8))).isoformat(), test_db)
+
+        assert context_fetcher_module.hn_fetched_recently(test_db) is True
+
+    def test_an_unreadable_time_means_scan_again(self, test_db, caplog):
+        from db.models import AppSettingKey
+        from services.settings import set_setting
+
+        set_setting(AppSettingKey.LAST_HN_FETCH_AT, "not a timestamp", test_db)
+
+        assert context_fetcher_module.hn_fetched_recently(test_db) is False
+        assert any("not a timestamp" in r.getMessage() for r in caplog.records)

@@ -39,6 +39,9 @@ import { useAppStatus } from "../contexts/AppStatusContext";
 export type CompareMetric = "stars" | "forks" | "issues";
 export type CompareChartType = "line" | "area";
 
+// 選不到兩個時傳給 useTrendEarlySignals 的空清單（空的時不發請求）；放在模組層，每次 render 都是同一個參照
+const NO_REPO_IDS: number[] = [];
+
 function loadSavedRepoIds(): number[] {
   try {
     const saved = localStorage.getItem(STORAGE_KEYS.COMPARE_REPOS);
@@ -94,7 +97,11 @@ export function Compare() {
   // 那時回應裡沒有這個欄位
   const skippedArchivedCount = data?.skipped_archived?.length ?? 0;
 
-  const { signalsByRepoId, load: signalsLoad } = useTrendEarlySignals(selectedIds);
+  const canCompare = selectedIds.length >= 2;
+  // 突破訊號只畫在指標表裡，選不到兩個時沒有指標表：不讀，讀不到時也不必說
+  const { signalsByRepoId, load: signalsLoad } = useTrendEarlySignals(
+    canCompare ? selectedIds : NO_REPO_IDS
+  );
   const { navigateTo, navigationState, consumeNavigationState } = useNavigation();
 
   // mount 時消費 NavigationContext 的 preselectedIds
@@ -138,8 +145,6 @@ export function Compare() {
       return next;
     });
   }, []);
-
-  const canCompare = selectedIds.length >= 2;
 
   // 建構統一圖表資料：[{date, metric_repoId, ...}]
   type ChartRow = { date: string; [key: string]: string | number | null };
