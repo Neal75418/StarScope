@@ -5,11 +5,26 @@ import type { ReactNode } from "react";
 import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { useBackfillStatus } from "../useBackfillStatus";
 import * as apiClient from "../../api/client";
-import { createTestQueryClient, queryKeys } from "../../lib/react-query";
+import { createTestQueryClient, invalidateTrackedRepos, queryKeys } from "../../lib/react-query";
 import { BACKFILL_OFFLINE_RECHECK_MS } from "../../constants/polling";
 import { translations } from "../../i18n/translations";
 
 const t = translations.en;
+
+/** 讀得到的回填狀態（檔尾幾組共用） */
+const readyStatus: apiClient.BackfillStatus = {
+  repo_id: 1,
+  repo_name: "test/repo",
+  can_backfill: true,
+  current_stars: 100,
+  max_stars_allowed: 5000,
+  has_backfilled_data: false,
+  backfilled_days: 0,
+  backfilled_rows: 0,
+  message: "Ready to backfill",
+};
+/** 連不上資料引擎 */
+const unreachable = () => new apiClient.ApiError(0, "Network error: Load failed");
 
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
@@ -25,7 +40,7 @@ function createWrapper() {
     createElement(QueryClientProvider, { client }, children);
 }
 
-/** 延遲才結算：立刻結算的話 isFetching 的 true→false 會被 React Query 的通知合併掉，同步離線狀態的 effect 不跑 */
+/** 隔一個 macrotask 才結算，像真的 HTTP（畫面看得到讀取中）；同一輪就結算的情況見檔尾「settles right away」那組 */
 function later<T>(settle: () => T): Promise<T> {
   return new Promise<T>((resolve, reject) =>
     setTimeout(() => {
@@ -255,17 +270,6 @@ describe("useBackfillStatus", () => {
     ["a server error", new apiClient.ApiError(500, "Internal server error")],
     ["a timeout", new apiClient.ApiError(0, "Request timed out")],
   ])("leaves the offline state when a later reading gets %s", async (_label, failure) => {
-    // 延遲 reject：立刻 reject 的話 isFetching 的 true→false 會被 React Query 的通知合併掉，effect 不跑
-    const later = <T>(settle: () => T) =>
-      new Promise<T>((resolve, reject) =>
-        setTimeout(() => {
-          try {
-            resolve(settle());
-          } catch (e) {
-            reject(e);
-          }
-        }, 10)
-      );
     vi.mocked(apiClient.getBackfillStatus)
       .mockImplementationOnce(() =>
         later(() => {
@@ -298,17 +302,6 @@ describe("useBackfillStatus", () => {
     client.setDefaultOptions({
       queries: { ...client.getDefaultOptions().queries, staleTime: 5 * 60 * 1000 },
     });
-    // 延遲才結算：立刻結算的話 isFetching 的 true→false 會被 React Query 的通知合併掉，同步離線狀態的 effect 不跑
-    const later = <T>(settle: () => T) =>
-      new Promise<T>((resolve, reject) =>
-        setTimeout(() => {
-          try {
-            resolve(settle());
-          } catch (e) {
-            reject(e);
-          }
-        }, 10)
-      );
     vi.mocked(apiClient.getBackfillStatus)
       .mockImplementationOnce(() =>
         later(() => {
@@ -427,5 +420,200 @@ describe("useBackfillStatus", () => {
     await waitFor(() => {
       expect(vi.mocked(apiClient.getBackfillStatus).mock.calls.length).toBeGreaterThan(callsBefore);
     });
+  });
+});
+
+describe("useBackfillStatus when a read settles right away", () => {
+  // 回應在同一輪 microtask 就結算時，React Query 把 isFetching 的 true→false 合併成一次通知，畫面看不到讀取中：
+  // 這次讀到什麼照樣要處理（離線、讀不到、讀到了）
+
+  beforeEach(() => {
+    vi.mocked(apiClient.getBackfillStatus).mockReset();
+  });
+
+  function renderWithClient() {
+    const client = createTestQueryClient();
+    const view = renderHook(() => useBackfillStatus(1, false), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children),
+    });
+    return { client, ...view };
+  }
+
+  it("leaves the offline state when the next read gets a server error", async () => {
+    vi.mocked(apiClient.getBackfillStatus)
+      .mockRejectedValueOnce(unreachable())
+      .mockRejectedValueOnce(new apiClient.ApiError(500, "Internal server error"));
+    const { result } = renderWithClient();
+    await waitFor(() => expect(result.current.isOffline).toBe(true));
+
+    await act(async () => {
+      await result.current.loadStatus();
+    });
+
+    await waitFor(() => {
+      expect(result.current.statusLoad.failed).toBe(true);
+      expect(result.current.isOffline).toBe(false);
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.lastUpdated).toBeNull();
+  });
+
+  it("leaves the offline state and records the update when the next read succeeds", async () => {
+    vi.mocked(apiClient.getBackfillStatus)
+      .mockRejectedValueOnce(unreachable())
+      .mockResolvedValueOnce(readyStatus);
+    const { result } = renderWithClient();
+    await waitFor(() => expect(result.current.isOffline).toBe(true));
+    expect(result.current.lastUpdated).toBeNull();
+
+    await act(async () => {
+      await result.current.loadStatus();
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toEqual(readyStatus);
+      expect(result.current.isOffline).toBe(false);
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.lastUpdated).toBeInstanceOf(Date);
+  });
+
+  it("goes offline and marks the status stale, without reading again, when the next read can't reach the engine", async () => {
+    vi.mocked(apiClient.getBackfillStatus)
+      .mockResolvedValueOnce(readyStatus)
+      .mockRejectedValueOnce(unreachable())
+      .mockResolvedValue(readyStatus);
+    const { client, result } = renderWithClient();
+    await waitFor(() => expect(result.current.status).toEqual(readyStatus));
+
+    await act(async () => {
+      await result.current.loadStatus();
+    });
+
+    await waitFor(() => expect(result.current.isOffline).toBe(true));
+    expect(result.current.status).toEqual(readyStatus);
+    expect(result.current.error).toBe(t.starHistory.offline);
+    // 回傳的是上次的資料：標成過期（重新連上時才會重讀），但不是現在就重讀（引擎正連不上）
+    expect(client.getQueryState(queryKeys.backfill.status(1))?.isInvalidated).toBe(true);
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(apiClient.getBackfillStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not take another status's read as its own", async () => {
+    // 兩張圖同時讀、另一張先送出也先結算：那一次結算時這一張的 queryFn 已經回來、還沒寫進快取，
+    // 不能先拿去處理——那時先標成過期的話，這一張自己的結算會把標記蓋掉
+    vi.mocked(apiClient.getBackfillStatus).mockImplementation((repoId) =>
+      repoId === 1 ? Promise.reject(unreachable()) : Promise.resolve({ ...readyStatus, repo_id: 2 })
+    );
+    const client = createTestQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    client.setQueryData(queryKeys.backfill.status(1), readyStatus);
+    const { result } = renderHook(
+      () => [useBackfillStatus(2, false), useBackfillStatus(1, false)] as const,
+      { wrapper }
+    );
+
+    await waitFor(() => expect(result.current[1].isOffline).toBe(true));
+    expect(result.current[0].isOffline).toBe(false);
+    expect(client.getQueryState(queryKeys.backfill.status(1))?.isInvalidated).toBe(true);
+  });
+});
+
+describe("useBackfillStatus: which reads it takes as its own", () => {
+  beforeEach(() => {
+    vi.mocked(apiClient.getBackfillStatus).mockReset();
+  });
+
+  function wrapperWith(client: ReturnType<typeof createTestQueryClient>) {
+    return ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+  }
+
+  it("does not take a replaced read's late answer as the next read's", async () => {
+    // 抓取、全部重新整理寫了快照之後（invalidateTrackedRepos）中止還在路上的這次再重讀。被中止的那次 queryFn 照樣跑完、
+    // 記下結果，但不會寫進快取；它比重讀晚回來時，不能在下一次讀取開始時就拿它的結果來處理
+    let failReplaced!: () => void;
+    let answerLast!: () => void;
+    vi.mocked(apiClient.getBackfillStatus)
+      .mockResolvedValueOnce(readyStatus)
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            failReplaced = () => reject(unreachable());
+          })
+      )
+      .mockResolvedValueOnce(readyStatus)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerLast = () => resolve(readyStatus);
+          })
+      );
+    const client = createTestQueryClient();
+    const { result } = renderHook(() => useBackfillStatus(1, false), {
+      wrapper: wrapperWith(client),
+    });
+    await waitFor(() => expect(result.current.lastUpdated).toBeInstanceOf(Date));
+
+    act(() => {
+      void result.current.loadStatus();
+    });
+    await waitFor(() => expect(apiClient.getBackfillStatus).toHaveBeenCalledTimes(2));
+    const updatedBefore = result.current.lastUpdated;
+    act(() => invalidateTrackedRepos(client));
+    await waitFor(() => expect(result.current.lastUpdated).not.toBe(updatedBefore));
+    expect(apiClient.getBackfillStatus).toHaveBeenCalledTimes(3);
+    await act(async () => failReplaced());
+
+    act(() => {
+      void result.current.loadStatus();
+    });
+    await waitFor(() => expect(apiClient.getBackfillStatus).toHaveBeenCalledTimes(4));
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(result.current.isOffline).toBe(false);
+    expect(result.current.error).toBeNull();
+
+    await act(async () => answerLast());
+    await waitFor(() => expect(result.current.statusLoad.inProgress).toBe(false));
+    expect(result.current.isOffline).toBe(false);
+  });
+
+  it("does not say it was just updated when reopened while the read sent before closing can't reach the engine", async () => {
+    // 收起再打開是新的一份 hook。收起前送出的讀取還在路上時，打開的這一份不會再讀一次，那次讀取的 queryFn 是收起前那一份的：
+    // 它連不上引擎，打開的這一份不能當成自己讀到了、說剛更新過
+    let failRead!: () => void;
+    vi.mocked(apiClient.getBackfillStatus).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          failRead = () => reject(unreachable());
+        })
+    );
+    const wrapper = wrapperWith(createTestQueryClient());
+    const beforeClosing = renderHook(() => useBackfillStatus(1, false), { wrapper });
+    await waitFor(() => expect(apiClient.getBackfillStatus).toHaveBeenCalledTimes(1));
+    beforeClosing.unmount();
+    const { result } = renderHook(() => useBackfillStatus(1, false), { wrapper });
+
+    await act(async () => failRead());
+    await waitFor(() => expect(result.current.statusLoad.ready).toBe(true));
+    expect(result.current.lastUpdated).toBeNull();
+    expect(apiClient.getBackfillStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows the repository it is given", async () => {
+    vi.mocked(apiClient.getBackfillStatus).mockImplementation((repoId) =>
+      repoId === 2 ? Promise.reject(unreachable()) : Promise.resolve(readyStatus)
+    );
+    const { result, rerender } = renderHook(
+      ({ repoId }: { repoId: number }) => useBackfillStatus(repoId, false),
+      { wrapper: wrapperWith(createTestQueryClient()), initialProps: { repoId: 1 } }
+    );
+    await waitFor(() => expect(result.current.lastUpdated).toBeInstanceOf(Date));
+    expect(result.current.isOffline).toBe(false);
+
+    rerender({ repoId: 2 });
+    await waitFor(() => expect(result.current.isOffline).toBe(true));
   });
 });

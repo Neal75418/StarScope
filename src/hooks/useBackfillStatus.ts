@@ -2,12 +2,14 @@
  * Star 歷史回填狀態查詢與離線處理。
  * 使用 React Query 管理快取（重試交給 apiCall）。
  *
- * queryFn 保持純函式，透過 ref 標記 fetch 結果類型，
- * 再由 useEffect 同步至 React state（避免 closure 捕獲過期 setState）。
+ * queryFn 只用 ref 標記這次讀取的結果類型，這次讀取在查詢快取裡結算（成功或失敗）時再同步至 React state。
+ * 看的是快取的結算事件，不是 isFetching 由 true 變 false：React Query 通知畫面排在 setTimeout 0，讀取在那之前
+ * 就結算時（例如回應在同一輪 microtask 就結算），畫面每次讀到的都是結算後的結果、看不到讀取中，看 isFetching 的
+ * effect 不會重跑，離線狀態就一直留著。
  */
 
 import { useState, useCallback, useRef, useEffect } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { matchQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BackfillStatus } from "../api/client";
 import { getBackfillStatus, ApiError } from "../api/client";
 import { useI18n } from "../i18n";
@@ -25,7 +27,7 @@ export function useBackfillStatus(repoId: number, exceedsStarLimit: boolean) {
   const [isOffline, setIsOffline] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
-  // 標記最近一次 fetch 結果類型（由 queryFn 設定，由 useEffect 讀取）
+  // 標記最近一次 fetch 結果類型（由 queryFn 設定，由下面的快取事件讀取）
   const fetchOutcomeRef = useRef<FetchOutcome>(null);
 
   const query = useQuery<BackfillStatus | null, Error>({
@@ -60,28 +62,37 @@ export function useBackfillStatus(repoId: number, exceedsStarLimit: boolean) {
     refetchInterval: isOffline ? BACKFILL_OFFLINE_RECHECK_MS : false,
   });
 
-  // 當 fetch 完成時，根據 outcome 同步離線 / 錯誤 / 時間戳狀態
+  // 這次讀取結算時，根據 outcome 同步離線 / 錯誤 / 時間戳狀態。只看這個查詢的結算（成功或失敗寫進快取之後）：
+  // 離線時標成過期，在寫進之前標的話，寫進讀到的資料時會把標記清掉。被中止的讀取 queryFn 照樣跑完、記下結果，
+  // 但它不會結算：比重讀晚回來時要等下一次讀取的 queryFn 蓋掉，不能在下一次讀取開始時就拿去處理。
+  // 沒有記下結果的結算（收起前那一份 hook 送出的讀取）不知道讀到什麼，不處理
   useEffect(() => {
-    if (query.isFetching || fetchOutcomeRef.current == null) return;
-    const outcome = fetchOutcomeRef.current;
-    fetchOutcomeRef.current = null;
+    const queryKey = queryKeys.backfill.status(repoId);
+    return queryClient.getQueryCache().subscribe((event) => {
+      // 用 matchQuery 比，不自己算 hash：它照查詢自己的 queryKeyHashFn 比對
+      if (event.type !== "updated" || !matchQuery({ queryKey, exact: true }, event.query)) return;
+      if (event.action.type !== "success" && event.action.type !== "error") return;
+      const outcome = fetchOutcomeRef.current;
+      if (outcome == null) return;
+      fetchOutcomeRef.current = null;
 
-    if (outcome === "network-fallback") {
-      setIsOffline(true);
-      // 回傳的是上次的資料、不是讀到的：標成過期。不標的話在 staleTime 內它算新鮮：重新連上（預設只重讀過期的查詢）
-      // 不重讀，回填區塊一直停在「離線」；收起期間重新連上、再打開時也不重讀，一直停在離線那次回傳的狀態
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.backfill.status(repoId),
-        refetchType: "none",
-      });
-    } else if (outcome === "error") {
-      // 讀不到由 statusLoad 交給 LoadError 說（附重試）；前一次離線留下的說明與停用都要清掉
-      setIsOffline(false);
-    } else {
-      setIsOffline(false);
-      setLastUpdated(new Date());
-    }
-  }, [query.isFetching, queryClient, repoId]);
+      if (outcome === "network-fallback") {
+        setIsOffline(true);
+        // 回傳的是上次的資料、不是讀到的：標成過期。不標的話在 staleTime 內它算新鮮：重新連上（預設只重讀過期的查詢）
+        // 不重讀，回填區塊一直停在「離線」；收起期間重新連上、再打開時也不重讀，一直停在離線那次回傳的狀態
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.backfill.status(repoId),
+          refetchType: "none",
+        });
+      } else if (outcome === "error") {
+        // 讀不到由 statusLoad 交給 LoadError 說（附重試）；前一次離線留下的說明與停用都要清掉
+        setIsOffline(false);
+      } else {
+        setIsOffline(false);
+        setLastUpdated(new Date());
+      }
+    });
+  }, [queryClient, repoId]);
 
   const loadStatus = useCallback(async () => {
     await queryClient.refetchQueries({ queryKey: queryKeys.backfill.status(repoId) });

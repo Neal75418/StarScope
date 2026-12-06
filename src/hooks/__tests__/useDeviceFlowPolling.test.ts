@@ -16,8 +16,11 @@ vi.mock("../useOnlineStatus", () => ({
 
 import { pollAuthorization } from "../../api/client";
 import { useDeviceFlowPolling } from "../useDeviceFlowPolling";
+import { interpolate } from "../../i18n";
+import { translations } from "../../i18n/translations";
 
 const mockPollAuth = vi.mocked(pollAuthorization);
+const status = translations.en.githubConnection.status;
 
 describe("useDeviceFlowPolling", () => {
   const onSuccess = vi.fn<(status: { connected: boolean; username?: string }) => void>();
@@ -343,7 +346,7 @@ describe("useDeviceFlowPolling", () => {
     expect(onSuccess).not.toHaveBeenCalled();
   });
 
-  it("skips poll when document is hidden", async () => {
+  it("skips poll when document is hidden, and polls again once it is visible", async () => {
     mockPollAuth.mockResolvedValue({ status: "pending" });
     const { result } = renderPolling();
 
@@ -355,22 +358,26 @@ describe("useDeviceFlowPolling", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
-    const callsBefore = mockPollAuth.mock.calls.length;
-    expect(callsBefore).toBeGreaterThan(0);
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
 
-    // 設定頁面為隱藏，再觸發一次 interval
+    // 間隔最少 10 秒（傳入的 5 會被拉到 10）：推進三個間隔，隱藏期間每一次輪詢時間點都要跳過
     Object.defineProperty(document, "hidden", { value: true, writable: true, configurable: true });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000);
+      await vi.advanceTimersByTimeAsync(30_000);
     });
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
 
-    // 隱藏期間不應有新的 poll 呼叫
-    expect(mockPollAuth.mock.calls.length).toBe(callsBefore);
+    // 跳過時照樣排了下一次：回到前景後下一個間隔就問
+    Object.defineProperty(document, "hidden", { value: false, writable: true, configurable: true });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(mockPollAuth).toHaveBeenCalledTimes(2);
 
     result.current.stopPolling();
   });
 
-  it("skips poll and sets networkError when offline", async () => {
+  it("skips poll and sets networkError when offline, and polls again once back online", async () => {
     mockPollAuth.mockResolvedValue({ status: "pending" });
     const { result, rerender } = renderPolling();
 
@@ -382,18 +389,134 @@ describe("useDeviceFlowPolling", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
-    const callsBefore = mockPollAuth.mock.calls.length;
-    expect(callsBefore).toBeGreaterThan(0);
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
 
-    // 切換為離線並 rerender 讓 ref 更新
+    // 切換為離線並 rerender 讓 ref 更新；推進一個完整間隔（10 秒），到了下一次輪詢的時間點
     mockOnline = false;
     rerender();
+    setPollStatus.mockClear();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000);
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
+    expect(setPollStatus).toHaveBeenCalledWith(status.networkError);
+
+    // 跳過時照樣排了下一次：連線恢復後下一個間隔就問
+    mockOnline = true;
+    rerender();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(mockPollAuth).toHaveBeenCalledTimes(2);
+
+    result.current.stopPolling();
+  });
+
+  it("starting again replaces the polling that was already running", async () => {
+    // 拿到新代碼重新開始時，前一輪的計時器要清掉：不清的話舊的那輪也照樣輪詢，它的期限一到還會說過期
+    mockPollAuth.mockResolvedValue({ status: "pending" });
+    const { result } = renderPolling();
+
+    act(() => {
+      result.current.startPolling("old-code", 10, 60);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    act(() => {
+      result.current.startPolling("new-code", 10, 900);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(mockPollAuth.mock.calls).toEqual([["new-code"]]);
+
+    // 舊的那輪 60 秒到期；新的 900 秒
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    expect(onExpired).not.toHaveBeenCalled();
+    expect(mockPollAuth.mock.calls.every(([code]) => code === "new-code")).toBe(true);
+
+    result.current.stopPolling();
+  });
+
+  it("ignores a poll that fails after polling was stopped", async () => {
+    // 取消時剛好有一次輪詢在路上、之後才失敗：不能再說網路錯誤，也不能排下一次
+    let failPoll: (reason: Error) => void = () => undefined;
+    mockPollAuth.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          failPoll = reject;
+        })
+    );
+    mockPollAuth.mockResolvedValue({ status: "pending" });
+    const { result } = renderPolling();
+
+    act(() => {
+      result.current.startPolling("test-code", 10, 300);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      result.current.stopPolling();
+    });
+    setPollStatus.mockClear();
+    await act(async () => {
+      failPoll(new Error("Network error: Load failed"));
+      await vi.advanceTimersByTimeAsync(30_000);
     });
 
-    // 離線期間不應有新的 poll 呼叫
-    expect(mockPollAuth.mock.calls.length).toBe(callsBefore);
+    expect(setPollStatus).not.toHaveBeenCalled();
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops polling once connected, so it never says the code expired afterwards", async () => {
+    // 代碼的期限（GitHub 給 900 秒）到了時已經連上：不能再說過期
+    mockPollAuth.mockResolvedValue({ status: "success", username: "testuser" } as never);
+    const { result } = renderPolling();
+
+    act(() => {
+      result.current.startPolling("test-code", 10, 900);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900_000);
+    });
+    expect(onExpired).not.toHaveBeenCalled();
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits longer before asking again when GitHub says to slow down", async () => {
+    // GitHub 給的新間隔再多等 5 秒：照舊每 10 秒問的話會一直被要求放慢
+    mockPollAuth.mockResolvedValueOnce({ status: "pending", slow_down: true, interval: 10 });
+    mockPollAuth.mockResolvedValue({ status: "pending" });
+    const { result } = renderPolling();
+
+    act(() => {
+      result.current.startPolling("test-code", 10, 300);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
+    expect(setPollStatus).toHaveBeenCalledWith(interpolate(status.rateLimited, { seconds: 15 }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(14_999);
+    });
+    expect(mockPollAuth).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(mockPollAuth).toHaveBeenCalledTimes(2);
 
     result.current.stopPolling();
   });

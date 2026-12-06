@@ -393,42 +393,53 @@ describe("useDiscoverySearch", () => {
     expect(result.current.status.load.ready).toBe(true);
   });
 
-  it("re-uses query key and returns data on re-navigation", async () => {
-    mockFetchResults.mockResolvedValue({
-      repos: [makeDiscoveryRepo()],
+  it("shows the earlier results right away when switching back to earlier conditions, without reading again", async () => {
+    // 正式的快取設定：gcTime 30 分鐘，換了條件之後前一組還在快取裡；搜尋自己的 staleTime 2 分鐘內算新鮮，
+    // 換回來直接用、不重讀。測試 client 的 gcTime 0 會讓前一組一換條件就被清掉，換回來變成重讀一次
+    mockFetchResults.mockImplementation(async (query) => ({
+      repos: [
+        makeDiscoveryRepo({ full_name: query.includes("vue") ? "vuejs/vue" : "facebook/react" }),
+      ],
       totalCount: 1,
       hasMore: false,
-    });
+    }));
+    const client = new QueryClient({ defaultOptions: appQueryClient.getDefaultOptions() });
+    const shown: { loading: boolean; first: string | undefined }[] = [];
+    const { result } = renderHook(
+      () => {
+        const search = useDiscoverySearch();
+        shown.push({ loading: search.loading, first: search.repos[0]?.full_name });
+        return search;
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(QueryClientProvider, { client }, children),
+      }
+    );
 
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useDiscoverySearch(), { wrapper });
-
-    // First search
     act(() => {
       result.current.executeSearch("react", undefined, {}, 1);
     });
-
-    await waitFor(() => {
-      expect(result.current.repos).toHaveLength(1);
-    });
-
-    // Change to different search
+    await waitFor(() => expect(result.current.repos[0]?.full_name).toBe("facebook/react"));
     act(() => {
       result.current.executeSearch("vue", undefined, {}, 1);
     });
+    await waitFor(() => expect(result.current.repos[0]?.full_name).toBe("vuejs/vue"));
+    expect(mockFetchResults).toHaveBeenCalledTimes(2);
 
-    await waitFor(() => {
-      expect(mockFetchResults).toHaveBeenCalledTimes(2);
-    });
-
-    // Switch back to "react" — query key mechanism re-uses same key
+    const switchedBack = shown.length;
     act(() => {
       result.current.executeSearch("react", undefined, {}, 1);
     });
+    // 等 React Query 有機會送出重讀並通知畫面
+    await act(() => new Promise((r) => setTimeout(r, 20)));
 
-    await waitFor(() => {
-      expect(result.current.repos).toHaveLength(1);
-    });
+    expect(mockFetchResults).toHaveBeenCalledTimes(2);
+    // 換回來之後的每一次 render 都是之前那組結果，沒有經過載入中、也沒有一閃而過的空清單
+    const after = shown.slice(switchedBack);
+    expect(after.length).toBeGreaterThan(0);
+    expect(after).toEqual(after.map(() => ({ loading: false, first: "facebook/react" })));
+    expect(result.current.status.load.ready).toBe(true);
   });
 });
 

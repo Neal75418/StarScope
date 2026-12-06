@@ -11,7 +11,7 @@
 import { cloneElement, type ReactElement } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { DailyStarsChart } from "../DailyStarsChart";
 import { createTestQueryClient, queryKeys } from "../../../lib/react-query";
@@ -145,8 +145,11 @@ describe("資料縮短時的 re-render", () => {
 });
 
 describe("DailyStarsChart 的讀取", () => {
-  // clearAllMocks 不清 mock*Once 的佇列：一條失敗沒用完的 once 會漏到下一條
-  beforeEach(() => vi.mocked(getPortfolioHistory).mockReset());
+  // clearAllMocks 不清 mock*Once 的佇列：一條失敗沒用完的 once 會漏到下一條。
+  // 用大括號：回傳值是函式的話 vitest 當成清理函式，測試結束後會多呼叫一次 mock，回應不會結束的 mock 會卡住清理
+  beforeEach(() => {
+    vi.mocked(getPortfolioHistory).mockReset();
+  });
 
   const history = {
     history: [
@@ -154,6 +157,44 @@ describe("DailyStarsChart 的讀取", () => {
       { date: "2026-01-02", total_stars: 1100, repo_count: 1, stars_gained: 100 },
     ],
   };
+
+  it.each([
+    ["第一次讀取還沒回來", false],
+    ["連不上資料引擎、查詢暫停", true],
+  ])("還沒讀到也沒失敗時顯示骨架，不說資料不足也不說讀不到（%s）", async (_why, paused) => {
+    vi.mocked(getPortfolioHistory).mockImplementation(() => new Promise(() => {}));
+    if (paused) onlineManager.setOnline(false);
+    try {
+      const { container } = render(<DailyStarsChart days={30} onChangeDays={vi.fn()} />, {
+        wrapper,
+      });
+      // 等 React Query 送出（或暫停）並通知完畫面
+      await act(() => new Promise((r) => setTimeout(r, 20)));
+
+      expect(getPortfolioHistory).toHaveBeenCalledTimes(paused ? 0 : 1);
+      expect(container.querySelector(".skeleton")).not.toBeNull();
+      expect(
+        screen.queryByText(translations.en.dashboard.dailyStars.noData)
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(translations.en.dashboard.dailyStars.loadError)
+      ).not.toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("讀到了但資料不足時拿掉骨架，說資料不足", async () => {
+    vi.mocked(getPortfolioHistory).mockResolvedValueOnce({ history: [] } as never);
+    const { container } = render(<DailyStarsChart days={30} onChangeDays={vi.fn()} />, {
+      wrapper,
+    });
+
+    expect(
+      await screen.findByText(translations.en.dashboard.dailyStars.noData)
+    ).toBeInTheDocument();
+    expect(container.querySelector(".skeleton")).toBeNull();
+  });
 
   it("重讀失敗時保留舊圖，說沒有更新成功，不說載入失敗", async () => {
     const client = createTestQueryClient();

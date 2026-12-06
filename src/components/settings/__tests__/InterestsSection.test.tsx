@@ -16,6 +16,8 @@ vi.mock("../../../api/client", async (importOriginal) => {
     getExclusions: vi.fn(),
     createInterest: vi.fn(),
     deleteInterest: vi.fn(),
+    // 區塊裡的熱門主題會自己讀（測試不打真的網路，見 src/test/setup.ts）
+    getTrendingTopics: vi.fn(),
   };
 });
 
@@ -41,6 +43,7 @@ describe("InterestsSection", () => {
     vi.mocked(apiClient.getExclusions).mockResolvedValue({
       exclusions: [{ id: 1, term: "awesome" }],
     });
+    vi.mocked(apiClient.getTrendingTopics).mockResolvedValue({ topics: [], computed_at: null });
   });
 
   it("renders interests and exclusions", async () => {

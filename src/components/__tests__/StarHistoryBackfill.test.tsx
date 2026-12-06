@@ -90,28 +90,20 @@ describe("StarHistoryBackfill", () => {
       "the repository was not found",
       // 404：後端找不到這個 repo（get_repo_or_404，預設也濾掉已封存的）
       () => new apiClient.ApiError(404, "Repository not found"),
-      false,
     ],
     [
       "the data engine could not be reached on the first read",
-      // 連不上引擎時 queryFn 回上一次的狀態；第一次讀就連不上的話沒有上一次，是 null。之後那次重讀要隔一個
-      // macrotask 才回：同一輪 microtask 就 reject 的話，useBackfillStatus 看不到 isFetching 由 true 變 false，
-      // 離線狀態收不起來，提示不出來
+      // 連不上引擎時 queryFn 回上一次的狀態；第一次讀就連不上的話沒有上一次，是 null。之後的重讀立刻失敗
+      // （同一輪 microtask 就結算）也要收起離線狀態，提示才出得來
       () => new apiClient.ApiError(0, "Network error: Load failed"),
-      true,
     ],
   ] as const)(
     "says the status could not be loaded when the last read had no status to show (%s)",
-    async (_why, firstError, answerLater) => {
+    async (_why, firstError) => {
       // 讀到過、但讀到的是 null：畫面上沒有狀態那行，重讀失敗時說讀不到，不說「顯示的是之前讀到的內容」
       vi.mocked(apiClient.getBackfillStatus)
         .mockRejectedValueOnce(firstError())
-        .mockImplementation(() => {
-          const serverError = new apiClient.ApiError(500, "Internal server error");
-          return answerLater
-            ? new Promise((_, reject) => setTimeout(() => reject(serverError), 20))
-            : Promise.reject(serverError);
-        });
+        .mockRejectedValue(new apiClient.ApiError(500, "Internal server error"));
       const client = createTestQueryClient();
       render(<StarHistoryBackfill repoId={1} currentStars={100} />, {
         wrapper: ({ children }: { children: ReactNode }) =>
@@ -146,8 +138,7 @@ describe("StarHistoryBackfill", () => {
 
   it("keeps the backfill's error when the status is read back successfully", async () => {
     // 回填動作的說明是它自己的：讀回狀態成功只清掉讀狀態那邊的說明（離線），不清掉回填失敗的原因
-    // 延遲回應（像真的 HTTP）：立刻回應的 mock 會讓 React Query 把 isFetching 的 true→false 通知合併掉，
-    // useBackfillStatus 的 effect 不跑，舊寫法清掉錯誤的那一步也就測不到
+    // 隔一個 macrotask 才回應，像真的 HTTP
     const later = <T,>(settle: () => T) =>
       new Promise<T>((resolve, reject) =>
         setTimeout(() => {
