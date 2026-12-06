@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, act, within } from "@testing-library/react";
+import { render, screen, waitFor, act, within, fireEvent } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { CategorySidebar, CategoryTreeData } from "../CategorySidebar";
 import type { CategoryTreeNode } from "../../api/client";
@@ -344,6 +344,51 @@ describe("CategorySidebar", () => {
     await user.click(screen.getByText("All Repositories"));
 
     expect(mockOnSelectCategory).toHaveBeenCalledWith(null);
+  });
+
+  // 按住不放時 keydown 會一直重複：每一下都選的話，按多久就選幾次
+  describe("holding a key on All Repositories", () => {
+    const renderSelected = () =>
+      render(
+        <CategorySidebar
+          selectedCategoryId={1}
+          onSelectCategory={mockOnSelectCategory}
+          categoryTree={makeCategoryTreeData()}
+        />
+      );
+    const allRepos = () => screen.getByRole("button", { name: "All Repositories" });
+
+    it("selects it once for one press of Enter", async () => {
+      const user = userEvent.setup();
+      renderSelected();
+      allRepos().focus();
+
+      await user.keyboard("{Enter}");
+
+      expect(mockOnSelectCategory).toHaveBeenCalledTimes(1);
+      expect(mockOnSelectCategory).toHaveBeenCalledWith(null);
+    });
+
+    it("selects it once while Enter is held", async () => {
+      const user = userEvent.setup();
+      renderSelected();
+      allRepos().focus();
+
+      await user.keyboard("{Enter>5/}");
+
+      expect(mockOnSelectCategory).toHaveBeenCalledTimes(1);
+    });
+
+    it("selects it once while Space is held on a platform that does not mark the repeats", () => {
+      // 舊版 WebKitGTK 按住時每一下的 repeat 都是 false：只看 repeat 的話每一下都會選
+      renderSelected();
+      allRepos().focus();
+
+      for (let i = 0; i < 3; i++) fireEvent.keyDown(allRepos(), { key: " " });
+      fireEvent.keyUp(allRepos(), { key: " " });
+
+      expect(mockOnSelectCategory).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("shows category icons", () => {

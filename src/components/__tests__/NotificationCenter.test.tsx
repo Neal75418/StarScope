@@ -425,4 +425,51 @@ describe("NotificationCenter", () => {
     const item = screen.getByText("Star spike").closest(".notification-item");
     expect(item).toHaveClass("read");
   });
+
+  // 按住不放時 keydown 會一直重複：每一下都導頁、標已讀的話，按多久就做幾次
+  describe("holding a key on a notification", () => {
+    const renderOneWithLink = () => {
+      mockReturnValue.isOpen = true;
+      mockReturnValue.unreadCount = 1;
+      mockReturnValue.notifications = [
+        makeNotification({ id: "n-40", link: { page: "dashboard" } }),
+      ];
+      render(<NotificationCenter onNavigate={mockOnNavigate} />);
+      const body = screen.getByText("Star spike").closest(".notification-body") as HTMLElement;
+      body.focus();
+      return body;
+    };
+
+    it("goes to its page once for one press of Enter", async () => {
+      const user = userEvent.setup();
+      renderOneWithLink();
+
+      await user.keyboard("{Enter}");
+
+      expect(mockOnNavigate).toHaveBeenCalledTimes(1);
+      expect(mockOnNavigate).toHaveBeenCalledWith("dashboard");
+      expect(mockMarkAsRead).toHaveBeenCalledTimes(1);
+    });
+
+    it("goes to its page once while Enter is held", async () => {
+      const user = userEvent.setup();
+      renderOneWithLink();
+
+      await user.keyboard("{Enter>5/}");
+
+      expect(mockOnNavigate).toHaveBeenCalledTimes(1);
+      expect(mockMarkAsRead).toHaveBeenCalledTimes(1);
+    });
+
+    it("goes to its page once while Enter is held on a platform that does not mark the repeats", () => {
+      // 舊版 WebKitGTK 按住時每一下的 repeat 都是 false：只看 repeat 的話每一下都會導頁
+      const body = renderOneWithLink();
+
+      for (let i = 0; i < 3; i++) fireEvent.keyDown(body, { key: "Enter" });
+      fireEvent.keyUp(body, { key: "Enter" });
+
+      expect(mockOnNavigate).toHaveBeenCalledTimes(1);
+      expect(mockMarkAsRead).toHaveBeenCalledTimes(1);
+    });
+  });
 });

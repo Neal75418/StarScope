@@ -6,6 +6,7 @@ import { memo } from "react";
 import type { MouseEvent } from "react";
 import { CategoryTreeNode } from "../../api/client";
 import { useI18n } from "../../i18n";
+import { isHeldRepeat } from "../../lib/repeatKeyGuard";
 
 interface CategoryNodeItemProps {
   node: CategoryTreeNode;
@@ -43,6 +44,8 @@ export const CategoryNodeItem = memo(function CategoryNodeItem({
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
+          // 按住不放的重複不算：全域的擋重複只擋得到預設動作，擋不到這裡
+          if (isHeldRepeat(e.nativeEvent)) return;
           onSelect(node.id);
         }
       }}

@@ -126,6 +126,43 @@ describe("CategoryNodeItem", () => {
     expect(defaultProps.onToggleExpand).toHaveBeenCalledTimes(1);
   });
 
+  // 按住不放時 keydown 會一直重複：每一下都選的話，按多久就選幾次
+  describe("holding a key on the row", () => {
+    const row = (container: HTMLElement) =>
+      container.querySelector(".category-item") as HTMLElement;
+
+    it("selects it once for one press of Enter", async () => {
+      const user = userEvent.setup();
+      const { container } = render(<CategoryNodeItem {...defaultProps} />);
+      row(container).focus();
+
+      await user.keyboard("{Enter}");
+
+      expect(defaultProps.onSelect).toHaveBeenCalledTimes(1);
+    });
+
+    it("selects it once while Enter is held", async () => {
+      const user = userEvent.setup();
+      const { container } = render(<CategoryNodeItem {...defaultProps} />);
+      row(container).focus();
+
+      await user.keyboard("{Enter>5/}");
+
+      expect(defaultProps.onSelect).toHaveBeenCalledTimes(1);
+    });
+
+    it("selects it once while Enter is held on a platform that does not mark the repeats", () => {
+      // 舊版 WebKitGTK 按住時每一下的 repeat 都是 false：只看 repeat 的話每一下都會選
+      const { container } = render(<CategoryNodeItem {...defaultProps} />);
+      row(container).focus();
+
+      for (let i = 0; i < 3; i++) fireEvent.keyDown(row(container), { key: "Enter" });
+      fireEvent.keyUp(row(container), { key: "Enter" });
+
+      expect(defaultProps.onSelect).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("applies selected class when isSelected", () => {
     const { container } = render(<CategoryNodeItem {...defaultProps} isSelected={true} />);
     expect(container.querySelector(".category-item.selected")).toBeInTheDocument();

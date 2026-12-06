@@ -2,7 +2,7 @@
  * 追蹤清單選取模式：點卡片本身、在卡片上按 Enter／空白鍵各只切換一次；勾選框、按鈕與連結各自做自己的事，不另外切換選取。
  */
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { useState } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -151,6 +151,21 @@ describe("RepoCard selection", () => {
     target(container).focus();
 
     await user.keyboard("[Space>4/]");
+
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("repo-select-1")).toBeChecked();
+  });
+
+  it("holding Space on the card selects it once on a platform that does not mark the repeats", () => {
+    // 舊版 WebKitGTK 按住時每一下的 repeat 都是 false：只看 repeat 的話每一下都切換，放開時停在哪裡看按了多久。
+    // 上一條的 user-event 從第二下起帶 repeat，分不出卡片看的是 repeat 還是自己判斷的重複
+    const onToggle = vi.fn();
+    const { container } = render(<Selectable onToggle={onToggle} />);
+    const card = container.querySelector(".repo-card") as HTMLElement;
+    card.focus();
+
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(card, { key: " " });
+    fireEvent.keyUp(card, { key: " " });
 
     expect(onToggle).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("repo-select-1")).toBeChecked();

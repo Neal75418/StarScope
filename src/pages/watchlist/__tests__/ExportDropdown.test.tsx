@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { ExportDropdown } from "../ExportDropdown";
 import { saveExport } from "../../../utils/saveFile";
 import { ApiError } from "../../../api/types";
@@ -142,5 +143,18 @@ describe("ExportDropdown", () => {
 
     fireEvent.click(btn);
     expect(btn).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("holding Enter on the button opens the menu once and exports nothing", async () => {
+    // 選單一打開焦點就移到第一項，按住的 Enter 接著會一直重複：重複的那幾下不能按到第一項
+    const user = userEvent.setup();
+    renderDropdown();
+    screen.getByTestId("export-btn").focus();
+
+    await user.keyboard("{Enter>4/}");
+
+    expect(saveExport).not.toHaveBeenCalled();
+    expect(screen.getByTestId("export-menu")).toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem")[0]).toHaveFocus();
   });
 });

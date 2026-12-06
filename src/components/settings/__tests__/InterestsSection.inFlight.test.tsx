@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { InterestsSection } from "../InterestsSection";
 import { createTestQueryClient } from "../../../lib/react-query";
@@ -42,6 +43,12 @@ function deferred<T>() {
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+/** 按一下 Enter（按下再放開）：只送 keydown 的話，同一條測試裡的第二下會被當成按住不放的重複 */
+function pressEnter(input: HTMLElement) {
+  fireEvent.keyDown(input, { key: "Enter" });
+  fireEvent.keyUp(input, { key: "Enter" });
 }
 
 function renderSection() {
@@ -103,7 +110,7 @@ const cases: {
       fireEvent.change(screen.getByTestId("interest-term-input"), { target: { value: "rust" } });
       return screen.getByTestId("interest-add-btn");
     },
-    press: () => fireEvent.keyDown(screen.getByTestId("interest-term-input"), { key: "Enter" }),
+    press: () => pressEnter(screen.getByTestId("interest-term-input")),
     done: copy.toast.added,
   },
   {
@@ -139,7 +146,7 @@ const cases: {
       fireEvent.change(screen.getByTestId("exclude-term-input"), { target: { value: "spam" } });
       return screen.getByTestId("exclude-add-btn");
     },
-    press: () => fireEvent.keyDown(screen.getByTestId("exclude-term-input"), { key: "Enter" }),
+    press: () => pressEnter(screen.getByTestId("exclude-term-input")),
     done: copy.toast.added,
   },
   {
@@ -278,3 +285,49 @@ describe.each(typedInputs)(
     });
   }
 );
+
+// 按住 Enter 時 keydown 會一直重複。沒做成、輸入留著的時候（這裡是立刻 500），每一下都會再送一次、再跳一次說明；
+// 送出中的重送由 useInFlight 擋，這裡要看的是送完之後的重複
+describe.each(typedInputs)("InterestsSection: holding Enter in the $name input", (c) => {
+  async function ready() {
+    writes[c.write]().mockRejectedValue(new ApiError(500, "Internal server error"));
+    renderSection();
+    await screen.findByText(c.listed);
+    const input = screen.getByTestId<HTMLInputElement>(c.input);
+    fireEvent.change(input, { target: { value: c.sent } });
+    input.focus();
+    return input;
+  }
+
+  it("sends it once for one press", async () => {
+    const user = userEvent.setup();
+    await ready();
+
+    await user.keyboard("{Enter}");
+
+    expect(writes[c.write]()).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends it once while Enter is held", async () => {
+    const user = userEvent.setup();
+    await ready();
+
+    await user.keyboard("{Enter>5/}");
+
+    expect(writes[c.write]()).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends it once while Enter is held on a platform that does not mark the repeats", async () => {
+    // 舊版 WebKitGTK 按住時每一下的 repeat 都是 false。每一下之間等上一次的失敗回來：
+    // 同一個 tick 連送的話，後面兩下先被 useInFlight 擋掉，handler 看不看重複都是 1 次
+    const input = await ready();
+
+    for (let i = 0; i < 3; i++) {
+      fireEvent.keyDown(input, { key: "Enter" });
+      await act(async () => {});
+    }
+    fireEvent.keyUp(input, { key: "Enter" });
+
+    expect(writes[c.write]()).toHaveBeenCalledTimes(1);
+  });
+});

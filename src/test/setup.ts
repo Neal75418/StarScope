@@ -1,6 +1,15 @@
 import "@testing-library/jest-dom/vitest";
-import { vi } from "vitest";
+import { afterEach, vi } from "vitest";
 import * as React from "react";
+import { installRepeatKeyGuard, resetRepeatKeyGuardForTests } from "../lib/repeatKeyGuard";
+
+// 跟 main.tsx 同一個入口：元件測試裡按住按鍵的結果要跟正式環境一樣（main.tsx 不會被測試載入）。
+// 每個測試檔有自己的 jsdom 與模組，各裝一次
+installRepeatKeyGuard();
+// fireEvent.keyDown 只送 keydown、不送 keyup：不清的話，上一條測試按過的 Enter 會讓下一條的第一下被當成重複
+afterEach(() => {
+  resetRepeatKeyGuardForTests();
+});
 
 // Global i18n mock using actual English translations.
 // Individual tests can override with their own vi.mock if needed.

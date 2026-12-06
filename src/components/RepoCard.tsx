@@ -6,6 +6,7 @@ import { useState, useCallback, memo, useMemo } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { ContextBadge, EarlySignal, RepoWithSignals } from "../api/client";
 import { useRepoCardData } from "../hooks/useRepoCardData";
+import { isHeldRepeat } from "../lib/repeatKeyGuard";
 import { RepoCardHeader, RepoCardStats, RepoCardContent, RepoCardPanels } from "./repo-card";
 
 /**
@@ -125,8 +126,9 @@ export const RepoCard = memo(function RepoCard({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      // 只處理焦點在卡片本身時的按鍵（焦點在勾選框、按鈕、連結上時由它們自己處理）；按住不放的重複不算
-      if (e.target !== e.currentTarget || e.repeat) return;
+      // 只處理焦點在卡片本身時的按鍵（焦點在勾選框、按鈕、連結上時由它們自己處理）；按住不放的重複不算。
+      // 不看 e.repeat：舊版 WebKitGTK 按住時永遠是 false。重複的 Space 捲頁由全域的擋重複擋掉
+      if (e.target !== e.currentTarget || isHeldRepeat(e.nativeEvent)) return;
       if (isSelectionMode && onToggleSelection && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
         onToggleSelection(repo.id);

@@ -12,6 +12,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { LoadError } from "./LoadError";
 import { keepRefetchingAfterTimeout } from "../lib/react-query";
 import type { LoadStatus } from "../lib/react-query";
+import { isHeldRepeat } from "../lib/repeatKeyGuard";
 import {
   CategoryAddForm,
   CategoryEditModal,
@@ -263,6 +264,8 @@ export const CategorySidebar = memo(function CategorySidebar({
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
+              // 按住不放的重複不算：全域的擋重複只擋得到預設動作，擋不到這裡
+              if (isHeldRepeat(e.nativeEvent)) return;
               onSelectCategory(null);
             }
           }}

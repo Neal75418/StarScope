@@ -8,6 +8,7 @@ import { useI18n } from "../../i18n";
 import type { Notification } from "../../hooks/useNotifications";
 import { MS_PER_MINUTE, MS_PER_HOUR, MS_PER_DAY } from "../../utils/format";
 import type { Page } from "../../types/navigation";
+import { isHeldRepeat } from "../../lib/repeatKeyGuard";
 
 function shouldMarkAsRead(notification: Notification) {
   return !notification.read;
@@ -96,6 +97,8 @@ export const NotificationItem = memo(function NotificationItem({
     }
 
     e.preventDefault();
+    // 按住不放的重複不算：全域的擋重複只擋得到預設動作，擋不到這裡
+    if (isHeldRepeat(e.nativeEvent)) return;
     handleClick();
   };
 

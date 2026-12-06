@@ -3,9 +3,7 @@
  */
 
 import { useEffect } from "react";
-
-/** 輸入法處理掉的 keydown，keyCode 是 229（UI Events 規格） */
-const IME_PROCESSED_KEYCODE = 229;
+import { isImeKeydown } from "../lib/repeatKeyGuard";
 
 export function useEscapeKey(handler: (event: KeyboardEvent) => void, enabled = true): void {
   useEffect(() => {
@@ -13,10 +11,8 @@ export function useEscapeKey(handler: (event: KeyboardEvent) => void, enabled = 
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      // 輸入法組字到一半的 Esc 是取消組字，不是關閉浮層。只看 isComposing 不夠：macOS 的 WebKit
-      // （含 Tauri 的 WKWebView）把結束組字的那次 keydown 排在 compositionend 之後才送，
-      // isComposing 已經是 false，只剩 keyCode 認得出來（WebKit bug 165004）
-      if (event.isComposing || event.keyCode === IME_PROCESSED_KEYCODE) return;
+      // 輸入法組字到一半的 Esc 是取消組字，不是關閉浮層（判斷跟擋重複共用，為什麼要看 keyCode 見 isImeKeydown）
+      if (isImeKeydown(event)) return;
       handler(event);
     };
 

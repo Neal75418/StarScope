@@ -5,6 +5,7 @@ import { useState } from "react";
 import { interpolate, useI18n } from "../../i18n";
 import { useInterests } from "../../hooks/useInterests";
 import { useInFlight } from "../../hooks/useInFlight";
+import { isHeldRepeat } from "../../lib/repeatKeyGuard";
 import type { InterestKind } from "../../api/types";
 import { LoadError } from "../LoadError";
 import { Skeleton } from "../Skeleton";
@@ -159,7 +160,12 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
               value={term}
               placeholder={t.settings.interests.addPlaceholder}
               onChange={(e) => setTerm(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void run("interest-add", handleAdd)}
+              // 按住 Enter 的重複不重送：沒做成時輸入留著，useInFlight 只擋得到送出中的那一段
+              onKeyDown={(e) =>
+                e.key === "Enter" &&
+                !isHeldRepeat(e.nativeEvent) &&
+                void run("interest-add", handleAdd)
+              }
             />
             <select
               className="settings-select"
@@ -266,7 +272,11 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
                 value={excludeTerm}
                 placeholder={t.settings.interests.addPlaceholder}
                 onChange={(e) => setExcludeTerm(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && void run("exclusion-add", handleAddExclude)}
+                onKeyDown={(e) =>
+                  e.key === "Enter" &&
+                  !isHeldRepeat(e.nativeEvent) &&
+                  void run("exclusion-add", handleAddExclude)
+                }
               />
               <button
                 className="btn"

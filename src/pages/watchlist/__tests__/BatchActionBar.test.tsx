@@ -357,6 +357,19 @@ describe("BatchActionBar", () => {
       expect(menuItem("Frontend")).toHaveFocus();
     });
 
+    it("holding Enter on its button opens the menu once without adding to a category", async () => {
+      // 選單一打開焦點就移到第一個分類，按住的 Enter 接著會一直重複：重複的那幾下不能把選取的加進去
+      const user = userEvent.setup();
+      render(<BatchActionBar {...defaultProps} />);
+      screen.getByTestId("batch-add-to-category").focus();
+
+      await user.keyboard("{Enter>4/}");
+
+      expect(defaultProps.onBatchAddToCategory).not.toHaveBeenCalled();
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      expect(menuItem("Frontend")).toHaveFocus();
+    });
+
     it("closes on Esc and returns focus to its button", async () => {
       const user = userEvent.setup();
       render(<BatchActionBar {...defaultProps} />);

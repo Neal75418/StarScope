@@ -3,7 +3,38 @@
  * Export 在 Watchlist 頁面 Toolbar 的 ExportDropdown；Import 在 Settings 頁面。
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+
+/**
+ * 相鄰兩次 keyboard.down 開始送的最長間隔。app 判斷「按住不放的重複」是同一個鍵沒放開、距上一下不超過
+ * HELD_WINDOW_MS（src/lib/repeatKeyGuard.ts，2500ms），
+ * 超過就當成新的一下：量到的間隔超過這個值時，按住的結果不能拿來判斷
+ */
+const HOLD_GAP_LIMIT_MS = 2000;
+
+/**
+ * 模擬按住不放：連送 presses 次 keydown、中間沒有 keyup，最後放開。兩次 down 之間只等固定的一小段（像鍵盤的自動重複），
+ * 不等任何條件：await 會重試的東西會把間隔拉長，被當成真的再按一次
+ */
+async function holdKey(page: Page, key: string, presses: number) {
+  const starts: number[] = [];
+  const spent: number[] = [];
+  for (let i = 0; i < presses; i++) {
+    const start = Date.now();
+    await page.keyboard.down(key);
+    starts.push(start);
+    spent.push(Date.now() - start);
+    await page.waitForTimeout(40);
+  }
+  await page.keyboard.up(key);
+  const maxGap = Math.max(0, ...starts.slice(1).map((s, i) => s - starts[i]));
+  expect(
+    maxGap,
+    `相鄰兩次 keyboard.down 間隔 ${maxGap} ms，超過 ${HOLD_GAP_LIMIT_MS}ms（app 的時限 HELD_WINDOW_MS 是 2500ms，見 src/lib/repeatKeyGuard.ts），按住的判斷前提不成立；` +
+      `可能是主執行緒卡住、效能回歸，或測試在兩次 down 之間等了別的東西。每次 down 花的時間（ms）：${spent.join(", ")}`
+  ).toBeLessThanOrEqual(HOLD_GAP_LIMIT_MS);
+  return maxGap;
+}
 
 test.describe("Import & Export", () => {
   test("export dropdown on watchlist downloads JSON through fetch", async ({ page }) => {
@@ -64,6 +95,33 @@ test.describe("Import & Export", () => {
     const bytes = await readFile(await download.path());
     expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(bytes.subarray(3, 13).toString("utf-8")).toBe("full_name,");
+  });
+
+  test("holding Enter on the export button opens the menu once and exports nothing", async ({
+    page,
+  }) => {
+    // 選單一打開焦點就移到第一項，按住的 Enter 接著一直重複：重複的那幾下按到第一項就是匯出。
+    // 匯出的請求攔下來計數、立刻讓它失敗，不讀也不寫資料
+    let exports = 0;
+    await page.route("**/api/export/watchlist.*", (route) => {
+      exports += 1;
+      return route.abort();
+    });
+    await page.goto("/");
+    await page.waitForSelector('[data-testid="page-title"]', { timeout: 15000 });
+    await page.locator('[data-testid="nav-watchlist"]').click();
+    await expect(page.locator('[data-testid="page-title"]')).toBeVisible({ timeout: 10000 });
+    const exportBtn = page.locator('[data-testid="export-btn"]');
+    await expect(exportBtn).toBeVisible({ timeout: 10000 });
+    await exportBtn.focus();
+
+    const maxGap = await holdKey(page, "Enter", 9);
+
+    const menu = page.locator('[data-testid="export-menu"]');
+    const where = `（相鄰兩次 keyboard.down 最長間隔 ${maxGap} ms）`;
+    await expect(menu, `選單開著${where}`).toBeVisible();
+    await expect(menu.locator('[role="menuitem"]').first(), `焦點在第一項${where}`).toBeFocused();
+    expect(exports, `匯出的請求次數${where}`).toBe(0);
   });
 
   test("import section is visible in settings", async ({ page }) => {
