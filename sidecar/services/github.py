@@ -105,6 +105,15 @@ GITHUB_API_BASE = (
 )
 
 
+def github_api_override() -> str | None:
+    """改連的網址（e2e 的假 GitHub）；照常連 GitHub 時回 None。
+
+    看的是模組載入時 resolve_github_api_base 解出來的結果（打包版一律不改連）。不經過 GitHubService 自己送請求的地方
+    （設定頁的連線狀態查詢）也問這裡，不要自己讀環境變數
+    """
+    return GITHUB_API_BASE if GITHUB_API_BASE != DEFAULT_GITHUB_API_BASE else None
+
+
 @dataclass(frozen=True)
 class StargazersFetch:
     """get_stargazers_with_dates 的回傳：清單本體＋是不是因為 GitHub 上的星數超過上限而沒有去抓。

@@ -28,17 +28,19 @@ def test_tests_never_see_the_real_keychain():
 
 def test_a_dotenv_file_cannot_bring_the_token_back(tmp_path):
     """main.py 在 import 時呼叫 load_dotenv()，從 main.py 所在目錄往上找第一個 .env
-    （coverage／debugger 底下改從 cwd 找），可能找到 repo 根目錄放著真 token 的那份。
-    load_dotenv 預設不覆蓋已存在的 key，所以 conftest 必須把 GITHUB_TOKEN 設成空字串佔住，
-    而不是刪掉。"""
+    （設了 trace function 時改從 cwd 找），可能找到 repo 根目錄放著真 token 的那份。
+    conftest 用 PYTHON_DOTENV_DISABLED 讓測試整個不讀，但 python-dotenv 1.2 以前不認那個變數：
+    那時靠的是 load_dotenv 預設不覆蓋已存在的 key，所以 conftest 還要把 GITHUB_TOKEN 設成空字串佔住，
+    而不是刪掉。這裡拿掉前一道，只看佔位擋不擋得住。"""
     from dotenv import load_dotenv
 
     dotenv_file = tmp_path / ".env"
     dotenv_file.write_text(f"{GITHUB_TOKEN_ENV_VAR}=fake_token_from_dotenv\n")
 
-    # patch.dict 離開時整份還原（新加的 key 也會移掉）：萬一洩漏了，別讓後面的測試帶著它跑。
+    # patch.dict 離開時整份還原（新加的 key 也會移掉、拿掉的會放回）：萬一洩漏了，別讓後面的測試帶著它跑。
     # monkeypatch.delenv(raising=False) 在 key 不存在時不留還原紀錄，正好在會洩漏的那種情況失效
     with patch.dict(os.environ):
+        os.environ.pop("PYTHON_DOTENV_DISABLED", None)
         load_dotenv(dotenv_file)
         leaked = bool(os.environ.get(GITHUB_TOKEN_ENV_VAR))
 

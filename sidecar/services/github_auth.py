@@ -14,7 +14,8 @@ import httpx
 from db.models import AppSettingKey
 from services.settings import get_setting, set_setting, delete_setting
 from services.github import (
-    GitHubAPIError, note_github_token_accepted, note_github_token_readable, refresh_github_token, resolve_github_token,
+    GitHubAPIError, github_api_override, note_github_token_accepted, note_github_token_readable, refresh_github_token,
+    resolve_github_token,
 )
 from constants import GITHUB_API_TIMEOUT_SECONDS, GITHUB_STATUS_CHECK_TIMEOUT_SECONDS
 
@@ -238,7 +239,7 @@ class GitHubAuthService:
 
         Raises:
             httpx.TransportError: 問 GitHub 時逾時或連不上（main.py 回 502）
-            GitHubAPIError: GitHub 回了 200、401 以外的狀態（main.py 回 502；403 帶 GITHUB_FORBIDDEN）
+            GitHubAPIError: GitHub 回了 200、401 以外的狀態，或改連時回了 200 以外的狀態（main.py 回 502；403 帶 GITHUB_FORBIDDEN）
         """
         # 必須與 GitHubService 用同一套解析（Keyring → DB → 環境變數）。
         # 只查 get_setting 會漏掉 env token：API 明明打得通，設定頁卻顯示「未連接」。
@@ -254,15 +255,24 @@ class GitHubAuthService:
         # 確認不了（逾時、連不上、GitHub 回了預期外的狀態）時不能回 connected false：token 還在，設定頁卻會顯示未連線與
         # 「連接 GitHub」，按下去重跑一次 Device Flow。逾時與連不上（httpx.TransportError）不接，由 main.py 的
         # upstream_unreachable_handler 回 502；預期外的狀態丟 GitHubAPIError，也是 502
-        async with httpx.AsyncClient() as client:
+        # 改連 e2e 的假 GitHub 時（打包版不會改連）跟 GitHubService 一樣：問改連的網址、不帶 token、不讀 HTTP_PROXY 等環境變數
+        # （httpx 連 127.0.0.1 也會走 proxy）。token 沒送出去，假 GitHub 的回答就不是對它的判斷：下面清掉或補寫設定的路都不走
+        override = github_api_override()
+        authorization = {} if override else {"Authorization": f"Bearer {token}"}
+        async with httpx.AsyncClient(trust_env=not override) as client:
             response = await client.get(
-                GITHUB_RATE_LIMIT_URL,
+                f"{override}/rate_limit" if override else GITHUB_RATE_LIMIT_URL,
                 headers={
-                    "Authorization": f"Bearer {token}",
+                    **authorization,
                     "Accept": "application/vnd.github+json",
                 },
                 timeout=GITHUB_STATUS_CHECK_TIMEOUT_SECONDS,
             )
+
+            if override and response.status_code != 200:
+                # 200 以外的回答都一律當成確認不了（502），而且不帶狀態碼：帶了 401／403 的話 main.py 會加上
+                # GITHUB_AUTH_FAILED／GITHUB_FORBIDDEN，設定頁看到 GITHUB_FORBIDDEN 會說是 GitHub 拒絕了這次檢查
+                raise GitHubAPIError(f"Unexpected status: {response.status_code}")
 
             if response.status_code == 401:
                 # Token 無效，清掉：不清的話每個請求都帶著它、全部 401，連匿名就能讀的也讀不到。
@@ -295,7 +305,7 @@ class GitHubAuthService:
                 core_limit = data.get("resources", {}).get("core", {})
                 username = get_setting(AppSettingKey.GITHUB_USERNAME)
 
-                if not username:
+                if not username and not override:
                     # env/PAT 連線不會經過 Device Flow，username 從未被寫入，
                     # 前端會渲染出懸空的「已連接 @」。補抓一次並快取；
                     # 抓不到也不影響連線狀態（fail-open）——username 是顯示性欄位，

@@ -15,10 +15,14 @@ import tempfile
 # 開發者 shell 裡要是 export 了改連假 GitHub 的網址，整個 session 的 GitHubService 都會被改連（還會丟掉 token）：
 # 同樣要在 import services.github 之前清掉
 os.environ.pop("STARSCOPE_GITHUB_API_BASE", None)
-# GITHUB_TOKEN 設成空字串佔位（不是刪掉）：main.py 在 import 時呼叫 load_dotenv()，它不覆蓋已存在的 key，但會把不存在的
-# key 從 .env 補回來——從 main.py 所在目錄往上找第一個 .env（coverage／debugger 底下改從 cwd 找），沒有 sidecar/.env 時
-# 就會找到 repo 根目錄那份放著真 token 的。收集階段就可能 import main（tests/test_client_lifespan_inert.py），所以在這裡、
-# 任何 import 之前佔住；shell 裡 export 的 token 也一併蓋掉，這個行程的測試看不到
+# main.py 在 import 時呼叫 load_dotenv()：從 main.py 所在目錄往上找第一個 .env（設了 trace function 時改從 cwd 找），
+# 把裡面不存在的 key 補進環境變數。開發者的 .env 會讓測試走的路徑跟沒有 .env 的 CI 不同（DEBUG 為 true 時不寫 log 檔），
+# 所以測試一律不讀：python-dotenv 看到這個變數就什麼都不做，子行程繼承下去也一樣。收集階段就可能 import main
+# （tests/test_client_lifespan_inert.py），要在任何 import 之前設（tests/test_suite_isolation.py 守住）
+os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+# GITHUB_TOKEN 設成空字串佔位（不是刪掉）：python-dotenv 1.2 以前不認上面那個變數（requirements.txt 的下限是 1.0），
+# 那時 load_dotenv() 照樣會把不存在的 key 補回來，沒有 sidecar/.env 時找到的是 repo 根目錄那份放著真 token 的；
+# 已經在環境變數裡的 key（空字串也算）它不覆蓋。shell 裡 export 的 token 也一併蓋掉，這個行程的測試看不到
 os.environ["GITHUB_TOKEN"] = ""
 
 if "STARSCOPE_DATA_DIR" not in os.environ:
@@ -26,9 +30,12 @@ if "STARSCOPE_DATA_DIR" not in os.environ:
     os.environ["STARSCOPE_DATA_DIR"] = _data_dir
     atexit.register(lambda: shutil.rmtree(_data_dir, ignore_errors=True))
 
+import gc
+import sqlite3
+import tracemalloc
 from contextlib import contextmanager
 from types import SimpleNamespace
-from typing import Generator
+from typing import Any, Generator, Sequence
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -48,6 +55,64 @@ from db.soft_delete import install_archive_filter
 # 正式環境在 init_db() 註冊，但測試不走 init_db——不在這裡裝的話，測試看到的是
 # 沒有封存過濾的行為，等於整組滲漏測試都在測一個不存在的預設
 install_archive_filter()
+
+
+def _sqlite_connections_left_open() -> list[sqlite3.Connection]:
+    """回收得掉的先回收，剩下還開著的 sqlite3 連線。
+
+    看型別本身（不用 isinstance：spec 成 Connection 的 mock 也會過）。關掉的連線讀 total_changes 會丟 ProgrammingError；
+    別的執行緒開的不會，照樣算開著
+    """
+    gc.collect()
+    left_open = []
+    for obj in gc.get_objects():
+        if issubclass(type(obj), sqlite3.Connection):
+            try:
+                obj.total_changes
+            except sqlite3.ProgrammingError:
+                continue
+            left_open.append(obj)
+    return left_open
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_sqlite_connection_left_open() -> Generator[None, None, None]:
+    """整次執行結束時還開著的 SQLite 連線讓這次執行失敗（紅在最後一條測試的收尾，不一定是它留下的）。
+
+    pytest.ini 的 error::ResourceWarning 要等連線被回收才發得出來：到結束都還有人引用著的看不到。例如用 client 的測試，
+    FastAPI 以模組層級的 lru_cache 記住 override_get_db，連帶留住那個測試的 session 與 engine，連線只能靠 test_engine
+    收尾的 dispose() 關掉。檢查時 function 到 module 範圍的 fixture 都收完了；session 範圍的彼此間不保證（autouse 的照名字
+    排），session fixture 要是自己開連線，可能在這裡之後才關
+    """
+    yield
+    left_open = _sqlite_connections_left_open()
+    if not left_open:
+        return
+    tracebacks = None
+    if tracemalloc.is_tracing():
+        tracebacks = [tracemalloc.get_object_traceback(connection) for connection in left_open[:3]]
+    pytest.fail(
+        f"整次執行結束時還有 {len(left_open)} 個 SQLite 連線開著，而且還有人引用著（沒被回收，pytest.ini 的 ResourceWarning "
+        f"看不到）。不一定是這條測試留下的。{_where_they_were_opened(tracebacks)}",
+        pytrace=False,
+    )
+
+
+def _where_they_were_opened(tracebacks: Sequence[Sequence[Any] | None] | None) -> str:
+    """錯誤訊息裡講連線開在哪的那段。
+
+    tracebacks：前幾個連線開啟時的堆疊（tracemalloc 記的 frame，由外往內；開在開始追蹤之前的是 None）；沒在追蹤時整個是 None
+    """
+    if tracebacks is None:
+        return "找開在哪：PYTHONTRACEMALLOC=60 .venv/bin/python -m pytest <測試檔>，這裡會列出開啟時的堆疊（層數太少會看不到測試檔那一層）"
+    # 略過 site-packages 裡的層（SQLAlchemy 開的連線，上面還有十幾層套件裡的）與 <frozen runpy> 這類沒有原始檔的層。
+    # 標準函式庫的層（例如 contextlib.py）會留著
+    stacks = []
+    for frames in tracebacks:
+        ours = [f"  {frame.filename}:{frame.lineno}" for frame in frames or ()
+                if "site-packages" not in frame.filename and not frame.filename.startswith("<")]
+        stacks.append("\n".join(ours) or "  （看不到套件以外的層：開在開始追蹤之前，或 PYTHONTRACEMALLOC 的層數太少）")
+    return "前幾個開在哪（由外往內）：\n" + "\n\n".join(stacks)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -122,8 +187,9 @@ def test_engine():
     yield engine
     Base.metadata.drop_all(bind=engine)
     # StaticPool 的那條連線沒有人會關：不 dispose 的話要等 engine 被回收，sqlite3 在那時才發 ResourceWarning。
-    # 請求有經過 get_db 的 client 測試看不出差別：FastAPI 以模組層級的 lru_cache 記住解析過的依賴函式，
+    # 請求有經過 get_db 的 client 測試等不到那時：FastAPI 以模組層級的 lru_cache 記住解析過的依賴函式，
     # 留住 override_get_db，連帶留住這個測試的 session 與 engine，快取沒滿就不會被回收，連線要到行程結束才釋放
+    # （由 no_sqlite_connection_left_open 在整次執行結束時報）
     engine.dispose()
 
 

@@ -45,7 +45,9 @@ def launch(tmp_path):
             "STARSCOPE_DATA_DIR": str(tmp_path / "data"),
             "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
             "GITHUB_TOKEN": "",
-            # sidecar/.env 可能有 DEBUG=true：那會走 reload 分支，沒有看門
+            # 不讀 sidecar/.env（跟 CI 一樣）：裡面的設定會改變這個行程，例如改連的網址不合規定就起不來
+            "PYTHON_DOTENV_DISABLED": "1",
+            # DEBUG 是 true 的話會走 reload 分支，沒有看門
             "DEBUG": "false",
             "ENV": "production",
         }

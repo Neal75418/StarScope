@@ -157,6 +157,8 @@ def test_frozen_binary_does_not_read_dotenv_from_the_working_directory(tmp_path)
     env = {**os.environ, "STARSCOPE_DATA_DIR": str(tmp_path / "data"),
            "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring", "GITHUB_TOKEN": ""}
     env.pop(probe, None)
+    # conftest 讓測試不讀 .env 的變數會被子行程繼承：留著的話 python-dotenv 本來就不讀，看不出打包版自己有沒有略過
+    env.pop("PYTHON_DOTENV_DISABLED", None)
 
     proc = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env,
                           capture_output=True, text=True, timeout=60)

@@ -195,8 +195,8 @@ jobs:
           STARSCOPE_DATA_DIR: /tmp/starscope-e2e
           # 只連本機的假 GitHub：改連時 GitHubService 不帶 token、can_write 是 False（services/github.py 的 set_token）
           STARSCOPE_GITHUB_API_BASE: http://127.0.0.1:8010
-          # 刻意不給 GITHUB_TOKEN：連線狀態查詢（services/github_auth.py）不理會改連，照樣讀環境變數的 token，
-          # 帶著它打真的 api.github.com
+          # 刻意不給 GITHUB_TOKEN：改連時用不到（GitHubService 與設定頁的連線狀態查詢都不帶 token），
+          # 給了反而讓設定頁的連線狀態查詢去問假 GitHub 沒有的 /rate_limit
 
       - name: Wait for sidecar
         # 起不來就直接失敗並附上日誌：迴圈跑完照樣往下走的話，
