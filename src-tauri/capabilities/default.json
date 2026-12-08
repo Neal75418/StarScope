@@ -1,11 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
+  "description": "Capability for the main window. notification 只開會被呼叫的指令：src/hooks/useOSNotification.ts 用的三個 API 與 plugin 注入的初始化腳本（覆寫 window.Notification）只 invoke notify、request_permission、is_permission_granted；notification:default 還放行本專案沒用到、桌面端卻有註冊的 register_action_types、remove_active、register_listener、remove_listener，其餘的桌面端沒有註冊。升級 plugin 時重新核對這兩處會 invoke 哪些指令（crate 的 src/init-iife.js、npm 套件的 dist-js）；少列的指令不會讓編譯失敗",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "opener:default",
-    "notification:default"
+    "notification:allow-is-permission-granted",
+    "notification:allow-request-permission",
+    "notification:allow-notify"
   ]
 }

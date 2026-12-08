@@ -1,12 +1,16 @@
 """
 Per-session secret 驗證 middleware。
 
-Tauri 啟動 sidecar 時透過環境變數 STARSCOPE_SESSION_SECRET 傳入隨機 secret，
-前端透過 Tauri command 取得同一 secret 後附加至每個 API 請求的
-X-Session-Secret header。此 middleware 驗證該 header 以確保只有本機
-Tauri 前端能呼叫 sidecar API，防止其他本機程序或惡意網頁存取。
+正式版的 Tauri 啟動 sidecar 時，透過環境變數 STARSCOPE_SESSION_SECRET 傳入隨機 secret；前端透過 Tauri command
+取得同一個 secret，附在每個 API 請求的 X-Session-Secret header。header 不對就回 403（/api/health、/ 與 OPTIONS 不驗）。
+沒有 secret 時（start-dev.sh、e2e 手動啟動的 sidecar）這一層整個放行，LocalRequestGuardMiddleware 照樣在。
 
-開發模式（未設定 secret）時跳過驗證，不影響 start-dev.sh 流程。
+擋得住拿不到 secret 的請求者，例如瀏覽器裡的網頁：它讀不到 secret；跨站請求要帶自訂 header 得先過 preflight，
+外層的 CORS 不核准別的網站。LocalRequestGuardMiddleware 擋不住的跨站 GET（<img src>）不帶這個 header，在這裡擋下。
+
+擋不住讀得到 sidecar 環境變數的程式。macOS 上量過：同一個使用者的程式用 `ps -E` 讀得到這個使用者其他行程的
+環境變數，行程讀完把變數從自己的環境清掉也一樣讀得到；一般使用者讀不到 root 行程的。別的一般使用者讀不讀得到沒量，
+Linux、Windows 也沒量。
 """
 
 import hmac

@@ -81,6 +81,11 @@ def create_app_engine(url: str) -> Engine:
     加大池子沒用——連線從查詢一路佔到 get_db 收尾，佔用數跟著進行中的請求數走。
     代價是每個 session 都要重開連線、重跑 PRAGMA、從空的 page cache 開始：
     e2e 實測（小資料庫）median 多約 1ms、p90 多約 10ms。
+
+    hide_parameters：SQLAlchemy 的錯誤字串預設附上 SQL 參數的值（`[parameters: ...]`），存 GitHub 帳號時碰到
+    database is locked，帳號就跟著錯誤寫進 log。logger.exception 附的 traceback 結尾就是例外字串，
+    `[parameters: ...]` 那行也在裡面，所以 log 訊息裡不放例外也擋不住。代價是錯誤訊息裡看不到那次的值，
+    echo 印出的 SQL 也不帶參數。
     """
     app_engine = create_engine(
         url,
@@ -89,6 +94,7 @@ def create_app_engine(url: str) -> Engine:
             "timeout": 30,  # 鎖等待最多 30 秒（預設 5 秒）
         },
         poolclass=NullPool,
+        hide_parameters=True,
         echo=False,  # 設為 True 可除錯 SQL
     )
     event.listen(app_engine, "connect", set_sqlite_pragma)

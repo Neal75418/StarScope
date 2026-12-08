@@ -119,6 +119,8 @@ def get_scheduler() -> AsyncIOScheduler:
                 jobstore_engine = create_engine(
                     DATABASE_URL,
                     connect_args={"check_same_thread": False, "timeout": 30},
+                    # 錯誤訊息不附 SQL 參數的值，理由見 db/database.py 的 create_app_engine
+                    hide_parameters=True,
                 )
                 # 與主 engine 相同的 SQLite pragma，避免 journal mode 不一致導致鎖衝突
                 @event.listens_for(jobstore_engine, "connect")
