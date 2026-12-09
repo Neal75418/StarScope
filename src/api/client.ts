@@ -15,6 +15,7 @@ import {
   RETRY_DELAY_MS,
   API_ERROR_MESSAGES,
 } from "../constants/api";
+import { ERROR_CODES } from "../constants/errorCodes";
 import { RATE_LIMITED_EVENT } from "../constants/events";
 import { ApiError } from "./types";
 import { normalizeApiTimestamps } from "./timestamps";
@@ -83,6 +84,19 @@ import type {
 
 export * from "./types";
 
+/**
+ * 非 2xx 的回應轉成 ApiError，帶出 body 的 detail 與 code（例如 429 要分 LOCAL_RATE_LIMIT 與 GITHUB_RATE_LIMIT）。
+ * body 沒有 detail 時用 HTTP 狀態碼；body 不是 JSON 時 detail 是 UNKNOWN_ERROR、沒有 code
+ */
+async function apiErrorFromResponse(response: Response): Promise<ApiError> {
+  const error = await response.json().catch(() => ({ detail: API_ERROR_MESSAGES.UNKNOWN_ERROR }));
+  return new ApiError(
+    response.status,
+    error.detail || `HTTP ${response.status}`,
+    error.code ? String(error.code) : null
+  );
+}
+
 // 單次 API 請求（無重試）
 async function doFetch<T>(
   url: string,
@@ -91,7 +105,13 @@ async function doFetch<T>(
   timeoutMs: number = DEFAULT_TIMEOUT_MS
 ): Promise<T> {
   const timeoutController = new AbortController();
-  const timeoutId = setTimeout(() => timeoutController.abort(), timeoutMs);
+  // 逾時看這個旗標，不從 fetch 丟出的例外推斷：例外是什麼型別、叫什麼名字由執行環境決定，
+  // 自己的計時器有沒有觸發才是確定知道的
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    timeoutController.abort();
+  }, timeoutMs);
 
   if (callerSignal && !callerSignal.aborted) {
     callerSignal.addEventListener("abort", () => timeoutController.abort(), { once: true });
@@ -115,10 +135,11 @@ async function doFetch<T>(
       },
     });
   } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
-      if (callerSignal?.aborted) {
-        throw new ApiError(0, API_ERROR_MESSAGES.CANCELLED);
-      }
+    // 呼叫端取消優先於逾時：兩個都成立時呼叫端已經不要結果了，說成逾時會被當成「不確定有沒有做完」處理
+    if (callerSignal?.aborted) {
+      throw new ApiError(0, API_ERROR_MESSAGES.CANCELLED);
+    }
+    if (timedOut) {
       throw new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT);
     }
     // 連不上 sidecar：立刻重探，連不上就讓查詢暫停等它回來（見 sidecarConnection.ts）
@@ -132,13 +153,7 @@ async function doFetch<T>(
   }
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: API_ERROR_MESSAGES.UNKNOWN_ERROR }));
-    // 帶出 code：例如 429 需要區分 LOCAL_RATE_LIMIT 與 GITHUB_RATE_LIMIT
-    throw new ApiError(
-      response.status,
-      error.detail || `HTTP ${response.status}`,
-      error.code ? String(error.code) : null
-    );
+    throw await apiErrorFromResponse(response);
   }
 
   if (response.status === 204) {
@@ -162,7 +177,11 @@ async function doFetch<T>(
 }
 
 /** 不重送的 GitHub 錯誤：限流（429）、授權失效與被拒絕（後端回 502 帶這兩個 code）。說明見 apiCall */
-const GITHUB_REFUSALS = new Set(["GITHUB_RATE_LIMIT", "GITHUB_AUTH_FAILED", "GITHUB_FORBIDDEN"]);
+const GITHUB_REFUSALS = new Set<string>([
+  ERROR_CODES.GITHUB_RATE_LIMIT,
+  ERROR_CODES.GITHUB_AUTH_FAILED,
+  ERROR_CODES.GITHUB_FORBIDDEN,
+]);
 
 // API 呼叫輔助函式（含重試）
 /** 逾時與重試的每次呼叫覆寫：跑得久的寫入要 timeoutMs，用 POST 帶參數的唯讀查詢要 retries。 */
@@ -195,7 +214,8 @@ async function apiCall<T>(
       // 4xx 錯誤不重試（客戶端錯誤），但 429 例外（GitHub 的限流見下方）。
       // 本機節流不重試：slowapi 的窗口以分鐘計，2s/4s 退避不可能等到窗口重置，
       // 重試只會再打兩次同一個 limiter，還讓使用者多等 6 秒才看到錯誤。
-      const isLocalThrottle = apiError.status === 429 && apiError.code === "LOCAL_RATE_LIMIT";
+      const isLocalThrottle =
+        apiError.status === 429 && apiError.code === ERROR_CODES.LOCAL_RATE_LIMIT;
       if (
         apiError.status > 0 &&
         apiError.status < 500 &&
@@ -232,7 +252,7 @@ async function apiCall<T>(
   // 放棄 429 時廣播 rate-limited 事件（供 AppStatus 消費）。
   // 只有 GitHub 的配額才該顯示全域橫幅；本機 slowapi 節流是「你點太快」，
   // 顯示「GitHub API 配額用盡」會誤導。未帶 code 的舊端點維持原行為。
-  if (lastError?.status === 429 && lastError.code !== "LOCAL_RATE_LIMIT") {
+  if (lastError?.status === 429 && lastError.code !== ERROR_CODES.LOCAL_RATE_LIMIT) {
     window.dispatchEvent(new CustomEvent(RATE_LIMITED_EVENT));
   }
   throw lastError ?? new ApiError(0, API_ERROR_MESSAGES.RETRIES_EXHAUSTED);
@@ -654,18 +674,22 @@ function parseAttachmentFilename(header: string | null): string | null {
  */
 export async function fetchExportFile(url: string): Promise<ExportFile> {
   const secret = await getSessionSecret();
+  const timeoutController = new AbortController();
+  // 逾時看旗標，理由同 doFetch。計時到讀完 body 才停：fetch 拿到 header 就 resolve，內容還在傳時也可能卡住
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    timeoutController.abort();
+  }, DEFAULT_TIMEOUT_MS);
   try {
     const response = await fetch(url, {
       headers: secret ? { "X-Session-Secret": secret } : {},
-      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+      signal: timeoutController.signal,
     });
     if (!response.ok) {
-      const error = await response
-        .json()
-        .catch(() => ({ detail: API_ERROR_MESSAGES.UNKNOWN_ERROR }));
       // 在 try 裡 throw 是刻意的：下面的 catch 只把逾時／斷線轉成 ApiError，ApiError 本身原樣重拋
       // noinspection ExceptionCaughtLocallyJS
-      throw new ApiError(response.status, error.detail ?? API_ERROR_MESSAGES.UNKNOWN_ERROR);
+      throw await apiErrorFromResponse(response);
     }
     // 讀 body 也放在 try 裡：逾時或斷線可能發生在這一步
     return {
@@ -674,7 +698,7 @@ export async function fetchExportFile(url: string): Promise<ExportFile> {
     };
   } catch (err) {
     if (err instanceof ApiError) throw err;
-    if (err instanceof DOMException && err.name === "TimeoutError") {
+    if (timedOut) {
       throw new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT);
     }
     // 連不上 sidecar：跟 doFetch 一樣立刻重探（見 sidecarConnection.ts）
@@ -683,6 +707,8 @@ export async function fetchExportFile(url: string): Promise<ExportFile> {
       0,
       `${API_ERROR_MESSAGES.NETWORK_ERROR}: ${err instanceof Error ? err.message : API_ERROR_MESSAGES.UNKNOWN_ERROR}`
     );
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 

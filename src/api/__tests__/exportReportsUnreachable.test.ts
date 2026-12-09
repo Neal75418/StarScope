@@ -31,19 +31,6 @@ describe("fetchExportFile", () => {
     expect(reportSidecarUnreachable).toHaveBeenCalledTimes(1);
   });
 
-  it("does not report a request that timed out", async () => {
-    // 逾時代表 sidecar 在、只是慢：不是「連不上」
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Promise.reject(new DOMException("slow", "TimeoutError")))
-    );
-
-    await expect(
-      fetchExportFile("http://127.0.0.1:8008/api/export/watchlist.json")
-    ).rejects.toThrow();
-    expect(reportSidecarUnreachable).not.toHaveBeenCalled();
-  });
-
   it("does not report a sidecar that answered with an error", async () => {
     vi.stubGlobal(
       "fetch",

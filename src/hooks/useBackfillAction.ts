@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { backfillStarHistory } from "../api/client";
 import type { BackfillResult } from "../api/client";
+import { ERROR_CODES } from "../constants/errorCodes";
 import { interpolate, useI18n } from "../i18n";
 import type { TranslationKeys } from "../i18n";
 import { keepRefetchingAfterTimeout, queryKeys } from "../lib/react-query";
@@ -35,10 +36,10 @@ function invalidateLatestStars(queryClient: QueryClient): void {
 
 /** 後端拒絕回填（success=false）時的說明：只認得的 code 有自己的說法，其餘說沒有回填、請再試一次 */
 function describeRefusal(result: BackfillResult, t: TranslationKeys): string {
-  if (result.code === "TOO_MANY_STARS") {
+  if (result.code === ERROR_CODES.TOO_MANY_STARS) {
     return interpolate(t.starHistory.backfillTooManyStars, { count: MAX_STARS_FOR_BACKFILL });
   }
-  if (result.code === "GITHUB_NOT_CONNECTED") return t.starHistory.backfillNeedsGithub;
+  if (result.code === ERROR_CODES.GITHUB_NOT_CONNECTED) return t.starHistory.backfillNeedsGithub;
   return interpolate(t.failure.withCause, {
     outcome: t.starHistory.backfillFailure.notDone,
     cause: t.failure.retry,

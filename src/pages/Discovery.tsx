@@ -22,6 +22,7 @@ import {
 import { keepRefetchingAfterTimeout } from "../lib/react-query";
 import { addRepo, unstarRepo, DiscoveryRepo } from "../api/client";
 import { ApiError } from "../api/types";
+import { ERROR_CODES } from "../constants/errorCodes";
 import type { PersonalizedRecommendation, FeedItem as FeedItemType } from "../api/types";
 import {
   DiscoverySearchBar,
@@ -186,7 +187,7 @@ export function Discovery() {
     (err: unknown, fullName: string, githubId: number | null): boolean => {
       // 有些失敗代表清單其實已經變了（別處加過、逾時後伺服器做完了）：一律重讀
       invalidateRepos();
-      if (err instanceof ApiError && err.code === "ALREADY_TRACKED") {
+      if (err instanceof ApiError && err.code === ERROR_CODES.ALREADY_TRACKED) {
         rememberAdded(fullName, githubId);
         toast.info(aboutRepo(fullName, t.discovery.addFailed.alreadyTracked));
         return true;

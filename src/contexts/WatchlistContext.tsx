@@ -25,6 +25,7 @@ import {
   recalculateAllSimilarities,
 } from "../api/client";
 import { ApiError } from "../api/types";
+import { ERROR_CODES } from "../constants/errorCodes";
 import { useReposQuery } from "../hooks/useReposQuery";
 import { useBackgroundStarSync } from "../hooks/useBackgroundStarSync";
 import { useAppStatus } from "./AppStatusContext";
@@ -260,7 +261,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
         } catch (err) {
           rereadAfterFailure(err);
           // 已經在追蹤清單＝使用者要的結果已經成立：關掉對話框，由呼叫端說明，不說成沒有加入
-          if (err instanceof ApiError && err.code === "ALREADY_TRACKED") {
+          if (err instanceof ApiError && err.code === ERROR_CODES.ALREADY_TRACKED) {
             dispatch({ type: "ADD_REPO_SUCCESS" });
             return { success: true, alreadyTracked: true };
           }

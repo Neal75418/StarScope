@@ -4,6 +4,7 @@
 
 import { ApiError } from "../api/types";
 import { API_ERROR_MESSAGES } from "../constants/api";
+import { ERROR_CODES } from "../constants/errorCodes";
 import { interpolate } from "../i18n";
 import type { TranslationKeys } from "../i18n/translations";
 
@@ -21,7 +22,9 @@ interface WriteFailureCopy {
  * 逐筆送出的批次碰到它就要停：GitHub 文件說限流時繼續送可能讓整合被封鎖
  */
 export function isGitHubQuotaExhausted(err: unknown): err is ApiError {
-  return err instanceof ApiError && err.status === 429 && err.code === "GITHUB_RATE_LIMIT";
+  return (
+    err instanceof ApiError && err.status === 429 && err.code === ERROR_CODES.GITHUB_RATE_LIMIT
+  );
 }
 
 /**
@@ -29,7 +32,9 @@ export function isGitHubQuotaExhausted(err: unknown): err is ApiError {
  * 無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕
  */
 export function isGitHubAuthRejected(err: unknown): err is ApiError {
-  return err instanceof ApiError && err.status === 502 && err.code === "GITHUB_AUTH_FAILED";
+  return (
+    err instanceof ApiError && err.status === 502 && err.code === ERROR_CODES.GITHUB_AUTH_FAILED
+  );
 }
 
 /**
@@ -37,12 +42,14 @@ export function isGitHubAuthRejected(err: unknown): err is ApiError {
  * 讀不到的期間，伺服器每收到一次要寫 GitHub 的請求都會再讀一次（可能跳一次授權視窗）：逐筆送出的批次碰到它就要停
  */
 export function isTokenUnreadable(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 503 && err.code === "TOKEN_UNREADABLE";
+  return err instanceof ApiError && err.status === 503 && err.code === ERROR_CODES.TOKEN_UNREADABLE;
 }
 
 /** Keyring 裡的 token 刪不掉（被鎖住、沒有允許存取），或確認不了刪掉沒有：後端什麼都沒清，token 還在 */
 export function isTokenNotDeleted(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 503 && err.code === "TOKEN_NOT_DELETED";
+  return (
+    err instanceof ApiError && err.status === 503 && err.code === ERROR_CODES.TOKEN_NOT_DELETED
+  );
 }
 
 /** 前端自己等到逾時（不是伺服器回的錯誤）：請求可能還在伺服器上跑 */
@@ -70,7 +77,9 @@ export function failureTone(error: unknown): FailureTone {
  * 對取消追蹤來說，結果就是使用者要的；帶 GITHUB_NOT_FOUND 的是 GitHub 那端找不到，本機那一列還在
  */
 export function isGoneLocally(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 404 && error.code !== "GITHUB_NOT_FOUND";
+  return (
+    error instanceof ApiError && error.status === 404 && error.code !== ERROR_CODES.GITHUB_NOT_FOUND
+  );
 }
 
 /**
@@ -94,7 +103,8 @@ export function retryWontHelp(error: unknown): boolean {
   return (
     error instanceof ApiError &&
     error.status === 400 &&
-    (error.code === "SEARCH_QUERY_REJECTED" || error.code === "INTERESTS_REJECTED")
+    (error.code === ERROR_CODES.SEARCH_QUERY_REJECTED ||
+      error.code === ERROR_CODES.INTERESTS_REJECTED)
   );
 }
 
@@ -104,37 +114,37 @@ export function retryWontHelp(error: unknown): boolean {
  */
 function knownCause(error: ApiError, t: TranslationKeys): string | null {
   if (error.status === 429) {
-    return error.code === "LOCAL_RATE_LIMIT"
+    return error.code === ERROR_CODES.LOCAL_RATE_LIMIT
       ? t.failure.tooManyRequests
       : t.failure.githubRateLimit;
   }
   // 502 是 sidecar 對 GitHub 那一端失敗的統一回應；授權失效與被拒絕另有 code，要給不同於「稍後再試」的說法
   if (error.status === 502) {
-    if (error.code === "GITHUB_AUTH_FAILED") return t.failure.githubAuth;
-    if (error.code === "GITHUB_FORBIDDEN") return t.failure.githubForbidden;
+    if (error.code === ERROR_CODES.GITHUB_AUTH_FAILED) return t.failure.githubAuth;
+    if (error.code === ERROR_CODES.GITHUB_FORBIDDEN) return t.failure.githubForbidden;
     return t.failure.githubUnavailable;
   }
   if (isEngineUnreachable(error)) {
     return t.failure.engineUnreachable;
   }
   // 資料引擎認不得這個視窗（session secret 對不上，多半是連到另一個 app 的資料引擎）：重試不會好，要重新開啟 app
-  if (error.status === 403 && error.code === "SESSION_REJECTED") {
+  if (error.status === 403 && error.code === ERROR_CODES.SESSION_REJECTED) {
     return t.failure.sessionRejected;
   }
   // GitHub 不收這組搜尋條件（太長、AND／OR／NOT 超過五個、user: 不存在…）：再搜一次不會好，要改條件
-  if (error.status === 400 && error.code === "SEARCH_QUERY_REJECTED") {
+  if (error.status === 400 && error.code === ERROR_CODES.SEARCH_QUERY_REJECTED) {
     return t.failure.searchQueryRejected;
   }
   // 產生每日推薦時每個興趣都被 GitHub 當成不收的搜尋條件：重試不會好，要到設定頁改興趣
-  if (error.status === 400 && error.code === "INTERESTS_REJECTED") {
+  if (error.status === 400 && error.code === ERROR_CODES.INTERESTS_REJECTED) {
     return t.failure.interestsRejected;
   }
   // 名稱被本機另一列佔著、讓不開：重試不會好，要說先處理那一列
-  if (error.status === 409 && error.code === "NAME_HELD") {
+  if (error.status === 409 && error.code === ERROR_CODES.NAME_HELD) {
     return t.failure.nameHeld;
   }
   // 要寫 GitHub 卻沒有 token（例如這次啟動沒帶到環境變數的 token）：重試不會好，要說先連結
-  if (error.status === 409 && error.code === "GITHUB_NOT_CONNECTED") {
+  if (error.status === 409 && error.code === ERROR_CODES.GITHUB_NOT_CONNECTED) {
     return t.failure.githubNotConnected;
   }
   // 讀不到存 token 的 Keyring：帳號可能還連著，不能說要先連結；解鎖或允許之後再試
@@ -146,7 +156,7 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
     return t.failure.tokenNotDeleted;
   }
   // 星標同步（可能是背景收集器那個行程的）拿著鎖：等它跑完再試就好
-  if (error.status === 409 && error.code === "STAR_SYNC_RUNNING") {
+  if (error.status === 409 && error.code === ERROR_CODES.STAR_SYNC_RUNNING) {
     return t.failure.starSyncRunning;
   }
   return null;
@@ -182,7 +192,7 @@ export function describeWriteFailure(
   if (error instanceof ApiError) {
     if (isRequestTimeout(error)) return copy.timedOut;
     // 本機找不到那一列也是 404，但只有 GitHub 那一端找不到才帶這個 code
-    const goneFromGitHub = error.status === 404 && error.code === "GITHUB_NOT_FOUND";
+    const goneFromGitHub = error.status === 404 && error.code === ERROR_CODES.GITHUB_NOT_FOUND;
     if (goneFromGitHub && copy.goneFromGitHub !== undefined) return copy.goneFromGitHub;
     cause = knownCause(error, t);
   }

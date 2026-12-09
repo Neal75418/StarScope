@@ -14,6 +14,7 @@ import { useCallback, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { acknowledgeTriggeredAlert, dismissTriggeredAlert } from "../api/client";
 import { ApiError } from "../api/types";
+import { ERROR_CODES } from "../constants/errorCodes";
 import { interpolate, useI18n } from "../i18n";
 import { keepRefetchingAfterTimeout } from "../lib/react-query";
 import { describeWriteFailure, isRequestTimeout } from "../utils/writeFailure";
@@ -34,7 +35,9 @@ interface ActionFeedback {
  */
 function isAlertGone(error: unknown): boolean {
   return (
-    error instanceof ApiError && error.status === 404 && error.code === "TRIGGERED_ALERT_NOT_FOUND"
+    error instanceof ApiError &&
+    error.status === 404 &&
+    error.code === ERROR_CODES.TRIGGERED_ALERT_NOT_FOUND
   );
 }
 

@@ -3,6 +3,8 @@
  * 所有與 Python sidecar 通訊的介面型別集中在此。
  */
 
+import type { ERROR_CODES, ErrorCode } from "../constants/errorCodes";
+
 // 基礎型別
 
 export interface RepoWithSignals {
@@ -54,9 +56,10 @@ export interface RepoCreate {
 
 /**
  * 批次加入裡一筆沒加入的原因。GitHub 那端的四種跟單筆加入回應的 code 同名；GITHUB_UNAVAILABLE 是其餘的
- * GitHub 錯誤與連不上，INVALID_NAME 是名稱不是合法的 GitHub 名稱，UNEXPECTED 是沒預期到的錯誤
+ * GitHub 錯誤與連不上，INVALID_NAME 是名稱不是合法的 GitHub 名稱，UNEXPECTED 是沒預期到的錯誤。
+ * 用名稱從 ERROR_CODES 取：寫了那裡沒有的名稱時 tsc 會擋
  */
-export type BatchFailureCode =
+export type BatchFailureCode = (typeof ERROR_CODES)[
   | "INVALID_NAME"
   | "NAME_HELD"
   | "GITHUB_NOT_FOUND"
@@ -64,7 +67,7 @@ export type BatchFailureCode =
   | "GITHUB_AUTH_FAILED"
   | "GITHUB_FORBIDDEN"
   | "GITHUB_UNAVAILABLE"
-  | "UNEXPECTED";
+  | "UNEXPECTED"];
 
 export interface BatchImportResult {
   total: number;
@@ -178,7 +181,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     public detail: string,
-    public code: string | null = null
+    /** 後端的原因代碼（見 constants/errorCodes）。型別上收任何字串：後端新加、前端還不認得的代碼不會被型別擋掉 */
+    public code: ErrorCode | (string & {}) | null = null
   ) {
     super(detail);
     this.name = "ApiError";

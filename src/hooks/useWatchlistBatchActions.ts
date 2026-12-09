@@ -7,6 +7,7 @@
 import { useState, useCallback } from "react";
 import { addRepoToCategory, unstarRepo, fetchRepo } from "../api/client";
 import { ApiError } from "../api/types";
+import { ERROR_CODES } from "../constants/errorCodes";
 import type { WatchlistActions } from "../contexts/watchlistReducer";
 import { keepRefetchingAfterTimeout } from "../lib/react-query";
 import {
@@ -47,7 +48,7 @@ interface GitHubBatchResult extends BatchResult {
 
 function reasonOf(err: unknown): keyof BatchFailures {
   if (isRequestTimeout(err)) return "timedOut";
-  if (err instanceof ApiError && err.status === 404 && err.code === "GITHUB_NOT_FOUND") {
+  if (err instanceof ApiError && err.status === 404 && err.code === ERROR_CODES.GITHUB_NOT_FOUND) {
     return "goneFromGitHub";
   }
   if (isGitHubQuotaExhausted(err)) return "quota";

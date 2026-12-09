@@ -4,6 +4,7 @@
 
 import { addRepo, getRepos } from "../api/client";
 import { ApiError } from "../api/types";
+import { ERROR_CODES } from "../constants/errorCodes";
 import type { TranslationKeys } from "../i18n/translations";
 import type { ParsedRepo } from "./importHelpers";
 import { normalizeRepoName } from "./format";
@@ -205,7 +206,7 @@ async function processSingleRepo(
   } catch (err) {
     if (signal.aborted) return "failed";
     // 已經在追蹤清單＝使用者要的結果，不是失敗
-    if (err instanceof ApiError && err.code === "ALREADY_TRACKED") {
+    if (err instanceof ApiError && err.code === ERROR_CODES.ALREADY_TRACKED) {
       updateRepo(repo.fullName, { status: "skipped" });
       existingSet.add(normalizeRepoName(repo.fullName));
       return "skipped";

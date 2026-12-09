@@ -7,6 +7,7 @@ import { useGitHubConnection } from "../hooks/useGitHubConnection";
 import { useAppStatus } from "../contexts/AppStatusContext";
 import { LoadError } from "./LoadError";
 import { ApiError } from "../api/types";
+import { ERROR_CODES } from "../constants/errorCodes";
 import { isTokenNotDeleted } from "../utils/writeFailure";
 import {
   ConnectionLoading,
@@ -64,9 +65,9 @@ export function GitHubConnection() {
       if (!load.failed) return <ConnectionLoading />;
       const sidecarDown = level === "sidecar-down";
       const upstream = loadError instanceof ApiError && loadError.status === 502;
-      const forbidden = upstream && loadError.code === "GITHUB_FORBIDDEN";
+      const forbidden = upstream && loadError.code === ERROR_CODES.GITHUB_FORBIDDEN;
       const tokenUnreadable =
-        loadError instanceof ApiError && loadError.code === "TOKEN_UNREADABLE";
+        loadError instanceof ApiError && loadError.code === ERROR_CODES.TOKEN_UNREADABLE;
       const tokenNotDeleted = isTokenNotDeleted(loadError);
       return (
         <>

@@ -10,6 +10,7 @@ import type { InterestKind } from "../../api/types";
 import { LoadError } from "../LoadError";
 import { Skeleton } from "../Skeleton";
 import { ApiError } from "../../api/types";
+import { ERROR_CODES } from "../../constants/errorCodes";
 import type { ToastMessage } from "../Toast";
 import { describeWriteFailure, failureTone } from "../../utils/writeFailure";
 import { TrendingTopics } from "./TrendingTopics";
@@ -25,7 +26,7 @@ function hasStatus(err: unknown, status: number): boolean {
 
 // 後端擋下黑名單詞的只有一條：去掉標點後至少要 2 個字母或數字（輸入框的 maxLength 擋掉太長的）
 function isExcludeTermRejected(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 422 && err.code === "VALIDATION_ERROR";
+  return err instanceof ApiError && err.status === 422 && err.code === ERROR_CODES.VALIDATION_ERROR;
 }
 
 /** 後端接受的長度上限（InterestCreate／ExcludeTermCreate 的 max_length） */

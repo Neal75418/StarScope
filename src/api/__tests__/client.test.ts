@@ -345,16 +345,6 @@ describe("API Client", () => {
       });
     });
 
-    it("handles DOMException AbortError as timeout when no caller signal", async () => {
-      const abortError = new DOMException("Aborted", "AbortError");
-      mockFetch.mockRejectedValue(abortError);
-
-      await expect(generateFeed()).rejects.toMatchObject({
-        status: 0,
-        detail: "Request timed out",
-      });
-    });
-
     it("handles AbortError as cancelled when caller signal is aborted", async () => {
       const abortError = new DOMException("Aborted", "AbortError");
       mockFetch.mockRejectedValueOnce(abortError);

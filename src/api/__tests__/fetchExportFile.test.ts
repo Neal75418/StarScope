@@ -9,7 +9,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fetchExportFile } from "../client";
 import { ApiError } from "../types";
-import { API_ERROR_MESSAGES } from "../../constants/api";
 
 vi.mock("../sessionSecret", () => ({
   getSessionSecret: vi.fn().mockResolvedValue("s3cret"),
@@ -79,23 +78,28 @@ describe("fetchExportFile", () => {
     expect((error as ApiError).status).toBe(403);
   });
 
-  it("連不上 sidecar 時拋 ApiError", async () => {
-    mockFetch.mockRejectedValue(new TypeError("Failed to fetch"));
-
-    await expect(
-      fetchExportFile("http://127.0.0.1:8008/api/export/watchlist.json")
-    ).rejects.toBeInstanceOf(ApiError);
-  });
-
-  it("逾時的訊息與其他 API 一致，而不是 DOMException 的原文", async () => {
-    mockFetch.mockRejectedValue(new DOMException("signal timed out", "TimeoutError"));
+  // 失敗的說法看狀態碼與 code（describeExportFailure）。匯出端點沒有限流，429 只是帶 code 的例子；
+  // 403 SESSION_REJECTED 是匯出實際會收到的：session secret 對不上時，sidecar 的 session_auth 連匯出也擋
+  it.each([
+    [429, "LOCAL_RATE_LIMIT"],
+    [403, "SESSION_REJECTED"],
+  ])("sidecar 回 %i 時把 body 的 code（%s）帶進 ApiError", async (status, code) => {
+    mockFetch.mockResolvedValue(response(JSON.stringify({ detail: "refused", code }), { status }));
 
     const error = await fetchExportFile("http://127.0.0.1:8008/api/export/watchlist.json").catch(
       (e: unknown) => e
     );
 
     expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).detail).toBe(API_ERROR_MESSAGES.TIMED_OUT);
+    expect(error).toMatchObject({ status, code });
+  });
+
+  it("連不上 sidecar 時拋 ApiError", async () => {
+    mockFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await expect(
+      fetchExportFile("http://127.0.0.1:8008/api/export/watchlist.json")
+    ).rejects.toBeInstanceOf(ApiError);
   });
 
   it("讀內容時失敗也包成 ApiError", async () => {

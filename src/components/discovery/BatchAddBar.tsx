@@ -7,6 +7,7 @@ import { batchAddRepos } from "../../api/client";
 import { ApiError } from "../../api/types";
 import type { BatchFailureCode, BatchImportResult } from "../../api/types";
 import { BATCH_ADD_MAX_REPOS } from "../../constants/api";
+import { ERROR_CODES } from "../../constants/errorCodes";
 import { invalidateTrackedRepos, keepRefetchingAfterTimeout } from "../../lib/react-query";
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { interpolate, useI18n } from "../../i18n";
@@ -22,15 +23,15 @@ import styles from "./Discovery.module.css";
 /** 一種原因的說法。沒有專門說法的說「再按一次」；限流停下時說稍後再試（馬上再按會再撞上限流） */
 function failureCause(code: BatchFailureCode, t: TranslationKeys, afterLimit: boolean): string {
   switch (code) {
-    case "GITHUB_NOT_FOUND":
+    case ERROR_CODES.GITHUB_NOT_FOUND:
       return t.discovery.batchAdd.notFound;
-    case "NAME_HELD":
+    case ERROR_CODES.NAME_HELD:
       return t.discovery.batchAdd.nameHeld;
-    case "GITHUB_AUTH_FAILED":
+    case ERROR_CODES.GITHUB_AUTH_FAILED:
       return t.failure.githubAuth;
-    case "GITHUB_FORBIDDEN":
+    case ERROR_CODES.GITHUB_FORBIDDEN:
       return afterLimit ? t.discovery.batchAdd.forbiddenLater : t.failure.githubForbidden;
-    case "GITHUB_UNAVAILABLE":
+    case ERROR_CODES.GITHUB_UNAVAILABLE:
       return t.failure.githubUnavailable;
     default:
       // INVALID_NAME（探索頁的名稱來自 GitHub，走不到）、UNEXPECTED。GITHUB_RATE_LIMIT 也走不到這裡：
@@ -101,8 +102,8 @@ export const BatchAddBar = memo(function BatchAddBar({ selectedRepos, onDone }: 
         // GitHub 說限流之後後端停止送出：「再按一次重試」會馬上又撞上，要說配額用完、稍後再試。選取留著。
         // 因為別的原因沒加入的（找不到、名稱被佔著、授權失效）分開說：那些稍後再試也不會好。後端把觸發限流的那一個、
         // 與之後還沒加入也不在追蹤清單的記成 GITHUB_RATE_LIMIT（已在追蹤清單的算略過）
-        const quotaFailures = failures.filter((f) => f.code === "GITHUB_RATE_LIMIT");
-        const otherFailures = failures.filter((f) => f.code !== "GITHUB_RATE_LIMIT");
+        const quotaFailures = failures.filter((f) => f.code === ERROR_CODES.GITHUB_RATE_LIMIT);
+        const otherFailures = failures.filter((f) => f.code !== ERROR_CODES.GITHUB_RATE_LIMIT);
         const quotaCount = quotaFailures.length;
         const quotaMessage =
           skipped > 0

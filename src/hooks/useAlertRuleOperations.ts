@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createAlertRule, updateAlertRule, deleteAlertRule, checkAlerts } from "../api/client";
 import type { AlertRule, AlertRuleCreate, AlertRuleUpdate } from "../api/client";
 import { ApiError } from "../api/types";
+import { ERROR_CODES } from "../constants/errorCodes";
 import { interpolate, useI18n } from "../i18n";
 import type { TranslationKeys } from "../i18n/translations";
 import { invalidateTriggeredAlerts, keepRefetchingAfterTimeout } from "../lib/react-query";
@@ -22,7 +23,11 @@ import type { Toast } from "./types";
  * 那時規則還在，存檔是真的沒成功
  */
 function isAlertRuleGone(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 404 && error.code === "ALERT_RULE_NOT_FOUND";
+  return (
+    error instanceof ApiError &&
+    error.status === 404 &&
+    error.code === ERROR_CODES.ALERT_RULE_NOT_FOUND
+  );
 }
 
 type CheckResult = Awaited<ReturnType<typeof checkAlerts>>;
