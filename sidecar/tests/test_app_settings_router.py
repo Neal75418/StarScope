@@ -3,28 +3,11 @@ Tests for app_settings endpoints.
 """
 
 import pytest
-import services.anomaly_detector as _detector
 from unittest.mock import patch, MagicMock
 
-from db.models import AppSetting, AppSettingKey, Repo, RepoSnapshot
-
-
-@pytest.fixture(autouse=True)
-def reset_anomaly_detector_globals():
-    """Restore anomaly detector module-level globals after each test.
-
-    PUT /signal-thresholds calls reload_thresholds_from_db() which mutates
-    module-level variables shared across all tests in the process.
-    """
-    original = {
-        "RISING_STAR_MIN_VELOCITY": _detector.RISING_STAR_MIN_VELOCITY,
-        "SUDDEN_SPIKE_MULTIPLIER": _detector.SUDDEN_SPIKE_MULTIPLIER,
-        "BREAKOUT_VELOCITY_THRESHOLD": _detector.BREAKOUT_VELOCITY_THRESHOLD,
-        "VIRAL_HN_MIN_SCORE": _detector.VIRAL_HN_MIN_SCORE,
-    }
-    yield
-    for attr, value in original.items():
-        setattr(_detector, attr, value)
+from constants import EarlySignalType, SignalType
+from db.models import AppSetting, AppSettingKey, Repo, RepoSnapshot, Signal
+from utils.time import utc_now, utc_today
 
 
 class TestGetFetchInterval:
@@ -199,6 +182,32 @@ class TestUpdateSignalThresholds:
     def test_rejects_negative_breakout_threshold(self, client):
         resp = client.put("/api/settings/signal-thresholds", json={"breakout_velocity_threshold": -0.5})
         assert resp.status_code == 422
+
+    @pytest.mark.parametrize(("velocity", "new_minimum", "fires_before", "fires_after"), [
+        pytest.param(12.0, 15.0, True, False, id="raised_above_the_velocity"),
+        pytest.param(8.0, 5.0, False, True, id="lowered_below_the_velocity"),
+    ])
+    def test_the_next_detection_uses_the_saved_threshold(
+        self, client, test_db, mock_repo, velocity, new_minimum, fires_before, fires_after,
+    ):
+        """偵測每一輪開頭從資料庫讀門檻：存進去之後的下一次 run_detection 就用新值。"""
+        from services.anomaly_detector import AnomalyDetector, run_detection
+
+        # 4000 星：velocity/stars 不到 0.01，新星觸不觸發只看最低 velocity（預設 10）
+        test_db.add_all([
+            RepoSnapshot(repo_id=mock_repo.id, snapshot_date=utc_today(), stars=4000),
+            Signal(repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=velocity, calculated_at=utc_now()),
+        ])
+        test_db.commit()
+        rising_before = [s for s in AnomalyDetector().detect_all(test_db) if s.signal_type == EarlySignalType.RISING_STAR]
+        assert bool(rising_before) is fires_before, "前提：用預設門檻時的結果"
+
+        resp = client.put("/api/settings/signal-thresholds", json={"rising_star_min_velocity": new_minimum})
+        assert resp.status_code == 200
+
+        result = run_detection(test_db)
+
+        assert (EarlySignalType.RISING_STAR in result["by_type"]) is fires_after
 
 
 class TestClearCache:

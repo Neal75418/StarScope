@@ -10,6 +10,8 @@ StarScope 的訊號計算引擎。
 """
 
 from datetime import date, timedelta
+from typing import TypeVar
+
 from sqlalchemy.orm import Session
 from sqlalchemy import delete
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -57,11 +59,28 @@ def calculate_delta(
 MAX_SIGNAL_WINDOW_DAYS = 30
 
 
+def _backtrack_days(days: int) -> int:
+    """days 日窗的過去那一端最多回溯幾天（_snapshot_pair 用）。
+
+    與窗口成比例，但有 7 天的絕對上限：只寫 days // 2 的話，三十日窗的過去端
+    可以回溯十五天，差值最多跨 45 天卻仍算作三十日的差值
+    """
+    return min(days // 2, 7)
+
+
+# 算訊號最遠要讀到幾天前的快照：最長的窗口加上它的回溯上限。calculate_signals 的預載與
+# 異常偵測重找 breakout 兩端時的範圍都用它，回溯規則一改兩邊跟著變
+SIGNAL_SNAPSHOT_LOOKBACK_DAYS = MAX_SIGNAL_WINDOW_DAYS + _backtrack_days(MAX_SIGNAL_WINDOW_DAYS)
+
+# 快照 dict 的值：calculate_signals 給 RepoSnapshot；異常偵測只需要日期時給 snapshot_date 本身
+_Snap = TypeVar("_Snap")
+
+
 def _find_snapshot(
-    snap_by_date: dict[date, "RepoSnapshot"],
+    snap_by_date: dict[date, _Snap],
     target_date: date,
     max_backtrack_days: int,
-) -> "RepoSnapshot | None":
+) -> _Snap | None:
     """從預載的快照 dict 找到最接近 target_date 的快照（等於或更早）。
 
     回溯上限由呼叫端給，因為它必須跟窗口成比例：七日窗回溯七天，誤差最多一倍；
@@ -79,22 +98,25 @@ def _find_snapshot(
 
 
 def _snapshot_pair(
-    snap_by_date: dict[date, "RepoSnapshot"],
+    snap_by_date: dict[date, _Snap],
     days: int,
-) -> "tuple[RepoSnapshot, RepoSnapshot] | None":
+    *,
+    today: date | None = None,
+) -> tuple[_Snap, _Snap] | None:
     """取出 (今天, days 天前) 這一對快照；任一端缺就回 None。
 
     ⚠️ 今天那一端要剛好是今天，過去那一端可以回溯到更早的快照，所以**實際間隔不一定等於 days**。
     需要速率的呼叫端一律用 _span_days 取實際間隔，不要拿 days 當分母。
+
+    today 不給就是現在的 UTC 日期（calculate_signals 的各個計算函式都這樣叫）。異常偵測要重找訊號當時用的兩端，
+    給的是訊號 calculated_at 的 UTC 日期
     """
-    today = utc_today()
+    if today is None:
+        today = utc_today()
     past_date = today - timedelta(days=days)
 
-    # 與窗口成比例，但有 7 天的絕對上限：只寫 days // 2 的話，三十日窗的過去端
-    # 可以回溯十五天，差值最多跨 45 天卻仍算作三十日的差值
-    backtrack = min(days // 2, 7)
     current_snapshot = _find_snapshot(snap_by_date, today, 0)
-    past_snapshot = _find_snapshot(snap_by_date, past_date, backtrack)
+    past_snapshot = _find_snapshot(snap_by_date, past_date, _backtrack_days(days))
 
     if not current_snapshot or not past_snapshot:
         return None
@@ -219,16 +241,15 @@ def calculate_signals(repo_id: int, db: Session) -> dict:
     signals = {}
 
     # 預載此 repo 的快照（一次查詢）。下界由**回溯規則導出**而不是憑記憶寫死：
-    # 最長的窗口是 30 天，而 _snapshot_pair 允許回溯 min(30 // 2, 7) = 7 天，
-    # 所以最遠可能需要 today-37。只取 31 天等於把 30 日窗的回溯悄悄壓成 1 天——
+    # 最長的窗口是 30 天，而 _snapshot_pair 允許回溯 _backtrack_days(30) = 7 天，
+    # 所以最遠可能需要 today-37（SIGNAL_SNAPSHOT_LOOKBACK_DAYS）。只取 31 天等於把 30 日窗的回溯悄悄壓成 1 天——
     # today-30 與 today-31 同時缺快照（24 天內發生過兩次）就會讓三個 30d 訊號算不出來
     today = utc_today()
-    earliest_needed = MAX_SIGNAL_WINDOW_DAYS + min(MAX_SIGNAL_WINDOW_DAYS // 2, 7)
     snapshots = (
         db.query(RepoSnapshot)
         .filter(
             RepoSnapshot.repo_id == repo_id,
-            RepoSnapshot.snapshot_date >= today - timedelta(days=earliest_needed),
+            RepoSnapshot.snapshot_date >= today - timedelta(days=SIGNAL_SNAPSHOT_LOOKBACK_DAYS),
         )
         .all()
     )

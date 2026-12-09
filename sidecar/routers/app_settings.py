@@ -179,12 +179,11 @@ def get_signal_thresholds(db: Annotated[Session, Depends(get_db)]) -> dict:
 
 @router.put("/signal-thresholds", response_model=ApiResponse[SignalThresholdsResponse])
 def update_signal_thresholds(body: SignalThresholdsUpdate, db: Annotated[Session, Depends(get_db)]) -> dict:
-    """更新 Early Signal 偵測門檻。"""
-    from services.anomaly_detector import save_thresholds, get_thresholds, reload_thresholds_from_db
+    """更新 Early Signal 偵測門檻。偵測每一輪開頭從資料庫讀門檻，存進去之後的下一輪就生效（App 與背景收集器都是）。"""
+    from services.anomaly_detector import save_thresholds, get_thresholds
     updates = body.model_dump(exclude_none=True)
     if updates:
         save_thresholds(updates, db)
-        reload_thresholds_from_db(db)
     thresholds = get_thresholds(db)
     return success_response(data=SignalThresholdsResponse(**thresholds))
 

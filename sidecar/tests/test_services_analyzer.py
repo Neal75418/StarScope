@@ -9,6 +9,7 @@ from db.models import RepoSnapshot
 from utils.time import utc_today
 
 from services.analyzer import (
+    _snapshot_pair,
     calculate_delta,
     calculate_velocity,
     calculate_acceleration,
@@ -322,6 +323,18 @@ class TestBacktrackScalesWithWindow:
         result = calculate_delta(snap_by_date, 7)
 
         assert result is None, "today 沒有精確快照時必須整體回 None，不能拿 today-3 冒充「現在」"
+
+    def test_the_given_day_is_today_for_both_ends(self):
+        """異常偵測重找訊號當時的兩端時給 today：「今天」那一端與過去那一端的回溯都從那一天算。
+        不給時是現在的 UTC 日期（calculate_signals 的計算函式都這樣叫）：這份資料今天沒有快照，找不到"""
+        day = utc_today() - timedelta(days=5)
+        snap_by_date = {
+            day: self._snap(day, 1000),
+            day - timedelta(days=10): self._snap(day - timedelta(days=10), 500),
+        }
+
+        assert _snapshot_pair(snap_by_date, 7, today=day) == (snap_by_date[day], snap_by_date[day - timedelta(days=10)])
+        assert _snapshot_pair(snap_by_date, 7) is None
 
 
 class TestAccelerationBacktrackCaps:

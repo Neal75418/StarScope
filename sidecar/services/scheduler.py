@@ -314,13 +314,6 @@ async def fetch_all_repos_holding_lock(
 
     with get_db_session() as db:
         try:
-            # 在每次批次抓取前從 DB 重新載入 Early Signal 偵測門檻
-            try:
-                from services.anomaly_detector import reload_thresholds_from_db
-                reload_thresholds_from_db(db)
-            except Exception as e:
-                log.warning(f"重新載入偵測門檻失敗（使用預設值）: {e}")
-
             result = _build_need_fetch_query(db, skip_recent_minutes, log)
             if result is None:
                 return {"success": 0, "errors": 0, "skipped": 0}

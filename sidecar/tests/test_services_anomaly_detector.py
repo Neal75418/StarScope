@@ -2,11 +2,16 @@
 Tests for services/anomaly_detector.py - Anomaly detection service.
 """
 
+import dataclasses
+import inspect
+
 import pytest
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from db.models import (
+    AppSetting,
+    AppSettingKey,
     Repo,
     RepoSnapshot,
     Signal,
@@ -19,13 +24,16 @@ from constants import (
     EarlySignalSeverity,
     ContextSignalType,
 )
+from services.analyzer import SIGNAL_SNAPSHOT_LOOKBACK_DAYS, _snapshot_pair, calculate_signals
 from services.anomaly_detector import (
     AnomalyDetector,
+    DetectionThresholds,
     _build_active_severity_map,
     _build_hn_signal_map,
+    _build_prev_weeks_span_map,
     _build_snapshot_maps,
     _build_velocity_values,
-    get_anomaly_detector,
+    load_thresholds,
     run_detection,
     RISING_STAR_MAX_STARS,
     RISING_STAR_MIN_VELOCITY,
@@ -36,44 +44,62 @@ from services.queries import build_signal_map
 from utils.time import utc_now, utc_today
 
 
-def _preloaded(db) -> dict[str, Any]:
-    """detect_all 傳給 detect_all_for_repo 的必填預載：用 detect_all 的同一批建構函式，從資料庫現況讀。"""
+def _preloaded(db, thresholds: DetectionThresholds | None = None) -> dict[str, Any]:
+    """detect_all 傳給 detect_all_for_repo 的必填預載：用 detect_all 的同一批建構函式，從資料庫現況讀。
+
+    thresholds 不給時跟 detect_all 一樣從設定讀（測試資料庫沒寫過設定，就是預設值）
+    """
     repo_ids = [r.id for r in db.query(Repo).all()]
     recent_snapshots_map, snapshot_map = _build_snapshot_maps(db, repo_ids)
+    if thresholds is None:
+        thresholds = load_thresholds(db)
     return {
         "snapshot_map": snapshot_map,
         "signal_map": build_signal_map(db, repo_ids),
         "recent_snapshots_map": recent_snapshots_map,
-        "hn_signal_map": _build_hn_signal_map(db),
+        "hn_signal_map": _build_hn_signal_map(db, thresholds),
         "velocity_values": _build_velocity_values(db),
         "active_signals": _build_active_severity_map(db),
+        "prev_weeks_span_map": _build_prev_weeks_span_map(db, repo_ids),
+        "thresholds": thresholds,
     }
 
 
-def _rising_star(db, repo):
-    maps = _preloaded(db)
+def _rising_star(db, repo, thresholds: DetectionThresholds | None = None):
+    maps = _preloaded(db, thresholds)
     return AnomalyDetector.detect_rising_star(
         repo, snapshot_map=maps["snapshot_map"], signal_map=maps["signal_map"],
-        velocity_values=maps["velocity_values"],
+        velocity_values=maps["velocity_values"], thresholds=maps["thresholds"],
     )
 
 
-def _sudden_spike(db, repo):
-    return AnomalyDetector.detect_sudden_spike(repo, _preloaded(db)["recent_snapshots_map"].get(repo.id, []))
+def _sudden_spike(db, repo, thresholds: DetectionThresholds | None = None):
+    maps = _preloaded(db, thresholds)
+    return AnomalyDetector.detect_sudden_spike(
+        repo, maps["recent_snapshots_map"].get(repo.id, []), thresholds=maps["thresholds"],
+    )
 
 
-def _breakout(db, repo):
-    maps = _preloaded(db)
-    return AnomalyDetector.detect_breakout(repo, snapshot_map=maps["snapshot_map"], signal_map=maps["signal_map"])
+def _breakout(db, repo, thresholds: DetectionThresholds | None = None):
+    maps = _preloaded(db, thresholds)
+    return AnomalyDetector.detect_breakout(
+        repo, snapshot_map=maps["snapshot_map"], signal_map=maps["signal_map"],
+        prev_weeks_span_map=maps["prev_weeks_span_map"], thresholds=maps["thresholds"],
+    )
 
 
-def _detect_all_for_repo(db, repo):
-    return AnomalyDetector.detect_all_for_repo(repo, **_preloaded(db))
+def _detect_all_for_repo(db, repo, thresholds: DetectionThresholds | None = None):
+    return AnomalyDetector.detect_all_for_repo(repo, **_preloaded(db, thresholds))
 
 
-def _viral_hn(db, repo) -> list[EarlySignal]:
+def _viral_hn(db, repo, thresholds: DetectionThresholds | None = None) -> list[EarlySignal]:
     """viral_hn 沒有單獨的偵測函式：detect_all_for_repo 拿預載的 hn_signal_map 建訊號。"""
-    return [s for s in _detect_all_for_repo(db, repo) if s.signal_type == EarlySignalType.VIRAL_HN]
+    return [s for s in _detect_all_for_repo(db, repo, thresholds) if s.signal_type == EarlySignalType.VIRAL_HN]
+
+
+def _with(db, **changes) -> DetectionThresholds:
+    """預設門檻改掉其中幾個（測試資料庫沒寫過設定，load_thresholds 讀到的就是預設值）。"""
+    return dataclasses.replace(load_thresholds(db), **changes)
 
 
 class TestDetectRisingStar:
@@ -255,6 +281,12 @@ class TestDetectBreakout:
         """偵測出 breakout；detect_all_for_repo 用同一份資料也會建出它。"""
         test_db.query(Signal).filter(Signal.repo_id == mock_repo.id).delete()
 
+        # 往前 30、31 天沒有快照：30 日差值的過去端回溯到往前 32 天，7 日差值的過去端剛好在往前 7 天，兩端相隔 25 天。
+        # 星數跟下面的訊號一致（今天比往前 7 天多 35、比往前 32 天多 30）
+        today = utc_today()
+        for days_ago, stars in ((32, 1005), (7, 1000), (0, 1035)):
+            test_db.add(RepoSnapshot(repo_id=mock_repo.id, snapshot_date=today - timedelta(days=days_ago), stars=stars))
+
         # 符合 breakout 的訊號
         signals = [
             Signal(
@@ -286,8 +318,8 @@ class TestDetectBreakout:
         assert result.baseline_value is not None
         assert result.velocity_value is not None
         assert result.baseline_value < result.velocity_value
-        assert result.baseline_value == pytest.approx((30 - 35) / 23), \
-            "前幾週的 velocity：(30 天總量 − 7 天量) / 23 天"
+        assert result.baseline_value == pytest.approx((30 - 35) / 25), \
+            "前幾週每天幾顆：(30 日差值 − 7 日差值) / 兩個過去端快照之間的天數（往前 32 天到往前 7 天，25 天）"
         assert EarlySignalType.BREAKOUT in {s.signal_type for s in _detect_all_for_repo(test_db, mock_repo)}
 
 
@@ -343,10 +375,11 @@ class TestDetectViralHN:
         assert _viral_hn(test_db, mock_repo) == []
 
     def test_a_score_exactly_at_the_minimum_counts(self, test_db, mock_repo):
-        """分數剛好等於門檻就觸發，少 1 分不觸發。"""
-        from services import anomaly_detector
+        """分數剛好等於傳進去的門檻就觸發，少 1 分不觸發。
 
-        minimum = int(anomaly_detector.VIRAL_HN_MIN_SCORE)
+        門檻取預設值（100）以外的數：_build_hn_signal_map 讀模組常數的話，149 分會被當成過了門檻
+        """
+        thresholds = _with(test_db, viral_hn_min_score=150)
 
         def add_post(external_id: str, score: int) -> None:
             test_db.add(ContextSignal(
@@ -356,12 +389,12 @@ class TestDetectViralHN:
             ))
             test_db.commit()
 
-        add_post("hn_below", minimum - 1)
-        assert _viral_hn(test_db, mock_repo) == []
+        add_post("hn_below", 149)
+        assert _viral_hn(test_db, mock_repo, thresholds) == []
 
-        add_post("hn_at", minimum)
-        found = _viral_hn(test_db, mock_repo)
-        assert [signal.velocity_value for signal in found] == [pytest.approx(minimum)]
+        add_post("hn_at", 150)
+        found = _viral_hn(test_db, mock_repo, thresholds)
+        assert [signal.velocity_value for signal in found] == [pytest.approx(150)]
 
 
 class TestDetectAllForRepo:
@@ -720,26 +753,6 @@ class TestDetectAllBatchPath:
         assert rising == []
 
 
-class TestGetAnomalyDetector:
-    """Tests for get_anomaly_detector function."""
-
-    @pytest.fixture(autouse=True)
-    def reset_singleton(self):
-        import services.anomaly_detector as detector_module
-        original = detector_module._detector
-        detector_module._detector = None
-        yield
-        detector_module._detector = original
-
-    def test_returns_singleton(self):
-        """Test returns the same instance."""
-        d1 = get_anomaly_detector()
-        d2 = get_anomaly_detector()
-
-        assert d1 is d2
-
-
-
 class TestConstants:
     """Tests for module constants — 驗證行為不變式而非具體值。"""
 
@@ -996,11 +1009,13 @@ class TestSaveFailureIsDistinguishableFromNoSignals:
         from services import anomaly_detector as mod
 
         fake_signal = MagicMock(signal_type="sudden_spike")
-        monkeypatch.setattr(mod.AnomalyDetector, "detect_all", lambda _self, _db: [fake_signal])
+        monkeypatch.setattr(mod.AnomalyDetector, "detect_all_counting_checked", lambda _self, _db: ([fake_signal], 1))
         monkeypatch.setattr(mod, "save_detected_signals", lambda signals, db: None)
 
-        result = mod.get_anomaly_detector().run_detection(test_db)
+        result = mod.AnomalyDetector().run_detection(test_db)
 
+        # 前提：這一輪真的偵測到一筆
+        assert result["by_type"] == {"sudden_spike": 1}
         assert result["save_failed"] is True
         # 沒存進去就不能宣稱寫入了任何東西
         assert result["signals_detected"] == 0
@@ -1008,9 +1023,9 @@ class TestSaveFailureIsDistinguishableFromNoSignals:
     def test_successful_save_reports_clean(self, test_db, monkeypatch):
         from services import anomaly_detector as mod
 
-        monkeypatch.setattr(mod.AnomalyDetector, "detect_all", lambda _self, _db: [])
+        monkeypatch.setattr(mod.AnomalyDetector, "detect_all_counting_checked", lambda _self, _db: ([], 1))
 
-        result = mod.get_anomaly_detector().run_detection(test_db)
+        result = mod.AnomalyDetector().run_detection(test_db)
 
         assert result["save_failed"] is False
         assert result["signals_detected"] == 0
@@ -1193,3 +1208,303 @@ class TestEscalation:
         assert old.expires_at <= utc_now()
         assert other_type.expires_at > utc_now()  # 別的類型不受影響
         assert other_repos_signal.expires_at > utc_now()  # 別的 repo 不受影響
+
+
+class TestDetectorsUseThePassedThresholds:
+    """設定頁可調的四個門檻在每一輪開頭讀一次、傳給偵測器：偵測器用傳進來的值，模組常數只是預設值。
+
+    前三條都取預設值以外的門檻，邊界兩側各一筆：偵測器讀模組常數的話，不該觸發的那一筆會觸發。
+    viral_hn 的同一件事守在 TestDetectViralHN::test_a_score_exactly_at_the_minimum_counts
+    """
+
+    @pytest.mark.parametrize(("velocity", "fires"), [(15.0, True), (14.9, False)])
+    def test_rising_star_uses_the_passed_minimum_velocity(self, test_db, mock_repo, velocity, fires):
+        # 4000 星：velocity/stars 不到 0.01，觸不觸發只看最低 velocity
+        test_db.add_all([
+            RepoSnapshot(repo_id=mock_repo.id, snapshot_date=utc_today(), stars=4000),
+            Signal(repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=velocity, calculated_at=utc_now()),
+        ])
+        test_db.commit()
+
+        result = _rising_star(test_db, mock_repo, _with(test_db, rising_star_min_velocity=15.0))
+
+        assert (result is not None) is fires
+
+    @pytest.mark.parametrize(("latest", "fires"), [(301, True), (300, False)])
+    def test_sudden_spike_uses_the_passed_multiplier(self, test_db, mock_repo, latest, fires):
+        # 之前兩天每天 +50，最後一天 +latest：門檻 6 倍是 300，要嚴格超過才算
+        today = utc_today()
+        for days_ago, stars in ((3, 1000), (2, 1050), (1, 1100), (0, 1100 + latest)):
+            test_db.add(RepoSnapshot(repo_id=mock_repo.id, snapshot_date=today - timedelta(days=days_ago), stars=stars))
+        test_db.commit()
+
+        result = _sudden_spike(test_db, mock_repo, _with(test_db, sudden_spike_multiplier=6.0))
+
+        assert (result is not None) is fires
+
+    @pytest.mark.parametrize(("velocity", "fires"), [(6.0, True), (5.9, False)])
+    def test_breakout_uses_the_passed_velocity_threshold(self, test_db, mock_repo, velocity, fires):
+        # 前幾週 40 − 42 = −2，停滯的條件成立：觸不觸發只看本週 velocity
+        for signal_type, value in (
+            (SignalType.STARS_DELTA_7D, 42.0), (SignalType.STARS_DELTA_30D, 40.0), (SignalType.VELOCITY, velocity),
+        ):
+            test_db.add(Signal(repo_id=mock_repo.id, signal_type=signal_type, value=value, calculated_at=utc_now()))
+        test_db.commit()
+
+        result = _breakout(test_db, mock_repo, _with(test_db, breakout_velocity_threshold=6.0))
+
+        assert (result is not None) is fires
+
+    @pytest.mark.parametrize("function", [
+        AnomalyDetector.detect_rising_star,
+        AnomalyDetector.detect_sudden_spike,
+        AnomalyDetector.detect_breakout,
+        AnomalyDetector.detect_all_for_repo,
+        _build_hn_signal_map,
+    ], ids=lambda function: function.__name__)
+    def test_thresholds_have_no_default(self, function):
+        """呼叫端漏傳門檻時要當場丟 TypeError（型別檢查也抓得到），不能默默用預設值。"""
+        assert inspect.signature(function).parameters["thresholds"].default is inspect.Parameter.empty
+
+
+class TestThresholdsAreReadEachRound:
+    """門檻在每一輪偵測開頭從設定讀一次，傳到每個偵測器與 HN 預載。經過 PUT /signal-thresholds 改 rising star 的門檻、
+    下一輪用新值，守在 test_app_settings_router 的 TestUpdateSignalThresholds；其他三個門檻從設定傳下去的接線守在這裡"""
+
+    @pytest.mark.parametrize(("key", "value", "signal_type"), [
+        (AppSettingKey.SIGNAL_SUDDEN_SPIKE_MULTIPLIER, "6", EarlySignalType.SUDDEN_SPIKE),
+        (AppSettingKey.SIGNAL_BREAKOUT_VELOCITY_THRESHOLD, "6", EarlySignalType.BREAKOUT),
+        (AppSettingKey.SIGNAL_VIRAL_HN_MIN_SCORE, "150", EarlySignalType.VIRAL_HN),
+    ])
+    def test_the_saved_threshold_reaches_its_detector(self, test_db, mock_repo, key, value, signal_type):
+        """同一份資料在預設門檻下 sudden spike、breakout、viral HN 都觸發；設定裡存了較嚴的其中一個門檻之後，
+        run_detection 只少那一種：從設定讀到的值有傳到那個偵測器（viral HN 是傳到 HN 預載）"""
+        today = utc_today()
+        # 每日增量依序 +50、+50、+300：最新一段剛好是平均的 6 倍，倍率 6 時不算暴漲（要超過）
+        for days_ago, stars in ((3, 1000), (2, 1050), (1, 1100), (0, 1400)):
+            test_db.add(RepoSnapshot(repo_id=mock_repo.id, snapshot_date=today - timedelta(days=days_ago), stars=stars))
+        # 前幾週 40 − 42 = −2（停滯），本週 velocity 5.9：門檻 6 時不算 breakout
+        for st, v in ((SignalType.STARS_DELTA_7D, 42.0), (SignalType.STARS_DELTA_30D, 40.0), (SignalType.VELOCITY, 5.9)):
+            test_db.add(Signal(repo_id=mock_repo.id, signal_type=st, value=v, calculated_at=utc_now()))
+        # 剛發文、149 分：最低分 150 時不算
+        test_db.add(ContextSignal(
+            repo_id=mock_repo.id, signal_type=ContextSignalType.HACKER_NEWS, external_id="hn", title="hn",
+            url="https://news.ycombinator.com/item?id=hn", score=149, published_at=utc_now(), fetched_at=utc_now(),
+        ))
+        test_db.commit()
+        all_three = {EarlySignalType.SUDDEN_SPIKE, EarlySignalType.BREAKOUT, EarlySignalType.VIRAL_HN}
+        assert all_three <= {s.signal_type for s in AnomalyDetector().detect_all(test_db)}, "前提：預設門檻下三種都觸發"
+
+        test_db.add(AppSetting(key=key, value=value))
+        test_db.commit()
+        by_type = run_detection(test_db)["by_type"]
+
+        assert signal_type not in by_type
+        # 另外兩種照舊：不是整輪什麼都沒偵測到
+        assert all_three - {signal_type} <= set(by_type)
+
+    def test_a_failed_settings_read_uses_the_defaults_and_detection_completes(self, test_db, mock_repo, monkeypatch):
+        from sqlalchemy.exc import OperationalError
+
+        # 設定裡存的是 15，讀得到的話 velocity 10 不會觸發；讀不到時用預設的 10，剛好觸發。4000 星：比率那條不成立
+        test_db.add(AppSetting(key=AppSettingKey.SIGNAL_RISING_STAR_MIN_VELOCITY, value="15"))
+        test_db.add_all([
+            RepoSnapshot(repo_id=mock_repo.id, snapshot_date=utc_today(), stars=4000),
+            Signal(repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=10.0, calculated_at=utc_now()),
+        ])
+        test_db.commit()
+
+        def locked(*_args, **_kwargs):
+            raise OperationalError("SELECT app_settings", {}, Exception("database is locked"))
+        monkeypatch.setattr("services.settings.get_setting", locked)
+
+        result = run_detection(test_db)
+
+        assert result["save_failed"] is False
+        assert result["by_type"] == {EarlySignalType.RISING_STAR: 1}
+
+
+def _breakout_history(db, repo, monkeypatch, *, calculated_on: date, month_end_days_ago: int = 34) -> None:
+    """種一個會觸發 breakout 的 repo，差值訊號由 analyzer 在 calculated_on 那天算出（calculated_at 是那天中午）。
+
+    快照只有 calculated_on、往前 7 天、往前 month_end_days_ago 天（31–37）：往前 30 天到那天之前沒有快照，
+    30 日差值的過去端回溯到那天，兩個過去端相隔 month_end_days_ago − 7 天（預設 34，相隔 27 天）。
+    星數 1000 → 946 → 981：7 日差值 35（velocity 5）、30 日差值 −19，前幾週 −54
+    """
+    for days_ago, stars in ((month_end_days_ago, 1000), (7, 946), (0, 981)):
+        day = calculated_on - timedelta(days=days_ago)
+        db.add(RepoSnapshot(repo_id=repo.id, snapshot_date=day, stars=stars, forks=0, watchers=0, open_issues=0,
+                            fetched_at=datetime.combine(day, time(12))))
+    db.commit()
+    with monkeypatch.context() as clock:
+        clock.setattr("services.analyzer.utc_today", lambda: calculated_on)
+        clock.setattr("services.analyzer.utc_now", lambda: datetime.combine(calculated_on, time(12)))
+        calculate_signals(repo.id, db)
+    db.commit()
+
+
+def _breakouts(db) -> list[EarlySignal]:
+    return [s for s in AnomalyDetector().detect_all(db) if s.signal_type == EarlySignalType.BREAKOUT]
+
+
+def _set_calculated_at(db, repo, signal_type: str, at: datetime) -> None:
+    db.query(Signal).filter(Signal.repo_id == repo.id, Signal.signal_type == signal_type).update(
+        {Signal.calculated_at: at}, synchronize_session=False,
+    )
+    db.commit()
+
+
+class TestBreakoutPrevWeeksRateUsesTheActualSpan:
+    """breakout 顯示的「前幾週每天幾顆」：分子是判定用的 30 日差值 − 7 日差值，分母是 analyzer 算這兩個差值時
+    兩個過去端快照之間的實際天數（快照有缺口時不一定是名目的 23 天）。重找不到兩端時退回 23 天，判定不變。
+
+    _breakout_history 種的前幾週是 −54：除以 27 天是每天 −2.0，除以 23 天是 −2.3
+    """
+
+    def test_a_gap_makes_the_span_27_days(self, test_db, mock_repo, monkeypatch):
+        _breakout_history(test_db, mock_repo, monkeypatch, calculated_on=utc_today())
+
+        [breakout] = _breakouts(test_db)
+
+        assert breakout.velocity_value == pytest.approx(5.0)
+        assert breakout.baseline_value == pytest.approx(-54 / 27)
+        assert breakout.description == "Breakout: velocity went from -2.0 to 5.0 stars/day"
+
+    def test_signals_calculated_days_ago_find_their_ends_from_that_day(self, test_db, mock_repo, monkeypatch):
+        """這一輪沒抓到的 repo，訊號是之前某天算的：兩端從 calculated_at 那天往回找，不是從偵測當天。
+        從今天往回找的話今天沒有快照，只能退回 23 天；30 日那一端在今天往前 39 天，也在從今天算的範圍外"""
+        _breakout_history(test_db, mock_repo, monkeypatch, calculated_on=utc_today() - timedelta(days=5))
+
+        [breakout] = _breakouts(test_db)
+
+        assert breakout.baseline_value == pytest.approx(-54 / 27)
+
+    def test_each_repo_finds_its_ends_from_its_own_signals_day(self, test_db, mock_repo, monkeypatch):
+        """同一輪裡各 repo 的訊號可能是不同天算的（有的 repo 這一輪沒抓到）：每個 repo 用自己那兩筆訊號的日期找兩端。
+
+        前兩天算的那個 repo，三筆快照都落在今天算的那個 repo 的範圍裡：拿到別的 repo 的訊號日期就會找錯端點或退回 23 天
+        """
+        other = Repo(owner="o", name="other", full_name="o/other", url="https://github.com/o/other")
+        test_db.add(other)
+        test_db.commit()
+        _breakout_history(test_db, mock_repo, monkeypatch, calculated_on=utc_today())
+        _breakout_history(test_db, other, monkeypatch, calculated_on=utc_today() - timedelta(days=2),
+                          month_end_days_ago=32)
+
+        assert _build_prev_weeks_span_map(test_db, [mock_repo.id, other.id]) == {mock_repo.id: 27, other.id: 25}
+
+    def test_falls_back_to_23_days_when_retention_removed_the_30_day_end(self, test_db, mock_repo, monkeypatch):
+        """保留天數設成最少的 30 天時，快照清理會刪掉往前 30 天以前的快照，往前 34 天那一端就不見了。
+        這個 repo 之後沒有抓成功、訊號沒重算的話，偵測時重找不到兩端：分母退回 23 天，判定照舊"""
+        from contextlib import contextmanager
+        from unittest.mock import patch
+
+        from services.scheduler import cleanup_old_snapshots
+
+        @contextmanager
+        def session():
+            yield test_db
+
+        _breakout_history(test_db, mock_repo, monkeypatch, calculated_on=utc_today())
+        with patch("services.scheduler.get_db_session", new=session):
+            assert cleanup_old_snapshots(retention_days=30) == 1
+
+        [breakout] = _breakouts(test_db)
+
+        assert breakout.velocity_value == pytest.approx(5.0)
+        assert breakout.baseline_value == pytest.approx(-54 / 23)
+        assert breakout.description == "Breakout: velocity went from -2.3 to 5.0 stars/day"
+
+    @pytest.mark.parametrize(("week_at", "month_at"), [
+        # calculated_at 是每一筆寫入當下的 utc_now()，7 日那筆先寫：午夜落在兩筆之間。隔天沒有快照，「今天」那一端也找不到
+        pytest.param("before", "after", id="midnight_between_the_two_writes"),
+        # 兩筆都在午夜之後寫入：analyzer 當時的今天是前一天，從隔天往回找不到「今天」那一端
+        pytest.param("after", "after", id="midnight_before_both_writes"),
+        # 時鐘在兩筆之間往回調、跨回前一天：30 日那筆的日期就是當時的今天，兩端都找得到，但兩筆不是同一天，分不出哪天才對
+        pytest.param("after", "before", id="clock_set_back_between_the_two_writes"),
+    ])
+    def test_falls_back_to_23_days_when_the_two_signals_are_not_from_the_same_day(
+        self, test_db, mock_repo, monkeypatch, week_at, month_at,
+    ):
+        yesterday = utc_today() - timedelta(days=1)
+        moments = {
+            "before": datetime.combine(yesterday, time(23, 59, 59, 999999)),
+            "after": datetime.combine(utc_today(), time(0, 0, 0, 1)),
+        }
+        # 7 日那筆不是這個 repo 最早寫入的訊號（往前 1 天有快照，1 日差值先寫）：預載用的 join 少了訊號種類的條件時，
+        # 不論 SQLite 照什麼順序列出，每個 repo 的第一列都不一定是 7 日那筆
+        test_db.add(RepoSnapshot(repo_id=mock_repo.id, snapshot_date=yesterday - timedelta(days=1), stars=981,
+                                 forks=0, watchers=0, open_issues=0,
+                                 fetched_at=datetime.combine(yesterday - timedelta(days=1), time(12))))
+        test_db.commit()
+        _breakout_history(test_db, mock_repo, monkeypatch, calculated_on=yesterday)
+        _set_calculated_at(test_db, mock_repo, SignalType.STARS_DELTA_7D, moments[week_at])
+        _set_calculated_at(test_db, mock_repo, SignalType.STARS_DELTA_30D, moments[month_at])
+
+        [breakout] = _breakouts(test_db)
+
+        assert breakout.velocity_value == pytest.approx(5.0)
+        assert breakout.baseline_value == pytest.approx(-54 / 23)
+
+    def test_a_missing_7_day_end_alone_leaves_the_repo_out(self, test_db, mock_repo, monkeypatch):
+        """只少 7 日那一端時也不在預載裡，不拿 None 當端點。
+
+        正式環境也會只少這一端：清理每個 repo 保住的是 id 最大的一列，不一定是日期最新的。訊號算完之後回填補進的
+        舊日期快照 id 最大，這個 repo 之後一直沒抓成功又被清理時，7 日那一端可能被刪掉、那一列回填的留下來當 30 日那一端。
+        30 日那一端單獨不見的情況見 test_falls_back_to_23_days_when_retention_removed_the_30_day_end
+        """
+        _breakout_history(test_db, mock_repo, monkeypatch, calculated_on=utc_today())
+        test_db.query(RepoSnapshot).filter(
+            RepoSnapshot.repo_id == mock_repo.id, RepoSnapshot.snapshot_date == utc_today() - timedelta(days=7),
+        ).delete()
+        test_db.commit()
+
+        assert _build_prev_weeks_span_map(test_db, [mock_repo.id]) == {}
+
+    def test_the_span_preload_reads_only_the_days_analyzer_looks_at(self, test_db, mock_repo, monkeypatch):
+        """每個 repo 只讀訊號那天往前 SIGNAL_SNAPSHOT_LOOKBACK_DAYS 天到那天的快照：快照保留 90 天（可調），
+        範圍外的讀出來也用不到。訊號那天之後的快照（回填補的）也不讀"""
+        from services import anomaly_detector
+
+        calculated_on = utc_today() - timedelta(days=3)
+        for days_ago in range(-3, SIGNAL_SNAPSHOT_LOOKBACK_DAYS + 9):
+            test_db.add(RepoSnapshot(repo_id=mock_repo.id, snapshot_date=calculated_on - timedelta(days=days_ago),
+                                     stars=1000, forks=0, watchers=0, open_issues=0))
+        for signal_type in (SignalType.STARS_DELTA_7D, SignalType.STARS_DELTA_30D):
+            test_db.add(Signal(repo_id=mock_repo.id, signal_type=signal_type, value=0.0,
+                               calculated_at=datetime.combine(calculated_on, time(12))))
+        test_db.commit()
+        seen: list[set[date]] = []
+
+        def spy(snap_by_date, days, *, today=None):
+            seen.append(set(snap_by_date))
+            return _snapshot_pair(snap_by_date, days, today=today)
+        monkeypatch.setattr(anomaly_detector, "_snapshot_pair", spy)
+
+        assert _build_prev_weeks_span_map(test_db, [mock_repo.id]) == {mock_repo.id: 23}
+        expected = {calculated_on - timedelta(days=d) for d in range(SIGNAL_SNAPSHOT_LOOKBACK_DAYS + 1)}
+        assert seen == [expected, expected]
+
+    def test_the_span_preload_does_not_query_per_repo(self, test_db, count_queries, monkeypatch):
+        """兩端的快照與訊號日期一次查詢預載：查詢數跟有差值訊號的 repo 數無關"""
+        def track(name: str) -> int:
+            repo = Repo(owner="o", name=name, full_name=f"o/{name}", url=f"https://github.com/o/{name}")
+            test_db.add(repo)
+            test_db.commit()
+            _breakout_history(test_db, repo, monkeypatch, calculated_on=utc_today())
+            return int(repo.id)
+
+        def detect() -> int:
+            test_db.expunge_all()
+            with count_queries() as statements:
+                AnomalyDetector().detect_all_counting_checked(test_db)
+            return len(statements)
+
+        ids = [track("r-0")]
+        with_one = detect()
+        ids += [track(f"r-{i}") for i in range(1, 5)]
+        with_five = detect()
+
+        # 前提：五個 repo 都真的找到了兩端，不是全部退回名目值
+        assert _build_prev_weeks_span_map(test_db, ids) == dict.fromkeys(ids, 27)
+        assert with_five == with_one
