@@ -356,6 +356,25 @@ def test_says_so_when_no_merged_commit_adds_a_token(repo: Path):
     assert listed.returncode == 0
     assert listed.stdout == ""
     assert "沒有找到新增 token 的 commit" in listed.stderr
+    assert len(listed.stderr.splitlines()) == 1, listed.stderr
+
+
+def test_listing_looks_past_git_replace(repo: Path):
+    # git replace 把加 token 的 commit 換成沒改動的版本：照換上的看，會列成下一個 commit（它相對換上的版本「加了」token），
+    # 照說明去改的就改錯了；push 送出去的是原本的那個
+    _commit_on(repo, "feature", "leak.txt", f"token = {TOKEN}\n", new_branch=True)
+    leak = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    _commit_on(repo, "feature", "more.txt", "more\n")
+    clean = _git(repo, "commit-tree", "-p", f"{leak}^", "-m", "replaced", f"{leak}^^{{tree}}").stdout.strip()
+    _git(repo, "replace", leak, clean)
+    _commit_on(repo, "main", "main-side.txt", "main side\n")
+    _git(repo, "merge", "-q", "--no-ff", "--no-commit", "feature")  # --no-commit：不跑 hook，MERGE_HEAD 留著
+
+    listed = subprocess.run(["scripts/check-staged-secrets.sh", "--merged-commits"], cwd=repo, capture_output=True,
+                            text=True, env=_env())
+
+    assert listed.returncode == 0, listed.stderr
+    assert [line.split(" ", 1)[1] for line in listed.stdout.splitlines()] == ["leak.txt"]
 
 
 def test_listing_on_a_terminal_does_not_open_a_pager_per_commit(repo: Path, tmp_path_factory):

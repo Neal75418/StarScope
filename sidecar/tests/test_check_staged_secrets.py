@@ -361,3 +361,22 @@ def test_blocks_a_token_after_bytes_that_are_not_valid_utf8(repo: Path):
 
     assert result.returncode != 0
     assert "legacy.txt" in result.stdout
+
+
+def test_a_head_swapped_by_git_replace_does_not_hide_a_new_token(repo: Path):
+    """git replace 把 HEAD 換成 tree 裡已經有這個 token 的 commit：跟換上的比，token 不算新增。
+    commit 時接上的 parent 卻是原本的 HEAD，token 照樣是這個 commit 新增的。"""
+    _stage(repo, "base.txt", "base\n")
+    _commit(repo)
+    _stage(repo, "leak.txt", f"token = {_token('gho')}\n")
+
+    def output(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True,
+                              env=_clean_env()).stdout.strip()
+
+    _git(repo, "replace", "HEAD", output("commit-tree", "-m", "swapped", output("write-tree")))
+
+    result = _check(repo)
+
+    assert result.returncode != 0
+    assert "leak.txt" in result.stdout

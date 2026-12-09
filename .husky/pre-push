@@ -1,0 +1,11 @@
+#!/bin/sh
+
+# cherry-pick、rebase、快轉 merge 都不經過 pre-commit 與 pre-merge-commit，被合併那邊先加 token、之後又刪掉時
+# merge 結果裡也沒有 token：push 前再看一次這次要送出、目的地還沒有的每個 commit。
+# git 從 stdin 給要推的 ref（每行也帶著目的地上那個 ref 現在的 sha），原樣交給腳本；$2 是這次推送的 URL，
+# 腳本拿它問目的地現在有哪些 ref（$1 是遠端名稱，它的 remote-tracking ref 可能過時，也可能是另一個 repo 的）。
+# 這個 URL 交給 ls-remote 會變成另一個 URL 時（url.<base>.insteadOf、跟遠端同名）不問，問不到時也一樣，只用每行帶的 sha 排除。
+# 範圍怎麼算、擋下時怎麼處理，見腳本的 --pre-push 那一段
+echo "🔍 檢查要送出的 commit 有沒有 GitHub token..."
+scripts/check-staged-secrets.sh --pre-push "$2" || exit 1
+echo "✅ 敏感資料檢查通過"
