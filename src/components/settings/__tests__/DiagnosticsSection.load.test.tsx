@@ -71,7 +71,7 @@ function renderSection() {
   return client;
 }
 
-const diagnosticsKey = [...queryKeys.connection.all, "diagnostics"];
+const diagnosticsKey = queryKeys.connection.diagnostics();
 
 beforeEach(() => {
   vi.resetAllMocks();

@@ -39,8 +39,12 @@ const PORT_PROBE_BUDGET: Duration = Duration::from_secs(1);
 /// 最慢要 cleanup 的 3 秒＋看門的 2 秒才開始關閉（關閉時先放開 port）
 const STARSCOPE_RELEASE_WAIT: Duration = Duration::from_secs(6);
 const STARSCOPE_RELEASE_POLL: Duration = Duration::from_millis(250);
+// 送給前端的事件：前端在 src/constants/events.ts 的 TAURI_EVENTS 有同值的名稱，emit 一律用這裡的 const、不寫字面量
+// （src/constants/__tests__/events.test.ts 比對兩邊）
 /// sidecar 狀態變化時送給前端的事件
 const SIDECAR_STATUS_EVENT: &str = "sidecar-status";
+/// 系統匣選單按了「Refresh All」時送給前端的事件
+const REFRESH_ALL_EVENT: &str = "refresh-all";
 /// 打包進 resources 的 sidecar 資料夾：與 tauri.conf.json 的 bundle.resources 一致
 const SIDECAR_RESOURCE_DIR: &str = "sidecar";
 /// sidecar 執行檔的名字（Windows 另外加 .exe）
@@ -898,9 +902,9 @@ fn handle_tray_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
         "show" => show_main_window(app),
         "refresh" => {
             if let Some(window) = app.get_webview_window("main")
-                && let Err(e) = window.emit("refresh-all", ())
+                && let Err(e) = window.emit(REFRESH_ALL_EVENT, ())
             {
-                warn!("發送 refresh-all 事件失敗: {e}");
+                warn!("發送 {REFRESH_ALL_EVENT} 事件失敗: {e}");
             }
         }
         "quit" => app.exit(0),

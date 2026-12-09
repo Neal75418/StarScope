@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vite
 import { render, screen, act, cleanup } from "@testing-library/react";
 import { App } from "../App";
 import { queryClient } from "../lib/react-query";
+import { TAURI_EVENTS } from "../constants/events";
 
 type RustStatus =
   | { kind: "starting" | "running" | "external" | "spawn_failed" }
@@ -22,10 +23,10 @@ vi.mock("@tauri-apps/api/core", () => ({
     throw new Error(`unexpected ${command}`);
   }),
 }));
-// 依事件名稱記：app 別處也會 listen（例如系統列的 refresh-all），不能把狀態送錯人
+// 依事件名稱記：app 別處也會 listen（例如系統列的 TAURI_EVENTS.REFRESH_ALL），不能把狀態送錯人
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async (event: string, handler: (e: { payload: RustStatus }) => void) => {
-    if (event !== "sidecar-status") return () => {};
+    if (event !== TAURI_EVENTS.SIDECAR_STATUS) return () => {};
     emitStatus = (status) => handler({ payload: status });
     return () => {
       emitStatus = () => {};

@@ -927,6 +927,20 @@ describe("WatchlistContext 追蹤清單讀不到時", () => {
 
     expect(result.current.state).toBe(first);
   });
+
+  it("keeps handing out the same empty list while the watchlist has not been read", () => {
+    // 讀不到清單時頁面照樣能開加入對話框。每次給新的 [] 的話，這類 UI 狀態一變，
+    // 依 state.repos 的 selector（篩選、排序、可用的排序鍵）都要重算
+    mockReposQueryState = { data: undefined, isError: true, errorUpdateCount: 1 };
+    const { result } = renderCtx();
+    const first = result.current.state;
+
+    act(() => result.current.actions.openDialog());
+
+    expect(result.current.state).not.toBe(first);
+    expect(result.current.state.repos).toEqual([]);
+    expect(result.current.state.repos).toBe(first.repos);
+  });
 });
 
 describe("WatchlistContext: a write that got no response, once reading the watchlist again shows it was done", () => {

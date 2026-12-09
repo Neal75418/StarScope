@@ -710,6 +710,10 @@ describe("useDashboard", () => {
     expect(apiClient.getSignalSummary).toHaveBeenCalled();
     // rules() 掛在 alerts.all 底下——該被既有的 invalidate 呼叫覆蓋到，不需要另外加一行
     expect(apiClient.listAlertRules).toHaveBeenCalled();
+    // 「最後更新」的標籤讀 diagnostics：它不在上面那幾棵底下，沒重讀的話抓取完成後還停在舊的時間
+    await waitFor(() => {
+      expect(apiClient.getDiagnostics).toHaveBeenCalled();
+    });
   });
 
   describe("useDashboard 供應段一與段二", () => {

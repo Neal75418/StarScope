@@ -32,7 +32,7 @@ export function DiagnosticsSection() {
   const diagnosticsInterval = useSmartInterval(60_000);
 
   const diagnosticsQuery = useQuery<DiagnosticsResponse>({
-    queryKey: [...queryKeys.connection.all, "diagnostics"],
+    queryKey: queryKeys.connection.diagnostics(),
     queryFn: ({ signal }) => getDiagnostics(signal),
     staleTime: 30_000,
     refetchInterval: diagnosticsInterval,

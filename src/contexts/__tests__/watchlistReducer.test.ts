@@ -5,32 +5,6 @@ import {
   type WatchlistReducerState,
   type WatchlistAction,
 } from "../watchlistReducer";
-import type { RepoWithSignals } from "../../api/client";
-
-// 輔助：建立最小 repo 物件
-function makeRepo(overrides: Partial<RepoWithSignals> = {}): RepoWithSignals {
-  return {
-    id: 1,
-    owner: "facebook",
-    name: "react",
-    full_name: "facebook/react",
-    url: "https://github.com/facebook/react",
-    description: "A JavaScript library",
-    stars: 200000,
-    forks: 40000,
-    watchers: 6000,
-    open_issues: 1000,
-    created_at: "2013-05-24",
-    added_at: "2024-01-01",
-    updated_at: "2024-06-01",
-    stars_delta_1d: 100,
-    stars_delta_7d: 500,
-    stars_delta_30d: 2000,
-    velocity: 10.5,
-    ...overrides,
-  } as RepoWithSignals;
-}
-
 // 輔助：dispatch 多個 actions 取得最終狀態
 function reduce(
   state: WatchlistReducerState,
@@ -101,7 +75,6 @@ describe("watchlistReducer", () => {
     it("ADD_REPO_SUCCESS resets loading and closes dialog", () => {
       const state = {
         ...initialState,
-        repos: [makeRepo()],
         ui: { ...initialState.ui, dialog: { isOpen: true, error: null } },
       };
 
@@ -109,8 +82,6 @@ describe("watchlistReducer", () => {
 
       expect(next.loadingState).toEqual({ type: "idle" });
       expect(next.ui.dialog.isOpen).toBe(false);
-      // repos 不再由 reducer 管理（由 React Query cache invalidation 更新）
-      expect(next.repos).toEqual(state.repos);
     });
 
     it("ADD_REPO_FAILURE sets dialog error without closing", () => {
@@ -132,7 +103,6 @@ describe("watchlistReducer", () => {
     it("REMOVE_REPO_SUCCESS resets loading and closes confirm dialog", () => {
       const state = {
         ...initialState,
-        repos: [makeRepo({ id: 1 }), makeRepo({ id: 2, full_name: "vercel/next.js" })],
         ui: {
           ...initialState.ui,
           removeConfirm: { isOpen: true, repoId: 1, repoName: "facebook/react" },
@@ -141,8 +111,6 @@ describe("watchlistReducer", () => {
 
       const next = watchlistReducer(state, { type: "REMOVE_REPO_SUCCESS" });
 
-      // repos 不再由 reducer 過濾（由 React Query cache invalidation 更新）
-      expect(next.repos).toEqual(state.repos);
       expect(next.ui.removeConfirm.isOpen).toBe(false);
       expect(next.ui.removeConfirm.repoId).toBeNull();
     });
@@ -181,14 +149,12 @@ describe("watchlistReducer", () => {
     it("FETCH_REPO_SUCCESS resets loading to idle", () => {
       const state = {
         ...initialState,
-        repos: [makeRepo({ id: 1, stars: 100 })],
         loadingState: { type: "fetching" as const, repoId: 1 },
       };
 
       const next = watchlistReducer(state, { type: "FETCH_REPO_SUCCESS" });
 
       expect(next.loadingState).toEqual({ type: "idle" });
-      // repos 不再由 reducer 更新（由 React Query cache invalidation 更新）
     });
 
     it("FETCH_REPO_FAILURE sets error", () => {
@@ -215,14 +181,12 @@ describe("watchlistReducer", () => {
     it("REFRESH_ALL_SUCCESS resets loading to idle", () => {
       const state = {
         ...initialState,
-        repos: [makeRepo({ id: 1 })],
         loadingState: { type: "refreshing" as const, repoIds: [1] },
       };
 
       const next = watchlistReducer(state, { type: "REFRESH_ALL_SUCCESS" });
 
       expect(next.loadingState).toEqual({ type: "idle" });
-      // repos 不再由 reducer 替換（由 React Query cache invalidation 更新）
     });
 
     it("RECALCULATE_START/SUCCESS cycle", () => {

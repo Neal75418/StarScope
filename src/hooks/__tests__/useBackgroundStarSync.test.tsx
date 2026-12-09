@@ -21,7 +21,7 @@ function renderWatcher(enabled = true) {
   // 代表追蹤名單的快取：被標成過期＝watcher 要求重取了
   client.setQueryData(queryKeys.repos.lists(), []);
   // 儀表板「最後更新」標籤讀的那份
-  client.setQueryData([...queryKeys.connection.all, "diagnostics"], {});
+  client.setQueryData(queryKeys.connection.diagnostics(), {});
   // 儀表板的週摘要：也是從快照算的
   client.setQueryData(queryKeys.dashboard.weeklySummary(), {});
   // 儀表板的訊號區塊：沒有訊號時說檢查過了沒
@@ -41,7 +41,7 @@ function renderWatcher(enabled = true) {
   const hook = renderHook(() => useBackgroundStarSync(enabled), { wrapper });
   const reposInvalidated = () => client.getQueryState(queryKeys.repos.lists())?.isInvalidated;
   const diagnosticsInvalidated = () =>
-    client.getQueryState([...queryKeys.connection.all, "diagnostics"])?.isInvalidated;
+    client.getQueryState(queryKeys.connection.diagnostics())?.isInvalidated;
   const dashboardInvalidated = () =>
     client.getQueryState(queryKeys.dashboard.weeklySummary())?.isInvalidated;
   const snapshotDerivedInvalidated = () =>

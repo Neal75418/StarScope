@@ -158,6 +158,8 @@ export const queryKeys = {
   connection: {
     all: ["connection"] as const,
     status: () => [...queryKeys.connection.all, "status"] as const,
+    /** 設定頁的診斷區塊與儀表板「最後更新」的標籤讀同一份 */
+    diagnostics: () => [...queryKeys.connection.all, "diagnostics"] as const,
   },
 
   // 星數圖表

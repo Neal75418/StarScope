@@ -272,7 +272,7 @@ export function useDashboard() {
   // 變「剛剛」，跟資料有多新無關。2026-08-23 實測：後端上次真的抓取是 6 分鐘前，
   // 畫面仍顯示「剛剛」。key 與 DiagnosticsSection 共用，兩處不會各抓一次。
   const diagnosticsQuery = useQuery<DiagnosticsResponse>({
-    queryKey: [...queryKeys.connection.all, "diagnostics"],
+    queryKey: queryKeys.connection.diagnostics(),
     queryFn: ({ signal }) => getDiagnostics(signal),
     staleTime: 30_000,
     // 抓取進行中才輪詢：這是唯一能知道「什麼時候真的抓完」的訊號。手動觸發撞到
@@ -290,7 +290,7 @@ export function useDashboard() {
     void qc.invalidateQueries({ queryKey: queryKeys.signals.all });
     void qc.invalidateQueries({ queryKey: queryKeys.dashboard.all });
     // 少了這行，抓取完成後標籤還會停在舊的 last_fetch_success
-    void qc.invalidateQueries({ queryKey: [...queryKeys.connection.all, "diagnostics"] });
+    void qc.invalidateQueries({ queryKey: queryKeys.connection.diagnostics() });
   }, [qc]);
 
   return {

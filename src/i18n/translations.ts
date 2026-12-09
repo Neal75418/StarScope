@@ -1331,10 +1331,6 @@ export const translations = {
           'No response yet, so it\'s unclear whether "{name}" was deleted. The category list will update on its own over the next few minutes.',
       },
       alreadyGone: '"{name}" was already deleted.',
-      addToCategory: "Add to category",
-      addToCategoryTitle: "Add to Category",
-      addToCategoryButton: "+ Category",
-      noCategories: "No categories",
       removedFromCategory: "Removed from category",
       removeFailed: {
         notDone: "Not removed from the category.",
@@ -2682,10 +2678,6 @@ export const translations = {
         timedOut: "還沒有回應，不確定「{name}」有沒有刪除。分類清單接下來幾分鐘會自己更新。",
       },
       alreadyGone: "「{name}」已經不在了。",
-      addToCategory: "加入分類",
-      addToCategoryTitle: "加入分類",
-      addToCategoryButton: "+ 分類",
-      noCategories: "沒有分類",
       removedFromCategory: "已從分類中移除",
       removeFailed: {
         notDone: "沒有移出分類。",

@@ -21,6 +21,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useSyncExternalStore } from "react";
 import { API_ENDPOINT } from "../config";
+import { TAURI_EVENTS } from "../constants/events";
 import { logger } from "../utils/logger";
 
 // 探測刻意用一般的 setTimeout，不套 useSmartInterval／可見性暫停：頁面隱藏時也得偵測 sidecar
@@ -56,9 +57,6 @@ export type SidecarBlock =
   | { kind: "exited"; code: number | null };
 
 type RustSidecarStatus = { kind: "starting" | "running" | "external" } | SidecarBlock;
-
-/** Rust 在 sidecar 狀態變化時送出的事件 */
-const SIDECAR_STATUS_EVENT = "sidecar-status";
 
 let phase: SidecarPhase = "starting";
 let everReachable = false;
@@ -115,7 +113,7 @@ async function connectToRust(gen: number) {
   const current = () => gen === generation && running;
   let heardEvent = false;
   try {
-    const unlisten = await listen<RustSidecarStatus>(SIDECAR_STATUS_EVENT, (event) => {
+    const unlisten = await listen<RustSidecarStatus>(TAURI_EVENTS.SIDECAR_STATUS, (event) => {
       if (!current()) return;
       heardEvent = true;
       applyRustStatus(event.payload);

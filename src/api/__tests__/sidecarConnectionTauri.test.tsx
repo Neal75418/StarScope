@@ -11,6 +11,7 @@ import { queryClient } from "../../lib/react-query";
 import { AppStatusProvider, useAppStatus } from "../../contexts/AppStatusContext";
 import { SLOW_PROBE_MS, useSidecarBlock } from "../sidecarConnection";
 import { API_ENDPOINT } from "../../config";
+import { TAURI_EVENTS } from "../../constants/events";
 
 type RustStatus =
   | { kind: "starting" | "running" | "external" | "spawn_failed" }
@@ -23,7 +24,7 @@ let invokeDelay: Promise<void> = Promise.resolve();
 let invokeFails = false;
 /** listen 何時註冊完成（StrictMode 下第一輪的 listen 可能在 stop 之後才回來） */
 let listenDelay: Promise<void> = Promise.resolve();
-/** 目前還掛著的 sidecar-status 監聽器 */
+/** 目前還掛著的 sidecar 狀態監聽器 */
 const activeHandlers = new Set<(e: { payload: RustStatus }) => void>();
 /** 設了就讓下一次 health 掛著，直到呼叫它 */
 let holdHealth: Promise<void> | null = null;
@@ -38,10 +39,10 @@ vi.mock("@tauri-apps/api/core", () => ({
     return snapshot;
   }),
 }));
-// 依事件名稱記：app 別處也會 listen（例如系統列的 refresh-all），不能把狀態送錯人
+// 依事件名稱記：app 別處也會 listen（例如系統列的 TAURI_EVENTS.REFRESH_ALL），不能把狀態送錯人
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async (event: string, handler: (e: { payload: RustStatus }) => void) => {
-    if (event !== "sidecar-status") return () => {};
+    if (event !== TAURI_EVENTS.SIDECAR_STATUS) return () => {};
     await listenDelay;
     activeHandlers.add(handler);
     emitStatus = (status) => activeHandlers.forEach((h) => h({ payload: status }));

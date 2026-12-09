@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vite
 import { render, screen, cleanup, act } from "@testing-library/react";
 import { App } from "../App";
 import { queryClient } from "../lib/react-query";
+import { TAURI_EVENTS } from "../constants/events";
 
 // 系統匣的「Refresh All」走 Tauri 事件：在任何頁面都會觸發 refreshAll，部分失敗時跳 toast
 const trayHandlers = new Map<string, () => void>();
@@ -63,7 +64,7 @@ describe("App toasts", () => {
     expect(
       await screen.findByText("Overview of your tracked repositories", {}, { timeout: 3000 })
     ).toBeInTheDocument();
-    const refreshFromTray = trayHandlers.get("refresh-all");
+    const refreshFromTray = trayHandlers.get(TAURI_EVENTS.REFRESH_ALL);
     expect(refreshFromTray).toBeDefined();
 
     await act(async () => {

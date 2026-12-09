@@ -36,11 +36,9 @@ export type LoadingState =
   | { type: "recalculating" };
 
 /**
- * Watchlist 主要狀態（2 層嵌套）
+ * Watchlist 的 UI 狀態（2 層嵌套）。追蹤清單本身在 React Query，由 Provider 併進 WatchlistState，reducer 不碰
  */
 export interface WatchlistReducerState {
-  // 主要資料
-  repos: RepoWithSignals[];
   loadingState: LoadingState;
   error: WatchlistNotice | null;
   isConnected: boolean;
@@ -163,7 +161,6 @@ export interface WatchlistActions {
 // 初始狀態 & Reducer
 
 export const initialState: WatchlistReducerState = {
-  repos: [],
   loadingState: { type: "idle" },
   error: null,
   isConnected: false,

@@ -23,6 +23,7 @@ import {
   fetchRepo,
   fetchAllRepos,
   recalculateAllSimilarities,
+  type RepoWithSignals,
 } from "../api/client";
 import { ApiError } from "../api/types";
 import { ERROR_CODES } from "../constants/errorCodes";
@@ -48,7 +49,7 @@ import { useToast, type ToastMessage } from "../components/Toast";
 import { parseRepoString } from "../utils/importHelpers";
 import { normalizeRepoName } from "../utils/format";
 import { useI18n, interpolate } from "../i18n";
-import { DATA_RESET_EVENT } from "../constants/events";
+import { DATA_RESET_EVENT, TAURI_EVENTS } from "../constants/events";
 import {
   watchlistReducer,
   initialState,
@@ -63,6 +64,8 @@ export type { LoadingState, WatchlistAction, WatchlistActions } from "./watchlis
 
 /** Provider 給出去的狀態：reducer 管的 UI 狀態，加上從 React Query 併進來的追蹤清單與它的讀取狀態 */
 export interface WatchlistState extends WatchlistReducerState {
+  /** 追蹤清單（React Query 的快取）；還沒讀到時是空陣列 */
+  repos: RepoWithSignals[];
   /**
    * 追蹤清單讀到了沒：頁面依它顯示「讀不到＋重試」，以及能不能說「清單是空的」。
    * 這裡的 inProgress 只代表讀不到之後的重讀；平常的背景重讀不算
@@ -75,6 +78,12 @@ export interface WatchlistState extends WatchlistReducerState {
    */
   dialogAddedMeanwhile: "added" | "alreadyTracked" | null;
 }
+
+/**
+ * 還沒讀到追蹤清單時給的空清單：模組層級、參照固定。每次給新的 [] 的話，state 一換（例如開關對話框），
+ * 依 state.repos 的 useMemo（篩選、排序、可用的排序鍵）都要重算
+ */
+const EMPTY_REPOS: RepoWithSignals[] = [];
 
 // Context 定義
 
@@ -149,7 +158,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
 
     return {
       ...reducerState,
-      repos: reposQuery.data ?? reducerState.repos,
+      repos: reposQuery.data ?? EMPTY_REPOS,
       isConnected,
       loadingState: isInitializing ? { type: "initializing" as const } : reducerState.loadingState,
       reposLoad: {
@@ -464,7 +473,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
     // 系統匣按一次 Refresh All 會疊送多次。cancelled 旗標讓遲到的註冊自我解除。
     let cancelled = false;
     let unlisten: (() => void) | undefined;
-    listen<void>("refresh-all", () => {
+    listen<void>(TAURI_EVENTS.REFRESH_ALL, () => {
       void actions.refreshAll();
     })
       .then((fn) => {

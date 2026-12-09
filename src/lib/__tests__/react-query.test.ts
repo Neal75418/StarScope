@@ -143,6 +143,10 @@ describe("queryKeys", () => {
     it("generates status key", () => {
       expect(queryKeys.connection.status()).toEqual(["connection", "status"]);
     });
+
+    it("generates diagnostics key", () => {
+      expect(queryKeys.connection.diagnostics()).toEqual(["connection", "diagnostics"]);
+    });
   });
 
   describe("starsChart", () => {

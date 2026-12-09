@@ -56,7 +56,7 @@ export function useBackgroundStarSync(enabled: boolean): void {
       // 每次都讀到新的快照時間、又觸發一次，一路連到寫完。不重讀它，寫入期間的最後一個值由下一輪輪詢接到
       invalidateTrackedRepos(qc, { exceptSyncStatus: true });
       // 儀表板「最後更新」的標籤（後端最後一次抓取的時間），以及也從快照算的週摘要與每日 star
-      void qc.invalidateQueries({ queryKey: [...queryKeys.connection.all, "diagnostics"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.connection.diagnostics() });
       void qc.invalidateQueries({ queryKey: queryKeys.dashboard.all });
     }
   }, [lastChange, qc]);
