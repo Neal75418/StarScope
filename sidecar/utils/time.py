@@ -22,6 +22,12 @@ def as_naive_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
+def local_time_text(value: datetime) -> str:
+    """naive UTC 的時間換成本機時間的文字（%Y-%m-%d %H:%M:%S），給日誌、診斷頁與背景收集器的心跳說「到什麼時候」。
+    心跳行開頭的時間（run_jobs.main）也是本機時間、同一個格式"""
+    return value.replace(tzinfo=timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+
 def utc_today() -> date:
     """取得當前 UTC 日期。"""
     return utc_now().date()

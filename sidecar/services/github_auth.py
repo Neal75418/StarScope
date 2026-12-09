@@ -14,8 +14,8 @@ import httpx
 from db.models import AppSettingKey
 from services.settings import TokenDeleteError, get_setting, set_setting, delete_setting
 from services.github import (
-    GitHubAPIError, github_api_override, note_github_token_accepted, note_github_token_readable, refresh_github_token,
-    resolve_github_token,
+    GitHubAPIError, forget_core_rate_limit, github_api_override, note_github_token_accepted, note_github_token_readable,
+    refresh_github_token, resolve_github_token,
 )
 from constants import GITHUB_API_TIMEOUT_SECONDS, GITHUB_STATUS_CHECK_TIMEOUT_SECONDS
 
@@ -244,6 +244,9 @@ class GitHubAuthService:
 
             # 讓 GitHub 服務改用新 token
             refresh_github_token()
+            # 記下的限流是之前那個憑證碰到的，新的 token 可能是另一個帳號（見 forget_core_rate_limit）。
+            # token 存好之後才清：存不進去時用的還是原本的
+            forget_core_rate_limit()
 
             # 不寫帳號：使用者會把匯出的日誌貼給別人看
             logger.info("[GitHub 驗證] GitHub 已成功連結" if username else "[GitHub 驗證] GitHub 已成功連結，但沒取得帳號名稱")
@@ -326,6 +329,8 @@ class GitHubAuthService:
                 # 下一個有效的 token 一定是換過的環境變數
                 if stored == token or stored is None:
                     _clear_account_records()
+                    # 記下的限流也是這個 token 碰到的（同斷開）；只靠環境變數時，下一個能用的是換過的環境變數
+                    forget_core_rate_limit()
                 # 讓 service 改用現在的 token：不換的話它一直帶著被拒的 token（之後的連線檢查讀到沒有 token 就回未連線，
                 # note_github_token_readable 只在讀不到時換）
                 refresh_github_token()
@@ -386,6 +391,8 @@ class GitHubAuthService:
         refresh_github_token()
 
         if token_deleted:
+            # 記下的限流是剛刪掉的 token 碰到的。沒有存著的 token 時，用的（環境變數的，或本來就沒有）沒換，額度也沒換
+            forget_core_rate_limit()
             logger.info("[GitHub 驗證] GitHub 已成功斷開連結")
 
         return token_deleted

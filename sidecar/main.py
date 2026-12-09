@@ -50,6 +50,7 @@ from middleware.rate_limit import limiter
 from routers import health, repos, alerts, trends, context, charts, recommendations, categories, early_signals, export, github_auth, discovery, star_history, weekly_summary, comparison, app_settings, interests, feed, digest
 from services.github import (
     GitHubAPIError, GitHubNotFoundError, GitHubRateLimitError, close_github_service, github_rejection_code,
+    note_core_rate_limit,
 )
 from services.feed_generator import InterestsRejectedError
 from services.settings import TokenDeleteError, TokenUnreadableError
@@ -145,7 +146,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 
         db = SessionLocal()
         try:
-            result = await sync_starred_repos(db, get_github_service())
+            result = await sync_starred_repos(db, get_github_service(), background=True)
             if result.skipped_reason:
                 logger.info(f"[啟動] star 同步略過: {result.skipped_reason}")
         except Exception as exc:
@@ -357,7 +358,14 @@ async def triggered_alert_not_found_handler(_request: Request, _exc: alerts.Trig
 
 
 @app.exception_handler(GitHubRateLimitError)
-async def github_rate_limit_handler(_request: Request, exc: GitHubRateLimitError):
+def github_rate_limit_handler(_request: Request, exc: GitHubRateLimitError):
+    # 使用者按的操作碰到 core 配額限流：記下到什麼時候，背景工作在那之前不送（碰到的是同一份配額）。
+    # 用自己的 session（請求的 session 在這之前已經關了）；寫在 def 裡，Starlette 放進 threadpool 跑，等資料庫的鎖時不卡 event loop。
+    # 記不下來只記 warning，回應照舊
+    try:
+        note_core_rate_limit([exc])
+    except Exception as e:
+        logger.warning(f"[GitHub API] 記不下限流到什麼時候，之後的背景工作照常送: {type(e).__name__}: {e}")
     headers = {}
     if exc.reset_at:
         retry_after = max(0, exc.reset_at - int(time.time()))

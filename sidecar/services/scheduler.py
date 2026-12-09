@@ -34,13 +34,20 @@ from db.models import AppSettingKey, Repo, RepoSnapshot
 from services.context_fetcher import fetch_all_context_signals, hn_fetched_recently
 from services.feed_generator import generate_feed
 from services.release_fetcher import fetch_all_releases, fetched_recently
-from services.github import fetch_repo_data, get_github_service, GitHubAPIError, GitHubRateLimitError
+from services.github import (
+    GitHubAPIError,
+    GitHubRateLimitError,
+    core_rate_limited_until,
+    fetch_repo_data,
+    get_github_service,
+    note_core_rate_limit,
+)
 from services.alerts import check_all_alerts
 from services.snapshot import update_repo_from_github
 from services.backup import backup_database
 from services.settings import set_setting
 from schemas.time import to_utc_iso
-from utils.time import local_today, utc_now
+from utils.time import local_time_text, local_today, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -283,8 +290,10 @@ async def fetch_all_repos_holding_lock(
 
     排程走 fetch_all_repos_job（撞到進行中的就跳過）；手動「全部重新整理」由 router 先回 409、
     再持鎖呼叫這裡——兩條路共用同一份實作，診斷頁的抓取時間、早期訊號偵測與失敗處理才會一致。
-    background：token 已經被 GitHub 拒絕過（GitHubService.token_rejected）時整輪不送。手動的照送：
-    使用者自己按的不該默默不做，成功了也讓背景跟著恢復
+    background：token 已經被 GitHub 拒絕過（GitHubService.token_rejected）、或還在 GitHub 限流的期間
+    （core_rate_limited_until）時整輪不送。手動的照送：使用者自己按的不該默默不做。token 被拒之後手動的成功了，
+    背景也跟著恢復；限流的期間不會因為手動的成功而提早結束。
+    被 core 配額限流而停下時，手動的也記下到什麼時候：碰到的是同一份配額
     """
     job_id = uuid.uuid4().hex[:8]
     log = logging.LoggerAdapter(logger, {"job_id": job_id})
@@ -310,6 +319,22 @@ async def fetch_all_repos_holding_lock(
             # 先載入完整清單再迭代，避免 yield_per streaming cursor 在
             # 單一 repo rollback 後失效導致後續 repo 全被跳過
             repos_to_fetch = need_fetch_query.all()
+
+            # 背景的這一輪在 GitHub 限流期間不送。每個 repo 都剛抓過時本來就不送，不算被擋
+            paused_until = (
+                core_rate_limited_until(db, authenticated=get_github_service().sends_token)
+                if background and repos_to_fetch else None
+            )
+            if paused_until is not None:
+                shown = local_time_text(paused_until)
+                log.info(f"[排程] [{job_id}] GitHub 限流中，{shown} 之前不在背景抓取，這一輪 {len(repos_to_fetch)} 個 repo 沒有抓")
+                # 重開 app 之後這個行程沒有被限流的那一輪可看：診斷頁要說是限流、到什麼時候
+                _update_health(last_fetch_failure=_time.time(), last_fetch_error=f"GitHub 速率限制，{shown} 之前不在背景抓取")
+                # 沒送出的算在 errors 裡（同停下時沒打的）；collector 的心跳看 rate_limited_until 說到什麼時候
+                return {
+                    "success": 0, "errors": len(repos_to_fetch), "skipped": total_count - len(repos_to_fetch),
+                    "rate_limited_until": shown,
+                }
 
             # 網路併發、DB 寫入序列。
             # 序列抓取時整輪的時間 = repo 數 × 單次往返（100 個 repo 約 25 秒），
@@ -366,6 +391,9 @@ async def fetch_all_repos_holding_lock(
                 else:
                     error_count += 1
 
+            # 被 core 配額限流時記下到什麼時候：之後的背景工作（同一個行程接著跑的抓新版本、重開 app、背景收集器）
+            # 在那之前不送
+            note_core_rate_limit((fetch_error for _, _, fetch_error in fetched), db)
             if not_attempted:
                 reason = "速率限制" if rate_limited.is_set() else "拒絕了 token（401）"
                 log.warning(f"[排程] [{job_id}] GitHub {reason}，這一輪還有 {not_attempted} 個 repo 沒有抓")
@@ -542,7 +570,8 @@ async def fetch_releases_job(*, skip_if_recent: bool = False) -> str | None:
     回傳沒有全部抓到時的一句說明（背景收集器併進心跳；排程不看回傳值）；都抓到、或因為剛抓過而跳過時回 None
 
     skip_if_recent：距上次抓取還不到排程間隔就跳過（見 fetched_recently）。App 啟動與背景收集器帶 True；
-    排程登記時不帶，每個間隔照抓
+    排程登記時不帶，每個間隔照抓。
+    叫它的都是背景（排程、App 啟動、背景收集器）：GitHub 限流期間（core_rate_limited_until）一律跳過，回的說明說到什麼時候
     """
     job_id = uuid.uuid4().hex[:8]
     log = logging.LoggerAdapter(logger, {"job_id": job_id})
@@ -553,6 +582,11 @@ async def fetch_releases_job(*, skip_if_recent: bool = False) -> str | None:
             if skip_if_recent and fetched_recently(db):
                 log.debug(f"[排程] [{job_id}] 距上次抓取未滿間隔，跳過")
                 return None
+            paused_until = core_rate_limited_until(db, authenticated=get_github_service().sends_token)
+            if paused_until is not None:
+                shown = local_time_text(paused_until)
+                log.info(f"[排程] [{job_id}] GitHub 限流中，{shown} 之前不抓新版本，這次跳過")
+                return f"release fetch skipped; GitHub rate limited until {shown}"
             result = await fetch_all_releases(db)
             # 明講「新增」：穩定運轉時本來就會是 0（版本早就存過了）。
             # 沒發過版的 repo 單獨算一欄，那是常態不是失敗——94 個裡有 34 個

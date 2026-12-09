@@ -11,19 +11,22 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal, overload
 from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 from keyring.errors import KeyringError
 
 from constants import GITHUB_API_BASE_ENV_VAR, GITHUB_API_TIMEOUT_SECONDS, GITHUB_TOKEN_ENV_VAR
 from db.database import APP_DATA_DIR, default_app_data_dir
 from db.models import AppSettingKey
+from schemas.time import to_utc_iso
+from utils.time import as_naive_utc, utc_now
 
 if TYPE_CHECKING:
     from services.star_sync import StarredFetch
@@ -134,9 +137,14 @@ class GitHubAPIError(Exception):
 
 class GitHubRateLimitError(GitHubAPIError):
     """GitHub API 速率限制超過時拋出。"""
-    def __init__(self, message: str, status_code: int | None = None, reset_at: int | None = None) -> None:
+    def __init__(self, message: str, status_code: int | None = None, reset_at: int | None = None,
+                 resource: str | None = None, authenticated: bool | None = None) -> None:
         super().__init__(message, status_code)
         self.reset_at = reset_at  # 速率限制重置的 Unix timestamp
+        # 這次請求算在哪個配額（回應的 x-ratelimit-resource 標頭，例如 core、search）；回應沒帶時是 None
+        self.resource = resource
+        # 這次請求帶不帶 token：GitHub 對帶 token 的照帳號算額度、不帶的照 IP 算。不是從 GitHub 的回應來的時候是 None
+        self.authenticated = authenticated
 
 
 class GitHubNotFoundError(GitHubAPIError):
@@ -166,6 +174,15 @@ def build_github_headers(token: str | None = None) -> dict:
     if token:
         headers["Authorization"] = f"Bearer {token}"
     return headers
+
+
+def _sent_a_token(response: "httpx.Response") -> bool | None:
+    """這個回應的請求帶不帶 token。不是 client 送出的回應（直接建的 httpx.Response）沒有請求，httpx 存取時丟
+    RuntimeError：不知道就回 None（記限流時不記，見 note_core_rate_limit）"""
+    try:
+        return "Authorization" in response.request.headers
+    except RuntimeError:
+        return None
 
 
 def _check_github_errors(
@@ -203,6 +220,8 @@ def _check_github_errors(
                     f"GitHub API rate limit exceeded (remaining: {remaining})",
                     status_code=403,
                     reset_at=_rate_limit_reset_at(response),
+                    resource=response.headers.get("x-ratelimit-resource"),
+                    authenticated=_sent_a_token(response),
                 )
             logger.warning(f"[GitHub API] 速率限制: {context}")
             return False
@@ -226,6 +245,8 @@ def _check_github_errors(
                 "GitHub API rate limit exceeded (HTTP 429)",
                 status_code=429,
                 reset_at=_rate_limit_reset_at(response),
+                resource=response.headers.get("x-ratelimit-resource"),
+                authenticated=_sent_a_token(response),
             )
         logger.warning(f"[GitHub API] 速率限制 (429): {context}")
         return False
@@ -367,6 +388,91 @@ def _stated_rate_limit_wait_seconds(response: "httpx.Response", wall_now: float)
         if until_reset > 0:
             return min(until_reset, RATE_LIMIT_MAX_WAIT_SECONDS)
     return None
+
+
+# 背景工作看的配額：搜尋以外的 REST API 都算在 core（GitHub 文件 Rate limit 的 resources）。
+# 搜尋（登入時每分鐘 30 次）是另一個配額，搜尋被限流不代表 core 也是
+CORE_RATE_LIMIT_RESOURCE = "core"
+
+
+def _rate_limit_key(authenticated: bool) -> AppSettingKey:
+    """帶 token 與不帶 token 的限流分開記：GitHub 對前者照帳號算額度、後者照 IP 算。App 與背景收集器用的憑證可能不同
+    （收集器拿不到環境變數的 token；任一邊讀不到 Keyring 時也不帶），一邊不帶 token 被限流不能擋住另一邊帶 token 的。
+
+    只分帶不帶，刻意不記 token 本身或任何由 token 算出來的值。所以兩邊都帶 token、但不是同一個帳號時（例如開發模式的
+    App 用 .env 的 token、收集器用 Keyring 裡另一個帳號的）共用帶 token 那份：一邊被限流，另一邊的背景也等到記下的時間"""
+    if authenticated:
+        return AppSettingKey.GITHUB_RATE_LIMITED_UNTIL_AUTHENTICATED
+    return AppSettingKey.GITHUB_RATE_LIMITED_UNTIL_UNAUTHENTICATED
+
+
+def note_core_rate_limit(errors: Iterable[BaseException | None], db: Session | None = None) -> None:
+    """被 GitHub 限流時呼叫，背景的一輪停下時與使用者按的操作都算（碰到的是同一份配額）：是 core 配額的限流就記下
+    例外帶的 reset_at（GitHub 說要等到的時間，沒說時一分鐘後，見 _rate_limit_wait_seconds；star 寫入的是寫入暫停的時間，
+    見 GitHubService._write_star；幾個請求各自被限流時取最晚的），之後同一種（帶不帶 token）的背景工作在那之前不送
+    （見 core_rate_limited_until）。帶 token 與不帶的分開取、分開記（一輪中間換了 token 時兩種都可能有）。
+    db 是 None 時 set_setting 自己開 session，呼叫端的 session 不會被 commit
+
+    只收回應說是 core 配額的（x-ratelimit-resource）、知道帶不帶 token 的：拿不準時寧可照常送。errors 裡的其他東西
+    （None、別的錯誤）略過。記的時間截到現在＋RATE_LIMIT_MAX_WAIT_SECONDS：reset_at 進位到整秒，等滿一小時的會多出
+    不到一秒，不截的話讀的時候會被當成不可信。記不下來只記 warning，不改變呼叫端的結果
+    """
+    from services.settings import set_setting
+
+    latest: dict[bool, int] = {}
+    for error in errors:
+        if (isinstance(error, GitHubRateLimitError) and error.resource == CORE_RATE_LIMIT_RESOURCE
+                and error.reset_at is not None and error.authenticated is not None):
+            latest[error.authenticated] = max(error.reset_at, latest.get(error.authenticated, error.reset_at))
+    cap = utc_now() + timedelta(seconds=RATE_LIMIT_MAX_WAIT_SECONDS)
+    for authenticated, reset_at in latest.items():
+        until = min(datetime.fromtimestamp(reset_at, timezone.utc).replace(tzinfo=None), cap)
+        try:
+            set_setting(_rate_limit_key(authenticated), to_utc_iso(until), db)
+        except SQLAlchemyError as e:
+            logger.warning(f"[GitHub API] 記不下限流到什麼時候，之後的背景工作照常送: {e}")
+
+
+def core_rate_limited_until(db: Session, *, authenticated: bool) -> datetime | None:
+    """背景工作要等 GitHub 的 core 配額到什麼時候（naive UTC）；不用等時回 None。authenticated：這個背景工作的請求
+    帶不帶 token（GitHubService.sends_token），只看同一種記下的（見 _rate_limit_key）。
+
+    背景的主抓取（App 的排程、App 啟動、背景收集器）、抓新版本、App 啟動與背景收集器的星標同步看它；使用者自己按的不看，
+    碰到限流會馬上停下並說明。剛好到期就不等。記下的時間超過現在＋RATE_LIMIT_MAX_WAIT_SECONDS（主要配額一小時重置一次）
+    當成不可信、不等：記的時候系統時鐘快了、之後校正回來時，不能讓背景停到真實時間追上它。讀不懂也不等
+    """
+    from services.settings import get_setting
+
+    raw = get_setting(_rate_limit_key(authenticated), db)
+    if not raw:
+        return None
+    try:
+        until = as_naive_utc(datetime.fromisoformat(raw))
+    except (ValueError, OverflowError):
+        # OverflowError：讀得懂、但換成 UTC 時超出 datetime 的範圍（例如 0001-01-01 帶正的時差）
+        logger.warning(f"[GitHub API] 讀不懂記下的限流時間 {raw!r}，背景照常送")
+        return None
+    remaining = (until - utc_now()).total_seconds()
+    return until if 0 < remaining <= RATE_LIMIT_MAX_WAIT_SECONDS else None
+
+
+def forget_core_rate_limit(db: Session | None = None) -> None:
+    """用的 token 換了時呼叫（連結了新 token、斷開、被拒的 token 清掉）：帶 token 的限流 GitHub 照帳號算，記下的是之前
+    那個 token 碰到的，換上的可能是另一個帳號，刪掉讓背景照常送。換上的是同一個帳號的另一個 token 時額度其實沒換：
+    背景再送一輪，碰到限流就停下、重新記下。清掉之後才回來的舊 token 的請求（換之前就送出的）被限流的話照樣記進
+    帶 token 那份：分不出是哪個 token 碰到的（見 _rate_limit_key），新的 token 的背景也等到記下的時間
+
+    只清帶 token 那份：不帶 token 的照 IP 算，換 token 不換 IP，清掉的話不帶 token 送的背景（例如讀不到 Keyring 的收集器）
+    會在用完額度的 IP 上再送一輪。刪不掉只記 warning、不往上丟（同 github_auth 清同步紀錄）：換 token 的操作已經做完了，
+    留著的話背景最多等到記下的時間（超過現在＋RATE_LIMIT_MAX_WAIT_SECONDS 的讀的時候不算）
+    """
+    from services.settings import delete_setting
+
+    try:
+        delete_setting(_rate_limit_key(True), db)
+    except Exception as e:
+        # 只記例外的型別與訊息
+        logger.warning(f"[GitHub API] 清不掉記下的限流時間，背景等到那時候: {type(e).__name__}: {e}")
 
 
 def _parse_star_datetime(value: str | None) -> "datetime | None":
@@ -759,6 +865,7 @@ class GitHubService:
                 mono_until, wall_until = self._writes_paused_until
                 remaining = min(mono_until - now, wall_until - wall_now)
                 if remaining > 0:
+                    # 沒送出：不是 GitHub 的回應、沒說是哪個配額（resource 是 None），main.py 的 handler 不記
                     raise GitHubRateLimitError(
                         "GitHub API rate limit exceeded (star writes paused)",
                         status_code=429,
@@ -783,7 +890,8 @@ class GitHubService:
                 wall_now = self._wall()
                 pause = self._write_pause(response, wall_now)
                 self._writes_paused_until = (self._monotonic() + pause, wall_now + pause)
-                # 回給前端的等待時間跟暫停用同一個時鐘算
+                # 回給前端的等待時間跟暫停用同一個時鐘算。往上拋到 main.py 的 handler 時照這個時間記下（note_core_rate_limit）：
+                # 背景工作也等到寫入暫停結束，GitHub 沒說要等多久時跟著加倍（GitHub 文件：次級限流持續時要退避）
                 exc.reset_at = math.ceil(wall_now + pause)
                 logger.warning(
                     f"[GitHub API] star 寫入被限流，{pause:.0f} 秒內不再送出寫入 ({owner}/{name})")
@@ -812,6 +920,12 @@ class GitHubService:
     def can_write(self) -> bool:
         """有沒有 token。star 寫入必須認證，讀取則可匿名（每小時 60 次）。"""
         return bool(self.token)
+
+    @property
+    def sends_token(self) -> bool:
+        """送出的請求帶不帶 token（改連 e2e 的假 GitHub 時不帶，見 set_token）。GitHub 對帶 token 的照帳號算額度、
+        不帶的照 IP 算：背景工作只看同一種記下的限流（見 core_rate_limited_until）"""
+        return "Authorization" in self.headers
 
     @property
     def token_unreadable(self) -> bool:

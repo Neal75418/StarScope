@@ -7,6 +7,9 @@ launchd 每小時執行一次（睡眠期間跳過，開蓋後補跑一次）。
 
 與開著的 App 併發是安全的：抓取的 skip 依據是 DB 裡的 fetched_at（不是行程內
 狀態），兩邊會透過 DB 自然互讓；HN 與版本看上次整批抓取的時間戳，App 剛查過就不重查。
+GitHub 限流到什麼時候也記在 DB：任一邊碰到 core 配額限流時記下（背景的一輪停下、使用者按的操作都算），兩邊的背景工作
+在那之前都不送；帶 token 與不帶 token 的分開記，只擋同一種（見 services/github.py 的 note_core_rate_limit、
+core_rate_limited_until）。
 fetch_all_lock 只擋行程內同時，跨行程極端同時的最壞情況是重複抓一輪相同的
 值，寫入冪等。
 
@@ -59,9 +62,10 @@ async def run_once() -> str:
         # ① star 同步——失敗不擋抓取（沒有新 star 時既有清單仍該更新）
         db = SessionLocal()
         try:
-            result = await sync_starred_repos(db, get_github_service())
+            github = get_github_service()
+            result = await sync_starred_repos(db, github, background=True)
             if result.skipped_reason:
-                print(f"[collector] star 同步略過: {result.skipped_reason}")
+                print(f"[collector] star 同步略過: {_describe_sync_skip(result.skipped_reason, db, github)}")
         except Exception as e:  # noqa: BLE001 — 與 main.py 啟動序列相同的容錯
             print(f"[collector] star 同步失敗（已忽略）: {e}")
         finally:
@@ -101,6 +105,8 @@ def _describe_fetch(counts: "dict[str, int | str] | None") -> str:
         return "ok (fetch busy elsewhere)"
     if "job_error" in counts:
         return f"degraded (fetch job error: {counts['job_error']})"
+    if "rate_limited_until" in counts:
+        return f"degraded (fetch skipped; GitHub rate limited until {counts['rate_limited_until']})"
     errors = int(counts.get("errors", 0))
     if errors > 0:
         total = errors + int(counts.get("success", 0))
@@ -112,6 +118,18 @@ def _describe_fetch(counts: "dict[str, int | str] | None") -> str:
         )
         return f"degraded ({errors}/{total} fetch failed{cause})"
     return "ok"
+
+
+def _describe_sync_skip(reason: str, db, github) -> str:
+    """星標同步略過的原因。被限流時也說到什麼時候（同心跳裡的抓取與抓新版本）：同步只回原因，到什麼時候在這裡再讀一次，
+    讀同步用的 service 那一種（帶不帶 token）；讀的時候已經不擋（剛好到期、換了憑證被清掉）就只寫原因"""
+    if reason != "rate_limited":
+        return reason
+    from services.github import core_rate_limited_until
+    from utils.time import local_time_text
+
+    until = core_rate_limited_until(db, authenticated=github.sends_token)
+    return reason if until is None else f"{reason} (GitHub rate limited until {local_time_text(until)})"
 
 
 def _with_problem(outcome: str, problem: str) -> str:

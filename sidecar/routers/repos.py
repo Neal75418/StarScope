@@ -48,6 +48,7 @@ from services.github import (
     get_github_service,
     get_repo_by_name_or_id,
     github_rejection_code,
+    note_core_rate_limit,
 )
 from services.queries import build_category_map, build_signal_map, build_snapshot_map
 from services.settings import TokenUnreadableError, get_setting, set_setting
@@ -538,11 +539,13 @@ async def batch_add_repos(
             failures.append(BatchAddFailure(full_name=full_name, code="GITHUB_NOT_FOUND"))
             db.rollback()
             continue
-        except GitHubRateLimitError:
+        except GitHubRateLimitError as e:
             rate_limited = True
             stopped_code = "GITHUB_RATE_LIMIT"
             failures.append(BatchAddFailure(full_name=full_name, code="GITHUB_RATE_LIMIT"))
             db.rollback()
+            # 例外在這裡接住、不經過 main.py 的 handler：自己記下到什麼時候（rollback 之後，commit 的只有這一筆設定）
+            note_core_rate_limit([e], db)
             continue
         except GitHubAPIError as e:
             logger.warning(f"[批次加入] {full_name} GitHub 失敗: {e}")

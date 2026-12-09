@@ -443,6 +443,12 @@ class AppSettingKey(StrEnum):
     LAST_RELEASE_FETCH_AT = "last_release_fetch_at"
     # 最近一次 HN 抓取開始的時間（帶時區的 ISO），記的規則同版本抓取
     LAST_HN_FETCH_AT = "last_hn_fetch_at"
+    # GitHub 的 core 配額被限流、背景工作暫停到什麼時候（帶時區的 ISO），帶 token 與不帶 token 的請求分開記（GitHub 對前者
+    # 照帳號算、後者照 IP 算）。記在資料庫：App 與背景收集器是兩個行程，重開 app、開發模式熱重載也會重起行程。
+    # 背景的一輪停下、使用者按的操作碰到限流都記。讀寫規則見 services/github.py 的 note_core_rate_limit、core_rate_limited_until、
+    # forget_core_rate_limit（用的 token 換了時清掉帶 token 的那份）
+    GITHUB_RATE_LIMITED_UNTIL_AUTHENTICATED = "github_rate_limited_until_authenticated"
+    GITHUB_RATE_LIMITED_UNTIL_UNAUTHENTICATED = "github_rate_limited_until_unauthenticated"
     # 最近一次早期訊號偵測做完（至少一個 repo 檢查完）、訊號也存進去的時間（帶時區的 ISO）。儀表板沒有訊號時靠它分「檢查過、沒有」與「還沒檢查過」
     LAST_SIGNAL_DETECTION_AT = "last_signal_detection_at"
     # 最近一次偵測做完時檢查了幾個 repo（有快照、偵測沒丟例外的）。跟完成時間分開寫：時間寫入失敗時，這個數字會比完成時間新。

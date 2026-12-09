@@ -15,7 +15,13 @@ from sqlalchemy.orm import Session
 
 from db.models import AppSettingKey, Repo
 from db.soft_delete import include_archived, restore
-from services.github import GitHubAPIError, GitHubNotFoundError, GitHubRateLimitError
+from services.github import (
+    GitHubAPIError,
+    GitHubNotFoundError,
+    GitHubRateLimitError,
+    core_rate_limited_until,
+    note_core_rate_limit,
+)
 from services.settings import (
     TokenUnreadableError,
     clear_setting_if_equal,
@@ -25,7 +31,7 @@ from services.settings import (
     set_setting,
 )
 from services.snapshot import rename_to_github
-from utils.time import utc_now
+from utils.time import local_time_text, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -215,7 +221,7 @@ async def _move_stale_holders_aside(local: list[Repo], remote: list[RemoteStar],
     它現在叫什麼，名稱空著就改過去讓位，改名與新增才不會撞 full_name 唯一鍵。
 
     不讓的話新的 star 每一輪都撞鍵（race_lost、同步時間永遠不更新），改名也一直被擋。
-    問不到（GitHub 上已經不在、沒有 github_id、其他錯誤）就不動；被限流就不再問下一個（限流時繼續送可能被封鎖），
+    問不到（GitHub 上已經不在、沒有 github_id、其他錯誤）就不動；被限流就不再問下一個（限流時繼續送可能被封鎖）、記下到什麼時候，
     GitHub 不接受 token（401）也是（下一個帶的是同一個 token；無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕）。
     名稱不分大小寫比（同 rename_to_github）。回傳用 github_id 問是 404 的列（GitHub 上已經刪掉）的 id。
     """
@@ -232,8 +238,10 @@ async def _move_stale_holders_aside(local: list[Repo], remote: list[RemoteStar],
         except GitHubNotFoundError:
             deleted.add(int(holder.id))
             continue
-        except GitHubRateLimitError:
+        except GitHubRateLimitError as e:
             logger.warning("[Star 同步] 問名稱過期的列現在叫什麼時被限流，這一輪不再問")
+            # 用另一個 session 記：同步的 session 一 commit，這一輪載入的列（local）全部過期，之後讀到時重新查
+            note_core_rate_limit([e])
             break
         except GitHubAPIError as e:
             if e.status_code == 401:
@@ -308,13 +316,14 @@ def ensure_github_writable(github: Any, db: Session) -> None:
         raise TokenUnreadableError("Keyring 讀不到 GitHub token，帳號可能還連著：不退成只改本機")
 
 
-async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
+async def sync_starred_repos(db: Session, github: Any, *, background: bool = False) -> SyncResult:
     """把本機追蹤清單對齊 GitHub 的 star。
 
     三道守則保護的都是同一件事：資訊不足時不執行移除。封存雖可復原，但一次誤封存
     整份清單仍是這個功能最貴的誤動作。
 
     首次同步待決定的與名稱被擋住的清單存在後端（save_star_sync_outcome），設定頁從同步狀態讀：手動、背景跑的都一樣。
+    background（App 啟動與背景收集器）：GitHub 限流期間（core_rate_limited_until）不送。設定頁按的照送
     """
     # 有沒有 token 看傳進來的 service（GitHubService 用 resolve_github_token，連環境變數也算）：加入與取消追蹤寫不寫
     # GitHub 看的是同一個 can_write。只看 keyring／資料庫的話，用環境變數 token 的人加入時有在 GitHub 加星、
@@ -322,6 +331,11 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
     if not github.can_write:
         # 讀不到 Keyring 時不一定是沒連結：說讀不到，不說要先連結
         return SyncResult(skipped_reason="token_unreadable" if github.token_unreadable else "no_token")
+
+    paused_until = core_rate_limited_until(db, authenticated=github.sends_token) if background else None
+    if paused_until is not None:
+        logger.info(f"[Star 同步] GitHub 限流中，{local_time_text(paused_until)} 之前不在背景同步，這次跳過")
+        return SyncResult(skipped_reason="rate_limited")
 
     lock = try_hold_sync_lock(db)
     if lock is None:
@@ -332,6 +346,8 @@ async def sync_starred_repos(db: Session, github: Any) -> SyncResult:
             fetched = await github.get_user_starred_with_dates()
         except Exception as e:
             logger.warning(f"[Star 同步] 取得 starred 失敗，不執行任何移除: {e}")
+            # 被 core 配額限流時記下到什麼時候：之後的背景工作（App 啟動與背景收集器同步完接著跑的抓取也是）在那之前不送
+            note_core_rate_limit([e], db)
             return SyncResult(skipped_reason="fetch_failed")
 
         remote, truncated = fetched.stars, fetched.truncated

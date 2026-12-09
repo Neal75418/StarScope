@@ -21,6 +21,14 @@ from services.github_auth import (
 )
 
 
+@pytest.fixture(autouse=True)
+def forget_rate_limit():
+    """清記下的限流（forget_core_rate_limit）用預設的 session 寫資料庫：這個檔換成記錄呼叫的替身，
+    斷言哪些路會清、哪些不會。真的清掉了沒有見 test_github_rate_limit_pause.py"""
+    with patch("services.github_auth.forget_core_rate_limit") as forget:
+        yield forget
+
+
 class TestGitHubAuthServiceInit:
     """Tests for GitHubAuthService initialization."""
 
@@ -270,7 +278,7 @@ class TestPollForToken:
         assert "public_repo" not in errors[0]
 
     @pytest.mark.asyncio
-    async def test_success_saves_token(self):
+    async def test_success_saves_token(self, forget_rate_limit):
         """Test successful authentication saves token."""
         mock_token_response = MagicMock()
         mock_token_response.status_code = 200
@@ -299,6 +307,7 @@ class TestPollForToken:
                     assert mock_set.call_count == 2
                     mock_set.assert_any_call(AppSettingKey.GITHUB_TOKEN, "ghp_token123")
                     mock_set.assert_any_call(AppSettingKey.GITHUB_USERNAME, "testuser")
+                    forget_rate_limit.assert_called_once_with()
 
     @staticmethod
     async def _connect_logs(caplog, user_status: int) -> list[str]:
@@ -551,7 +560,7 @@ class TestGetConnectionStatus:
             assert result.username is None
 
     @pytest.mark.asyncio
-    async def test_handles_401_invalid_token(self):
+    async def test_handles_401_invalid_token(self, forget_rate_limit):
         """Test handles 401 (invalid token) and cleans up."""
         mock_response = MagicMock()
         mock_response.status_code = 401
@@ -574,9 +583,10 @@ class TestGetConnectionStatus:
                         AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
                         AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT,
                     }
+                    forget_rate_limit.assert_called_once_with()
 
     @pytest.mark.asyncio
-    async def test_a_refused_token_that_cannot_be_deleted_clears_nothing(self):
+    async def test_a_refused_token_that_cannot_be_deleted_clears_nothing(self, forget_rate_limit):
         """GitHub 回 401、存著的就是它，但 Keyring 裡刪不掉（被拒絕、鎖著）：往上丟（main.py 回 503），什麼都不清，
         service 也不換。清了同步紀錄的話，之後讀不到的期間要寫 GitHub 的操作會當成沒連結、只改本機"""
         deleted: list[str] = []
@@ -601,10 +611,11 @@ class TestGetConnectionStatus:
 
         assert deleted == []
         refresh.assert_not_called()
+        forget_rate_limit.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_a_refused_token_that_was_deleted_reads_as_disconnected_even_if_clearing_the_records_fails(
-            self, caplog):
+            self, caplog, forget_rate_limit):
         """GitHub 回 401、存著的 token 已經刪掉，之後清紀錄時資料庫出錯：照樣回未連線，service 也換掉 token。
         不換的話它一直帶著被拒的 token：之後的連線檢查讀到沒有 token 就回未連線，不會再換（note_github_token_readable
         只在讀不到時換）。記一行 warning，只有例外的型別與訊息"""
@@ -630,9 +641,11 @@ class TestGetConnectionStatus:
         assert result.connected is False
         refresh.assert_called_once_with()
         _assert_one_records_warning(caplog)
+        # 清同步紀錄失敗不影響清記下的限流：token 已經換了
+        forget_rate_limit.assert_called_once_with()
 
     @pytest.mark.asyncio
-    async def test_a_refused_token_while_the_keyring_is_unreadable_clears_nothing(self):
+    async def test_a_refused_token_while_the_keyring_is_unreadable_clears_nothing(self, forget_rate_limit):
         """鑰匙圈讀不到時用的是環境變數的 token。它被拒（401）時分不出鑰匙圈裡有沒有存著另一個：
         username 與同步紀錄可能是鑰匙圈那個帳號的，不能當成只靠環境變數而清掉。往上丟，由 main.py 回 503"""
         mock_response = MagicMock()
@@ -651,6 +664,7 @@ class TestGetConnectionStatus:
                 await GitHubAuthService.get_connection_status()
 
             mock_delete.assert_not_called()
+            forget_rate_limit.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_reading_the_keyring_updates_the_service_before_asking_github(self):
@@ -725,7 +739,7 @@ class TestGetConnectionStatus:
 class TestDisconnect:
     """Tests for disconnect static method."""
 
-    def test_removes_credentials(self):
+    def test_removes_credentials(self, forget_rate_limit):
         """Test removes stored credentials."""
         with patch('services.github_auth.delete_setting') as mock_delete, \
              patch('services.github_auth.refresh_github_token'):
@@ -738,8 +752,9 @@ class TestDisconnect:
                 AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
                         AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT,
             }
+            forget_rate_limit.assert_called_once_with()
 
-    def test_returns_false_when_no_credentials(self):
+    def test_returns_false_when_no_credentials(self, forget_rate_limit):
         """Test returns False when no credentials existed."""
         with patch('services.github_auth.delete_setting', return_value=False) as mock_delete, \
              patch('services.github_auth.refresh_github_token'):
@@ -751,9 +766,11 @@ class TestDisconnect:
                 AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
                         AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT,
             }
+            # 沒有存著的 token：用的憑證（環境變數的，或本來就沒有）沒換，額度也沒換
+            forget_rate_limit.assert_not_called()
 
 
-    def test_a_token_left_in_the_keyring_clears_nothing(self):
+    def test_a_token_left_in_the_keyring_clears_nothing(self, forget_rate_limit):
         """Keyring 裡的 token 刪不掉、或確認不了刪掉沒有：同步紀錄與 username 都留著，service 也不換 token。
         清掉的話，讀不到的期間要寫 GitHub 的操作會當成沒連結、只改本機，之後讀得到時同步把它們復原；
         token 讀得到時 refresh 又把它讀回來，卡片說未連線、app 卻還用它"""
@@ -772,8 +789,9 @@ class TestDisconnect:
 
         assert deleted == []
         refresh.assert_not_called()
+        forget_rate_limit.assert_not_called()
 
-    def test_disconnecting_succeeds_even_if_clearing_the_records_fails(self, caplog):
+    def test_disconnecting_succeeds_even_if_clearing_the_records_fails(self, caplog, forget_rate_limit):
         """token 已經刪掉、之後清紀錄時資料庫出錯：已經斷開了，照樣回成功（回失敗的話說沒有中斷，跟實際矛盾）。
         service 也換掉 token，不然 app 繼續用已經刪掉的 token。記一行 warning，只有例外的型別與訊息"""
         from sqlalchemy.exc import OperationalError
@@ -791,6 +809,7 @@ class TestDisconnect:
         assert result is True
         refresh.assert_called_once_with()
         _assert_one_records_warning(caplog)
+        forget_rate_limit.assert_called_once_with()
 
 
 def _assert_one_records_warning(caplog) -> None:
@@ -1032,22 +1051,23 @@ class TestRevokedTokenCleanupOnlyRemovesThatToken:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        ("stored_when_401_arrives", "cleared"),
+        ("stored_when_401_arrives", "cleared", "forgets_the_rate_limit"),
         [
-            # 清掉 token 也清同步紀錄（同斷開）：之後改用的 token（環境變數、或重新連結）可能是另一個帳號
+            # 清掉 token 也清同步紀錄與記下的限流（同斷開）：之後改用的 token（環境變數、或重新連結）可能是另一個帳號
             pytest.param("ghp_old", {AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME,
                                      AppSettingKey.LAST_STAR_SYNC_AT, AppSettingKey.STAR_SYNC_OUTCOME,
-                                     AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT},
+                                     AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT}, True,
                          id="still-the-revoked-token"),
-            pytest.param("ghp_new", set(), id="a-new-token-was-connected-meanwhile"),
+            pytest.param("ghp_new", set(), False, id="a-new-token-was-connected-meanwhile"),
             # 只靠環境變數的 token：沒有存的 token 可清，但快取的 username 是它的，換成別的帳號時不能還顯示舊的；
             # 下一個有效的 token 一定是換過的環境變數，可能是另一個帳號
             pytest.param(None, {AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
-                                AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT},
+                                AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT}, True,
                          id="token-only-in-the-environment"),
         ],
     )
-    async def test_only_the_revoked_token_is_cleared(self, stored_when_401_arrives, cleared):
+    async def test_only_the_revoked_token_is_cleared(
+            self, stored_when_401_arrives, cleared, forgets_the_rate_limit, forget_rate_limit):
         revoked = MagicMock(status_code=401)
 
         with patch("services.github_auth.resolve_github_token", return_value="ghp_old"), \
@@ -1062,6 +1082,7 @@ class TestRevokedTokenCleanupOnlyRemovesThatToken:
 
         assert status.connected is False
         assert {c.args[0] for c in delete_setting.call_args_list} == cleared
+        assert forget_rate_limit.called is forgets_the_rate_limit
 
 
 class TestUsernameBackfillOnlyForTheCurrentToken:

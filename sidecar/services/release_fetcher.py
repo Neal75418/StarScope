@@ -26,6 +26,7 @@ from services.github import (
     GitHubService,
     get_github_service,
     get_repo_by_name_or_id,
+    note_core_rate_limit,
 )
 from services.settings import get_setting, set_setting
 from utils.time import utc_now
@@ -214,7 +215,8 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
 
     碰到 GitHub 限流或授權失效（401）就停下這一輪：剩下的只會拿到同一個錯誤；限流時繼續送，GitHub 文件說可能讓
     存取被封鎖，無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕。token 已經被拒絕過
-    （GitHubService.token_rejected）時整輪不送。
+    （GitHubService.token_rejected）時整輪不送。被 core 配額限流時記下到什麼時候（note_core_rate_limit），
+    之後的背景工作在那之前不送。
     抓取時間（fetched_recently）只在確實檢查到至少一個 repo 時記：記了之後，App 啟動與背景收集器在間隔內不再抓。
     被停下時，已經檢查到的照記、沒送出的等下一個間隔；一個都沒檢查到就不記，下次觸發再抓。追蹤清單空著時也不記：
     這一輪沒有送出任何請求，記了的話，之後加入的第一批在間隔內重開 app、背景收集器執行都不會抓。
@@ -299,6 +301,7 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
             errors += 1
             logger.exception(f"[版本] {target.full_name} 版本訊號儲存失敗: {e}")
 
+    note_core_rate_limit((error for _, _, error in fetched), db)
     if not_sent:
         reason = "速率限制" if rate_limited.is_set() else "拒絕了 token（401）"
         logger.warning(f"[版本] GitHub {reason}，這一輪還有 {not_sent} 個 repo 沒有抓")
