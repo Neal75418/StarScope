@@ -1,9 +1,9 @@
 """
 無頭收集器：不開 GUI 也能收資料。
 
-launchd 每小時執行一次（睡眠期間跳過，開蓋後補跑一次）。做的事與 App 啟動
-序列相同、順序也相同——star 同步先於抓取（抓取跑的是當下的追蹤清單，反過來
-會漏掉剛同步進來的 repo），同步失敗不擋抓取。
+launchd 每小時執行一次（睡眠期間跳過，開蓋後補跑一次）。跑的是跟 App 啟動時同一輪收集
+（services/collection.py 的 run_collection_cycle：星標同步 → 抓取 → 警報 → HN → 新版本），
+另外補跑超過 24 小時的備份（App 的 02:00 排程備份只在 App 恰好開著時跑）。
 
 與開著的 App 併發是安全的：抓取的 skip 依據是 DB 裡的 fetched_at（不是行程內
 狀態），兩邊會透過 DB 自然互讓；HN 與版本看上次整批抓取的時間戳，App 剛查過就不重查。
@@ -15,12 +15,22 @@ fetch_all_lock 只擋行程內同時，跨行程極端同時的最壞情況是�
 
 離線時在預檢就退出（exit 0）：不對 94 個 repo 各失敗一次灌爆失敗計數器，
 下一個小時 launchd 自然重試——節奏本身就是重試機制。
+
+日誌：INFO 以上只寫 stdout（setup_logging 不帶 log_dir），不寫 App 的 starscope.log——兩個行程各自輪替同一個檔會
+互相干擾。launchd 把 stdout 與 stderr 都寫進 ~/.starscope/jobs.log（見 scripts/launchd/ 的 plist），這個檔沒有輪替：
+一輪寫的 INFO 行數要跟追蹤幾個 repo 無關，逐 repo 的只記發生時才有的事（抓取失敗、觸發警報、改名）。
+一般情況下每輪最後一行是心跳，用 print 寫、格式固定：`[collector] <開始時間> <結果> in <秒數>s`，丟出例外時是
+`[collector] <開始時間> FAILED after <秒數>s: <例外>`。整輪逾時當下警報檢查還在執行緒裡跑、又過了 asyncio.run
+收尾等執行緒的上限（300 秒）還沒做完的話，它做完時寫的日誌會落在 FAILED 之後。
 """
 import asyncio
+import logging
 import socket
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+
+from logging_config import setup_logging
 
 # 單次執行的總時限。實測全量抓取 45 秒上下，15 分鐘是約 20 倍餘裕；
 # 超過代表卡死（例如 DNS 黑洞），讓 launchd 下一輪重來比掛著好。
@@ -28,6 +38,9 @@ RUN_TIMEOUT_SECONDS = 900
 
 # 備份補跑門檻：cron 02:00 只在 App 恰好開著時觸發，收集器負責兜底。
 BACKUP_STALE_HOURS = 24
+
+# launchd 以腳本執行，__name__ 是 "__main__"：寫死名稱，日誌裡才看得出是這個檔
+logger = logging.getLogger("run_jobs")
 
 
 def _online(host: str = "api.github.com", port: int = 443, timeout: float = 3.0) -> bool:
@@ -40,53 +53,30 @@ def _online(host: str = "api.github.com", port: int = 443, timeout: float = 3.0)
 
 
 async def run_once() -> str:
-    """跑一輪收集。回傳結果字串（給 log 與測試用）。"""
-    from db.database import SessionLocal, init_db
+    """跑一輪收集。回傳結果字串（給心跳與測試用）。"""
+    from db.database import init_db
 
     init_db()
 
     if not _online():
         return "offline-skip"
 
-    from services.github import close_github_service, get_github_service
+    from services.collection import run_collection_cycle
+    from services.github import close_github_service
     from services.hacker_news import close_hn_service
-    from services.scheduler import (
-        check_alerts_job,
-        fetch_all_repos_job,
-        fetch_context_signals_job,
-        fetch_releases_job,
-    )
-    from services.star_sync import sync_starred_repos
-    from utils.errors import describe_failure
 
     try:
-        # ① star 同步——失敗不擋抓取（沒有新 star 時既有清單仍該更新）
-        db = SessionLocal()
-        try:
-            github = get_github_service()
-            result = await sync_starred_repos(db, github, background=True)
-            if result.skipped_reason:
-                print(f"[collector] star 同步略過: {_describe_sync_skip(result.skipped_reason, db, github)}")
-        except Exception as e:  # noqa: BLE001 — 與 main.py 啟動序列相同的容錯
-            print(f"[collector] star 同步失敗（已忽略）: {describe_failure(e)}")
-        finally:
-            db.close()
+        result = await run_collection_cycle(caller="collector")
 
-        # ② 抓取（內含早期訊號偵測與 health 更新）→ ③ 警報 → ④ HN → ⑤ 版本
-        fetch_counts = await fetch_all_repos_job()
-        alert_problem = check_alerts_job()
-        context_problem = await fetch_context_signals_job(skip_if_recent=True)
-        release_problem = await fetch_releases_job(skip_if_recent=True)
-
-        # ⑥ 備份兜底：超過 24 小時沒備份就補一次
+        # 備份兜底：超過 24 小時沒備份就補一次
         backup_ok = _backup_if_stale()
 
         # 心跳不能對抓取失敗說「ok」：job 把可恢復錯誤吞掉是為了不讓排程中斷，
         # 但 launchd 這邊每輪的結果摘要只有這一行——94/94 失敗還寫 ok 的話，
         # 「心跳正常、資料黑洞」的盲區就回來了。警報有規則沒檢查完、HN 與版本沒抓完、補跑的備份失敗也一樣：
         # 同目錄的備份是本機資料唯一的保護
-        outcome = _describe_fetch(fetch_counts)
-        for problem in (alert_problem, context_problem, release_problem):
+        outcome = _describe_fetch(result.fetch_counts)
+        for problem in (result.alert_problem, result.context_problem, result.release_problem):
             if problem is not None:
                 outcome = _with_problem(outcome, problem)
         return _with_problem(outcome, "backup failed") if backup_ok is False else outcome
@@ -121,18 +111,6 @@ def _describe_fetch(counts: "dict[str, int | str] | None") -> str:
     return "ok"
 
 
-def _describe_sync_skip(reason: str, db, github) -> str:
-    """星標同步略過的原因。被限流時也說到什麼時候（同心跳裡的抓取與抓新版本）：同步只回原因，到什麼時候在這裡再讀一次，
-    讀同步用的 service 那一種（帶不帶 token）；讀的時候已經不擋（剛好到期、換了憑證被清掉）就只寫原因"""
-    if reason != "rate_limited":
-        return reason
-    from services.github import core_rate_limited_until
-    from utils.time import local_time_text
-
-    until = core_rate_limited_until(db, authenticated=github.sends_token)
-    return reason if until is None else f"{reason} (GitHub rate limited until {local_time_text(until)})"
-
-
 def _with_problem(outcome: str, problem: str) -> str:
     """把一項沒做成的事（警報沒檢查完、HN 或版本沒抓完、補跑的備份失敗）併進心跳字串，保留前面的結果。"""
     if outcome == "ok":
@@ -154,22 +132,26 @@ def _backup_if_stale() -> bool | None:
         age = datetime.now(timezone.utc) - latest
         if age < timedelta(hours=BACKUP_STALE_HOURS):
             return None
-    print(f"[collector] 備份超過 {BACKUP_STALE_HOURS}h（上次: {latest}），補跑")
+    logger.info(f"[collector] 備份超過 {BACKUP_STALE_HOURS}h（上次: {latest}），補跑")
     try:
         return backup_database(str(DATABASE_PATH)) is not None
     except OSError as e:
         # 備份目錄建不起來（例如磁碟滿）時 backup_database 會在 create_backup 之外拋錯：
         # 收在這裡，否則整輪 collector 會變成 FAILED，連已經成功的抓取結果都看不到
-        print(f"[collector] 備份補跑失敗: {e!r}")
+        logger.warning(f"[collector] 備份補跑失敗: {e!r}")
         return False
 
 
 def main() -> int:
+    # 只寫 stdout（見模組說明的「日誌」）
+    setup_logging(level="INFO", log_dir=None)
     started = time.monotonic()
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
         outcome = asyncio.run(asyncio.wait_for(run_once(), RUN_TIMEOUT_SECONDS))
     except Exception as e:  # noqa: BLE001 — 心跳行必須寫出來，launchd 靠它可診斷
+        # 心跳與 FAILED 這兩行用 print、不走 logger：格式固定（不帶日誌的時間與等級欄），人跟測試
+        # （test_run_jobs 的 TestCollectorLog）都比對它
         print(f"[collector] {stamp} FAILED after {time.monotonic()-started:.0f}s: {e!r}")
         return 1
     print(f"[collector] {stamp} {outcome} in {time.monotonic()-started:.0f}s")

@@ -21,7 +21,6 @@ from services.scheduler import (
     check_alerts_job,
     fetch_context_signals_job,
     fetch_releases_job,
-    trigger_fetch_now,
     cleanup_old_snapshots,
     backup_job,
     _track_repo_failure,
@@ -773,42 +772,6 @@ class TestReleaseFetchSkipsWhenFetchedRecently:
         assert asked == ["first"]
 
 
-class TestTriggerFetchNow:
-    """Tests for trigger_fetch_now function."""
-
-    @pytest.mark.asyncio
-    async def test_triggers_immediate_fetch(self):
-        """Test triggers immediate fetch."""
-        with patch('services.scheduler.fetch_all_repos_job', new_callable=AsyncMock) as mock_fetch, \
-             patch('services.scheduler.check_alerts_job') as mock_alerts, \
-             patch('services.scheduler.fetch_context_signals_job', new_callable=AsyncMock) as mock_ctx, \
-             patch('services.scheduler.fetch_releases_job', new_callable=AsyncMock) as mock_releases:
-
-            await trigger_fetch_now()
-
-            mock_fetch.assert_called_once()
-            mock_alerts.assert_called_once()
-            # 啟動時（反覆開關 App、開發模式熱重載）間隔內剛抓過就不重抓 HN 與新版本
-            mock_ctx.assert_awaited_once_with(skip_if_recent=True)
-            mock_releases.assert_awaited_once_with(skip_if_recent=True)
-
-    @pytest.mark.asyncio
-    async def test_the_log_says_it_is_the_startup_fetch(self, caplog):
-        """唯一的呼叫端是 App 啟動（main.py 的 lifespan）：log 不能說是手動抓取，使用者什麼都沒按"""
-        import logging
-
-        with patch('services.scheduler.fetch_all_repos_job', new_callable=AsyncMock), \
-             patch('services.scheduler.check_alerts_job'), \
-             patch('services.scheduler.fetch_context_signals_job', new_callable=AsyncMock), \
-             patch('services.scheduler.fetch_releases_job', new_callable=AsyncMock), \
-             caplog.at_level(logging.INFO, logger="services.scheduler"):
-            await trigger_fetch_now()
-
-        messages = [r.getMessage() for r in caplog.records if r.name == "services.scheduler"]
-        assert any("啟動時抓取" in m for m in messages)
-        assert not any("手動" in m for m in messages)
-
-
 class TestTrackRepoFailure:
     """Tests for _track_repo_failure function.（計數隔離由模組級 autouse fixture 保證）"""
 
@@ -1224,8 +1187,8 @@ class TestEarlySignalDetectionRunsAfterFetch:
     因為測試直接呼叫 run_detection。
 
     掛在 fetch_all_repos_job 之後而不是自己一個排程任務，理由是：
-    偵測吃的正是抓取剛寫進去的資料；而且這個 job 會被 main.py 的
-    trigger_fetch_now() 在啟動時叫到，IntervalTrigger 不會。
+    偵測吃的正是抓取剛寫進去的資料；而且這個 job 在 App 啟動時那一輪收集
+    （services/collection.py）裡就會跑，IntervalTrigger 不會。
     """
 
     @pytest.mark.asyncio

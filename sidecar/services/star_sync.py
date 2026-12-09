@@ -175,7 +175,7 @@ def _repo_from_star(star: RemoteStar) -> Repo:
     """直接用 starred 回應建列。
 
     不要再對每個 repo 呼叫一次 get_repo——首次同步有九十幾個，那是九十幾次額外
-    請求，而且會和 main.py 啟動時已經觸發的 trigger_fetch_now() 撞在一起。
+    請求，而且 App 啟動與背景收集器那一輪在同步之後接著跑的全量抓取（services/collection.py）本來就會再抓一次每個 repo。
     """
     p = star.payload
     return Repo(

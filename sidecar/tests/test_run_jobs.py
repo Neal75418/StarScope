@@ -1,15 +1,24 @@
 """
-無頭收集器的編排：順序、離線預檢、容錯、備份兜底。
+無頭收集器：離線預檢、跑共用的那一輪、心跳、備份兜底、日誌。
 
-各 job 本身已有自己的測試，這裡守的是 run_jobs 把它們串起來的方式——
-與 test_main_lifecycle 守 App 啟動序列是同一件事的兩個入口。
+那一輪本身（順序、容錯、取消）在 test_collection 守；這裡的 _run 讓真的那一輪跑在換掉的 job 上，
+守的是 run_jobs 怎麼叫它、怎麼把結果寫成心跳。App 啟動怎麼叫它在 test_main_lifecycle。
 """
+import asyncio
+import logging
+import os
+import re
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 import run_jobs
+
+SIDECAR_DIR = Path(__file__).resolve().parents[1]
 
 
 def _mocks(order: list) -> dict:
@@ -49,7 +58,6 @@ def _run(m, online=True, sync_result=None, backup_result=None):
          patch("services.scheduler.fetch_context_signals_job", m["context"]), \
          patch("services.scheduler.fetch_releases_job", m["releases"]), \
          patch.object(run_jobs, "_backup_if_stale", return_value=backup_result):
-        import asyncio
         return asyncio.run(run_jobs.run_once())
 
 
@@ -90,23 +98,46 @@ class TestRunOnce:
         m["releases"].assert_awaited_once_with(skip_if_recent=True)
 
     def test_star_sync_failure_does_not_block_the_fetch(self):
-        """與 main.py 啟動序列相同的容錯：沒有新 star 時既有清單仍該更新。"""
+        """與 App 啟動相同的容錯：沒有新 star 時既有清單仍該更新。"""
         order: list = []
         m = _mocks(order)
         m["sync"].side_effect = RuntimeError("github down for stars only")
-        assert _run(m) == "ok"
-        assert "fetch" in order
+        # "recorded"：保留上面設的 side_effect，不讓 _run 換成成功的同步
+        assert _run(m, sync_result="recorded") == "ok"
+        m["sync"].assert_awaited_once()
+        assert order == ["fetch", "alerts", "context", "releases"]
 
-    def test_a_star_sync_that_timed_out_says_so(self, capsys):
+    def test_a_star_sync_that_timed_out_says_so(self, caplog):
         """httpx 的逾時 str() 是空字串：同步失敗那一行要寫出例外型別，不能只剩「已忽略」"""
         import httpx
 
         order: list = []
         m = _mocks(order)
         m["sync"].side_effect = httpx.ReadTimeout("")
-        # "recorded"：保留上面設的 side_effect，不讓 _run 換成成功的同步
-        assert _run(m, sync_result="recorded") == "ok"
-        assert "star 同步失敗（已忽略）: ReadTimeout" in capsys.readouterr().out
+        with caplog.at_level(logging.WARNING, logger="services.collection"):
+            assert _run(m, sync_result="recorded") == "ok"
+        assert "[收集] [collector] star 同步失敗（已忽略）: ReadTimeout" in [r.getMessage() for r in caplog.records]
+
+    def test_the_round_is_the_shared_collection_cycle(self):
+        """跑的是跟 App 啟動同一輪（services/collection.py），呼叫端標記是 collector；心跳讀它回傳的每一步結果"""
+        from services.collection import CollectionResult
+
+        cycle = AsyncMock(return_value=CollectionResult(
+            fetch_counts={"success": 90, "errors": 4, "skipped": 0},
+            alert_problem="alert check failed",
+            context_problem="2/94 HN fetch failed",
+            release_problem="3/94 release fetch failed",
+        ))
+        with patch.object(run_jobs, "_online", return_value=True), \
+             patch("db.database.init_db"), \
+             patch("services.collection.run_collection_cycle", cycle), \
+             patch("services.github.close_github_service", AsyncMock()), \
+             patch("services.hacker_news.close_hn_service", AsyncMock()), \
+             patch.object(run_jobs, "_backup_if_stale", return_value=None):
+            outcome = asyncio.run(run_jobs.run_once())
+
+        cycle.assert_awaited_once_with(caller="collector")
+        assert outcome == "degraded (4/94 fetch failed; alert check failed; 2/94 HN fetch failed; 3/94 release fetch failed)"
 
     def test_services_are_closed_even_when_a_job_raises(self):
         order: list = []
@@ -256,12 +287,104 @@ class TestBackupCatchUp:
     def test_reports_a_successful_catch_up(self):
         assert self._call(None).result is True
 
-    def test_a_backup_that_raises_is_reported_as_failed(self):
-        """備份目錄建不起來（例如磁碟滿）時 backup_database 會直接拋錯：不能把整輪 collector 變成 FAILED。"""
+    def test_a_backup_that_raises_is_reported_as_failed(self, caplog):
+        """備份目錄建不起來（例如磁碟滿）時 backup_database 會直接拋錯：不能把整輪 collector 變成 FAILED。
+        那一行是 WARNING：同目錄的備份是本機資料唯一的保護，補不起來要跟一般訊息分得開"""
         with patch("services.backup.find_latest_backup", return_value=None), \
-             patch("services.backup.backup_database", side_effect=OSError(28, "No space left on device")):
+             patch("services.backup.backup_database", side_effect=OSError(28, "No space left on device")), \
+             caplog.at_level(logging.INFO, logger="run_jobs"):
             assert run_jobs._backup_if_stale() is False
+        assert (
+            "run_jobs", logging.WARNING, "[collector] 備份補跑失敗: OSError(28, 'No space left on device')",
+        ) in [(r.name, r.levelno, r.getMessage()) for r in caplog.records]
 
     def test_reports_a_failed_catch_up(self):
         """backup_database 失敗時回 None：要回報出去，心跳才會標成 degraded。"""
         assert self._call(None, backup_path=None).result is False
+
+
+class TestCollectorLog:
+    """launchd 把 collector 的 stdout 與 stderr 寫進 jobs.log：job 的 INFO 要寫得出去；心跳與 FAILED 那一行格式固定、
+    在最後一行；不寫 App 的 starscope.log（兩個行程各自輪替同一個檔會互相干擾）。
+
+    在子行程裡把 run_jobs.py 當腳本跑（跟 launchd 一樣，__name__ 是 "__main__"）：pytest 已經在 root logger 掛了
+    handler，同一個行程裡 setup_logging 不會再掛 stdout 的（見 logging_config）。資料目錄是空的暫存目錄、沒有 token：
+    星標同步因為沒有 token 而略過、追蹤清單是空的，不會送任何請求；子行程裡 httpx 的真 transport 照樣換成丟錯的，
+    連線探測用的 socket.create_connection 換成不連線的假連線（當成在線）
+    """
+
+    PREAMBLE = (
+        "import contextlib\n"
+        "import runpy\n"
+        "import socket\n"
+        "import httpx\n"
+        "def _refuse(_self, request, *_args, **_kwargs):\n"
+        "    raise RuntimeError(f'測試不能連外網：{request.method} {request.url}')\n"
+        "async def _refuse_async(_self, request, *_args, **_kwargs):\n"
+        "    _refuse(_self, request)\n"
+        "httpx.HTTPTransport.handle_request = _refuse\n"
+        "httpx.AsyncHTTPTransport.handle_async_request = _refuse_async\n"
+        "socket.create_connection = lambda *_a, **_k: contextlib.nullcontext()\n"
+    )
+    RUN = "runpy.run_path('run_jobs.py', run_name='__main__')\n"
+    # run_path 會重新執行整個 run_jobs.py，換掉它模組裡的名稱沒用；run_once 在函式裡才 import init_db，
+    # 所以換 db.database 上的：這一輪第一個碰到的就丟例外
+    RAISE_IN_THE_ROUND = (
+        "import db.database\n"
+        "def _boom():\n"
+        "    raise RuntimeError('boom')\n"
+        "db.database.init_db = _boom\n"
+    )
+    LOG_LINE = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \| (\w+) +\| (\S+) \| (.*)")
+
+    @staticmethod
+    def _run(driver: str, data_dir: Path) -> subprocess.CompletedProcess[str]:
+        env = {k: v for k, v in os.environ.items() if k != "STARSCOPE_GITHUB_API_BASE"}
+        # 子行程沒有 conftest：資料目錄、token、Keyring、.env 都要自己隔離（Keyring 換成 null backend，碰不到開發者的）
+        env.update(
+            STARSCOPE_DATA_DIR=str(data_dir),
+            GITHUB_TOKEN="",
+            PYTHON_KEYRING_BACKEND="keyring.backends.null.Keyring",
+            PYTHON_DOTENV_DISABLED="1",
+        )
+        return subprocess.run(
+            [sys.executable, "-c", driver], cwd=SIDECAR_DIR, env=env, capture_output=True, text=True, timeout=25,
+        )
+
+    def test_job_info_reaches_stdout_and_the_heartbeat_keeps_its_format(self, tmp_path):
+        done = self._run(self.PREAMBLE + self.RUN, tmp_path)
+        assert done.returncode == 0, done.stdout + done.stderr
+
+        *logged, heartbeat = done.stdout.splitlines()
+        assert re.fullmatch(r"\[collector\] \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ok in \d+s", heartbeat), heartbeat
+        # 心跳以外的每一行都是日誌的格式：沒有別的 print
+        parsed = [self.LOG_LINE.fullmatch(line) for line in logged]
+        assert all(parsed), logged
+        records = [(m[1], m[2], m[3]) for m in parsed if m]
+        assert (
+            "INFO", "services.collection", "[收集] [collector] 收集開始：星標同步 → 抓取 → 警報 → HN → 新版本",
+        ) in records
+        assert ("INFO", "services.collection", "[收集] [collector] star 同步略過: no_token") in records
+        assert any(
+            level == "INFO" and name == "services.scheduler" and re.fullmatch(r"\[排程\] \[[0-9a-f]{8}\] 開始排程抓取所有 repo\.\.\.", text)
+            for level, name, text in records
+        ), records
+        assert any(
+            level == "INFO" and name == "run_jobs" and text.startswith("[collector] 備份超過 24h")
+            for level, name, text in records
+        ), records
+        # STARSCOPE_DATA_DIR 也是 App 的資料目錄（db.database.get_app_data_dir），App 的 starscope.log 寫在這裡；
+        # 先確認子行程真的用了這個目錄（資料庫建在這裡），下一句才有意義
+        assert (tmp_path / "starscope.db").exists()
+        assert not (tmp_path / "starscope.log").exists()
+
+    def test_a_round_that_raises_ends_with_the_failed_line(self, tmp_path):
+        """整輪丟出例外：exit 1，最後一行是格式固定的 FAILED，前面的都是日誌的格式（沒有別的 print）"""
+        done = self._run(self.PREAMBLE + self.RAISE_IN_THE_ROUND + self.RUN, tmp_path)
+        assert done.returncode == 1, done.stdout + done.stderr
+
+        *logged, last = done.stdout.splitlines()
+        assert re.fullmatch(
+            r"\[collector\] \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} FAILED after \d+s: RuntimeError\('boom'\)", last,
+        ), last
+        assert all(self.LOG_LINE.fullmatch(line) for line in logged), logged

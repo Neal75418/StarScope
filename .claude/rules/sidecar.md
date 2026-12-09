@@ -144,13 +144,16 @@ backup、context_fetcher、feed_generator、github、release_fetcher、settings�
 `sidecar/run_jobs.py` 由 launchd 每小時跑一次（plist 在 `scripts/launchd/`，裝在 `~/Library/LaunchAgents/`）。**做什麼、
 為什麼安全、離線怎麼辦，都寫在它的 docstring 裡**——不在這裡複述。
 
-- 生死看心跳：`~/.starscope/jobs.log` 每輪一行。停止更新＝launchd 斷了（最常見原因：repo 搬家後 plist 裡的絕對路徑失效）
+- 生死看心跳：`~/.starscope/jobs.log` 裡每輪一行 `[collector] <開始時間> <結果> in Ns`（丟出例外時是 `… FAILED after Ns: …`）。
+  停止更新＝launchd 斷了（最常見原因：repo 搬家後 plist 裡的絕對路徑失效）
 - 與開著的 App 併發安全的關鍵是「skip 查 DB 的 fetched_at」，不是行程內的鎖
 - ⚠️ dev 模式下改 `sidecar/` 的檔案會觸發 uvicorn 熱重載＝重跑啟動序列（star 同步＋抓取）。重載風暴可能把 star 同步殺在半路
   留下鎖——鎖有 10 分鐘 TTL 會自癒，看到「already_running」先看時間再懷疑卡死
-- ⚠️ **INFO 級的日誌在 collector 完全看不到**：它從不呼叫 `setup_logging`，root logger 沒有 handler，只有
-  `logging.lastResort`（WARNING 級）在收。所以「jobs.log 沒有某條 INFO」**不能**當成「那件事沒發生」的證據；
-  WARNING 以上缺席才是有效證據
+- collector 的日誌（INFO 以上）跟心跳寫在同一個 jobs.log：`run_jobs.main()` 呼叫 `setup_logging(level="INFO", log_dir=None)`，
+  只寫 stdout，不寫 App 的 `starscope.log`（兩個行程各自輪替同一個檔會互相干擾）。DEBUG 看不到（例如新版本在間隔內跳過那一行）。
+  這一輪自己寫的行帶 `[collector]`，job 寫的照舊是 `[排程] [job_id]`：看「`[collector] 收集開始`」後面接的 job_id
+- ⚠️ jobs.log 沒有輪替：一輪 20 幾行、跟追蹤幾個 repo 無關。**不要加逐 repo 的 INFO**；逐 repo 的只記發生時才有的事（抓取失敗、觸發警報、改名）
 - GitHub 限流到什麼時候記在 DB（帶 token、不帶 token 兩個鍵），App 與 collector 的背景工作都看它（`services/github.py` 的
   `note_core_rate_limit`、`core_rate_limited_until`）；只記在行程記憶體的狀態（例如 `GitHubService.token_rejected`）擋不住
-  另一個行程。被限流跳過時的 log 是 INFO，collector 那邊看心跳的 `GitHub rate limited until …`
+  另一個行程。被限流跳過時的 log 是 INFO（collector 的也在 jobs.log）；抓取或抓新版本被擋時心跳也帶 `GitHub rate limited until …`，
+  星標同步被擋時到什麼時候看 `[Star 同步] GitHub 限流中，… 之前不在背景同步` 那一行

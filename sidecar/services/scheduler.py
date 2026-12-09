@@ -446,9 +446,9 @@ async def fetch_all_repos_holding_lock(
             # 1. **輸入新鮮度**：偵測吃的正是上面剛寫進去的快照與訊號。獨立排程
             #    可能在舊資料上跑。
             # 2. **啟動時就會跑**：APScheduler 的 IntervalTrigger 不會在啟動當下
-            #    觸發，要等第一個間隔過完。而這個 job 已經被 main.py 的
-            #    trigger_fetch_now() 在啟動時叫過，掛在這裡等於同時拿到
-            #    「啟動」與「定期」兩條路徑。
+            #    觸發，要等第一個間隔過完。而這個 job 在 App 啟動時那一輪收集
+            #    （services/collection.py）裡就會跑，掛在這裡等於同時拿到
+            #    「啟動」與「定期」兩條路徑（背景收集器跑的也是那一輪）。
             #
             # 這裡是 run_detection 唯一的呼叫端：拿掉的話不會再有新的訊號，既有的過期（3 或 7 天）後，記過偵測完成時間的
             # 資料庫一直顯示「上次檢查了 N 個專案，目前沒有訊號」（時間不再更新），看不出偵測停了。成本：94 個 repo 實測 22 ms。
@@ -875,16 +875,3 @@ async def stop_scheduler() -> None:
         await asyncio.sleep(0)
         logger.info("[排程] 排程器已停止")
 
-
-async def trigger_fetch_now() -> None:
-    """立即抓取所有 repo、情境訊號與新版本（App 啟動時呼叫）。HN 與新版本在間隔內剛抓過時不重抓。"""
-    logger.info("[排程] 啟動時抓取已觸發")
-    await fetch_all_repos_job()
-    # 在執行緒中執行同步警報檢查以避免阻塞 event loop
-    await asyncio.to_thread(check_alerts_job)
-    # 同時抓取 HN 情境訊號。距上次整批查詢不到排程間隔（反覆開關、開發模式熱重載）就不重查，排程照樣每個間隔查一次
-    await fetch_context_signals_job(skip_if_recent=True)
-    # 以及新版本。這個 job 的排程間隔是 3 小時，而這個 app 常常開不到 3 小時就關掉——
-    # 少了這一行，「新版本」那一欄在很多使用方式下永遠是空的。
-    # 重複開關不會重掃：距上次抓取不到排程間隔就跳過，排程照樣每個間隔抓一次。
-    await fetch_releases_job(skip_if_recent=True)

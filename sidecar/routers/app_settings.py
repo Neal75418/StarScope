@@ -270,7 +270,7 @@ def _format_scheduler_health(health: dict) -> dict:
     # 當天 02:00 明明成功備份了、檔案就在目錄裡，畫面卻說沒有備份。
     # 檔案系統才是這個問題的答案來源。
     #
-    # 另外兩個欄位維持讀記憶體：last_fetch_success 由啟動時的 trigger_fetch_now()
+    # 另外兩個欄位維持讀記憶體：last_fetch_success 由啟動時那一輪收集（services/collection.py）
     # 一分鐘內就填上，last_alert_check 的 interval 也夠密——只有「一天一次」的
     # 備份會長時間停在空值。
     from sqlalchemy.engine import make_url

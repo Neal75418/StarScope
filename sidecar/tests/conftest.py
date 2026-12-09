@@ -255,28 +255,19 @@ def inert_lifespan() -> Generator[SimpleNamespace, None, None]:
     """跑 main.app 的 lifespan 時不讓它在背景做事。
 
     - 排程器：真的啟動的話會把 job 寫進 DATABASE_URL 的 jobstore
-    - 啟動時那一輪（star 同步、抓取）：用的 SessionLocal 是當下 patch 過的，會在測試進行中、跟測試共用同一條
-      StaticPool 連線寫資料庫，紅哪一條看當下的時序
-    main 在模組層級用名稱 import 排程器的函式，main 第一次被 import 時拿到什麼就一直用什麼：patch 要打在 main 上
-    （只 patch services.scheduler 的話，main 先在別處被 import〔例如在函式裡 import main 的測試先跑〕時用的是真的）。
-    star 同步在 _sync_then_fetch 裡才 import，patch 原模組；它要排在 main 的 patch 之後（那幾個會先 import main）：
-    main 第一次被 import 時 routers.repos 用名稱 import 它，那時 patch 已經生效的話就永遠綁到 mock。
-    回 SyncResult()：AsyncMock 的 skipped_reason 是 truthy，每次啟動都會記一行「star 同步略過」。
-    啟動任務仍會呼叫 get_github_service()、讀一次設定，那在 TestClient 交出去之前就做完
+    - 啟動時那一輪收集（star 同步、抓取…，services/collection.py）：用的 SessionLocal 是當下 patch 過的，會在測試進行中、
+      跟測試共用同一條 StaticPool 連線寫資料庫，紅哪一條看當下的時序；star 同步有 token 時還會寫同步鎖、打 GitHub
+    main 在模組層級用名稱 import 這幾個函式，main 第一次被 import 時拿到什麼就一直用什麼：patch 要打在 main 上
+    （只 patch services.scheduler、services.collection 的話，main 先在別處被 import〔例如在函式裡 import main 的測試先跑〕
+    時用的是真的）。那一輪整個換掉，裡面的星標同步就不會跑
     """
-    from services.star_sync import SyncResult
-
     with patch("main.start_scheduler", return_value=None) as start_scheduler, \
          patch("main.stop_scheduler", new_callable=AsyncMock) as stop_scheduler, \
-         patch("main.trigger_fetch_now", new_callable=AsyncMock) as trigger_fetch_now, \
-         patch(
-             "services.star_sync.sync_starred_repos", new_callable=AsyncMock, return_value=SyncResult()
-         ) as sync_starred_repos:
+         patch("main.run_collection_cycle", new_callable=AsyncMock) as run_collection_cycle:
         yield SimpleNamespace(
             start_scheduler=start_scheduler,
             stop_scheduler=stop_scheduler,
-            trigger_fetch_now=trigger_fetch_now,
-            sync_starred_repos=sync_starred_repos,
+            run_collection_cycle=run_collection_cycle,
         )
 
 

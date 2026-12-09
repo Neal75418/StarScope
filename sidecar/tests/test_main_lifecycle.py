@@ -14,15 +14,14 @@ def mock_lifecycle():
         patch("main.start_scheduler") as start_sched,
         patch("main.stop_scheduler", new_callable=AsyncMock) as stop_sched,
         patch("main.close_github_service", new_callable=AsyncMock) as close_gh,
-        patch("main.trigger_fetch_now", new_callable=AsyncMock) as trigger,
+        patch("main.run_collection_cycle", new_callable=AsyncMock) as cycle,
     ):
-        trigger.return_value = None
         yield {
             "init_db": init_db,
             "start_scheduler": start_sched,
             "stop_scheduler": stop_sched,
             "close_github": close_gh,
-            "trigger_fetch": trigger,
+            "collection_cycle": cycle,
         }
 
 
@@ -57,7 +56,7 @@ class TestShutdownOrder:
         cancel_observed = False
         started = asyncio.Event()
 
-        async def slow_fetch():
+        async def slow_fetch(**_kwargs):
             nonlocal cancel_observed
             started.set()
             try:
@@ -66,7 +65,7 @@ class TestShutdownOrder:
                 cancel_observed = True
                 raise
 
-        mock_lifecycle["trigger_fetch"].side_effect = slow_fetch
+        mock_lifecycle["collection_cycle"].side_effect = slow_fetch
 
         from main import lifespan, app
 
@@ -76,35 +75,22 @@ class TestShutdownOrder:
         assert cancel_observed, "startup task 應被 cancel 並 await"
 
 
-class TestStartupStarSyncFailure:
-    """啟動時的 star 同步失敗只記一行就往下抓：那一行要說得出原因。"""
+class TestStartupRunsTheCollectionCycle:
+    """啟動後跑一輪收集，跟背景收集器同一輪（services/collection.py，那一輪本身在 test_collection 守）"""
 
     @pytest.mark.asyncio
-    async def test_a_star_sync_that_timed_out_says_so(self, mock_lifecycle, caplog):
-        """httpx 的逾時 str() 是空字串：同步失敗那一行要寫出例外型別，不能只剩「已忽略」"""
-        import logging
-        from unittest.mock import MagicMock
+    async def test_startup_runs_one_cycle_marked_as_the_startup(self, mock_lifecycle):
+        """呼叫端標記是「啟動」（日誌開頭「[收集] [啟動]」）：看得出是 App 啟動、不是背景收集器在跑"""
+        from main import lifespan, app
 
-        import httpx
+        cycle = mock_lifecycle["collection_cycle"]
+        async with lifespan(app):
+            for _ in range(100):
+                if cycle.await_count:
+                    break
+                await asyncio.sleep(0.01)
 
-        fetched = asyncio.Event()
-        mock_lifecycle["trigger_fetch"].side_effect = fetched.set
-
-        with (
-            patch("services.star_sync.sync_starred_repos", new_callable=AsyncMock,
-                  side_effect=httpx.ReadTimeout("")),
-            patch("db.database.SessionLocal", return_value=MagicMock()),
-            patch("services.github.get_github_service", return_value=MagicMock()),
-            caplog.at_level(logging.WARNING, logger="main"),
-        ):
-            from main import lifespan, app
-
-            async with lifespan(app):
-                await asyncio.wait_for(fetched.wait(), timeout=5)
-
-        failed = [r.getMessage() for r in caplog.records if "star 同步失敗" in r.getMessage()]
-        assert failed
-        assert "ReadTimeout" in failed[0]
+        cycle.assert_awaited_once_with(caller="啟動")
 
 
 class TestStartupResilience:
@@ -113,7 +99,7 @@ class TestStartupResilience:
     @pytest.mark.asyncio
     async def test_startup_fetch_error_does_not_crash(self, mock_lifecycle):
         """startup fetch 拋出例外時應用仍能啟動，shutdown 也不拋出。"""
-        mock_lifecycle["trigger_fetch"].side_effect = Exception("GitHub API down")
+        mock_lifecycle["collection_cycle"].side_effect = Exception("GitHub API down")
 
         from main import lifespan, app
 

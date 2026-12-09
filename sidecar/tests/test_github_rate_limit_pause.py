@@ -523,16 +523,8 @@ class TestTheStarSync:
         assert core_rate_limited_until(test_db, authenticated=True) == _as_utc(limit.reset_at)
 
 
-def test_the_startup_sync_is_a_background_one(client, inert_lifespan):
-    """開 app 時的同步是背景的：限流期間不送"""
-    deadline = time.monotonic() + 5
-    while inert_lifespan.sync_starred_repos.await_count == 0 and time.monotonic() < deadline:
-        time.sleep(0.01)
-
-    assert inert_lifespan.sync_starred_repos.await_args.kwargs == {"background": True}
-
-
 def test_the_collector_sync_is_a_background_one():
+    """背景收集器的同步是背景的：限流期間不送（開 app 時跑的是同一輪，見 test_collection）"""
     import asyncio
 
     import run_jobs
@@ -703,45 +695,32 @@ class TestAnotherCredentialIsAnotherQuota:
         assert "database is locked" in warnings[0]
 
 
-def test_the_collector_says_until_when_the_star_sync_waited(test_db, capsys):
+def test_the_collector_says_until_when_the_star_sync_waited(test_db, caplog):
+    """背景收集器的日誌說同步等到什麼時候：同步自己記的那一行（INFO，collector 也寫進 jobs.log），後面接著是 collector 的略過"""
     import asyncio
 
     import run_jobs
-    from services.star_sync import SyncResult
 
-    _pause(test_db)
-    until = core_rate_limited_until(test_db, authenticated=True)
-    assert until is not None
+    until = _pause(test_db)
     with patch.object(run_jobs, "_online", return_value=True), \
          patch("db.database.init_db"), \
          patch("db.database.SessionLocal", return_value=test_db), \
-         patch("services.star_sync.sync_starred_repos", AsyncMock(return_value=SyncResult(skipped_reason="rate_limited"))), \
-         patch("services.github.get_github_service", return_value=MagicMock(sends_token=True)), \
+         patch("services.github.get_github_service", return_value=_StarGitHub()), \
          patch("services.github.close_github_service", AsyncMock()), \
          patch("services.hacker_news.close_hn_service", AsyncMock()), \
          patch("services.scheduler.fetch_all_repos_job", AsyncMock(return_value=None)), \
          patch("services.scheduler.check_alerts_job", MagicMock(return_value=None)), \
          patch("services.scheduler.fetch_context_signals_job", AsyncMock(return_value=None)), \
          patch("services.scheduler.fetch_releases_job", AsyncMock(return_value=None)), \
-         patch.object(run_jobs, "_backup_if_stale", return_value=None):
+         patch.object(run_jobs, "_backup_if_stale", return_value=None), \
+         caplog.at_level(logging.INFO):
         asyncio.run(run_jobs.run_once())
 
-    expected = f"[collector] star 同步略過: rate_limited (GitHub rate limited until {local_time_text(until)})"
-    assert expected in capsys.readouterr().out
-
-
-@pytest.mark.parametrize(("reason", "paused", "said"), [
-    # 讀的時候已經不擋（剛好到期、token 換了被清掉）：只寫原因
-    pytest.param("rate_limited", False, "rate_limited", id="no-longer-paused"),
-    pytest.param("no_token", True, "no_token", id="other-reasons-as-they-are"),
-])
-def test_the_collector_says_only_the_reason_otherwise(test_db, reason, paused, said):
-    import run_jobs
-
-    if paused:
-        _pause(test_db)
-
-    assert run_jobs._describe_sync_skip(reason, test_db, MagicMock(sends_token=True)) == said
+    messages = [r.getMessage() for r in caplog.records]
+    said = f"[Star 同步] GitHub 限流中，{local_time_text(until)} 之前不在背景同步，這次跳過"
+    assert said in messages
+    assert "[收集] [collector] star 同步略過: rate_limited" in messages
+    assert messages.index(said) < messages.index("[收集] [collector] star 同步略過: rate_limited")
 
 
 class TestWithAndWithoutATokenAreSeparate:
@@ -883,16 +862,16 @@ class TestWithAndWithoutATokenAreSeparate:
 
         github.get_user_starred_with_dates.assert_awaited_once()
 
-    def test_the_collector_reads_its_own_kind(self, test_db):
-        """同步被跳過時說到什麼時候：讀的是收集器用的那一種"""
-        import run_jobs
-
+    async def test_the_skipped_sync_says_until_when_of_its_own_kind(self, test_db, caplog):
+        """同步被跳過時日誌說到什麼時候（App 與背景收集器看的都是這一行）：讀的是同步用的那一種"""
         _pause(test_db, authenticated=False)
         until = _pause(test_db, seconds=600, authenticated=True)
 
-        said = run_jobs._describe_sync_skip("rate_limited", test_db, MagicMock(sends_token=True))
+        with caplog.at_level(logging.INFO, logger="services.star_sync"):
+            await sync_starred_repos(test_db, _StarGitHub(), background=True)
 
-        assert said == f"rate_limited (GitHub rate limited until {local_time_text(until.replace(microsecond=0))})"
+        said = f"[Star 同步] GitHub 限流中，{local_time_text(until)} 之前不在背景同步，這次跳過"
+        assert said in [r.getMessage() for r in caplog.records]
 
 
 def _core_limited(reset_at: int) -> httpx.Response:
