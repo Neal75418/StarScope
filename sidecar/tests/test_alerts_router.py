@@ -463,20 +463,6 @@ class TestTriggeredAlerts:
         assert response.status_code == 404
         assert response.json()["code"] == "TRIGGERED_ALERT_NOT_FOUND"
 
-    def test_acknowledge_all_alerts(self, client, test_db, mock_repo):
-        """Test acknowledging all unacknowledged alerts."""
-        rule = _create_rule(test_db, mock_repo)
-        _create_triggered_alert(test_db, rule, mock_repo)
-        _create_triggered_alert(test_db, rule, mock_repo)
-
-        response = client.post("/api/alerts/triggered/acknowledge-all")
-        assert response.status_code == 200
-        resp = response.json()
-        assert resp["success"] is True
-        data = resp["data"]
-        assert data["status"] == "acknowledged"
-        assert data["count"] == 2
-
 
 class TestAlertCheck:
     """Test cases for POST /api/alerts/check."""

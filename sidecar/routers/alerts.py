@@ -17,7 +17,6 @@ from schemas.response import ApiResponse, StatusResponse, success_response
 from services.digest import lower_cursor_to_existing
 from services.alerts import (
     acknowledge_alert,
-    acknowledge_all_alerts,
     check_all_alerts,
     dismiss_alert,
 )
@@ -381,13 +380,6 @@ def dismiss_single_alert(
     if dismiss_alert(db, alert_id, triggered_at):
         return success_response(data=StatusResponse(status="dismissed", id=alert_id))
     raise TriggeredAlertNotFoundError
-
-
-@router.post("/triggered/acknowledge-all", response_model=ApiResponse[StatusResponse])
-def acknowledge_all(db: Annotated[Session, Depends(get_db)]) -> dict:
-    """確認所有未確認的警報。"""
-    count = acknowledge_all_alerts(db)
-    return success_response(data=StatusResponse(status="acknowledged", count=count))
 
 
 @router.post("/check", response_model=ApiResponse[CheckAlertsResponse])

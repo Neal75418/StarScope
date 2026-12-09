@@ -320,25 +320,3 @@ def _find_listed_alert(
     if listed_triggered_at is not None and alert.triggered_at != as_naive_utc(listed_triggered_at):
         return None
     return alert
-
-
-def acknowledge_all_alerts(db: Session) -> int:
-    """
-    將所有未確認警報標記為已確認。
-
-    Args:
-        db: 資料庫 session
-
-    Returns:
-        已確認的警報數量
-    """
-    count = (
-        db.query(TriggeredAlert)
-        .filter(TriggeredAlert.acknowledged.is_(False))
-        .update({
-            TriggeredAlert.acknowledged: True,
-            TriggeredAlert.acknowledged_at: utc_now(),
-        })
-    )
-    db.commit()
-    return count

@@ -10,11 +10,7 @@ from unittest.mock import patch, AsyncMock, MagicMock
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
-from services.context_fetcher import (
-    ContextFetchError,
-    fetch_context_signals_for_repo,
-    fetch_all_context_signals,
-)
+from services.context_fetcher import fetch_all_context_signals
 # Import module for accessing protected members in tests
 from services import context_fetcher as context_fetcher_module
 
@@ -76,39 +72,6 @@ class TestStoreHnSignals:
         assert count == 0
 
 
-class TestFetchContextSignalsForRepo:
-    """Tests for fetch_context_signals_for_repo function."""
-
-    @pytest.mark.asyncio
-    async def test_fetches_hn_signals(self, test_db, mock_repo):
-        """Test fetching HN signals."""
-        with patch(
-            'services.context_fetcher.fetch_hn_mentions', new_callable=AsyncMock
-        ) as mock_hn:
-            mock_hn.return_value = [create_mock_hn_story("hn1")]
-
-            hn_count = await fetch_context_signals_for_repo(mock_repo, test_db)
-
-            assert hn_count == 1
-
-    @pytest.mark.asyncio
-    async def test_handles_db_errors(self, test_db, mock_repo):
-        """Test handling SQLAlchemy errors from signal storage."""
-        with patch(
-            'services.context_fetcher.fetch_hn_mentions', new_callable=AsyncMock
-        ) as mock_hn, patch(
-            'services.context_fetcher._store_hn_signals',
-            side_effect=SQLAlchemyError("DB write error"),
-        ):
-            mock_hn.return_value = [create_mock_hn_story("hn1")]
-
-            # 舊行為是塌縮成 0——「存不進去」與「真的沒有討論」在 API 上不可
-            # 區分，斷網期間反覆重試永遠得到看似正常的 0。改成拋
-            # ContextFetchError 讓手動端點回 502。
-            with pytest.raises(ContextFetchError):
-                await fetch_context_signals_for_repo(mock_repo, test_db)
-
-
 class TestFetchAllContextSignals:
     """Tests for fetch_all_context_signals function."""
 
@@ -129,12 +92,7 @@ class TestFetchAllContextSignals:
     async def test_a_store_failure_is_counted_and_the_batch_continues(
         self, test_db, mock_multiple_repos
     ):
-        """寫入失敗要計入 errors，而且不能中斷其他 repo。
-
-        這條原本 patch 的是 fetch_context_signals_for_repo 並讓它拋 SQLAlchemyError，
-        但那個函式自己就把 SQLAlchemyError 吞掉了——真實路徑產生不出被模擬的那個情境，
-        斷言恆真。改成打真正會失敗的那一層。
-        """
+        """寫入失敗要計入 errors，而且不能中斷其他 repo。patch 的是真正會丟 SQLAlchemyError 的寫入那一層。"""
         with patch(
             'services.context_fetcher.fetch_hn_mentions', new_callable=AsyncMock
         ) as mock_hn, patch(
@@ -176,10 +134,9 @@ class TestFetchAllContextSignals:
 class TestFailedHnQueriesAreCounted:
     @pytest.mark.asyncio
     async def test_a_failed_hn_query_counts_as_an_error(self, test_db, mock_multiple_repos):
-        """fetch_hn_mentions 查詢失敗時回 None（不拋例外）：整批也要算成失敗，不能當成「沒有 HN 討論」。
+        """fetch_hn_mentions 查詢失敗時回 None（不拋例外）：要算成失敗，不能當成「沒有 HN 討論」。
 
-        單一 repo 的路徑（fetch_context_signals_for_repo）已經把 None 當失敗；整批不算的話，
-        HN 整個掛掉時 errors 是 0，背景收集器的心跳照報 ok。
+        不算的話，HN 整個掛掉時 errors 是 0，背景收集器的心跳照報 ok。
         """
         async def _vue_fails(_owner: str, name: str):
             return None if name == "vue" else [create_mock_hn_story(f"hn-{name}")]
@@ -276,27 +233,6 @@ class TestFetchAllConcurrency:
         assert fetches_done_at_first_write == 12, (
             f"第一筆寫入時只抓完 {fetches_done_at_first_write} 個——寫入跑進 coroutine 裡了"
         )
-
-
-class TestHnFailureIsNotZero:
-    @pytest.mark.asyncio
-    async def test_hn_none_raises_instead_of_reporting_zero(self, test_db, mock_repo):
-        """HN 查詢失敗（回 None）不得偽裝成「成功，0 個新訊號」。"""
-        with patch('services.context_fetcher.fetch_hn_mentions',
-                   new_callable=AsyncMock) as mock_hn:
-            mock_hn.return_value = None
-
-            with pytest.raises(ContextFetchError):
-                await fetch_context_signals_for_repo(mock_repo, test_db)
-
-    @pytest.mark.asyncio
-    async def test_genuinely_empty_is_still_a_clean_zero(self, test_db, mock_repo):
-        """對照組：真的沒有討論（空清單）仍是正常的 0——錯誤化不能過頭。"""
-        with patch('services.context_fetcher.fetch_hn_mentions',
-                   new_callable=AsyncMock) as mock_hn:
-            mock_hn.return_value = []
-
-            assert await fetch_context_signals_for_repo(mock_repo, test_db) == 0
 
 
 class TestHnFetchedRecently:

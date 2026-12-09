@@ -76,11 +76,6 @@ class TestCategoryEndpoints:
         })
         assert response.status_code == 404
 
-    def test_get_category_repos_not_found(self, client):
-        """Test getting repos from nonexistent category."""
-        response = client.get(f"/api/categories/{NONEXISTENT_CATEGORY_ID}/repos")
-        assert response.status_code == 404
-
     def test_category_with_parent(self, client):
         """Test creating a category with a parent."""
         # Create parent category
@@ -335,36 +330,3 @@ class TestCategoryRepoOperations:
         )
         assert response.status_code == 404
         assert "not in this category" in response.json()["detail"]
-
-    def test_get_category_repos(self, client, mock_category, mock_repo):
-        """Test listing repos in a category."""
-        client.post(f"/api/categories/{mock_category.id}/repos/{mock_repo.id}")
-
-        response = client.get(f"/api/categories/{mock_category.id}/repos")
-        assert response.status_code == 200
-        data = response.json()["data"]
-        assert data["total"] == 1
-        assert data["repos"][0]["full_name"] == "testowner/testrepo"
-
-    def test_get_category_repos_empty(self, client, mock_category):
-        """Test listing repos in an empty category."""
-        response = client.get(f"/api/categories/{mock_category.id}/repos")
-        assert response.status_code == 200
-        assert response.json()["data"]["total"] == 0
-
-    def test_get_repo_categories(self, client, mock_category, mock_repo):
-        """Test getting all categories a repo belongs to."""
-        client.post(f"/api/categories/{mock_category.id}/repos/{mock_repo.id}")
-
-        response = client.get(f"/api/categories/repo/{mock_repo.id}/categories")
-        assert response.status_code == 200
-        data = response.json()["data"]
-        assert data["repo_id"] == mock_repo.id
-        assert data["total"] == 1
-        assert data["categories"][0]["name"] == "Frontend Frameworks"
-
-    def test_get_repo_categories_none(self, client, mock_repo):
-        """Test getting categories when repo belongs to none."""
-        response = client.get(f"/api/categories/repo/{mock_repo.id}/categories")
-        assert response.status_code == 200
-        assert response.json()["data"]["total"] == 0

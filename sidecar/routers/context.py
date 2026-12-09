@@ -16,7 +16,6 @@ from schemas.time import UtcDateTime
 from db.database import get_db
 from db.models import ContextSignal
 from routers.dependencies import get_repo_or_404
-from services.context_fetcher import ContextFetchError, fetch_context_signals_for_repo
 from utils.time import utc_now
 from schemas.response import ApiResponse, success_response
 
@@ -80,12 +79,6 @@ class BatchBadgesRequest(BaseModel):
 class BatchBadgesResponse(BaseModel):
     """批次取得徽章的回應，key 為 repo_id 字串。"""
     results: dict[str, ContextBadgesResponse]
-
-
-class FetchContextResponse(BaseModel):
-    """手動抓取情境的回應。"""
-    repo_id: int
-    new_signals: dict
 
 
 # 端點
@@ -167,36 +160,6 @@ def get_context_badges(
     return success_response(
         data=badges_response,
         message=f"Found {len(badges)} context badges for repository {repo_id}"
-    )
-
-
-@router.post("/{repo_id}/fetch", response_model=ApiResponse[FetchContextResponse])
-async def fetch_repo_context(
-    repo_id: int,
-    db: Annotated[Session, Depends(get_db)]
-) -> dict:
-    """
-    手動觸發 repo 的情境訊號抓取。
-    從 Hacker News 抓取。
-    """
-    repo = get_repo_or_404(repo_id, db)
-
-    try:
-        hn_count = await fetch_context_signals_for_repo(repo, db)
-    except ContextFetchError as e:
-        # 失敗必須跟「真的沒有討論」可區分——回 502 讓前端顯示錯誤而非 0
-        raise HTTPException(status_code=502, detail=str(e)) from e
-
-    fetch_response = FetchContextResponse(
-        repo_id=repo_id,
-        new_signals={
-            "hacker_news": hn_count,
-        }
-    )
-
-    return success_response(
-        data=fetch_response,
-        message=f"Fetched {hn_count} new Hacker News signals for repository {repo_id}"
     )
 
 

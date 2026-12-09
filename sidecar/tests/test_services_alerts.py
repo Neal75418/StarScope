@@ -11,7 +11,6 @@ from services.alerts import (
     check_all_alerts,
     get_unacknowledged_alerts,
     acknowledge_alert,
-    acknowledge_all_alerts,
 )
 # Import internal functions for unit testing (testing implementation details)
 from services import alerts as alerts_module
@@ -549,48 +548,6 @@ class TestAcknowledgeAlert:
         """Test returns False for nonexistent alert."""
         result = acknowledge_alert(test_db, 99999)
         assert result is False
-
-
-class TestAcknowledgeAllAlerts:
-    """Tests for acknowledge_all_alerts function."""
-
-    def test_acknowledges_all(self, test_db, mock_repo):
-        """Test acknowledges all unacknowledged alerts."""
-        rule = AlertRule(
-            name="Test Rule",
-            signal_type="velocity",
-            operator=AlertOperator.GT,
-            threshold=5.0,
-            enabled=True,
-        )
-        test_db.add(rule)
-        test_db.commit()
-
-        alerts = [
-            TriggeredAlert(
-                rule_id=rule.id,
-                repo_id=mock_repo.id,
-                signal_value=10.0,
-                acknowledged=False,
-                triggered_at=utc_now(),
-            ),
-            TriggeredAlert(
-                rule_id=rule.id,
-                repo_id=mock_repo.id,
-                signal_value=15.0,
-                acknowledged=False,
-                triggered_at=utc_now(),
-            ),
-        ]
-        test_db.add_all(alerts)
-        test_db.commit()
-
-        count = acknowledge_all_alerts(test_db)
-        assert count == 2
-
-        # Verify all acknowledged
-        unack = get_unacknowledged_alerts(test_db)
-        assert len(unack) == 0
 
 
 class TestConcurrentChecksTriggerOnce:

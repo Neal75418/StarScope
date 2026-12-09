@@ -13,7 +13,6 @@ from utils.time import utc_today
 from services.recommender import (
     RecommenderService,
     get_recommender_service,
-    calculate_repo_similarities,
     recalculate_all_similarities,
     MIN_SIMILARITY_THRESHOLD,
     TOPIC_WEIGHT,
@@ -247,58 +246,6 @@ class TestRecommenderServiceFindSimilarRepos:
         assert result[0]["similarity_score"] == pytest.approx(0.8)
 
 
-class TestRecommenderServiceCalculateAndStoreSimilarities:
-    """Tests for RecommenderService.calculate_and_store_similarities."""
-
-    def test_stores_similar_repos(self, test_db, mock_repo):
-        """Test stores similar repos in database."""
-        # Create another repo with similar characteristics
-        other_repo = Repo(
-            full_name="test/other",
-            owner="test",
-            name="other",
-            url="https://github.com/test/other",
-            language="Python",
-            topics='["testing"]',
-        )
-        test_db.add(other_repo)
-
-        # Set same language for mock_repo
-        mock_repo.language = "Python"
-        mock_repo.topics = '["testing"]'
-        test_db.commit()
-
-        count = RecommenderService.calculate_and_store_similarities(mock_repo, test_db)
-
-        assert count == 1
-
-    def test_clears_existing_when_recalculating(self, test_db, mock_repo):
-        """Test clears existing similarities when recalculating."""
-        # Create existing similarity
-        other_repo = Repo(full_name="test/old", owner="test", name="old", url="https://github.com/test/old")
-        test_db.add(other_repo)
-        test_db.commit()
-
-        existing = SimilarRepo(
-            repo_id=mock_repo.id,
-            similar_repo_id=other_repo.id,
-            similarity_score=0.5,
-        )
-        test_db.add(existing)
-        test_db.commit()
-
-        # Recalculate should clear existing
-        RecommenderService.calculate_and_store_similarities(mock_repo, test_db, recalculate=True)
-
-        # Old entry with score 0.5 should be cleared
-        old_records = test_db.query(SimilarRepo).filter(
-            SimilarRepo.repo_id == mock_repo.id,
-            SimilarRepo.similar_repo_id == other_repo.id,
-            SimilarRepo.similarity_score == 0.5,
-        ).count()
-        assert old_records == 0
-
-
 class TestRecalculateAll:
     """Tests for recalculate_all method."""
 
@@ -309,6 +256,42 @@ class TestRecalculateAll:
 
         assert result["total_repos"] == 3
         assert result["processed"] == 3
+
+    def test_stores_each_similar_pair_both_ways(self, test_db):
+        """相似的配對雙向寫進 similar_repos（分數、共同 topics、是否同語言）；只有語言相同、星等相近的不算相似、
+        不寫；重算前的紀錄先清掉。"""
+        def add(name: str, language: str, topics: list[str], stars: int | None = None) -> Repo:
+            repo = Repo(full_name=f"test/{name}", owner="test", name=name, url=f"https://github.com/test/{name}",
+                        language=language, topics=json.dumps(topics))
+            test_db.add(repo)
+            test_db.flush()
+            if stars is not None:
+                test_db.add(RepoSnapshot(repo_id=repo.id, snapshot_date=utc_today(), stars=stars))
+            return repo
+
+        twin_a = add("twin-a", "Python", ["cli", "testing"], stars=100)
+        twin_b = add("twin-b", "Python", ["cli", "testing"])
+        partial = add("partial", "Python", ["cli", "web"])
+        # 跟 twin_a 同語言、星數相同、主題不重疊：分數＝語言權重＋星等權重，在門檻底下
+        lang_only = add("lang-only", "Python", ["gamedev"], stars=100)
+        test_db.commit()
+        test_db.add(SimilarRepo(repo_id=twin_a.id, similar_repo_id=lang_only.id, similarity_score=0.99))
+        test_db.commit()
+
+        result = RecommenderService().recalculate_all(test_db)
+
+        assert result["similarities_found"] == 3
+        stored = {(row.repo_id, row.similar_repo_id):
+                  (row.similarity_score, sorted(json.loads(row.shared_topics or "[]")), bool(row.same_language))
+                  for row in test_db.query(SimilarRepo).all()}
+        # twin_b、partial 沒有星數快照，有它們的配對星等那一項是 0：分數＝主題 Jaccard × 主題權重＋同語言 × 語言權重
+        identical = (pytest.approx(TOPIC_WEIGHT + LANGUAGE_WEIGHT), ["cli", "testing"], True)
+        one_of_three = (pytest.approx(TOPIC_WEIGHT / 3 + LANGUAGE_WEIGHT), ["cli"], True)
+        assert stored == {
+            (twin_a.id, twin_b.id): identical, (twin_b.id, twin_a.id): identical,
+            (twin_a.id, partial.id): one_of_three, (partial.id, twin_a.id): one_of_three,
+            (twin_b.id, partial.id): one_of_three, (partial.id, twin_b.id): one_of_three,
+        }
 
 
 class TestGetRecommenderService:
@@ -332,11 +315,6 @@ class TestGetRecommenderService:
 
 class TestConvenienceFunctions:
     """Tests for module-level convenience functions."""
-
-    def test_calculate_repo_similarities_nonexistent(self, test_db):
-        """Test returns 0 for nonexistent repo."""
-        result = calculate_repo_similarities(99999, test_db)
-        assert result == 0
 
     def test_recalculate_all_similarities_function(self, test_db, mock_repo):
         """Test recalculate_all_similarities processes all repos."""

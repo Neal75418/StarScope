@@ -279,11 +279,6 @@ class TestPersonalizedRecommendations:
 class TestRecommendationEndpoints:
     """Tests for non-personalized /api/recommendations endpoints."""
 
-    def test_calculate_similarities_not_found(self, client):
-        """Test calculating similarities for nonexistent repo."""
-        response = client.post("/api/recommendations/repo/99999/calculate")
-        assert response.status_code == 404
-
     def test_recalculate_all_similarities(self, client):
         """Test recalculating all similarities returns correct values for empty watchlist."""
         response = client.post("/api/recommendations/recalculate")

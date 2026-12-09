@@ -11,11 +11,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from db.models import ContextSignal, Repo
-from services.context_fetcher import (
-    cleanup_old_context_signals,
-    fetch_all_context_signals,
-    fetch_context_signals_for_repo,
-)
+from services.context_fetcher import cleanup_old_context_signals, fetch_all_context_signals
 from utils.time import utc_now
 
 NOW_ON_GITHUB = "https://github.com/acme/newtool"
@@ -72,12 +68,6 @@ def _kept(db) -> list[str]:
 
 
 class TestARenameBlockedByAnotherRow:
-    async def test_fetching_one_repo_asks_hn_for_the_name_on_github(self, test_db, renamed_but_blocked):
-        with patch("services.context_fetcher.fetch_hn_mentions", new_callable=AsyncMock, return_value=[]) as hn:
-            await fetch_context_signals_for_repo(renamed_but_blocked, test_db)
-
-        assert _asked_hn_for(hn) == [("acme", "newtool")]
-
     async def test_the_scheduled_fetch_asks_hn_for_the_name_on_github(self, test_db, renamed_but_blocked):
         with patch("services.context_fetcher.fetch_hn_mentions", new_callable=AsyncMock, return_value=[]) as hn:
             await fetch_all_context_signals(test_db)
@@ -97,10 +87,9 @@ class TestALinkOlderThanTheName:
 
     async def test_fetching_uses_the_name(self, test_db, link_older_than_name):
         with patch("services.context_fetcher.fetch_hn_mentions", new_callable=AsyncMock, return_value=[]) as hn:
-            await fetch_context_signals_for_repo(link_older_than_name, test_db)
             await fetch_all_context_signals(test_db)
 
-        assert [c.args for c in hn.await_args_list] == [("acme", "newtool"), ("acme", "newtool")]
+        assert [c.args for c in hn.await_args_list] == [("acme", "newtool")]
 
     def test_cleanup_keeps_stories_about_the_name(self, test_db, link_older_than_name):
         _stories(test_db, link_older_than_name)
@@ -124,11 +113,9 @@ class TestAChainRenameLeftByAnOlderVersion:
 
     async def test_fetching_uses_each_rows_name(self, test_db, chain_renamed_by_an_older_version):
         with patch("services.context_fetcher.fetch_hn_mentions", new_callable=AsyncMock, return_value=[]) as hn:
-            await fetch_context_signals_for_repo(chain_renamed_by_an_older_version, test_db)
             await fetch_all_context_signals(test_db)
 
-        assert _asked_hn_for(hn)[0] == ("acme", "tool-legacy")
-        assert sorted(_asked_hn_for(hn)[1:]) == [("acme", "tool"), ("acme", "tool-legacy")]
+        assert sorted(_asked_hn_for(hn)) == [("acme", "tool"), ("acme", "tool-legacy")]
 
     def test_cleanup_keeps_stories_about_the_rows_name(self, test_db, chain_renamed_by_an_older_version):
         test_db.add(ContextSignal(repo_id=chain_renamed_by_an_older_version.id, signal_type="hacker_news",

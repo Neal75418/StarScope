@@ -6,10 +6,10 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from schemas.time import UtcDateTime
 from db.database import get_db
@@ -82,39 +82,6 @@ class CategoryTreeResponse(BaseModel):
     total: int
 
 
-class RepoCategoryResponse(BaseModel):
-    """分類中 repo 的 schema。"""
-    id: int
-    full_name: str
-    description: str | None
-    language: str | None
-    added_at: UtcDateTime
-
-
-class CategoryReposResponse(BaseModel):
-    """分類中 repo 的回應。"""
-    category_id: int
-    category_name: str
-    repos: list[RepoCategoryResponse]
-    total: int
-
-
-class RepoCategoryItem(BaseModel):
-    """repo 的分類項目。"""
-    id: int
-    name: str
-    icon: str | None
-    color: str | None
-    added_at: UtcDateTime | None
-
-
-class RepoCategoriesResponse(BaseModel):
-    """repo 所屬分類的回應。"""
-    repo_id: int
-    categories: list[RepoCategoryItem]
-    total: int
-
-
 # 輔助函式
 def _build_repo_count_map(db: Session) -> dict[int, int]:
     """以單一查詢批次載入所有分類的 repo 數量（不算封存的）。"""
@@ -174,17 +141,6 @@ def _build_tree(
             )
             nodes.append(node)
     return sorted(nodes, key=lambda x: x.sort_order)
-
-
-def _repo_category_to_response(rc: RepoCategory) -> RepoCategoryResponse:
-    """將 RepoCategory model 轉換為 RepoCategoryResponse。"""
-    return RepoCategoryResponse(
-        id=rc.repo.id,
-        full_name=rc.repo.full_name,
-        description=rc.repo.description,
-        language=rc.repo.language,
-        added_at=rc.added_at,
-    )
 
 
 def _get_category_or_404(category_id: int, db: Session) -> Category:
@@ -363,55 +319,6 @@ def delete_category(
     )
 
 
-@router.get("/{category_id}/repos", response_model=ApiResponse[CategoryReposResponse])
-def get_category_repos(
-    category_id: int,
-    db: Annotated[Session, Depends(get_db)],
-    skip: int = 0,
-    limit: Annotated[int, Query(ge=1, le=500)] = 100,
-) -> dict:
-    """
-    取得分類中的所有 repo（含分頁）。
-
-    Args:
-        category_id: 分類 ID
-        skip: 跳過的紀錄數（預設 0）
-        limit: 回傳的最大紀錄數（預設 100，上限 500）
-        db: 資料庫 session
-    """
-    category = _get_category_or_404(category_id, db)
-
-    total = _get_repo_count(category_id, db)
-
-    # inner join 才會讓 soft_delete 的封存條件排除封存 repo 的成員列；只靠 joinedload（LEFT JOIN）
-    # 條件落在 ON 子句，成員列照樣撈出來、repo 卻是 None，整頁 500
-    # noinspection PyTypeChecker
-    repo_categories: list[RepoCategory] = (
-        db.query(RepoCategory)
-        .join(RepoCategory.repo)
-        .options(joinedload(RepoCategory.repo))
-        .filter(RepoCategory.category_id == category_id)
-        .order_by(RepoCategory.id)
-        .offset(skip)
-        .limit(limit)
-        .all()
-    )
-
-    repos = [_repo_category_to_response(rc) for rc in repo_categories]
-
-    repos_response = CategoryReposResponse(
-        category_id=category_id,
-        category_name=category.name,
-        repos=repos,
-        total=total,
-    )
-
-    return success_response(
-        data=repos_response,
-        message=f"Found {total} repositories in category '{category.name}'"
-    )
-
-
 @router.post("/{category_id}/repos/{repo_id}", response_model=ApiResponse[StatusResponse])
 def add_repo_to_category(
     category_id: int,
@@ -469,43 +376,4 @@ def remove_repo_from_category(
     return success_response(
         data=StatusResponse(status="ok"),
         message=f"Repository '{repo.full_name}' removed from category '{category.name}'"
-    )
-
-
-@router.get("/repo/{repo_id}/categories", response_model=ApiResponse[RepoCategoriesResponse])
-def get_repo_categories(
-    repo_id: int,
-    db: Annotated[Session, Depends(get_db)]
-) -> dict:
-    """
-    取得 repo 所屬的所有分類。
-    """
-    get_repo_or_404(repo_id, db)
-
-    repo_categories = db.query(RepoCategory).options(
-        joinedload(RepoCategory.category)
-    ).filter(
-        RepoCategory.repo_id == repo_id
-    ).all()
-
-    categories = [
-        RepoCategoryItem(
-            id=rc.category.id,
-            name=rc.category.name,
-            icon=rc.category.icon,
-            color=rc.category.color,
-            added_at=rc.added_at,
-        )
-        for rc in repo_categories
-    ]
-
-    repo_categories_response = RepoCategoriesResponse(
-        repo_id=repo_id,
-        categories=categories,
-        total=len(categories),
-    )
-
-    return success_response(
-        data=repo_categories_response,
-        message=f"Repository belongs to {len(categories)} categories"
     )

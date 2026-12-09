@@ -18,7 +18,8 @@ class LoggingMiddleware(BaseHTTPMiddleware):
     記錄內容：
     - Request：method、path、request ID
     - Response：status code、回應時間
-    - Error：例外詳情與 stack trace
+
+    沒接住的例外由內層的 UnhandledErrorMiddleware 記 traceback 並換成 500，這裡記的是那個 500 回應。
     """
 
     def __init__(
@@ -63,21 +64,19 @@ class LoggingMiddleware(BaseHTTPMiddleware):
 
         start_time = time.perf_counter()
 
-        try:
-            response = await call_next(request)
-            duration_ms = (time.perf_counter() - start_time) * 1000
+        # 不包 try：UnhandledErrorMiddleware 在內層（順序在 main.py，tests/test_cors_on_error_responses.py 守住），
+        # 回應開始送出前丟的例外都由它換成 500 回應；開始送出之後才丟的，BaseHTTPMiddleware 在 dispatch 回傳之後
+        # 才往外丟，這裡本來就接不到。剩下的只有它自己的 except 區塊出錯，而那裡只記 log、回固定的 JSON：
+        # stdlib 的 handler 在 emit 裡自己接住寫入錯誤，正式的 logging 設定也沒有 filter
+        response = await call_next(request)
+        duration_ms = (time.perf_counter() - start_time) * 1000
 
-            self._log_response(request, response, request_id, duration_ms)
+        self._log_response(request, response, request_id, duration_ms)
 
-            # 將 request ID 加入 response headers 以利除錯
-            response.headers["X-Request-ID"] = request_id
+        # 將 request ID 加入 response headers 以利除錯
+        response.headers["X-Request-ID"] = request_id
 
-            return response
-
-        except Exception as e:
-            duration_ms = (time.perf_counter() - start_time) * 1000
-            self._log_error(request, request_id, duration_ms, e)
-            raise
+        return response
 
     @staticmethod
     def _log_request(request: Request, request_id: str) -> None:
@@ -113,18 +112,3 @@ class LoggingMiddleware(BaseHTTPMiddleware):
         )
 
         logger.log(log_level, log_message)
-
-    @staticmethod
-    def _log_error(
-        request: Request,
-        request_id: str,
-        duration_ms: float,
-        e: Exception,
-    ) -> None:
-        """記錄錯誤詳情與例外資訊。"""
-        # 這是 except 區塊呼叫的 helper，不在 except 語法內：把例外物件明確交給 exc_info
-        logger.error(
-            f"[{request_id}] <-- {request.method} {request.url.path} "
-            f"錯誤 ({duration_ms:.2f}ms): {e}",
-            exc_info=e,
-        )

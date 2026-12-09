@@ -121,10 +121,7 @@ def _store_hn_signals(repo_id: int, stories: list[HNStory], db: Session) -> int:
 
 
 def _store_and_commit(repo_id: int, stories: list[HNStory], db: Session) -> int:
-    """寫入抓到的 HN 文章並 commit。SQLAlchemyError 交由呼叫端處理。
-
-    單一 repo 抓取與整批掃描共用這一段，兩條路徑才不會在儲存語意上分岔。
-    """
+    """寫入抓到的 HN 文章並 commit。SQLAlchemyError 交由呼叫端處理。"""
     count = _store_hn_signals(repo_id, stories, db) if stories else 0
     db.commit()
     return count
@@ -156,33 +153,6 @@ def _name_on_github(owner: str, name: str, url: str, settled_names: set[str]) ->
         linked_owner, _, linked_name = path.partition("/")
         return linked_owner, linked_name
     return owner, name
-
-
-class ContextFetchError(Exception):
-    """單一 repo 的情境抓取失敗——手動端點要據此回錯誤而非「成功，0 個」。
-
-    沒有這個例外的話，「HN 抓不到」「抓到存不進去」與「這個 repo 真的沒有 HN 討論」
-    在 API 契約上不可區分：三者都是 200 + hn_count=0，斷網期間反覆按
-    「重新整理 context」永遠得到看似正常的 0。
-    整批掃描路徑不用這個例外——批次的單 repo 容錯屬於排程自己的語意。
-    """
-
-
-async def fetch_context_signals_for_repo(repo: "Repo", db: Session) -> int:
-    """為單一 repo 抓取 HN 情境訊號。回傳新增筆數。
-
-    Raises:
-        ContextFetchError: HN API 失敗或 DB 儲存失敗（呼叫端須回報錯誤）。
-    """
-    hn_stories = await fetch_hn_mentions(*_name_on_github(repo.owner, repo.name, repo.url, _settled_names(db)))
-    if hn_stories is None:
-        raise ContextFetchError(f"{repo.full_name} 的 HN 查詢失敗")
-    try:
-        return _store_and_commit(int(repo.id), hn_stories, db)
-    except SQLAlchemyError as e:
-        db.rollback()
-        logger.warning(f"[上下文] {repo.full_name} HN 訊號儲存失敗: {e}")
-        raise ContextFetchError(f"{repo.full_name} 的訊號儲存失敗") from e
 
 
 # 同時對 HN 發出的查詢數。整批掃描是 repo 數 × 2 次查詢，序列跑完 94 個 repo 實測
@@ -254,7 +224,7 @@ async def fetch_all_context_signals(db: Session) -> dict[str, Any]:
             )
             continue
         if stories is None:
-            # fetch_hn_mentions 查詢失敗時回 None（log 它自己記過）：跟單一 repo 的路徑一樣算失敗，不是「沒有 HN 討論」
+            # fetch_hn_mentions 查詢失敗時回 None（log 它自己記過）：算失敗，不是「沒有 HN 討論」
             errors += 1
             continue
         try:

@@ -26,7 +26,7 @@ LISTS_ARCHIVED = {"/api/repos/archived"}
 # 下面的不變式對它空跑；多了＝有新端點讀到 repo 資料，確認它該跟著封存變再加進來
 CHANGES_WHEN_ARCHIVED = {
     "/api/repos", "/api/repos/archived", "/api/categories/tree", "/api/categories/{category_id}",
-    "/api/categories/{category_id}/repos", "/api/alerts/triggered", "/api/alerts/rules",
+    "/api/alerts/triggered", "/api/alerts/rules",
     "/api/summary/weekly", "/api/star-history/portfolio", "/api/early-signals/",
     "/api/early-signals/summary", "/api/trends/", "/api/digest", "/api/recommendations/personalized",
     "/api/settings/diagnostics", "/api/export/watchlist.csv", "/api/export/watchlist.json",
@@ -177,8 +177,8 @@ def test_no_get_endpoint_breaks_or_leaks_an_archived_repo(client, test_db, world
     assert not broken, f"封存一個 repo 之後這些端點壞了：{broken}"
     assert not leaked, f"這些端點漏出了封存的 repo：{leaked}"
     # 前提：真的打到了會列出 repo 的端點，不是全部 404／422 之後空跑變綠
-    assert {"/api/repos", "/api/categories/{category_id}/repos", "/api/alerts/triggered",
-            "/api/alerts/rules", "/api/early-signals/", "/api/repos/archived"} <= answered
+    assert {"/api/repos", "/api/alerts/triggered", "/api/alerts/rules", "/api/early-signals/",
+            "/api/repos/archived"} <= answered
 
 
 def test_an_archived_repo_looks_exactly_like_a_deleted_one(client, test_db, world):
@@ -221,11 +221,10 @@ def test_an_archived_repo_looks_exactly_like_a_deleted_one(client, test_db, worl
 
 def test_categories_hide_archived_members_and_get_them_back_on_restore(client, test_db, world):
     def members(category_id: int) -> list[int]:
-        resp = _get(client, test_db, f"/api/categories/{category_id}/repos")
+        # 分類的成員畫面上不另查：追蹤清單的每個 repo 帶著自己的 category_ids，分類篩選就看它
+        resp = _get(client, test_db, "/api/repos")
         assert resp.status_code == 200
-        body = resp.json()["data"]
-        assert body["total"] == len(body["repos"])
-        return sorted(r["id"] for r in body["repos"])
+        return sorted(r["id"] for r in resp.json()["data"]["repos"] if category_id in r["category_ids"])
 
     def counts() -> dict[str, int]:
         tree = _get(client, test_db, "/api/categories/tree").json()["data"]["tree"]

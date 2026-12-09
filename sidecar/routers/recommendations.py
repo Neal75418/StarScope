@@ -5,28 +5,20 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, HTTPException, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from middleware.rate_limit import limiter
 
 from db.database import get_db
-from db.models import Repo
 from services.recommender import (
-    calculate_repo_similarities,
     recalculate_all_similarities,
     get_personalized_recommendations,
 )
 from schemas.response import ApiResponse, success_response
 
 router = APIRouter(prefix="/api/recommendations", tags=["recommendations"])
-
-
-class CalculateSimilaritiesResponse(BaseModel):
-    """計算相似度操作的回應。"""
-    repo_id: int
-    similarities_found: int
 
 
 class RecalculateAllResponse(BaseModel):
@@ -61,32 +53,6 @@ class PersonalizedResponse(BaseModel):
 
 
 # 端點
-@router.post("/repo/{repo_id}/calculate", response_model=ApiResponse[CalculateSimilaritiesResponse])
-def calculate_similarities_for_repo(
-    repo_id: int,
-    db: Annotated[Session, Depends(get_db)]
-) -> dict:
-    """
-    計算（或重新計算）特定 repo 的相似度分數。
-    與追蹤清單中的所有其他 repo 比較。
-    """
-    repo = db.query(Repo).filter(Repo.id == repo_id).first()
-    if not repo:
-        raise HTTPException(status_code=404, detail="Repository not found")
-
-    count = calculate_repo_similarities(repo_id, db)
-
-    calc_response = CalculateSimilaritiesResponse(
-        repo_id=repo_id,
-        similarities_found=count,
-    )
-
-    return success_response(
-        data=calc_response,
-        message=f"Calculated {count} similarity pairs for repository {repo_id}"
-    )
-
-
 @router.post("/recalculate", response_model=ApiResponse[RecalculateAllResponse])
 @limiter.limit("2/minute")
 def recalculate_all(

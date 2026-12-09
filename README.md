@@ -266,13 +266,13 @@ JSON 端點成功時使用統一的 `ApiResponse[T]` 格式 `{success, data, mes
 | 路由模組              | 前綴                     | 說明 |
 |-------------------|------------------------|------|
 | `repos`           | `/api`                 | 追蹤清單、加入（含批次）、取消追蹤（封存）與封存清單、重新追蹤、永久刪除（限已封存）、手動抓取（單一／全部）、星標同步 |
-| `alerts`          | `/api/alerts`          | 警報規則 CRUD、觸發紀錄、確認與清除、立即檢查 |
+| `alerts`          | `/api/alerts`          | 警報規則 CRUD、觸發紀錄、確認與清除（單筆）、立即檢查 |
 | `trends`          | `/api/trends`          | 趨勢排行（velocity、7／30 天星數變化、acceleration、7 天 fork／issue 變化） |
 | `categories`      | `/api/categories`      | 分類管理、tree 結構、repo 歸類 |
 | `early_signals`   | `/api/early-signals`   | 早期訊號清單、單一 repo 的訊號、摘要、確認（單筆）、批次查詢多個 repo 的訊號 |
-| `context`         | `/api/context`         | HN 情境訊號與徽章、手動抓取 |
+| `context`         | `/api/context`         | HN 情境訊號、徽章（單一 repo 與批次查詢） |
 | `charts`          | `/api/charts`          | Star 歷史圖表資料（7d／30d／90d） |
-| `recommendations` | `/api/recommendations` | 相似度計算（單一 repo／全部重算）、依追蹤清單的個人化推薦 |
+| `recommendations` | `/api/recommendations` | 相似度全部重算、依追蹤清單的個人化推薦 |
 | `discovery`       | `/api/discovery`       | GitHub 搜尋（限速 30/min） |
 | `feed`            | `/api/feed`            | For You 每日個人化推薦：產生、回饋、開啟紀錄、統計 |
 | `interests`       | `/api/interests`       | Feed 興趣清單 CRUD、排除清單（列出、新增、刪除）、熱門主題（含重新整理與進度） |

@@ -54,4 +54,3 @@ class StatusResponse(BaseModel):
     status: str = "ok"
     message: str | None = None
     id: int | None = None
-    count: int | None = None

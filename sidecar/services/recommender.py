@@ -85,37 +85,6 @@ def _star_magnitude_similarity(stars1: int | None, stars2: int | None) -> float:
     return 1.0 - (diff / 3.0)
 
 
-def _upsert_similar_repo_cached(
-    db: Session,
-    repo_id: int,
-    similar_repo_id: int,
-    score: float,
-    shared: list[str],
-    same_lang: bool,
-    existing_map: dict[int, "SimilarRepo"],
-) -> None:
-    """使用預載的 existing_map 新增或更新相似 repo 紀錄（無額外 DB 查詢）。"""
-    now = utc_now()
-    existing = existing_map.get(similar_repo_id)
-
-    if existing:
-        existing.similarity_score = score
-        existing.shared_topics = json.dumps(shared) if shared else None
-        existing.same_language = same_lang
-        existing.calculated_at = now
-    else:
-        similar = SimilarRepo(
-            repo_id=repo_id,
-            similar_repo_id=similar_repo_id,
-            similarity_score=score,
-            shared_topics=json.dumps(shared) if shared else None,
-            same_language=same_lang,
-            calculated_at=now,
-        )
-        db.add(similar)
-        existing_map[similar_repo_id] = similar
-
-
 def _parse_shared_topics(json_str: str | None) -> list[str]:
     """解析共同 topics 的 JSON 字串。"""
     if not json_str:
@@ -306,64 +275,6 @@ class RecommenderService:
 
         return results
 
-    @staticmethod
-    def calculate_and_store_similarities(
-        repo: Repo,
-        db: Session,
-        recalculate: bool = False
-    ) -> int:
-        """
-        計算單一 repo 與所有其他 repo 的相似度。
-        回傳找到的相似 repo 數量。
-        """
-        # noinspection PyTypeChecker
-        repo_id = int(repo.id)
-
-        # 重新計算時清除既有資料
-        if recalculate:
-            db.query(SimilarRepo).filter(SimilarRepo.repo_id == repo_id).delete()
-
-        # 取得所有其他 repo
-        # noinspection PyTypeChecker
-        other_repos: list[Repo] = db.query(Repo).filter(Repo.id != repo_id).all()
-        if not other_repos:
-            return 0
-
-        # 取得此 repo 的 topics 與 star 數
-        repo_topics = _get_repo_topics(repo)
-
-        # 批次載入所有 repo 的 star 數（1 次查詢取代 N+1）
-        # noinspection PyTypeChecker
-        all_ids = [repo_id] + [int(o.id) for o in other_repos]
-        stars_map = build_stars_map(db, all_ids)
-        repo_stars = stars_map.get(repo_id)
-
-        # 預載此 repo 的所有現有 SimilarRepo（1 次查詢取代 N 次）
-        existing_records = db.query(SimilarRepo).filter(
-            SimilarRepo.repo_id == repo_id
-        ).all()
-        existing_map = {int(r.similar_repo_id): r for r in existing_records}
-
-        count = 0
-        for other in other_repos:
-            # noinspection PyTypeChecker
-            other_id = int(other.id)
-            other_topics = _get_repo_topics(other)
-            other_stars = stars_map.get(other_id)
-
-            score, shared, same_lang = RecommenderService.calculate_similarity(
-                repo, other, repo_topics, other_topics, repo_stars, other_stars
-            )
-
-            if score >= MIN_SIMILARITY_THRESHOLD:
-                _upsert_similar_repo_cached(
-                    db, repo_id, other_id, score, shared, same_lang, existing_map
-                )
-                count += 1
-
-        db.commit()
-        return count
-
     def recalculate_all(self, db: Session) -> dict:
         """
         重新計算所有 repo 的相似度。
@@ -432,17 +343,6 @@ def get_recommender_service() -> RecommenderService:
 def find_similar_repos(repo_id: int, db: Session, limit: int = 10) -> list[dict]:
     """查詢相似 repo 的便利函式。"""
     return RecommenderService.find_similar_repos(repo_id, db, limit)
-
-
-def calculate_repo_similarities(repo_id: int, db: Session) -> int:
-    """計算 repo 相似度的便利函式。"""
-    # noinspection PyTypeChecker
-    repo: Repo | None = db.query(Repo).filter(Repo.id == repo_id).first()
-    if not repo:
-        logger.warning(f"[推薦] 找不到 repo: {repo_id}")
-        return 0
-
-    return RecommenderService.calculate_and_store_similarities(repo, db, recalculate=True)
 
 
 def recalculate_all_similarities(db: Session) -> dict:

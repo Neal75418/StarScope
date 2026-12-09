@@ -7,10 +7,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from middleware.logging import LoggingMiddleware
+from middleware.unhandled_error import UnhandledErrorMiddleware
 
 
 def _build_app(**middleware_kwargs) -> TestClient:
     app = FastAPI()
+    # 照 main.py 的順序：後 add 的在外層，UnhandledError 在 Logging 內層
+    app.add_middleware(UnhandledErrorMiddleware)
     # add_middleware 的 ParamSpec 簽名 PyCharm 不支援，會誤報型別
     # noinspection PyTypeChecker
     app.add_middleware(LoggingMiddleware, **middleware_kwargs)
@@ -31,12 +34,12 @@ def _build_app(**middleware_kwargs) -> TestClient:
 
 
 class TestRequestSecretsStayOutOfTheLog:
-    """middleware 的 log 記方法、路徑、狀態與耗時，錯誤 log 另帶例外訊息與 traceback；
+    """middleware 的 log 記方法、路徑、狀態與耗時，例外的 traceback 由 UnhandledError 記；
     headers 與 query 可能帶祕密，不放進訊息，也不掛在 LogRecord 上。"""
 
     @pytest.mark.parametrize("path", ["/api/echo", "/api/boom"])
     def test_headers_and_query_never_reach_the_log(self, caplog: pytest.LogCaptureFixture, path: str) -> None:
-        """正常回應與 handler 丟例外兩條路徑都看（後者走 middleware 的錯誤 log）。"""
+        """正常回應與 handler 丟例外兩條路徑都看（後者多一筆 UnhandledError 帶 traceback 的 log）。"""
         client = _build_app()
         with caplog.at_level(logging.DEBUG):
             client.get(
@@ -53,6 +56,26 @@ class TestRequestSecretsStayOutOfTheLog:
             everything = record.getMessage() + repr(vars(record))
             for secret in ("query-secret", "header-secret", "session-secret"):
                 assert secret not in everything
+
+
+class TestHandlerException:
+    """handler 丟的例外到 Logging 時已經被 UnhandledError 換成 500 回應。"""
+
+    def test_logged_as_one_500_response_line(self, caplog: pytest.LogCaptureFixture) -> None:
+        client = _build_app()
+        with caplog.at_level(logging.INFO, logger="starscope.middleware"):
+            resp = client.get("/api/boom")
+
+        assert resp.status_code == 500
+        # Logging 拿到的是回應：照樣帶 request id，跟 access log 那一行對得起來
+        assert "x-request-id" in resp.headers
+        responses = [r for r in caplog.records if "<--" in r.getMessage()]
+        assert len(responses) == 1
+        assert f"[{resp.headers['x-request-id']}] <-- GET /api/boom 500 " in responses[0].getMessage()
+        assert responses[0].levelno == logging.ERROR
+        # traceback 只記一次，在 UnhandledError 那筆
+        tracebacks = [r for r in caplog.records if r.exc_info and r.exc_info[0] is RuntimeError]
+        assert [r.getMessage() for r in tracebacks] == ["[UnhandledError] GET /api/boom"]
 
 
 class TestExcludePaths:
