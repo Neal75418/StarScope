@@ -291,17 +291,13 @@ JSON 端點成功時使用統一的 `ApiResponse[T]` 格式 `{success, data, mes
 
 ## 📌 Project Status
 
-**Status:** Personal side project · v1.0.0 feature-complete
+**Status:** Personal side project · 持續開發中
 
-StarScope 是我的個人作品集 side project，功能範圍已於 v1.0.0 凍結。
+StarScope 是我的個人作品集 side project，仍在持續開發，之後會繼續加功能、修問題；每個版本改了什麼見 [CHANGELOG.md](CHANGELOG.md)。
 
 - 自用 + 公開供觀摩，不預期外部使用者
 - Issues / PRs 不保證回應（這不是 OSS project，是「公開的個人專案」）
 - 想要不同方向？直接 fork 自由發揮
-
-> 為什麼凍結？核心動能追蹤功能已達成設計目標。
-> 與其無止盡擴張、最後變成另一個半完成 repo，在「剛好完成」時收手，
-> 讓它以「完成品」存在，而不是「永遠 0.x 的爛尾」。
 
 ## 📄 授權
 
