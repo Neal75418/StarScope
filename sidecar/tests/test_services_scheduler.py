@@ -2,7 +2,8 @@
 Tests for services/scheduler.py - Background scheduler service.
 """
 
-from contextlib import contextmanager
+import uuid
+from contextlib import asynccontextmanager, contextmanager
 
 import httpx
 
@@ -791,6 +792,22 @@ class TestTriggerFetchNow:
             mock_ctx.assert_awaited_once_with(skip_if_recent=True)
             mock_releases.assert_awaited_once_with(skip_if_recent=True)
 
+    @pytest.mark.asyncio
+    async def test_the_log_says_it_is_the_startup_fetch(self, caplog):
+        """唯一的呼叫端是 App 啟動（main.py 的 lifespan）：log 不能說是手動抓取，使用者什麼都沒按"""
+        import logging
+
+        with patch('services.scheduler.fetch_all_repos_job', new_callable=AsyncMock), \
+             patch('services.scheduler.check_alerts_job'), \
+             patch('services.scheduler.fetch_context_signals_job', new_callable=AsyncMock), \
+             patch('services.scheduler.fetch_releases_job', new_callable=AsyncMock), \
+             caplog.at_level(logging.INFO, logger="services.scheduler"):
+            await trigger_fetch_now()
+
+        messages = [r.getMessage() for r in caplog.records if r.name == "services.scheduler"]
+        assert any("啟動時抓取" in m for m in messages)
+        assert not any("手動" in m for m in messages)
+
 
 class TestTrackRepoFailure:
     """Tests for _track_repo_failure function.（計數隔離由模組級 autouse fixture 保證）"""
@@ -1224,9 +1241,10 @@ class TestEarlySignalDetectionRunsAfterFetch:
 
         monkeypatch.setattr(det, "run_detection", fake_run_detection)
         monkeypatch.setattr(sched, "_build_need_fetch_query",
-                            lambda db, m, log, jid: (_FakeQuery(), 0, None))
+                            lambda db, m, log: (_FakeQuery(), 0, None))
 
-        await sched.fetch_all_repos_holding_lock(skip_recent_minutes=0)
+        async with sched.fetch_all_lock:
+            await sched.fetch_all_repos_holding_lock(skip_recent_minutes=0)
 
         assert calls == ["ran"], "抓取完成後沒有觸發早期訊號偵測"
 
@@ -1241,10 +1259,11 @@ class TestEarlySignalDetectionRunsAfterFetch:
 
         monkeypatch.setattr(det, "run_detection", boom)
         monkeypatch.setattr(sched, "_build_need_fetch_query",
-                            lambda db, m, log, jid: (_FakeQuery(), 0, None))
+                            lambda db, m, log: (_FakeQuery(), 0, None))
 
         # 不該拋出
-        await sched.fetch_all_repos_holding_lock(skip_recent_minutes=0)
+        async with sched.fetch_all_lock:
+            await sched.fetch_all_repos_holding_lock(skip_recent_minutes=0)
 
 
 class _FakeQuery:
@@ -1285,3 +1304,281 @@ class TestDetectionSaveFailureSurfacesInJobLog:
         assert counts is not None
         assert counts["success"] == 1
         assert counts["errors"] == 0
+
+
+class TestFetchAllHoldingLock:
+    """fetch_all_repos_holding_lock 只在持有 fetch_all_lock 時跑：不持鎖的話，手動與排程的全量抓取可能同時跑。"""
+
+    @pytest.mark.asyncio
+    async def test_calling_it_without_the_lock_raises(self, test_db, mock_repo):
+        from services.scheduler import fetch_all_lock, fetch_all_repos_holding_lock
+
+        assert not fetch_all_lock.locked()
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.fetch_repo_data', new_callable=AsyncMock) as mock_fetch, \
+             pytest.raises(RuntimeError, match="fetch_all_lock"):
+            await fetch_all_repos_holding_lock(skip_recent_minutes=0)
+
+        mock_fetch.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("background", "kind", "other"), [
+        pytest.param(False, "手動", "排程", id="refresh-everything"),
+        pytest.param(True, "排程", "手動", id="background"),
+    ])
+    async def test_the_log_says_whether_it_was_started_by_hand(
+        self, test_db, mock_repo, clean_health, caplog, background, kind, other,
+    ):
+        """手動的「全部重新整理」與排程走同一份實作：開始與完成那兩行要分得出是哪一種"""
+        import logging
+
+        from services.scheduler import fetch_all_lock, fetch_all_repos_holding_lock
+
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.fetch_repo_data', new_callable=AsyncMock, return_value=None), \
+             caplog.at_level(logging.INFO, logger="services.scheduler"):
+            async with fetch_all_lock:
+                await fetch_all_repos_holding_lock(skip_recent_minutes=0, background=background)
+
+        messages = [r.getMessage() for r in caplog.records if r.name == "services.scheduler"]
+        assert any(f"開始{kind}抓取" in m for m in messages)
+        assert any(f"{kind}抓取完成" in m for m in messages)
+        assert not any(f"{other}抓取" in m for m in messages)
+
+
+# 固定 correlation ID：斷言才寫得出它應該出現在哪幾行、出現幾次
+_JOB_ID = "abcdef12"
+_FIXED_UUID = uuid.UUID(_JOB_ID + "0" * 24)
+
+
+async def _cleanup_with_an_unreadable_setting(test_db):
+    from services.scheduler import _cleanup_snapshots_job
+
+    with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+         patch('services.settings.get_setting', side_effect=SQLAlchemyError("database is locked")), \
+         patch('services.scheduler.cleanup_old_snapshots', return_value=0):
+        _cleanup_snapshots_job()
+
+
+def _alert_check(result=None, error=None):
+    async def run(test_db):
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.check_all_alerts', return_value=result, side_effect=error):
+            check_alerts_job()
+    return run
+
+
+async def _fetch_round(test_db):
+    """兩個 repo：一個逾時、一個抓到並寫入；也走到 _apply_fetched_repo_data 與早期訊號偵測那幾行"""
+    from db.models import Repo
+
+    for github_id, name in enumerate(("ok", "slow"), start=1):
+        test_db.add(Repo(owner="o", name=name, full_name=f"o/{name}", url=f"https://github.com/o/{name}",
+                         github_id=github_id))
+    test_db.commit()
+
+    async def fetch(_owner, name, **_kwargs):
+        if name == "slow":
+            raise httpx.ReadTimeout("")
+        return {"stargazers_count": 1}
+
+    with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+         patch('services.scheduler.fetch_repo_data', side_effect=fetch), \
+         patch('services.scheduler.update_repo_from_github'), \
+         patch('services.anomaly_detector.run_detection',
+               return_value={"repos_scanned": 2, "signals_detected": 0, "by_type": {}}):
+        await fetch_all_repos_job(skip_recent_minutes=0)
+
+
+async def _fetch_round_with_nothing_tracked(test_db):
+    with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
+        await fetch_all_repos_job(skip_recent_minutes=0)
+
+
+async def _hn_round(test_db):
+    with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+         patch('services.scheduler.fetch_all_context_signals', new_callable=AsyncMock,
+               return_value={"repos_processed": 1, "new_hn_signals": 0, "errors": 0}), \
+         patch('services.context_fetcher.cleanup_old_context_signals',
+               return_value={"deleted_by_age": 1, "deleted_by_limit": 0}):
+        await fetch_context_signals_job()
+
+
+async def _release_round(test_db):
+    with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+         patch('services.scheduler.fetch_all_releases', new_callable=AsyncMock,
+               return_value={"repos_processed": 1, "new_releases": 0, "repos_without_releases": 0, "errors": 0}):
+        await fetch_releases_job()
+
+
+async def _feed_round(test_db):
+    from services.scheduler import generate_feed_job
+
+    with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+         patch('services.scheduler.get_github_service'), \
+         patch('services.scheduler.generate_feed', new_callable=AsyncMock, return_value=3):
+        await generate_feed_job()
+
+
+class TestJobLogLinesCarryTheJobId:
+    """排程工作用自己的 job logger 寫的每一行都帶 job_id、而且只出現一次：查 log 時靠它把同一輪的訊息串起來。
+    工作裡呼叫的其他函式用模組 logger 寫的不帶（例如 cleanup_old_snapshots、_track_repo_failure），這裡的情境不涵蓋它們。
+
+    全域的日誌格式沒有 %(job_id)s，LoggerAdapter 的 extra 不會出現在訊息裡，要寫進訊息本身。
+    """
+
+    @pytest.mark.asyncio
+    async def test_the_cleanup_job_says_which_round_could_not_read_the_setting(self, test_db, caplog):
+        import logging
+
+        with patch('services.scheduler.uuid.uuid4', return_value=_FIXED_UUID), \
+             caplog.at_level(logging.DEBUG, logger="services.scheduler"):
+            await _cleanup_with_an_unreadable_setting(test_db)
+
+        failed = [r.getMessage() for r in caplog.records if "讀取快照保留天數失敗" in r.getMessage()]
+        assert failed
+        assert f"[{_JOB_ID}]" in failed[0]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("run_job", [
+        pytest.param(_cleanup_with_an_unreadable_setting, id="cleanup-setting-unreadable"),
+        pytest.param(_alert_check(result=AlertCheckResult(triggered=[MagicMock()], failed_rule_ids=[7, 9])),
+                     id="alerts-rules-not-checked"),
+        pytest.param(_alert_check(result=AlertCheckResult(triggered=[], failed_rule_ids=[])),
+                     id="alerts-nothing-triggered"),
+        pytest.param(_alert_check(error=SQLAlchemyError("database is locked")), id="alerts-db-error"),
+        pytest.param(_alert_check(error=RuntimeError("boom")), id="alerts-unexpected-error"),
+        pytest.param(_fetch_round, id="fetch-round"),
+        pytest.param(_fetch_round_with_nothing_tracked, id="fetch-nothing-tracked"),
+        pytest.param(_hn_round, id="hn-round"),
+        pytest.param(_release_round, id="release-round"),
+        pytest.param(_feed_round, id="feed-round"),
+    ])
+    async def test_every_line_of_a_job_has_the_job_id_exactly_once(self, test_db, clean_health, caplog, run_job):
+        import logging
+
+        with patch('services.scheduler.uuid.uuid4', return_value=_FIXED_UUID), \
+             caplog.at_level(logging.DEBUG, logger="services.scheduler"):
+            await run_job(test_db)
+
+        lines = [r.getMessage() for r in caplog.records if r.name == "services.scheduler"]
+        # 至少有開始那一行與這個情境要看的那一行
+        assert len(lines) >= 2, lines
+        for line in lines:
+            assert line.count(_JOB_ID) == 1, line
+
+
+class TestJobLoggerKeepsTheLoggingArguments:
+    """_JobLogger 只在訊息前加標記：exc_info、stack_info 要原樣交給 logging，record 上帶著這一輪的 job_id。
+    五種 job 的未預期錯誤都靠 exception() 或 exc_info 留下 traceback，漏帶的話只剩一行訊息"""
+
+    def test_the_exception_and_its_traceback_reach_the_record(self, caplog):
+        import logging
+
+        from services.scheduler import _JobLogger
+
+        log = _JobLogger()
+        error = RuntimeError("boom")
+        with caplog.at_level(logging.DEBUG, logger="services.scheduler"):
+            try:
+                raise error
+            except RuntimeError:
+                log.exception("未預期錯誤")
+            log.error("抓取失敗", exc_info=error)
+            log.info("目前位置", stack_info=True)
+
+        by_message = {r.getMessage().split("] ", 2)[-1]: r for r in caplog.records}
+        assert by_message["未預期錯誤"].exc_info[1] is error
+        assert by_message["抓取失敗"].exc_info[1] is error
+        assert by_message["目前位置"].stack_info is not None
+        assert all(r.job_id == log.job_id for r in caplog.records)
+
+
+@asynccontextmanager
+async def _own_scheduler():
+    """換上一個只給這條測試用的 AsyncIOScheduler（預設的 MemoryJobStore：不碰資料庫，job 也不必能序列化），結束時還原"""
+    import asyncio
+
+    import services.scheduler as scheduler_module
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+    scheduler = AsyncIOScheduler()
+    original = scheduler_module._scheduler
+    scheduler_module._scheduler = scheduler
+    scheduler.start()
+    try:
+        yield scheduler
+    finally:
+        # 已經排進 loop 的關閉先跑完，還在跑的才自己關：重複關閉會在 loop 的 callback 裡丟 SchedulerNotRunningError
+        for _ in range(10):
+            await asyncio.sleep(0)
+        if scheduler.running:
+            scheduler.shutdown(wait=False)
+            await asyncio.sleep(0)
+        scheduler_module._scheduler = original
+
+
+class TestStopScheduler:
+    """stop_scheduler 不等進行中的工作做完；返回時關閉已經做完。"""
+
+    @pytest.mark.asyncio
+    async def test_a_running_async_job_is_cancelled_not_awaited(self):
+        """描述現況的釘子：apscheduler 3.x 的 AsyncIOExecutor 關閉時對還沒做完的 async 工作一律 cancel()，不看 wait。
+        apscheduler 改成等工作做完（或不再取消）時這條會紅，stop_scheduler 的 docstring 與 main.py lifespan 的註解要跟著改"""
+        import asyncio
+
+        from services.scheduler import stop_scheduler
+
+        started = asyncio.Event()
+        release = asyncio.Event()
+        outcome: list[str] = []
+        job_tasks: list[asyncio.Task] = []
+
+        async def stuck_job():
+            job_tasks.append(asyncio.current_task())
+            started.set()
+            try:
+                await release.wait()
+                outcome.append("finished")
+            except asyncio.CancelledError:
+                outcome.append("cancelled")
+                raise
+
+        async with _own_scheduler() as scheduler:
+            scheduler.add_job(stuck_job)
+            await asyncio.wait_for(started.wait(), timeout=5)
+            try:
+                await stop_scheduler()
+                # 返回時已經被要求取消（CancelledError 在下一次輪到它時才丟進去）
+                assert job_tasks[0].cancelling() == 1
+                for _ in range(10):
+                    await asyncio.sleep(0)
+                assert outcome == ["cancelled"]
+            finally:
+                # 沒被取消的話讓它做完，不留下沒結束的 task
+                release.set()
+
+    @pytest.mark.asyncio
+    async def test_the_shutdown_is_done_when_it_returns(self):
+        """AsyncIOScheduler.shutdown 只把關閉排進 loop 就返回：stop_scheduler 返回時要已經做完，
+        「排程器已停止」那一行才是真的（返回時進行中的工作已被要求取消，見 test_a_running_async_job_is_cancelled_not_awaited）"""
+        from services.scheduler import stop_scheduler
+
+        async with _own_scheduler() as scheduler:
+            await stop_scheduler()
+            assert not scheduler.running
+
+    @pytest.mark.asyncio
+    async def test_a_scheduler_that_never_started_is_left_alone(self):
+        """排程器沒在跑時呼叫 stop_scheduler（例如沒呼叫過 start_scheduler）：不能再 shutdown，沒在跑的排程器 shutdown 會丟
+        SchedulerNotRunningError"""
+        import services.scheduler as scheduler_module
+        from apscheduler.schedulers.asyncio import AsyncIOScheduler
+        from services.scheduler import stop_scheduler
+
+        original = scheduler_module._scheduler
+        scheduler_module._scheduler = AsyncIOScheduler()
+        try:
+            await stop_scheduler()
+        finally:
+            scheduler_module._scheduler = original

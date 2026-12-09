@@ -76,6 +76,37 @@ class TestShutdownOrder:
         assert cancel_observed, "startup task 應被 cancel 並 await"
 
 
+class TestStartupStarSyncFailure:
+    """啟動時的 star 同步失敗只記一行就往下抓：那一行要說得出原因。"""
+
+    @pytest.mark.asyncio
+    async def test_a_star_sync_that_timed_out_says_so(self, mock_lifecycle, caplog):
+        """httpx 的逾時 str() 是空字串：同步失敗那一行要寫出例外型別，不能只剩「已忽略」"""
+        import logging
+        from unittest.mock import MagicMock
+
+        import httpx
+
+        fetched = asyncio.Event()
+        mock_lifecycle["trigger_fetch"].side_effect = fetched.set
+
+        with (
+            patch("services.star_sync.sync_starred_repos", new_callable=AsyncMock,
+                  side_effect=httpx.ReadTimeout("")),
+            patch("db.database.SessionLocal", return_value=MagicMock()),
+            patch("services.github.get_github_service", return_value=MagicMock()),
+            caplog.at_level(logging.WARNING, logger="main"),
+        ):
+            from main import lifespan, app
+
+            async with lifespan(app):
+                await asyncio.wait_for(fetched.wait(), timeout=5)
+
+        failed = [r.getMessage() for r in caplog.records if "star 同步失敗" in r.getMessage()]
+        assert failed
+        assert "ReadTimeout" in failed[0]
+
+
 class TestStartupResilience:
     """startup fetch 失敗不應阻止應用啟動。"""
 

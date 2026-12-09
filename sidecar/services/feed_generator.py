@@ -23,6 +23,7 @@ from services.feed_defaults import ensure_default_exclude_terms
 from services.github import GitHubAPIError, GitHubRateLimitError, github_rejection_code
 from services.feed_scoring import score_candidate
 from services.settings import get_setting, set_setting
+from utils.errors import describe_failure
 from utils.time import utc_now
 
 logger = logging.getLogger(__name__)
@@ -210,7 +211,7 @@ async def _fetch_candidates(
                 f"保留已取得的 {len(merged)} 個候選")
             return merged, True, None, None, True
         except Exception as e:  # 單一查詢失敗不拖垮整批
-            logger.warning(f"[Feed] 興趣 {interest.term} 搜尋失敗: {e}")
+            logger.warning(f"[Feed] 興趣 {interest.term} 搜尋失敗: {describe_failure(e)}")
             errors.append(e)
             if _is_token_rejected(e):
                 # 剩下的興趣帶的是同一個 token，一樣被拒。不再送出：GitHub 短時間內收到多次無效的憑證時，會暫時擋下

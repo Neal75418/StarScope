@@ -306,11 +306,12 @@ class TestTheMainFetch:
         """使用者自己按的「全部重新整理」照送：碰到限流會馬上停下並說明"""
         _track(test_db)
         _pause(test_db)
-        from services.scheduler import fetch_all_repos_holding_lock
+        from services.scheduler import fetch_all_lock, fetch_all_repos_holding_lock
 
         with patch("services.scheduler.get_db_session", new=_db_ctx(test_db)), \
              patch("services.scheduler.fetch_repo_data", new_callable=AsyncMock, return_value=None) as fetch:
-            counts = await fetch_all_repos_holding_lock(0)
+            async with fetch_all_lock:
+                counts = await fetch_all_repos_holding_lock(0)
 
         assert fetch.await_count == 3
         assert "rate_limited_until" not in counts
@@ -351,12 +352,13 @@ class TestTheMainFetch:
         """手動的「全部重新整理」碰到的也是同一份配額：記下來，之後的背景工作才不會接著送"""
         _track(test_db)
         limit = _core_limit(1800)
-        from services.scheduler import fetch_all_repos_holding_lock
+        from services.scheduler import fetch_all_lock, fetch_all_repos_holding_lock
 
         with patch("services.scheduler.get_db_session", new=_db_ctx(test_db)), \
              patch("services.scheduler.FETCH_CONCURRENCY", 1), \
              patch("services.scheduler.fetch_repo_data", new_callable=AsyncMock, side_effect=limit):
-            await fetch_all_repos_holding_lock(0, background=not by_hand)
+            async with fetch_all_lock:
+                await fetch_all_repos_holding_lock(0, background=not by_hand)
 
         assert limit.reset_at is not None
         assert core_rate_limited_until(test_db, authenticated=True) == _as_utc(limit.reset_at)

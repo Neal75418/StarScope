@@ -56,6 +56,7 @@ from services.feed_generator import InterestsRejectedError
 from services.settings import TokenDeleteError, TokenUnreadableError
 from services.hacker_news import close_hn_service
 from services.scheduler import start_scheduler, stop_scheduler, trigger_fetch_now
+from utils.errors import describe_failure
 from utils.parent_watchdog import parent_pid_from_env, start_parent_watchdog
 
 # 環境設定
@@ -150,7 +151,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
             if result.skipped_reason:
                 logger.info(f"[啟動] star 同步略過: {result.skipped_reason}")
         except Exception as exc:
-            logger.warning(f"[啟動] star 同步失敗（已忽略）: {exc}")
+            logger.warning(f"[啟動] star 同步失敗（已忽略）: {describe_failure(exc)}")
         finally:
             db.close()
         await trigger_fetch_now()
@@ -162,7 +163,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 
     yield
 
-    # 關閉：先停止排程器（等待 in-flight jobs 完成）
+    # 關閉：先停止排程器。不等進行中的工作做完：async 的被取消，同步的在執行緒裡繼續跑，到做完或行程結束為止（見 stop_scheduler）
     await stop_scheduler()
     # 取消啟動任務並等待完成（消化所有可能的例外）
     if not startup_task.done():
@@ -172,7 +173,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     except (asyncio.CancelledError, Exception) as e:
         if not isinstance(e, asyncio.CancelledError):
             logger.warning(f"[啟動] startup task 失敗（已忽略）: {e}")
-    # 最後關閉對外的 HTTP client（確保所有 jobs 已停止）
+    # 最後關閉對外的 HTTP client：排程裡進行中的 async 工作已被要求取消，同步的工作不用這兩個 client
     await close_github_service()
     await close_hn_service()
     logger.info("[啟動] StarScope Engine 已停止")
@@ -223,7 +224,6 @@ app = FastAPI(
     contact={
         "name": "StarScope Team",
         "url": "https://github.com/Neal75418/StarScope",
-        "email": "support@starscope.example.com"
     },
     # 授權資訊
     license_info={

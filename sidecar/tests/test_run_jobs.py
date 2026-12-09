@@ -97,6 +97,17 @@ class TestRunOnce:
         assert _run(m) == "ok"
         assert "fetch" in order
 
+    def test_a_star_sync_that_timed_out_says_so(self, capsys):
+        """httpx 的逾時 str() 是空字串：同步失敗那一行要寫出例外型別，不能只剩「已忽略」"""
+        import httpx
+
+        order: list = []
+        m = _mocks(order)
+        m["sync"].side_effect = httpx.ReadTimeout("")
+        # "recorded"：保留上面設的 side_effect，不讓 _run 換成成功的同步
+        assert _run(m, sync_result="recorded") == "ok"
+        assert "star 同步失敗（已忽略）: ReadTimeout" in capsys.readouterr().out
+
     def test_services_are_closed_even_when_a_job_raises(self):
         order: list = []
         m = _mocks(order)

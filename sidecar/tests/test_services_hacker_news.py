@@ -200,6 +200,23 @@ class TestExecuteHnQuery:
         assert len(stories) == 0
         assert len(errors) == 1
 
+    @pytest.mark.asyncio
+    async def test_a_reset_connection_still_has_a_reason(self, caplog):
+        """連線被重設時 httpx 丟的 ReadError，str() 是空字串：日誌那一行與錯誤清單都要寫出例外型別。
+        錯誤清單會併進每個查詢都失敗時的 HackerNewsAPIError 訊息"""
+        import logging
+
+        mock_client = AsyncMock()
+        mock_client.get.side_effect = httpx.ReadError("")
+
+        with caplog.at_level(logging.WARNING, logger="services.hacker_news"):
+            _, errors = await hn_module._execute_hn_query(mock_client, "test", set())
+
+        assert errors == ["ReadError"]
+        failed = [r.getMessage() for r in caplog.records if "API 請求錯誤" in r.getMessage()]
+        assert failed
+        assert "ReadError" in failed[0]
+
 
 class TestHackerNewsService:
     """Tests for HackerNewsService class."""

@@ -31,6 +31,7 @@ from services.settings import (
     set_setting,
 )
 from services.snapshot import rename_to_github
+from utils.errors import describe_failure
 from utils.time import local_time_text, utc_now
 
 logger = logging.getLogger(__name__)
@@ -250,7 +251,7 @@ async def _move_stale_holders_aside(local: list[Repo], remote: list[RemoteStar],
             logger.warning(f"[Star 同步] 問 {holder.full_name} 現在叫什麼失敗，先不動它: {e}")
             continue
         except Exception as e:  # 問不到這一個（GitHub 錯誤、斷網、回應形狀不對）不能讓整輪同步失敗
-            logger.warning(f"[Star 同步] 問 {holder.full_name} 現在叫什麼失敗，先不動它: {e}")
+            logger.warning(f"[Star 同步] 問 {holder.full_name} 現在叫什麼失敗，先不動它: {describe_failure(e)}")
             continue
     moved = False
     for holder, current in answers:
@@ -345,7 +346,7 @@ async def sync_starred_repos(db: Session, github: Any, *, background: bool = Fal
         try:
             fetched = await github.get_user_starred_with_dates()
         except Exception as e:
-            logger.warning(f"[Star 同步] 取得 starred 失敗，不執行任何移除: {e}")
+            logger.warning(f"[Star 同步] 取得 starred 失敗，不執行任何移除: {describe_failure(e)}")
             # 被 core 配額限流時記下到什麼時候：之後的背景工作（App 啟動與背景收集器同步完接著跑的抓取也是）在那之前不送
             note_core_rate_limit([e], db)
             return SyncResult(skipped_reason="fetch_failed")

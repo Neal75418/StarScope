@@ -11,8 +11,10 @@ import os
 import threading
 import time as _time
 import uuid
+from collections.abc import MutableMapping
 from contextlib import contextmanager
 from datetime import timedelta
+from typing import Any
 
 import httpx
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
@@ -27,7 +29,6 @@ from constants import (
     CONTEXT_FETCH_INTERVAL_MINUTES,
     RELEASE_FETCH_INTERVAL_MINUTES,
     DEFAULT_SNAPSHOT_RETENTION_DAYS,
-    SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS,
 )
 from db.database import DATABASE_URL, get_db_session
 from db.models import AppSettingKey, Repo, RepoSnapshot
@@ -47,27 +48,44 @@ from services.snapshot import update_repo_from_github
 from services.backup import backup_database
 from services.settings import set_setting
 from schemas.time import to_utc_iso
+from utils.errors import describe_failure
 from utils.time import local_time_text, local_today, utc_now
 
 logger = logging.getLogger(__name__)
 
 
+class _JobLogger(logging.LoggerAdapter):
+    """一輪排程工作的 logger：建立時產生 correlation ID（job_id），每則訊息前面自動加上「[排程] [job_id]」。
+
+    LoggerAdapter 預設只把 extra 掛在 LogRecord 上，全域的日誌格式沒有 %(job_id)s，所以在 process() 直接寫進訊息。
+    用它寫的訊息不要再自己寫這兩個標記，否則會出現兩次
+    """
+
+    def __init__(self) -> None:
+        job_id = uuid.uuid4().hex[:8]
+        super().__init__(logger, {"job_id": job_id})
+        self.job_id = job_id
+
+    def process(self, msg: Any, kwargs: MutableMapping[str, Any]) -> tuple[Any, MutableMapping[str, Any]]:
+        msg, kwargs = super().process(msg, kwargs)
+        return f"[排程] [{self.job_id}] {msg}", kwargs
+
+
 @contextmanager
 def _job_context(job_name: str):
     """
-    為排程工作建立 correlation ID 並注入 logger。
-    所有 log 訊息自動帶上 job_id 以便追蹤。
+    為排程工作建立 _JobLogger，記下開始、完成或異常結束。
+    用 yield 出來的 logger 寫的訊息都帶 job_id；工作裡呼叫的其他函式用自己的 logger 寫的不帶。
     """
-    job_id = uuid.uuid4().hex[:8]
-    job_logger = logging.LoggerAdapter(logger, {"job_id": job_id})
-    job_logger.info(f"[排程] [{job_id}] {job_name} 開始")
+    job_logger = _JobLogger()
+    job_logger.info(f"{job_name} 開始")
     try:
         yield job_logger
     except Exception:
-        job_logger.exception(f"[排程] [{job_id}] {job_name} 異常結束")
+        job_logger.exception(f"{job_name} 異常結束")
         raise
     else:
-        job_logger.info(f"[排程] [{job_id}] {job_name} 完成")
+        job_logger.info(f"{job_name} 完成")
 
 
 # 全域排程器實例
@@ -165,7 +183,6 @@ def _build_need_fetch_query(
     db: Session,
     skip_recent_minutes: int,
     log: logging.LoggerAdapter,
-    job_id: str,
 ) -> tuple[Query[Repo], int, int] | None:
     """建立需要抓取的 repo 查詢，跳過近期已抓取的項目。
 
@@ -197,7 +214,7 @@ def _build_need_fetch_query(
     total_count = db.query(func.count(Repo.id)).scalar() or 0
 
     if total_count == 0:
-        log.info(f"[排程] [{job_id}] 監控清單無 repo，跳過抓取")
+        log.info("監控清單無 repo，跳過抓取")
         return None
 
     # skipped_count 在 job 完成後從結果反推，避免額外的 COUNT 查詢
@@ -209,7 +226,6 @@ def _apply_fetched_repo_data(
     github_data: dict | None,
     db: Session,
     log: logging.LoggerAdapter,
-    job_id: str,
 ) -> bool:
     """把抓回來的資料寫入 DB。**必須序列呼叫**——Session 不是 coroutine-safe。"""
     repo_id = int(repo.id)
@@ -221,7 +237,7 @@ def _apply_fetched_repo_data(
             # 成功時重置失敗計數
             with _failure_counts_lock:
                 _repo_failure_counts.pop(repo_id, None)
-            log.debug(f"[排程] [{job_id}] 已抓取 {repo.full_name}")
+            log.debug(f"已抓取 {repo.full_name}")
             return True
         else:
             _track_repo_failure(repo_id, repo.full_name, "資料為空")
@@ -230,13 +246,13 @@ def _apply_fetched_repo_data(
     except (GitHubAPIError, SQLAlchemyError) as e:
         db.rollback()
         _track_repo_failure(repo_id, repo.full_name, str(e))
-        log.exception(f"[排程] [{job_id}] 抓取 {repo.full_name} 失敗: {e}")
+        log.exception(f"抓取 {repo.full_name} 失敗: {e}")
         return False
     except Exception as e:
         # 未預期的錯誤：記錄為 critical 但繼續處理其他 repos
         db.rollback()
         _track_repo_failure(repo_id, repo.full_name, str(e))
-        log.critical(f"[排程] [{job_id}] 抓取 {repo.full_name} 未預期錯誤: {e}", exc_info=True)
+        log.critical(f"抓取 {repo.full_name} 未預期錯誤: {e}", exc_info=True)
         return False
 
 
@@ -250,7 +266,7 @@ def _cleanup_snapshots_job() -> None:
                 value = get_setting(AppSettingKey.SNAPSHOT_RETENTION_DAYS, db)
                 retention_days = int(value) if value else DEFAULT_SNAPSHOT_RETENTION_DAYS
             except Exception as e:
-                log.warning(f"[排程] 讀取快照保留天數失敗（使用預設值 {DEFAULT_SNAPSHOT_RETENTION_DAYS} 天）: {e}")
+                log.warning(f"讀取快照保留天數失敗（使用預設值 {DEFAULT_SNAPSHOT_RETENTION_DAYS} 天）: {e}")
                 retention_days = DEFAULT_SNAPSHOT_RETENTION_DAYS
         cleanup_old_snapshots(retention_days)
 
@@ -277,16 +293,11 @@ class _NotSent(Exception):
     """這一輪已經被 GitHub 限流或拒絕了 token，這個 repo 沒有打。"""
 
 
-def _describe_failure(exc: BaseException) -> str:
-    """例外的型別加訊息：httpx 的逾時 str() 是空字串，只留訊息的話失敗原因會是一片空白。"""
-    message = str(exc)
-    return f"{type(exc).__name__}: {message}" if message else type(exc).__name__
-
-
 async def fetch_all_repos_holding_lock(
     skip_recent_minutes: int = 30, *, background: bool = False
 ) -> dict[str, int | str]:
-    """全量抓取的實作。呼叫端必須已持有 fetch_all_lock。
+    """全量抓取的實作。呼叫端必須已持有 fetch_all_lock：沒有人持有時丟 RuntimeError（不用 assert，python -O 會拿掉）。
+    asyncio.Lock 的 locked() 只看有沒有人拿著、不看是誰：別的呼叫端持有鎖時這裡照樣放行，誰持有仍靠呼叫端自己守。
 
     排程走 fetch_all_repos_job（撞到進行中的就跳過）；手動「全部重新整理」由 router 先回 409、
     再持鎖呼叫這裡——兩條路共用同一份實作，診斷頁的抓取時間、早期訊號偵測與失敗處理才會一致。
@@ -295,9 +306,11 @@ async def fetch_all_repos_holding_lock(
     背景也跟著恢復；限流的期間不會因為手動的成功而提早結束。
     被 core 配額限流而停下時，手動的也記下到什麼時候：碰到的是同一份配額
     """
-    job_id = uuid.uuid4().hex[:8]
-    log = logging.LoggerAdapter(logger, {"job_id": job_id})
-    log.info(f"[排程] [{job_id}] 開始排程抓取所有 repo...")
+    if not fetch_all_lock.locked():
+        raise RuntimeError("fetch_all_repos_holding_lock 要在持有 fetch_all_lock 時呼叫")
+    log = _JobLogger()
+    kind = "排程" if background else "手動"
+    log.info(f"開始{kind}抓取所有 repo...")
 
     with get_db_session() as db:
         try:
@@ -306,9 +319,9 @@ async def fetch_all_repos_holding_lock(
                 from services.anomaly_detector import reload_thresholds_from_db
                 reload_thresholds_from_db(db)
             except Exception as e:
-                log.warning(f"[排程] [{job_id}] 重新載入偵測門檻失敗（使用預設值）: {e}")
+                log.warning(f"重新載入偵測門檻失敗（使用預設值）: {e}")
 
-            result = _build_need_fetch_query(db, skip_recent_minutes, log, job_id)
+            result = _build_need_fetch_query(db, skip_recent_minutes, log)
             if result is None:
                 return {"success": 0, "errors": 0, "skipped": 0}
             need_fetch_query, total_count, _ = result
@@ -327,7 +340,7 @@ async def fetch_all_repos_holding_lock(
             )
             if paused_until is not None:
                 shown = local_time_text(paused_until)
-                log.info(f"[排程] [{job_id}] GitHub 限流中，{shown} 之前不在背景抓取，這一輪 {len(repos_to_fetch)} 個 repo 沒有抓")
+                log.info(f"GitHub 限流中，{shown} 之前不在背景抓取，這一輪 {len(repos_to_fetch)} 個 repo 沒有抓")
                 # 重開 app 之後這個行程沒有被限流的那一輪可看：診斷頁要說是限流、到什麼時候
                 _update_health(last_fetch_failure=_time.time(), last_fetch_error=f"GitHub 速率限制，{shown} 之前不在背景抓取")
                 # 沒送出的算在 errors 裡（同停下時沒打的）；collector 的心跳看 rate_limited_until 說到什麼時候
@@ -375,18 +388,18 @@ async def fetch_all_repos_holding_lock(
                     not_attempted += 1
                     error_count += 1
                 elif fetch_error is not None:
-                    reason = _describe_failure(fetch_error)
+                    reason = describe_failure(fetch_error)
                     _track_repo_failure(int(repo.id), repo.full_name, reason)
                     if isinstance(fetch_error, (GitHubAPIError, httpx.HTTPError)):
                         # GitHub 端或網路的失敗是預期中的狀況：留下原因就夠，不必每筆印 traceback
-                        log.warning(f"[排程] [{job_id}] 抓取 {repo.full_name} 失敗: {reason}")
+                        log.warning(f"抓取 {repo.full_name} 失敗: {reason}")
                     else:
                         log.error(
-                            f"[排程] [{job_id}] 抓取 {repo.full_name} 失敗: {reason}",
+                            f"抓取 {repo.full_name} 失敗: {reason}",
                             exc_info=fetch_error,
                         )
                     error_count += 1
-                elif _apply_fetched_repo_data(repo, github_data, db, log, job_id):
+                elif _apply_fetched_repo_data(repo, github_data, db, log):
                     success_count += 1
                 else:
                     error_count += 1
@@ -396,13 +409,13 @@ async def fetch_all_repos_holding_lock(
             note_core_rate_limit((fetch_error for _, _, fetch_error in fetched), db)
             if not_attempted:
                 reason = "速率限制" if rate_limited.is_set() else "拒絕了 token（401）"
-                log.warning(f"[排程] [{job_id}] GitHub {reason}，這一輪還有 {not_attempted} 個 repo 沒有抓")
+                log.warning(f"GitHub {reason}，這一輪還有 {not_attempted} 個 repo 沒有抓")
 
             # skipped_count 從結果反推，避免額外 COUNT 查詢
             skipped_count = total_count - success_count - error_count
 
             log.info(
-                f"[排程] [{job_id}] 排程抓取完成: {success_count} 成功、"
+                f"{kind}抓取完成: {success_count} 成功、"
                 f"{error_count} 失敗、{skipped_count} 跳過 (近期已抓取)"
             )
             if error_count == 0:
@@ -446,31 +459,31 @@ async def fetch_all_repos_holding_lock(
                     # 「偵測到但存不進去」不能報成「寫入 0 個」：early_signals 是空的時候
                     # 畫面上看不出任何異常，報成 0 個的話它會在沒人發現的情況下一直空著
                     log.error(
-                        f"[排程] [{job_id}] 早期訊號偵測: 偵測到訊號但儲存失敗 {detection['by_type']}"
+                        f"早期訊號偵測: 偵測到訊號但儲存失敗 {detection['by_type']}"
                     )
                 else:
                     log.info(
-                        f"[排程] [{job_id}] 早期訊號偵測: 掃描 {detection['repos_scanned']} 個 repo、"
+                        f"早期訊號偵測: 掃描 {detection['repos_scanned']} 個 repo、"
                         f"寫入 {detection['signals_detected']} 個訊號 {detection['by_type']}"
                     )
             except Exception as e:
                 # 偵測失敗不該讓整輪抓取算失敗——抓到的資料已經寫進去了
-                log.warning(f"[排程] [{job_id}] 早期訊號偵測失敗: {e}", exc_info=True)
+                log.warning(f"早期訊號偵測失敗: {e}", exc_info=True)
 
             return counts
 
         except SQLAlchemyError as e:
             # 整輪層級的資料庫錯誤：多半發生在讀追蹤清單時；迴圈中途重新載入 repo 時也會走到這裡，
             # 那時前面的 repo 可能已經寫入。個別 repo 的 GitHub 錯誤都在上面接住了
-            log.exception(f"[排程] [{job_id}] 資料庫錯誤: {e}")
+            log.exception(f"資料庫錯誤: {e}")
             _update_health(last_fetch_failure=_time.time(), last_fetch_error=str(e)[:200])
             # 可恢復的錯誤，不中斷排程；但呼叫端（無頭收集器的心跳）需要知道這輪沒成
             return {"success": 0, "errors": 0, "skipped": 0, "job_error": str(e)[:120]}
         except KeyboardInterrupt:
-            log.info(f"[排程] [{job_id}] 收到中斷信號")
+            log.info("收到中斷信號")
             raise
         except Exception as e:
-            log.critical(f"[排程] [{job_id}] 未預期的嚴重錯誤: {e}", exc_info=True)
+            log.critical(f"未預期的嚴重錯誤: {e}", exc_info=True)
             # 嚴重錯誤，記錄並重新拋出
             raise
 
@@ -490,7 +503,7 @@ def check_alerts_job() -> str | None:
                 if result.failed_rule_ids:
                     # 不記為已檢查：診斷頁的「最近警報檢查」會說剛檢查過
                     log.error(
-                        f"[排程] {len(result.failed_rule_ids)} 條規則沒有檢查完"
+                        f"{len(result.failed_rule_ids)} 條規則沒有檢查完"
                         f"（rule id: {result.failed_rule_ids}），這輪不記為已檢查"
                     )
                     problem = f"alert rules not checked: {len(result.failed_rule_ids)}"
@@ -505,17 +518,17 @@ def check_alerts_job() -> str | None:
                         last_alert_check_failed_rules=None,
                     )
                 if triggered:
-                    log.info(f"[排程] 已觸發 {len(triggered)} 個警報")
+                    log.info(f"已觸發 {len(triggered)} 個警報")
                 else:
-                    log.debug("[排程] 無警報觸發")
+                    log.debug("無警報觸發")
                 return problem
 
             except SQLAlchemyError as e:
-                log.exception(f"[排程] 檢查警報資料庫錯誤: {e}")
+                log.exception(f"檢查警報資料庫錯誤: {e}")
                 _update_health(last_alert_check_failure=_time.time(), last_alert_check_failed_rules=None)
                 return "alert check failed"
             except Exception as e:
-                log.critical(f"[排程] 檢查警報未預期錯誤: {e}", exc_info=True)
+                log.critical(f"檢查警報未預期錯誤: {e}", exc_info=True)
                 _update_health(last_alert_check_failure=_time.time(), last_alert_check_failed_rules=None)
                 return "alert check failed"
 
@@ -529,20 +542,19 @@ async def fetch_context_signals_job(*, skip_if_recent: bool = False) -> str | No
     skip_if_recent：距上次整批查詢還不到排程間隔就跳過（見 hn_fetched_recently）。App 啟動與背景收集器帶 True；
     排程登記時不帶，每個間隔照查
     """
-    job_id = uuid.uuid4().hex[:8]
-    log = logging.LoggerAdapter(logger, {"job_id": job_id})
-    log.info(f"[排程] [{job_id}] 開始排程抓取上下文訊號...")
+    log = _JobLogger()
+    log.info("開始排程抓取上下文訊號...")
 
     with get_db_session() as db:
         try:
             if skip_if_recent and hn_fetched_recently(db):
-                log.info(f"[排程] [{job_id}] 距上次 HN 抓取未滿 {CONTEXT_FETCH_INTERVAL_MINUTES} 分鐘，這次跳過")
+                log.info(f"距上次 HN 抓取未滿 {CONTEXT_FETCH_INTERVAL_MINUTES} 分鐘，這次跳過")
                 return None
             result = await fetch_all_context_signals(db)
             # 明講「新增」：這個數字是本輪新存下的訊號數，穩定運轉時本來就會是 0
             # （故事早就存過了）。只寫「HN=0」會讓一個健康的系統看起來像什麼都沒抓到。
             log.info(
-                f"[排程] [{job_id}] 上下文訊號抓取完成: "
+                "上下文訊號抓取完成: "
                 f"掃描 {result['repos_processed']} 個 repo、"
                 f"新增 HN 訊號 {result['new_hn_signals']} 筆、"
                 f"錯誤={result['errors']}"
@@ -552,15 +564,15 @@ async def fetch_context_signals_job(*, skip_if_recent: bool = False) -> str | No
             from services.context_fetcher import cleanup_old_context_signals
             cleanup_stats = cleanup_old_context_signals(db)
             if cleanup_stats["deleted_by_age"] > 0 or cleanup_stats["deleted_by_limit"] > 0:
-                log.info(f"[排程] [{job_id}] 上下文訊號清理: {cleanup_stats}")
+                log.info(f"上下文訊號清理: {cleanup_stats}")
             if result["errors"]:
                 return f"{result['errors']}/{result['repos_processed']} HN fetch failed"
             return None
         except SQLAlchemyError as e:
-            log.exception(f"[排程] [{job_id}] 上下文訊號資料庫錯誤: {e}")
+            log.exception(f"上下文訊號資料庫錯誤: {e}")
             return "HN fetch failed"
         except Exception as e:
-            log.critical(f"[排程] [{job_id}] 上下文訊號未預期錯誤: {e}", exc_info=True)
+            log.critical(f"上下文訊號未預期錯誤: {e}", exc_info=True)
             return "HN fetch failed"
 
 
@@ -573,25 +585,24 @@ async def fetch_releases_job(*, skip_if_recent: bool = False) -> str | None:
     排程登記時不帶，每個間隔照抓。
     叫它的都是背景（排程、App 啟動、背景收集器）：GitHub 限流期間（core_rate_limited_until）一律跳過，回的說明說到什麼時候
     """
-    job_id = uuid.uuid4().hex[:8]
-    log = logging.LoggerAdapter(logger, {"job_id": job_id})
-    log.info(f"[排程] [{job_id}] 開始抓取新版本...")
+    log = _JobLogger()
+    log.info("開始抓取新版本...")
 
     with get_db_session() as db:
         try:
             if skip_if_recent and fetched_recently(db):
-                log.debug(f"[排程] [{job_id}] 距上次抓取未滿間隔，跳過")
+                log.debug("距上次抓取未滿間隔，跳過")
                 return None
             paused_until = core_rate_limited_until(db, authenticated=get_github_service().sends_token)
             if paused_until is not None:
                 shown = local_time_text(paused_until)
-                log.info(f"[排程] [{job_id}] GitHub 限流中，{shown} 之前不抓新版本，這次跳過")
+                log.info(f"GitHub 限流中，{shown} 之前不抓新版本，這次跳過")
                 return f"release fetch skipped; GitHub rate limited until {shown}"
             result = await fetch_all_releases(db)
             # 明講「新增」：穩定運轉時本來就會是 0（版本早就存過了）。
             # 沒發過版的 repo 單獨算一欄，那是常態不是失敗——94 個裡有 34 個
             log.info(
-                f"[排程] [{job_id}] 新版本抓取完成: "
+                "新版本抓取完成: "
                 f"掃描 {result['repos_processed']} 個 repo、"
                 f"新增 {result['new_releases']} 個版本、"
                 f"未發過版 {result['repos_without_releases']} 個、"
@@ -607,10 +618,10 @@ async def fetch_releases_job(*, skip_if_recent: bool = False) -> str | None:
                 return f"{result['errors']}/{result['repos_processed']} release fetch failed{cause}"
             return None
         except SQLAlchemyError as e:
-            log.exception(f"[排程] [{job_id}] 新版本資料庫錯誤: {e}")
+            log.exception(f"新版本資料庫錯誤: {e}")
             return "release fetch failed"
         except Exception as e:
-            log.critical(f"[排程] [{job_id}] 新版本未預期錯誤: {e}", exc_info=True)
+            log.critical(f"新版本未預期錯誤: {e}", exc_info=True)
             return "release fetch failed"
 
 
@@ -619,9 +630,8 @@ async def generate_feed_job() -> None:
     背景工作：每日產生 For You feed。
     當日已存在 feed、或已經用同一組興趣與排除字詞產生過時，generate_feed 內部直接跳過（不重打 GitHub API）。
     """
-    job_id = uuid.uuid4().hex[:8]
-    log = logging.LoggerAdapter(logger, {"job_id": job_id})
-    log.info(f"[排程] [{job_id}] 開始產生每日 feed...")
+    log = _JobLogger()
+    log.info("開始產生每日 feed...")
 
     with get_db_session() as db:
         try:
@@ -629,13 +639,13 @@ async def generate_feed_job() -> None:
             # feed_date 用本機日期（cron 觸發時區）而非 UTC 日期，
             # 才能與使用者查詢 /api/feed 時用的日期鍵一致（見 utils/time.local_today）
             count = await generate_feed(db, github, local_today())
-            log.info(f"[排程] [{job_id}] 每日 feed 產生完成: 寫入 {count} 條")
+            log.info(f"每日 feed 產生完成: 寫入 {count} 條")
         # 每個興趣都沒搜到，或搜到一部分之後授權失效、一筆都沒寫入時，generate_feed 會拋出搜尋的錯誤（見 generate_feed
         # 的 unsearched_error、token_rejected）：連不上 GitHub 也是預期中的失敗，不記成未預期
         except (GitHubAPIError, httpx.HTTPError, SQLAlchemyError) as e:
-            log.exception(f"[排程] [{job_id}] 資料庫/API 錯誤: {e}")
+            log.exception(f"資料庫/API 錯誤: {e}")
         except Exception as e:
-            log.critical(f"[排程] [{job_id}] 未預期錯誤: {e}", exc_info=True)
+            log.critical(f"未預期錯誤: {e}", exc_info=True)
 
 
 def cleanup_old_snapshots(retention_days: int = 90) -> int:
@@ -848,24 +858,27 @@ def start_scheduler(fetch_interval_minutes: int) -> None:
 
 
 async def stop_scheduler() -> None:
-    """停止背景排程器（最多等待指定秒數讓進行中的任務完成）。"""
+    """停止背景排程器，不等進行中的工作做完。
+
+    AsyncIOScheduler.shutdown 只把關閉排進 event loop 就返回。這裡讓出一次（sleep(0)），排進去的關閉在返回前就跑完：
+    「排程器已停止」那一行與 lifespan 接著關 HTTP client 才都在關閉之後。
+    關閉時 executor（AsyncIOExecutor）對還沒做完的工作一律 cancel()，不看 wait：
+    - async 的工作（fetch_all_repos_job、fetch_context_signals_job、fetch_releases_job、generate_feed_job）停在
+      await 的地方收到 CancelledError，不會等它做完
+    - 同步的工作（check_alerts_job、_cleanup_snapshots_job、backup_job）由 run_in_executor 放在執行緒裡跑：
+      cancel() 只取消等它的 future，執行緒停不下來，會繼續跑到做完或行程結束
+    """
     scheduler = get_scheduler()
 
     if scheduler.running:
-        try:
-            await asyncio.wait_for(
-                asyncio.to_thread(scheduler.shutdown, wait=True),
-                timeout=SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS,
-            )
-        except asyncio.TimeoutError:
-            logger.warning("[排程] 排程器停止超時，強制關閉")
-            scheduler.shutdown(wait=False)
+        scheduler.shutdown(wait=False)
+        await asyncio.sleep(0)
         logger.info("[排程] 排程器已停止")
 
 
 async def trigger_fetch_now() -> None:
     """立即抓取所有 repo、情境訊號與新版本（App 啟動時呼叫）。HN 與新版本在間隔內剛抓過時不重抓。"""
-    logger.info("[排程] 手動抓取已觸發")
+    logger.info("[排程] 啟動時抓取已觸發")
     await fetch_all_repos_job()
     # 在執行緒中執行同步警報檢查以避免阻塞 event loop
     await asyncio.to_thread(check_alerts_job)

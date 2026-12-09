@@ -181,7 +181,7 @@ def test_a_backfilled_repo_is_not_skipped_as_just_fetched(test_db, mock_repo):
     _backfilled(test_db, mock_repo, 1, 42)
     test_db.commit()
 
-    built = _build_need_fetch_query(test_db, 30, logging.LoggerAdapter(logging.getLogger(__name__), {}), "test")
+    built = _build_need_fetch_query(test_db, 30, logging.LoggerAdapter(logging.getLogger(__name__), {}))
 
     assert built is not None
     assert [r.id for r in built[0].all()] == [mock_repo.id]
@@ -195,7 +195,7 @@ def test_a_repo_fetched_just_now_is_still_skipped(test_db, mock_repo):
     test_db.query(RepoSnapshot).update({RepoSnapshot.fetched_at: utc_now()})
     test_db.commit()
 
-    built = _build_need_fetch_query(test_db, 30, logging.LoggerAdapter(logging.getLogger(__name__), {}), "test")
+    built = _build_need_fetch_query(test_db, 30, logging.LoggerAdapter(logging.getLogger(__name__), {}))
 
     assert built is not None
     assert built[0].all() == []

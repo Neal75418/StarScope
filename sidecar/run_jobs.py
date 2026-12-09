@@ -57,6 +57,7 @@ async def run_once() -> str:
         fetch_releases_job,
     )
     from services.star_sync import sync_starred_repos
+    from utils.errors import describe_failure
 
     try:
         # ① star 同步——失敗不擋抓取（沒有新 star 時既有清單仍該更新）
@@ -67,7 +68,7 @@ async def run_once() -> str:
             if result.skipped_reason:
                 print(f"[collector] star 同步略過: {_describe_sync_skip(result.skipped_reason, db, github)}")
         except Exception as e:  # noqa: BLE001 — 與 main.py 啟動序列相同的容錯
-            print(f"[collector] star 同步失敗（已忽略）: {e}")
+            print(f"[collector] star 同步失敗（已忽略）: {describe_failure(e)}")
         finally:
             db.close()
 

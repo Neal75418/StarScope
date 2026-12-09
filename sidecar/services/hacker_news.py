@@ -13,6 +13,7 @@ from datetime import datetime
 import httpx
 
 from constants import HN_API_TIMEOUT_SECONDS
+from utils.errors import describe_failure
 
 logger = logging.getLogger(__name__)
 
@@ -207,8 +208,9 @@ async def _execute_hn_query(
         logger.warning(f"[HN] API 查詢逾時: {query}")
         errors.append(f"Timeout for {query}")
     except httpx.RequestError as e:
-        logger.warning(f"[HN] API 請求錯誤 ({query}): {e}")
-        errors.append(str(e))
+        reason = describe_failure(e)
+        logger.warning(f"[HN] API 請求錯誤 ({query}): {reason}")
+        errors.append(reason)
     except httpx.HTTPStatusError as e:
         logger.warning(f"[HN] API HTTP 錯誤 ({query}): {e}")
         errors.append(f"HTTP {e.response.status_code}")

@@ -121,6 +121,23 @@ async def test_fetch_failure_never_archives_anything(test_db):
     assert test_db.query(Repo).count() == 1
 
 
+async def test_a_starred_list_that_timed_out_says_so_in_the_log(test_db, caplog):
+    """httpx 的逾時 str() 是空字串：取得 starred 失敗那一行要寫出例外型別，不能只剩「失敗」兩個字"""
+    import logging
+
+    import httpx
+
+    _tracked(test_db, 1, "a/one")
+
+    with caplog.at_level(logging.WARNING, logger="services.star_sync"):
+        result = await sync_starred_repos(test_db, FakeGitHub(error=httpx.ReadTimeout("")))
+
+    assert result.skipped_reason == "fetch_failed"
+    failed = [r.getMessage() for r in caplog.records if "取得 starred 失敗" in r.getMessage()]
+    assert failed
+    assert "ReadTimeout" in failed[0]
+
+
 async def test_missing_token_makes_no_request_at_all(test_db, monkeypatch):
     """不依賴「回傳 0 筆」那道閘兜底——根本不該送出請求。設定裡有 token 也一樣：看的是 service 能不能寫
     （改連假 GitHub 時 service 不帶 token、加入時也不寫 GitHub）"""
@@ -723,6 +740,23 @@ async def test_any_failure_while_asking_one_holder_moves_on_to_the_next(test_db,
     assert gh.asked_by_id == [5, 6]
     assert result.name_held == ["a/one"]
     assert result.name_held_by_deleted == []
+
+
+async def test_asking_a_holder_that_timed_out_says_so_in_the_log(test_db, caplog):
+    """httpx 的逾時 str() 是空字串：問不到的那一行要寫出例外型別"""
+    import logging
+
+    import httpx
+
+    _archived(test_db, 5, "a/one")
+    gh = FakeGitHub(stars=[_star(2, "a/one")], current_names={5: httpx.ReadTimeout("")})
+
+    with caplog.at_level(logging.WARNING, logger="services.star_sync"):
+        await sync_starred_repos(test_db, gh)
+
+    failed = [r.getMessage() for r in caplog.records if "現在叫什麼失敗" in r.getMessage()]
+    assert failed
+    assert "ReadTimeout" in failed[0]
 
 
 async def test_being_cancelled_while_asking_writes_nothing(test_db):

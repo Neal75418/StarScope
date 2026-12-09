@@ -442,6 +442,23 @@ async def test_every_search_failing_surfaces_the_error_instead_of_an_empty_feed(
     assert test_db.query(FeedItem).count() == 0
 
 
+@pytest.mark.asyncio
+async def test_a_search_that_timed_out_says_so_in_the_log(test_db, caplog):
+    """httpx 的逾時 str() 是空字串：搜尋失敗那一行要寫出例外型別，不能只剩「搜尋失敗: 」"""
+    import logging
+
+    test_db.add(Interest(term="rust", kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+
+    with caplog.at_level(logging.WARNING, logger="services.feed_generator"), \
+         pytest.raises(httpx.ReadTimeout):
+        await generate_feed(test_db, _FailingSearch(httpx.ReadTimeout("")), TODAY, now=NOW)
+
+    failed = [r.getMessage() for r in caplog.records if "搜尋失敗" in r.getMessage()]
+    assert failed
+    assert "ReadTimeout" in failed[0]
+
+
 class _Scripted:
     """每一次搜尋照順序拿一個結果：例外就丟出，list 就當成搜到的 items"""
 
