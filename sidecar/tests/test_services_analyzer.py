@@ -9,13 +9,21 @@ from db.models import RepoSnapshot
 from utils.time import utc_today
 
 from services.analyzer import (
-    get_snapshot_for_date,
     calculate_delta,
     calculate_velocity,
     calculate_acceleration,
     calculate_trend,
     calculate_signals,
 )
+
+
+def _preloaded(db, repo_id: int) -> dict[date, RepoSnapshot]:
+    """calculate_signals 傳給各計算函式的形狀：{snapshot_date: 快照}。
+
+    正式路徑只預載近 37 天；這裡種的資料都在那個範圍內，所以不另外篩日期。
+    """
+    return {s.snapshot_date: s
+            for s in db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == repo_id).all()}
 
 
 class TestCalculateTrend:
@@ -66,52 +74,20 @@ class TestCalculateTrend:
         assert calculate_trend(2.0, -0.31) == -1
 
 
-class TestGetSnapshotForDate:
-    """Tests for get_snapshot_for_date function."""
-
-    def test_exact_match(self, test_db, mock_repo_with_snapshots):
-        """Test getting snapshot with exact date match."""
-        repo, snapshots = mock_repo_with_snapshots
-        target_date = snapshots[0].snapshot_date
-
-        result = get_snapshot_for_date(repo.id, target_date, test_db)
-        assert result is not None
-        assert result.snapshot_date == target_date
-
-    def test_no_match_returns_none_when_not_allowing_earlier(self, test_db, mock_repo):
-        """Test returns None when no exact match and not allowing earlier."""
-        future_date = utc_today() + timedelta(days=100)
-        result = get_snapshot_for_date(mock_repo.id, future_date, test_db, allow_earlier=False)
-        assert result is None
-
-    def test_returns_earlier_snapshot_when_allowed(self, test_db, mock_repo_with_snapshots):
-        """Test returns earlier snapshot when exact match not found."""
-        repo, snapshots = mock_repo_with_snapshots
-        # Request a date between snapshots
-        future_date = utc_today() + timedelta(days=1)
-        result = get_snapshot_for_date(repo.id, future_date, test_db, allow_earlier=True)
-        assert result is not None
-        # 回傳的 snapshot 日期不應超過目標日期
-        assert result.snapshot_date <= future_date
-        # 應回傳最近的 snapshot（最大日期）
-        latest_date = max(s.snapshot_date for s in snapshots)
-        assert result.snapshot_date == latest_date
-
-
 class TestCalculateDelta:
     """Tests for calculate_delta function."""
 
     def test_calculate_delta_with_snapshots(self, test_db, mock_repo_with_snapshots):
-        """Test delta calculation with historical data."""
+        """有完整 31 天快照時，7 天差值是今天減 7 天前的星數。"""
         repo, _ = mock_repo_with_snapshots
-        delta = calculate_delta(repo.id, 7, test_db)
-        # Snapshots: day -30 to today (day 0), 50 stars/day growth
-        # Day 0: 2500 stars, Day -7: 2150 stars → delta = 350
+        delta = calculate_delta(_preloaded(test_db, repo.id), 7)
+        # 快照從 30 天前到今天，每天 +50 星
+        # 今天 2500 星、7 天前 2150 星 → 差值 350
         assert delta == 350
 
     def test_calculate_delta_no_data(self, test_db, mock_repo):
-        """Test delta calculation with no snapshot data."""
-        result = calculate_delta(mock_repo.id, 7, test_db)
+        """沒有任何快照時回 None，不是 0。"""
+        result = calculate_delta(_preloaded(test_db, mock_repo.id), 7)
         assert result is None
 
 
@@ -119,15 +95,15 @@ class TestCalculateVelocity:
     """Tests for calculate_velocity function."""
 
     def test_calculate_velocity_with_data(self, test_db, mock_repo_with_snapshots):
-        """Test velocity calculation."""
+        """7 天速率是 7 天差值除以實際跨距。"""
         repo, _ = mock_repo_with_snapshots
-        velocity = calculate_velocity(repo.id, test_db, days=7)
-        # 350 stars over 7 days = 50 stars/day
+        velocity = calculate_velocity(_preloaded(test_db, repo.id), days=7)
+        # 7 天多 350 星 = 每天 50 星
         assert velocity == pytest.approx(350.0 / 7)
 
     def test_calculate_velocity_no_data(self, test_db, mock_repo):
-        """Test velocity returns None with no data."""
-        result = calculate_velocity(mock_repo.id, test_db)
+        """沒有任何快照時回 None。"""
+        result = calculate_velocity(_preloaded(test_db, mock_repo.id))
         assert result is None
 
 
@@ -135,18 +111,18 @@ class TestCalculateAcceleration:
     """Tests for calculate_acceleration function."""
 
     def test_calculate_acceleration_with_data(self, test_db, mock_repo_with_snapshots):
-        """Test acceleration calculation."""
+        """等速成長時加速度是 0。"""
         repo, _ = mock_repo_with_snapshots
-        acceleration = calculate_acceleration(repo.id, test_db)
-        # Linear growth with constant 50 stars/day
-        # this_week (day 0 to day -7): 350 stars / 7 = 50 stars/day
-        # last_week (day -7 to day -14): 350 stars / 7 = 50 stars/day
-        # acceleration = (50 - 50) / 50 = 0
+        acceleration = calculate_acceleration(_preloaded(test_db, repo.id))
+        # 每天固定 +50 星的線性成長
+        # 本週（今天到 7 天前）：350 星 / 7 = 每天 50 星
+        # 上週（7 天前到 14 天前）：350 星 / 7 = 每天 50 星
+        # 加速度 = (50 - 50) / 50 = 0
         assert acceleration == pytest.approx(0.0)
 
     def test_calculate_acceleration_no_data(self, test_db, mock_repo):
-        """Test acceleration returns None with no data."""
-        result = calculate_acceleration(mock_repo.id, test_db)
+        """沒有任何快照時回 None。"""
+        result = calculate_acceleration(_preloaded(test_db, mock_repo.id))
         assert result is None
 
 
@@ -180,28 +156,28 @@ class TestAccelerationDirectionAndMagnitude:
     def test_speeding_up_is_positive(self, test_db, mock_repo):
         # 上週 +70（10/天），本週 +140（20/天）⇒ (20-10)/10 = +1.0
         self._seed(test_db, mock_repo.id, two_weeks_ago=1000, one_week_ago=1070, today_stars=1210)
-        assert calculate_acceleration(mock_repo.id, test_db) == pytest.approx(1.0)
+        assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) == pytest.approx(1.0)
 
     def test_slowing_down_is_negative(self, test_db, mock_repo):
         # 上週 +140（20/天），本週 +70（10/天）⇒ (10-20)/20 = -0.5
         # 這條與上一條互為鏡像：兩週對調會讓兩條同時錯，方向就釘住了
         self._seed(test_db, mock_repo.id, two_weeks_ago=1000, one_week_ago=1140, today_stars=1210)
-        assert calculate_acceleration(mock_repo.id, test_db) == pytest.approx(-0.5)
+        assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) == pytest.approx(-0.5)
 
     def test_zero_baseline_growth_is_undefined_not_plus_one(self, test_db, mock_repo):
         # 上週完全沒動、本週開始漲：週對週比例沒有定義。先前回 +1.0，前端顯示成 +100%，
         # 跟「每天 5 顆變 10 顆」的真實 +100% 撞在同一個值上，永遠分不出來
         self._seed(test_db, mock_repo.id, two_weeks_ago=1000, one_week_ago=1000, today_stars=1070)
-        assert calculate_acceleration(mock_repo.id, test_db) is None
+        assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) is None
 
     def test_zero_baseline_decline_is_undefined_not_minus_one(self, test_db, mock_repo):
         self._seed(test_db, mock_repo.id, two_weeks_ago=1000, one_week_ago=1000, today_stars=930)
-        assert calculate_acceleration(mock_repo.id, test_db) is None
+        assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) is None
 
     def test_both_weeks_flat_is_zero_change(self, test_db, mock_repo):
         # 兩週都沒動：「velocity 沒有變」是真的，0 是誠實的，不該跟「沒有定義」混在一起
         self._seed(test_db, mock_repo.id, two_weeks_ago=1000, one_week_ago=1000, today_stars=1000)
-        assert calculate_acceleration(mock_repo.id, test_db) == 0.0
+        assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) == 0.0
 
     def test_stale_sentinel_row_is_removed_when_acceleration_becomes_undefined(self, test_db, mock_repo):
         # 上一版把 +1.0 寫進 signals；改回 None 之後若只是「不寫」，舊列會永遠留著，
@@ -229,7 +205,7 @@ class TestAccelerationDirectionAndMagnitude:
         少了 abs() 會得到 -2.0——「從掉星轉為漲星」被報成強烈減速。
         """
         self._seed(test_db, mock_repo.id, two_weeks_ago=1070, one_week_ago=1000, today_stars=1070)
-        assert calculate_acceleration(mock_repo.id, test_db) == pytest.approx(2.0)
+        assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) == pytest.approx(2.0)
 
 
 class TestCalculateSignals:
@@ -282,7 +258,7 @@ class TestBacktrackScalesWithWindow:
         return RepoSnapshot(repo_id=1, stars=stars, forks=0,
                             watchers=0, open_issues=0, snapshot_date=day)
 
-    def test_one_day_window_requires_an_exact_match(self, test_db):
+    def test_one_day_window_requires_an_exact_match(self):
         today = utc_today()
         # 今天有、昨天沒有、七天前有
         snap_by_date = {
@@ -290,20 +266,20 @@ class TestBacktrackScalesWithWindow:
             today - timedelta(days=7): self._snap(today - timedelta(days=7), 100),
         }
 
-        result = calculate_delta(1, 1, test_db, snap_by_date=snap_by_date)
+        result = calculate_delta(snap_by_date, 1)
 
         assert result is None, "昨天沒有快照時應回 None，不得拿七天前的來比"
 
-    def test_one_day_window_works_when_yesterday_exists(self, test_db):
+    def test_one_day_window_works_when_yesterday_exists(self):
         today = utc_today()
         snap_by_date = {
             today: self._snap(today, 1000),
             today - timedelta(days=1): self._snap(today - timedelta(days=1), 900),
         }
 
-        assert calculate_delta(1, 1, test_db, snap_by_date=snap_by_date) == 100.0
+        assert calculate_delta(snap_by_date, 1) == 100.0
 
-    def test_seven_day_window_backtracks_at_most_three_days(self, test_db):
+    def test_seven_day_window_backtracks_at_most_three_days(self):
         today = utc_today()
         # 目標是 today-7，往前三天內（today-8..today-10）有；再更早的不算
         near = {today: self._snap(today, 1000),
@@ -311,10 +287,10 @@ class TestBacktrackScalesWithWindow:
         far = {today: self._snap(today, 1000),
                today - timedelta(days=11): self._snap(today - timedelta(days=11), 500)}
 
-        assert calculate_delta(1, 7, test_db, snap_by_date=near) == 500.0
-        assert calculate_delta(1, 7, test_db, snap_by_date=far) is None
+        assert calculate_delta(near, 7) == 500.0
+        assert calculate_delta(far, 7) is None
 
-    def test_thirty_day_window_keeps_the_existing_seven_day_cap(self, test_db):
+    def test_thirty_day_window_keeps_the_existing_seven_day_cap(self):
         """days // 2 會把三十日窗放寬到十五天回溯；min(..., 7) 必須擋住。"""
         today = utc_today()
         at_cap = {today: self._snap(today, 1000),
@@ -322,10 +298,10 @@ class TestBacktrackScalesWithWindow:
         beyond = {today: self._snap(today, 1000),
                   today - timedelta(days=38): self._snap(today - timedelta(days=38), 500)}
 
-        assert calculate_delta(1, 30, test_db, snap_by_date=at_cap) == 500.0
-        assert calculate_delta(1, 30, test_db, snap_by_date=beyond) is None
+        assert calculate_delta(at_cap, 30) == 500.0
+        assert calculate_delta(beyond, 30) is None
 
-    def test_current_snapshot_requires_an_exact_match_regardless_of_window(self, test_db):
+    def test_current_snapshot_requires_an_exact_match_regardless_of_window(self):
         """current 側的回溯上限寫死是 0（_find_snapshot(snap_by_date, today, 0)），
         不隨 days 變動——這條專門把它釘住。
 
@@ -343,7 +319,7 @@ class TestBacktrackScalesWithWindow:
             today - timedelta(days=7): self._snap(today - timedelta(days=7), 500),
         }
 
-        result = calculate_delta(1, 7, test_db, snap_by_date=snap_by_date)
+        result = calculate_delta(snap_by_date, 7)
 
         assert result is None, "today 沒有精確快照時必須整體回 None，不能拿 today-3 冒充「現在」"
 
@@ -360,7 +336,7 @@ class TestAccelerationBacktrackCaps:
         return RepoSnapshot(repo_id=1, stars=stars, forks=0,
                             watchers=0, open_issues=0, snapshot_date=day)
 
-    def test_acceleration_week_ago_backtrack_cap_fires(self, test_db):
+    def test_acceleration_week_ago_backtrack_cap_fires(self):
         """one_week_ago 回溯上限為 3 天；超過 3 天的快照不應被用。"""
         from services.analyzer import calculate_acceleration
 
@@ -374,14 +350,14 @@ class TestAccelerationBacktrackCaps:
                today - timedelta(days=14): self._snap(today - timedelta(days=14), 200)}
 
         # near 有 day -9 快照，在回溯 3 天的範圍內（target: day -7，搜 day -7..-10）
-        result_near = calculate_acceleration(1, test_db, snap_by_date=near)
+        result_near = calculate_acceleration(near)
         assert result_near is not None
 
         # far 最近的是 day -11，超過回溯 3 天限制（target: day -7，搜 day -7..-10，day -11 不在範圍）
-        result_far = calculate_acceleration(1, test_db, snap_by_date=far)
+        result_far = calculate_acceleration(far)
         assert result_far is None
 
-    def test_acceleration_two_weeks_ago_backtrack_cap_fires(self, test_db):
+    def test_acceleration_two_weeks_ago_backtrack_cap_fires(self):
         """two_weeks_ago 回溯上限為 7 天；超過 7 天的快照不應被用。"""
         from services.analyzer import calculate_acceleration
 
@@ -395,14 +371,14 @@ class TestAccelerationBacktrackCaps:
                today - timedelta(days=22): self._snap(today - timedelta(days=22), 500)}
 
         # near day -20，在回溯 7 天的範圍內（target: day -14，搜 -14..-21）
-        result_near = calculate_acceleration(1, test_db, snap_by_date=near)
+        result_near = calculate_acceleration(near)
         assert result_near is not None
 
         # far day -22，超過回溯 7 天限制（target: day -14，搜 -14..-21，day -22 不在範圍）
-        result_far = calculate_acceleration(1, test_db, snap_by_date=far)
+        result_far = calculate_acceleration(far)
         assert result_far is None
 
-    def test_current_snapshot_requires_an_exact_match_regardless_of_the_other_caps(self, test_db):
+    def test_current_snapshot_requires_an_exact_match_regardless_of_the_other_caps(self):
         """current（今天）的回溯上限寫死是 0，跟 week_ago(3) / two_weeks_ago(7)
         不一樣——那兩個本來就非零，這條專門釘住「今天」不能被放寬。
 
@@ -420,7 +396,7 @@ class TestAccelerationBacktrackCaps:
             today - timedelta(days=14): self._snap(today - timedelta(days=14), 500),
         }
 
-        result = calculate_acceleration(1, test_db, snap_by_date=snap_by_date)
+        result = calculate_acceleration(snap_by_date)
 
         assert result is None, "today 沒有精確快照時必須整體回 None，不能拿 today-2 冒充「現在」"
 
@@ -464,9 +440,8 @@ class TestRatesAreNormalisedByActualDaySpan:
     """速率（velocity／acceleration）必須除以兩個快照的實際間隔，不是「要求的天數」。
 
     抓取只在 App 或 collector 執行時進行，所以快照缺口是常態而非例外——
-    analyzer 的兩條路徑都會回溯到更早的快照（DB 路徑用 get_snapshot_for_date 的
-    allow_earlier，預載路徑用 _find_snapshot 的 backtrack），但接著一律除以
-    **名目**天數。跨了 9 天的成長被當成 7 天，速率就少算 22%。
+    過去那一端會在回溯上限內（_find_snapshot 的 backtrack）取到更早的快照，
+    這時要是除以**名目**天數，跨了 9 天的成長被當成 7 天，速率就多算 29%。
 
     這個 bug class 在 AnomalyDetector 已經修過一次（見該檔的
     TestDeltasAreNormalisedByActualDaySpan，起因是 2026-08-26 tensorflow 的誤報），
@@ -497,30 +472,19 @@ class TestRatesAreNormalisedByActualDaySpan:
             ))
         db.commit()
 
-    @staticmethod
-    def _preloaded(db, repo_id):
-        """production 走的是預載路徑（calculate_signals 一次撈 31 天）。"""
-        from db.models import RepoSnapshot
-        return {s.snapshot_date: s
-                for s in db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == repo_id).all()}
-
     def test_velocity_divides_by_the_real_gap_not_the_requested_days(self, test_db, mock_repo):
         # 只有 today 與 today-9：跨距 9 天、+90 顆 ⇒ 每天 10.0
         # 除以名目的 7 會得到 12.857，把成長灌水 29%
         self._seed(test_db, mock_repo.id, [(9, 1000), (0, 1090)])
 
-        assert calculate_velocity(mock_repo.id, test_db, days=7) == pytest.approx(10.0)
-        assert calculate_velocity(
-            mock_repo.id, test_db, days=7,
-            snap_by_date=self._preloaded(test_db, mock_repo.id),
-        ) == pytest.approx(10.0), "預載路徑（production 走這條）也要一致"
+        assert calculate_velocity(_preloaded(test_db, mock_repo.id), days=7) == pytest.approx(10.0)
 
     def test_delta_keeps_the_raw_count_over_the_real_gap(self, test_db, mock_repo):
         """對照組：計數不縮放。同一份資料，delta 仍是 90——
         它們一起改才是錯的，這條釘住「只有速率被正規化」。"""
         self._seed(test_db, mock_repo.id, [(9, 1000), (0, 1090)])
 
-        assert calculate_delta(mock_repo.id, 7, test_db) == pytest.approx(90.0)
+        assert calculate_delta(_preloaded(test_db, mock_repo.id), 7) == pytest.approx(90.0)
 
     def test_acceleration_uses_each_weeks_real_span(self, test_db, mock_repo):
         """重現 2026-09-08 的假象：today-14 缺，回溯到 today-16。
@@ -531,31 +495,28 @@ class TestRatesAreNormalisedByActualDaySpan:
         """
         self._seed(test_db, mock_repo.id, [(16, 1000), (7, 1090), (0, 1160)])
 
-        assert calculate_acceleration(mock_repo.id, test_db) == pytest.approx(0.0)
-        assert calculate_acceleration(
-            mock_repo.id, test_db,
-            snap_by_date=self._preloaded(test_db, mock_repo.id),
-        ) == pytest.approx(0.0), "預載路徑（production 走這條）也要一致"
+        assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) == pytest.approx(0.0)
 
     def test_the_artifact_does_not_flip_trend_to_declining(self, test_db, mock_repo):
-        """同一份資料端到端：不該被標成「動能下降」。
+        """同一份資料端到端走 calculate_signals：不該被標成「動能下降」。
 
         這是使用者實際看到的東西——Watchlist 與 Trends 的 ↓ 箭頭讀的是 trend。
         """
-        self._seed(test_db, mock_repo.id, [(16, 1000), (7, 1090), (0, 1160)])
-        velocity = calculate_velocity(mock_repo.id, test_db)
-        acceleration = calculate_acceleration(mock_repo.id, test_db)
+        from constants import SignalType
 
-        assert calculate_trend(velocity, acceleration) == 1, (
+        self._seed(test_db, mock_repo.id, [(16, 1000), (7, 1090), (0, 1160)])
+
+        assert calculate_signals(mock_repo.id, test_db)[SignalType.TREND] == 1, (
             "每天穩定 +10 顆星的 repo 不能因為中間少了兩天快照就變成下降"
         )
 
     def test_only_todays_snapshot_is_insufficient_data_not_zero(self, test_db, mock_repo):
         """只有今天一筆：沒有可比的過去，回 None（資料不足）而不是 0（沒有變化）。"""
         self._seed(test_db, mock_repo.id, [(0, 1000)])
+        snaps = _preloaded(test_db, mock_repo.id)
 
-        assert calculate_velocity(mock_repo.id, test_db, days=7) is None
-        assert calculate_acceleration(mock_repo.id, test_db) is None
+        assert calculate_velocity(snaps, days=7) is None
+        assert calculate_acceleration(snaps) is None
 
     def test_one_day_span_is_a_real_rate_not_zero(self, test_db, mock_repo):
         """span == 1 是合法的每日速率，不是「沒有變化」。
@@ -565,26 +526,26 @@ class TestRatesAreNormalisedByActualDaySpan:
         """
         self._seed(test_db, mock_repo.id, [(1, 1000), (0, 1010)])
 
-        assert calculate_velocity(mock_repo.id, test_db, days=1) == pytest.approx(10.0)
+        assert calculate_velocity(_preloaded(test_db, mock_repo.id), days=1) == pytest.approx(10.0)
 
     def test_zero_span_does_not_divide_by_zero(self, test_db, mock_repo):
         """跨距為 0 的防禦性守衛。
 
-        預載路徑（production 走這條）走不到：兩端的回溯範圍不重疊。但 DB 路徑的
-        get_snapshot_for_date 是無上限回溯，夠舊的資料就構造得出來。一旦兩端撞在
-        同一筆快照上，除以零會讓整輪收集掛掉——而 collector 的心跳只會寫一行 FAILED，
-        使用者要等到發現資料不再更新才會知道。用人工構造的 dict 直接測那個守衛。
+        calculate_signals 的預載走不到：dict 的 key 就是快照日期，今天那一端要剛好是今天，
+        過去那一端的回溯範圍碰不到今天。守衛防的是兩端撞在同一筆快照上（回溯規則改了、
+        或 dict 不是照日期建的）：除以零會讓整輪收集掛掉——而 collector 的心跳只會寫一行
+        FAILED，使用者要等到發現資料不再更新才會知道。用人工構造的 dict 直接測那個守衛。
         """
         from datetime import timedelta
         from utils.time import utc_today
 
         self._seed(test_db, mock_repo.id, [(0, 1000)])
         today = utc_today()
-        only = self._preloaded(test_db, mock_repo.id)[today]
+        only = _preloaded(test_db, mock_repo.id)[today]
         crafted = {today: only, today - timedelta(days=7): only, today - timedelta(days=14): only}
 
-        assert calculate_velocity(mock_repo.id, test_db, days=7, snap_by_date=crafted) == 0.0
-        assert calculate_acceleration(mock_repo.id, test_db, snap_by_date=crafted) is None
+        assert calculate_velocity(crafted, days=7) == 0.0
+        assert calculate_acceleration(crafted) is None
 
     def test_acceleration_guards_each_span_independently(self, test_db, mock_repo):
         """只有單邊跨距為 0 也要擋——先前只有「兩邊同時為 0」被釘住，
@@ -594,20 +555,16 @@ class TestRatesAreNormalisedByActualDaySpan:
 
         self._seed(test_db, mock_repo.id, [(14, 1000), (0, 1100)])
         today = utc_today()
-        snaps = self._preloaded(test_db, mock_repo.id)
+        snaps = _preloaded(test_db, mock_repo.id)
         cur, old_snap = snaps[today], snaps[today - timedelta(days=14)]
 
         # this_span == 0（今天與「一週前」是同一筆），last_span == 14
         assert calculate_acceleration(
-            mock_repo.id, test_db,
-            snap_by_date={today: cur, today - timedelta(days=7): cur,
-                          today - timedelta(days=14): old_snap},
+            {today: cur, today - timedelta(days=7): cur, today - timedelta(days=14): old_snap},
         ) is None
 
         # last_span == 0（「一週前」與「兩週前」是同一筆），this_span == 14
         assert calculate_acceleration(
-            mock_repo.id, test_db,
-            snap_by_date={today: cur, today - timedelta(days=7): old_snap,
-                          today - timedelta(days=14): old_snap},
+            {today: cur, today - timedelta(days=7): old_snap, today - timedelta(days=14): old_snap},
         ) is None
 

@@ -42,7 +42,7 @@ def _repo(db, full_name: str, *, snapshot: bool = True) -> None:
 def _each_repo_detects(monkeypatch, detect) -> None:
     """換掉逐個 repo 的偵測：detect(repo) 回傳訊號清單或丟例外（detect_all 逐個接住、記一行就繼續）"""
     monkeypatch.setattr(anomaly_detector.AnomalyDetector, "detect_all_for_repo",
-                        staticmethod(lambda repo, _db, **_kwargs: detect(repo)))
+                        staticmethod(lambda repo, **_kwargs: detect(repo)))
 
 
 def _nothing(_repo) -> list:

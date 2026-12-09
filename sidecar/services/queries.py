@@ -250,39 +250,23 @@ def build_stars_map(
 
 def get_snapshot_for_repo(
     repo_id: int,
-    db: Session,
-    snapshot_map: dict[int, RepoSnapshot] | None = None,
+    snapshot_map: dict[int, RepoSnapshot],
 ) -> RepoSnapshot | None:
     """
-    取得指定 repo 的最新快照。
-    有 snapshot_map 時只看它：它是對整批 repo 預載的，沒有這個 repo 就是沒有快照，不再逐筆回查（批次偵測時，
-    還沒抓到快照的 repo 每個都會多查一次）。沒有 snapshot_map 時查詢資料庫。
+    從預載的 snapshot_map 取指定 repo 的最新快照。
+    snapshot_map 是對整批 repo 預載的：沒有這個 repo 就是沒有快照，不逐筆回查（批次偵測時，
+    還沒抓到快照的 repo 每個都會多查一次）。
     """
-    if snapshot_map is not None:
-        return snapshot_map.get(repo_id)
-    return (
-        db.query(RepoSnapshot)
-        .filter(RepoSnapshot.repo_id == repo_id)
-        .order_by(RepoSnapshot.snapshot_date.desc())
-        .first()
-    )
+    return snapshot_map.get(repo_id)
 
 
 def get_signal_value(
     repo_id: int,
     signal_type: str,
-    db: Session,
-    signal_map: dict[int, dict[str, float]] | None = None,
+    signal_map: dict[int, dict[str, float]],
 ) -> float | None:
     """
-    取得指定 repo 的特定 signal 值。
-    有 signal_map 時只看它：它是對整批 repo 預載的，沒有這個值就是沒有這個訊號，不再逐筆回查。
-    沒有 signal_map 時查詢資料庫。
+    從預載的 signal_map 取指定 repo 的特定 signal 值。
+    signal_map 是對整批 repo 預載的：沒有這個值就是沒有這個訊號，不逐筆回查。
     """
-    if signal_map is not None:
-        return signal_map.get(repo_id, {}).get(signal_type)
-    signal = db.query(Signal).filter(
-        Signal.repo_id == repo_id,
-        Signal.signal_type == signal_type,
-    ).first()
-    return signal.value if signal else None
+    return signal_map.get(repo_id, {}).get(signal_type)

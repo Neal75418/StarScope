@@ -59,10 +59,10 @@ RECENT_THRESHOLD_DAYS = 7
 
 # 趨勢計算門檻
 # 用於 analyzer.py calculate_trend() 判斷趨勢方向
-TREND_VELOCITY_UPWARD_THRESHOLD = 0.5       # 上升趨勢的最低 velocity
-TREND_VELOCITY_DOWNWARD_THRESHOLD = -0.5    # 低於此值視為下降趨勢
-TREND_ACCELERATION_DECLINE_THRESHOLD = -0.1 # 上升趨勢的加速度門檻
-TREND_STRONG_DECLINE_THRESHOLD = -0.3       # 低於此值視為強烈衰退
+TREND_VELOCITY_UPWARD_THRESHOLD = 0.5       # 上升趨勢必須 velocity 高於此值（不含等於）
+TREND_VELOCITY_DOWNWARD_THRESHOLD = -0.5    # velocity 低於此值（不含等於）就算下降趨勢
+TREND_ACCELERATION_DECLINE_THRESHOLD = -0.1 # 上升趨勢另外必須 acceleration 高於此值（不含等於；缺值時不檢查）
+TREND_STRONG_DECLINE_THRESHOLD = -0.3       # acceleration 低於此值（不含等於）也算下降趨勢（velocity 缺值時除外）
 
 
 # ==================== 類型常量 ====================

@@ -25,49 +25,18 @@ from constants import (
 )
 
 
-def get_snapshot_for_date(
-    repo_id: int,
-    target_date: date,
-    db: Session,
-    allow_earlier: bool = True
-) -> RepoSnapshot | None:
-    """
-    取得指定日期的快照。
-    若 allow_earlier 為 True 且無完全匹配，取最接近的較早快照。
-    """
-    # 先嘗試完全匹配
-    snapshot = (
-        db.query(RepoSnapshot)
-        .filter(RepoSnapshot.repo_id == repo_id, RepoSnapshot.snapshot_date == target_date)
-        .first()
-    )
-
-    if snapshot or not allow_earlier:
-        return snapshot
-
-    # 取得最接近的較早快照
-    return (
-        db.query(RepoSnapshot)
-        .filter(RepoSnapshot.repo_id == repo_id, RepoSnapshot.snapshot_date <= target_date)
-        .order_by(RepoSnapshot.snapshot_date.desc())
-        .first()
-    )
-
-
 def calculate_delta(
-    repo_id: int,
+    snap_by_date: dict[date, "RepoSnapshot"],
     days: int,
-    db: Session,
     field: str = "stars",
-    snap_by_date: dict[date, "RepoSnapshot"] | None = None,
 ) -> float | None:
     """
     計算指定天數的指標差值。
     field 可為 "stars"、"forks"、"open_issues"。
     資料不足時回傳 None。
-    snap_by_date: 預載的快照 dict（date → RepoSnapshot），避免重複 DB 查詢。
+    snap_by_date: calculate_signals 預載的快照 dict（date → RepoSnapshot）。
     """
-    pair = _snapshot_pair(repo_id, days, db, snap_by_date)
+    pair = _snapshot_pair(snap_by_date, days)
     if pair is None:
         return None
     current_snapshot, past_snapshot = pair
@@ -110,28 +79,22 @@ def _find_snapshot(
 
 
 def _snapshot_pair(
-    repo_id: int,
+    snap_by_date: dict[date, "RepoSnapshot"],
     days: int,
-    db: Session,
-    snap_by_date: dict[date, "RepoSnapshot"] | None = None,
 ) -> "tuple[RepoSnapshot, RepoSnapshot] | None":
     """取出 (今天, days 天前) 這一對快照；任一端缺就回 None。
 
-    ⚠️ 兩端都可能回溯到更早的快照，所以**實際間隔不一定等於 days**。
+    ⚠️ 今天那一端要剛好是今天，過去那一端可以回溯到更早的快照，所以**實際間隔不一定等於 days**。
     需要速率的呼叫端一律用 _span_days 取實際間隔，不要拿 days 當分母。
     """
     today = utc_today()
     past_date = today - timedelta(days=days)
 
-    if snap_by_date is not None:
-        # 與窗口成比例，但有 7 天的絕對上限：只寫 days // 2 的話，三十日窗的過去端
-        # 可以回溯十五天，差值最多跨 45 天卻仍算作三十日的差值
-        backtrack = min(days // 2, 7)
-        current_snapshot = _find_snapshot(snap_by_date, today, 0)
-        past_snapshot = _find_snapshot(snap_by_date, past_date, backtrack)
-    else:
-        current_snapshot = get_snapshot_for_date(repo_id, today, db)
-        past_snapshot = get_snapshot_for_date(repo_id, past_date, db)
+    # 與窗口成比例，但有 7 天的絕對上限：只寫 days // 2 的話，三十日窗的過去端
+    # 可以回溯十五天，差值最多跨 45 天卻仍算作三十日的差值
+    backtrack = min(days // 2, 7)
+    current_snapshot = _find_snapshot(snap_by_date, today, 0)
+    past_snapshot = _find_snapshot(snap_by_date, past_date, backtrack)
 
     if not current_snapshot or not past_snapshot:
         return None
@@ -144,10 +107,8 @@ def _span_days(newer: "RepoSnapshot", older: "RepoSnapshot") -> int:
 
 
 def calculate_velocity(
-    repo_id: int,
-    db: Session,
+    snap_by_date: dict[date, "RepoSnapshot"],
     days: int = 7,
-    snap_by_date: dict[date, "RepoSnapshot"] | None = None,
 ) -> float | None:
     """
     計算指定期間的 velocity（每日 star 數）。
@@ -156,7 +117,7 @@ def calculate_velocity(
     快照缺口是常態，而回溯之後跨距經常大於名目窗口。除以名目的 days 會**高估**
     速率——跨 9 天的成長除以 7 得到的數字比真實值大 29%，而畫面上看不出任何異常。
     """
-    pair = _snapshot_pair(repo_id, days, db, snap_by_date)
+    pair = _snapshot_pair(snap_by_date, days)
     if pair is None:
         return None
     current_snapshot, past_snapshot = pair
@@ -168,9 +129,7 @@ def calculate_velocity(
 
 
 def calculate_acceleration(
-    repo_id: int,
-    db: Session,
-    snap_by_date: dict[date, "RepoSnapshot"] | None = None,
+    snap_by_date: dict[date, "RepoSnapshot"],
 ) -> float | None:
     """
     計算 acceleration（velocity 的變化率）。
@@ -180,14 +139,9 @@ def calculate_acceleration(
     one_week_ago = today - timedelta(days=7)
     two_weeks_ago = today - timedelta(days=14)
 
-    if snap_by_date is not None:
-        current_snapshot = _find_snapshot(snap_by_date, today, 0)
-        week_ago_snapshot = _find_snapshot(snap_by_date, one_week_ago, 3)
-        two_week_ago_snapshot = _find_snapshot(snap_by_date, two_weeks_ago, 7)
-    else:
-        current_snapshot = get_snapshot_for_date(repo_id, today, db)
-        week_ago_snapshot = get_snapshot_for_date(repo_id, one_week_ago, db)
-        two_week_ago_snapshot = get_snapshot_for_date(repo_id, two_weeks_ago, db)
+    current_snapshot = _find_snapshot(snap_by_date, today, 0)
+    week_ago_snapshot = _find_snapshot(snap_by_date, one_week_ago, 3)
+    two_week_ago_snapshot = _find_snapshot(snap_by_date, two_weeks_ago, 7)
 
     if current_snapshot is None or week_ago_snapshot is None or two_week_ago_snapshot is None:
         return None
@@ -233,9 +187,9 @@ def calculate_trend(
     （不是 stars/day²），所以下面的門檻與它量綱一致，不需要再除以 velocity。
 
     Returns:
-        1：動能上升（還在加速，或減速幅度不到 10%）
-        0：穩定
-        -1：動能下降（星數在減少，或成長率掉超過 30%）
+        1：動能上升（每天多超過 0.5 顆星，而且還在加速、減速幅度不到 10%，或沒有 acceleration 可看）
+        0：穩定（velocity 缺值時也是 0）
+        -1：動能下降（每天少超過 0.5 顆星，或成長率掉超過 30%）
     """
     if velocity is None:
         return 0
@@ -246,7 +200,7 @@ def calculate_trend(
     ):
         return 1
 
-    # 強勢下降：負向 velocity 或強烈負向 acceleration
+    # 強勢下降：velocity 低於下降門檻，或強烈負向 acceleration
     if velocity < TREND_VELOCITY_DOWNWARD_THRESHOLD or (
         acceleration is not None and acceleration < TREND_STRONG_DECLINE_THRESHOLD
     ):
@@ -281,19 +235,19 @@ def calculate_signals(repo_id: int, db: Session) -> dict:
     snap_by_date = {s.snapshot_date: s for s in snapshots}
 
     # 計算各項訊號（使用預載快照，無額外 DB 查詢）
-    delta_1d = calculate_delta(repo_id, 1, db, snap_by_date=snap_by_date)
-    delta_7d = calculate_delta(repo_id, 7, db, snap_by_date=snap_by_date)
-    delta_30d = calculate_delta(repo_id, 30, db, snap_by_date=snap_by_date)
-    velocity = calculate_velocity(repo_id, db, snap_by_date=snap_by_date)
-    acceleration = calculate_acceleration(repo_id, db, snap_by_date=snap_by_date)
+    delta_1d = calculate_delta(snap_by_date, 1)
+    delta_7d = calculate_delta(snap_by_date, 7)
+    delta_30d = calculate_delta(snap_by_date, 30)
+    velocity = calculate_velocity(snap_by_date)
+    acceleration = calculate_acceleration(snap_by_date)
     trend = calculate_trend(velocity, acceleration)
 
     # Fork 與 Issue 差值：只用抓取寫下的列，回填的列這兩欄寫 0（RepoSnapshot.observed）
     observed_by_date = {d: s for d, s in snap_by_date.items() if s.observed}
-    forks_delta_7d = calculate_delta(repo_id, 7, db, "forks", snap_by_date=observed_by_date)
-    forks_delta_30d = calculate_delta(repo_id, 30, db, "forks", snap_by_date=observed_by_date)
-    issues_delta_7d = calculate_delta(repo_id, 7, db, "open_issues", snap_by_date=observed_by_date)
-    issues_delta_30d = calculate_delta(repo_id, 30, db, "open_issues", snap_by_date=observed_by_date)
+    forks_delta_7d = calculate_delta(observed_by_date, 7, "forks")
+    forks_delta_30d = calculate_delta(observed_by_date, 30, "forks")
+    issues_delta_7d = calculate_delta(observed_by_date, 7, "open_issues")
+    issues_delta_30d = calculate_delta(observed_by_date, 30, "open_issues")
 
     # 儲存訊號
     signal_values = [

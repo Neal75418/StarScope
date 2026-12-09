@@ -4,6 +4,7 @@ Tests for services/anomaly_detector.py - Anomaly detection service.
 
 import pytest
 from datetime import timedelta
+from typing import Any
 
 from db.models import (
     Repo,
@@ -20,6 +21,10 @@ from constants import (
 )
 from services.anomaly_detector import (
     AnomalyDetector,
+    _build_active_severity_map,
+    _build_hn_signal_map,
+    _build_snapshot_maps,
+    _build_velocity_values,
     get_anomaly_detector,
     run_detection,
     RISING_STAR_MAX_STARS,
@@ -27,37 +32,81 @@ from services.anomaly_detector import (
     SUDDEN_SPIKE_MULTIPLIER,
     SUDDEN_SPIKE_MIN_ABSOLUTE,
 )
+from services.queries import build_signal_map
 from utils.time import utc_now, utc_today
+
+
+def _preloaded(db) -> dict[str, Any]:
+    """detect_all 傳給 detect_all_for_repo 的必填預載：用 detect_all 的同一批建構函式，從資料庫現況讀。"""
+    repo_ids = [r.id for r in db.query(Repo).all()]
+    recent_snapshots_map, snapshot_map = _build_snapshot_maps(db, repo_ids)
+    return {
+        "snapshot_map": snapshot_map,
+        "signal_map": build_signal_map(db, repo_ids),
+        "recent_snapshots_map": recent_snapshots_map,
+        "hn_signal_map": _build_hn_signal_map(db),
+        "velocity_values": _build_velocity_values(db),
+        "active_signals": _build_active_severity_map(db),
+    }
+
+
+def _rising_star(db, repo):
+    maps = _preloaded(db)
+    return AnomalyDetector.detect_rising_star(
+        repo, snapshot_map=maps["snapshot_map"], signal_map=maps["signal_map"],
+        velocity_values=maps["velocity_values"],
+    )
+
+
+def _sudden_spike(db, repo):
+    return AnomalyDetector.detect_sudden_spike(repo, _preloaded(db)["recent_snapshots_map"].get(repo.id, []))
+
+
+def _breakout(db, repo):
+    maps = _preloaded(db)
+    return AnomalyDetector.detect_breakout(repo, snapshot_map=maps["snapshot_map"], signal_map=maps["signal_map"])
+
+
+def _detect_all_for_repo(db, repo):
+    return AnomalyDetector.detect_all_for_repo(repo, **_preloaded(db))
+
+
+def _viral_hn(db, repo) -> list[EarlySignal]:
+    """viral_hn 沒有單獨的偵測函式：detect_all_for_repo 拿預載的 hn_signal_map 建訊號。"""
+    return [s for s in _detect_all_for_repo(db, repo) if s.signal_type == EarlySignalType.VIRAL_HN]
 
 
 class TestDetectRisingStar:
     """Tests for detect_rising_star method."""
 
     def test_returns_none_when_no_snapshot(self, test_db, mock_repo):
-        """Test returns None when no snapshot exists."""
-        # Remove any existing snapshots
+        """沒有快照時回 None。"""
+        # 清掉這個 repo 的快照
         test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).delete()
         test_db.commit()
 
-        result = AnomalyDetector.detect_rising_star(mock_repo, test_db)
+        result = _rising_star(test_db, mock_repo)
         assert result is None
 
     def test_returns_none_when_stars_too_high(self, test_db, mock_repo):
-        """Test returns None when stars exceed threshold."""
-        # Create snapshot with high stars
+        """星數超過門檻時回 None。"""
+        # 星數很高的快照
         snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=utc_today(),
-            stars=10000,  # Above RISING_STAR_MAX_STARS
+            stars=10000,  # 超過 RISING_STAR_MAX_STARS
         )
         test_db.add(snapshot)
+        # velocity 與比率都過門檻：擋下它的只剩星數上限
+        test_db.add(Signal(repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=100.0,
+                           calculated_at=utc_now()))
         test_db.commit()
 
-        result = AnomalyDetector.detect_rising_star(mock_repo, test_db)
+        result = _rising_star(test_db, mock_repo)
         assert result is None
 
     def test_returns_none_without_velocity_signal(self, test_db, mock_repo):
-        """Test returns None when no velocity signal exists."""
+        """沒有 velocity 訊號時回 None。"""
         snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=utc_today(),
@@ -66,16 +115,15 @@ class TestDetectRisingStar:
         test_db.add(snapshot)
         test_db.commit()
 
-        result = AnomalyDetector.detect_rising_star(mock_repo, test_db)
+        result = _rising_star(test_db, mock_repo)
         assert result is None
 
     def test_detects_rising_star_by_velocity(self, test_db, mock_repo):
-        """Test detects rising star with high velocity."""
-        # Remove existing snapshots
+        """velocity 夠高時偵測出 rising star。"""
+        # 清掉既有的快照與訊號
         test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).delete()
         test_db.query(Signal).filter(Signal.repo_id == mock_repo.id).delete()
 
-        # Create snapshot
         snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=utc_today(),
@@ -83,24 +131,24 @@ class TestDetectRisingStar:
         )
         test_db.add(snapshot)
 
-        # Create velocity signal above threshold
+        # 高於門檻的 velocity 訊號
         signal = Signal(
             repo_id=mock_repo.id,
             signal_type=SignalType.VELOCITY,
-            value=15.0,  # Above RISING_STAR_MIN_VELOCITY
+            value=15.0,  # 高於 RISING_STAR_MIN_VELOCITY
             calculated_at=utc_now(),
         )
         test_db.add(signal)
         test_db.commit()
 
-        result = AnomalyDetector.detect_rising_star(mock_repo, test_db)
+        result = _rising_star(test_db, mock_repo)
 
         assert result is not None
         assert result.signal_type == EarlySignalType.RISING_STAR
         assert result.repo_id == mock_repo.id
 
     def test_high_severity_for_high_velocity(self, test_db, mock_repo):
-        """Test assigns HIGH severity for very high velocity."""
+        """velocity 很高時嚴重度是 HIGH。"""
         test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).delete()
         test_db.query(Signal).filter(Signal.repo_id == mock_repo.id).delete()
 
@@ -110,13 +158,13 @@ class TestDetectRisingStar:
         signal = Signal(
             repo_id=mock_repo.id,
             signal_type=SignalType.VELOCITY,
-            value=60.0,  # Very high
+            value=60.0,  # 很高
             calculated_at=utc_now(),
         )
         test_db.add(signal)
         test_db.commit()
 
-        result = AnomalyDetector.detect_rising_star(mock_repo, test_db)
+        result = _rising_star(test_db, mock_repo)
 
         assert result is not None
         assert result.severity == EarlySignalSeverity.HIGH
@@ -126,14 +174,14 @@ class TestDetectSuddenSpike:
     """Tests for detect_sudden_spike method."""
 
     def test_returns_none_with_insufficient_snapshots(self, test_db, mock_repo):
-        """Fewer than 3 snapshots → None（2 筆只有 1 個 delta，無法與歷史平均比較）。"""
+        """不到 3 筆快照 → None（2 筆只有 1 個 delta，無法與歷史平均比較）。"""
         test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).delete()
 
         snapshot = RepoSnapshot(repo_id=mock_repo.id, snapshot_date=utc_today(), stars=1000)
         test_db.add(snapshot)
         test_db.commit()
 
-        result = AnomalyDetector.detect_sudden_spike(mock_repo, test_db)
+        result = _sudden_spike(test_db, mock_repo)
         assert result is None
 
     def test_returns_none_with_exactly_two_snapshots(self, test_db, mock_repo):
@@ -147,14 +195,14 @@ class TestDetectSuddenSpike:
         ])
         test_db.commit()
 
-        result = AnomalyDetector.detect_sudden_spike(mock_repo, test_db)
+        result = _sudden_spike(test_db, mock_repo)
         assert result is None
 
     def test_detects_spike(self, test_db, mock_repo):
-        """Test detects sudden spike pattern."""
+        """偵測出突然暴漲。"""
         test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).delete()
 
-        # Create snapshots showing spike
+        # 最後一天暴漲的快照序列
         today = utc_today()
         snapshots = [
             RepoSnapshot(repo_id=mock_repo.id, snapshot_date=today, stars=2000),
@@ -165,7 +213,7 @@ class TestDetectSuddenSpike:
         test_db.add_all(snapshots)
         test_db.commit()
 
-        result = AnomalyDetector.detect_sudden_spike(mock_repo, test_db)
+        result = _sudden_spike(test_db, mock_repo)
 
         assert result is not None
         assert result.signal_type == EarlySignalType.SUDDEN_SPIKE
@@ -175,10 +223,10 @@ class TestDetectSuddenSpike:
         assert result.baseline_value == pytest.approx(50)
 
     def test_returns_none_without_spike(self, test_db, mock_repo):
-        """Test returns None without spike pattern."""
+        """穩定成長時不觸發。"""
         test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).delete()
 
-        # Create snapshots with steady growth
+        # 每天穩定成長
         today = utc_today()
         snapshots = [
             RepoSnapshot(repo_id=mock_repo.id, snapshot_date=today, stars=1050),
@@ -188,7 +236,7 @@ class TestDetectSuddenSpike:
         test_db.add_all(snapshots)
         test_db.commit()
 
-        result = AnomalyDetector.detect_sudden_spike(mock_repo, test_db)
+        result = _sudden_spike(test_db, mock_repo)
         assert result is None
 
 
@@ -196,29 +244,29 @@ class TestDetectBreakout:
     """Tests for detect_breakout method."""
 
     def test_returns_none_without_signals(self, test_db, mock_repo):
-        """Test returns None when no delta signals exist."""
+        """沒有差值訊號時回 None。"""
         test_db.query(Signal).filter(Signal.repo_id == mock_repo.id).delete()
         test_db.commit()
 
-        result = AnomalyDetector.detect_breakout(mock_repo, test_db)
+        result = _breakout(test_db, mock_repo)
         assert result is None
 
     def test_detects_breakout(self, test_db, mock_repo):
-        """Test detects breakout pattern."""
+        """偵測出 breakout；detect_all_for_repo 用同一份資料也會建出它。"""
         test_db.query(Signal).filter(Signal.repo_id == mock_repo.id).delete()
 
-        # Create signals showing breakout
+        # 符合 breakout 的訊號
         signals = [
             Signal(
                 repo_id=mock_repo.id,
                 signal_type=SignalType.STARS_DELTA_7D,
-                value=35,  # Current week: 35/7 = 5/day
+                value=35,  # 本週：35/7 = 每天 5
                 calculated_at=utc_now(),
             ),
             Signal(
                 repo_id=mock_repo.id,
                 signal_type=SignalType.STARS_DELTA_30D,
-                value=30,  # Total 30d: (30-35) < 0 = negative prev weeks
+                value=30,  # 30 天總量：(30-35) < 0，前幾週是負的
                 calculated_at=utc_now(),
             ),
             Signal(
@@ -231,7 +279,7 @@ class TestDetectBreakout:
         test_db.add_all(signals)
         test_db.commit()
 
-        result = AnomalyDetector.detect_breakout(mock_repo, test_db)
+        result = _breakout(test_db, mock_repo)
 
         assert result is not None
         assert result.signal_type == EarlySignalType.BREAKOUT
@@ -240,19 +288,18 @@ class TestDetectBreakout:
         assert result.baseline_value < result.velocity_value
         assert result.baseline_value == pytest.approx((30 - 35) / 23), \
             "前幾週的 velocity：(30 天總量 − 7 天量) / 23 天"
+        assert EarlySignalType.BREAKOUT in {s.signal_type for s in _detect_all_for_repo(test_db, mock_repo)}
 
 
 class TestDetectViralHN:
-    """Tests for detect_viral_hn method."""
+    """viral_hn：預載的 hn_signal_map（_build_hn_signal_map）經 detect_all_for_repo 建成訊號。"""
 
     def test_returns_none_without_hn_signals(self, test_db, mock_repo):
-        """Test returns None when no HN signals exist."""
-        result = AnomalyDetector.detect_viral_hn(mock_repo, test_db)
-        assert result is None
+        """沒有 HN 訊號時不觸發。"""
+        assert _viral_hn(test_db, mock_repo) == []
 
     def test_detects_viral_hn(self, test_db, mock_repo):
-        """Test detects viral HN signal."""
-        # Create HN context signal
+        """48 小時內發文、分數夠高的 HN 貼文會觸發。"""
         hn_signal = ContextSignal(
             repo_id=mock_repo.id,
             signal_type=ContextSignalType.HACKER_NEWS,
@@ -268,16 +315,15 @@ class TestDetectViralHN:
         test_db.add(hn_signal)
         test_db.commit()
 
-        result = AnomalyDetector.detect_viral_hn(mock_repo, test_db)
+        found = _viral_hn(test_db, mock_repo)
 
-        assert result is not None
-        assert result.signal_type == EarlySignalType.VIRAL_HN
-        assert result.velocity_value == pytest.approx(200)
-        assert result.context_title == "Amazing project on HN"
+        assert len(found) == 1
+        assert found[0].signal_type == EarlySignalType.VIRAL_HN
+        assert found[0].velocity_value == pytest.approx(200)
+        assert found[0].context_title == "Amazing project on HN"
 
     def test_ignores_old_hn_signals(self, test_db, mock_repo):
-        """Test ignores HN signals older than 48 hours."""
-        # Create old HN signal
+        """發文超過 48 小時的 HN 貼文不觸發。"""
         old_time = utc_now() - timedelta(hours=72)
         hn_signal = ContextSignal(
             repo_id=mock_repo.id,
@@ -294,25 +340,44 @@ class TestDetectViralHN:
         test_db.add(hn_signal)
         test_db.commit()
 
-        result = AnomalyDetector.detect_viral_hn(mock_repo, test_db)
-        assert result is None
+        assert _viral_hn(test_db, mock_repo) == []
+
+    def test_a_score_exactly_at_the_minimum_counts(self, test_db, mock_repo):
+        """分數剛好等於門檻就觸發，少 1 分不觸發。"""
+        from services import anomaly_detector
+
+        minimum = int(anomaly_detector.VIRAL_HN_MIN_SCORE)
+
+        def add_post(external_id: str, score: int) -> None:
+            test_db.add(ContextSignal(
+                repo_id=mock_repo.id, signal_type=ContextSignalType.HACKER_NEWS, external_id=external_id,
+                title=external_id, url=f"https://news.ycombinator.com/item?id={external_id}", score=score,
+                published_at=utc_now(), fetched_at=utc_now(),
+            ))
+            test_db.commit()
+
+        add_post("hn_below", minimum - 1)
+        assert _viral_hn(test_db, mock_repo) == []
+
+        add_post("hn_at", minimum)
+        found = _viral_hn(test_db, mock_repo)
+        assert [signal.velocity_value for signal in found] == [pytest.approx(minimum)]
 
 
 class TestDetectAllForRepo:
     """Tests for detect_all_for_repo method."""
 
     def test_returns_empty_list_when_no_signals(self, test_db, mock_repo):
-        """Test returns empty list when no anomalies detected."""
+        """沒有任何異常時回空清單。"""
         test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).delete()
         test_db.query(Signal).filter(Signal.repo_id == mock_repo.id).delete()
         test_db.commit()
 
-        result = AnomalyDetector.detect_all_for_repo(mock_repo, test_db)
+        result = _detect_all_for_repo(test_db, mock_repo)
         assert result == []
 
     def test_skips_duplicate_signals(self, test_db, mock_repo):
-        """Test skips signals that already exist and haven't expired."""
-        # Create existing signal
+        """已經有一筆未過期的同級訊號時不再建立。"""
         existing = EarlySignal(
             repo_id=mock_repo.id,
             signal_type=EarlySignalType.RISING_STAR,
@@ -325,7 +390,7 @@ class TestDetectAllForRepo:
         test_db.add(existing)
         test_db.commit()
 
-        # Setup conditions for rising star detection
+        # 造出 rising star 的條件
         test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).delete()
         test_db.query(Signal).filter(Signal.repo_id == mock_repo.id).delete()
 
@@ -339,9 +404,9 @@ class TestDetectAllForRepo:
         test_db.add_all([snapshot, signal])
         test_db.commit()
 
-        result = AnomalyDetector.detect_all_for_repo(mock_repo, test_db)
+        result = _detect_all_for_repo(test_db, mock_repo)
 
-        # Should not include rising star since it already exists
+        # 已經有一筆了，不該再出現 rising star
         rising_stars = [s for s in result if s.signal_type == EarlySignalType.RISING_STAR]
         assert len(rising_stars) == 0
 
@@ -369,12 +434,14 @@ class TestDetectAllForRepo:
         ])
         test_db.commit()
 
-        result = AnomalyDetector.detect_all_for_repo(mock_repo, test_db)
+        result = _detect_all_for_repo(test_db, mock_repo)
 
         assert [s for s in result if s.signal_type == EarlySignalType.RISING_STAR] == []
 
     def test_expired_acknowledged_signal_can_be_detected_again(self, test_db, mock_repo):
-        # 對照組：過期之後條件仍成立就該重新偵測，否則按掉一次就永遠消失
+        # 對照組：過期之後條件仍成立就該重新偵測，否則按掉一次就永遠消失。
+        # 新偵測要跟過期那筆同級（都是 low）：高一級就是升級，過期的算不算進抑制都會建，測不出過期條件。
+        # 抑制看的是預載的 map（_build_active_severity_map），它要排除過期的
         expired = EarlySignal(
             repo_id=mock_repo.id,
             signal_type=EarlySignalType.RISING_STAR,
@@ -390,12 +457,13 @@ class TestDetectAllForRepo:
         test_db.query(Signal).filter(Signal.repo_id == mock_repo.id).delete()
         test_db.add_all([
             RepoSnapshot(repo_id=mock_repo.id, snapshot_date=utc_today(), stars=1000),
-            Signal(repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=20.0,
+            # velocity 12、1000 星 → low，跟過期那筆同級
+            Signal(repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=12.0,
                    calculated_at=utc_now()),
         ])
         test_db.commit()
 
-        result = AnomalyDetector.detect_all_for_repo(mock_repo, test_db)
+        result = _detect_all_for_repo(test_db, mock_repo)
 
         assert len([s for s in result if s.signal_type == EarlySignalType.RISING_STAR]) == 1
 
@@ -421,11 +489,7 @@ class TestRunDetection:
 
 
 class TestDetectAllBatchPath:
-    """生產路徑（detect_all 批次預載）必須與逐 repo fallback 路徑得到相同結果。
-
-    背景：所有偵測器都有「預載 map」與「逐筆查 DB」雙實作，先前測試只走 fallback，
-    批次路徑（生產每輪排程抓取實際在跑的那條）處於覆蓋假象。
-    """
+    """生產路徑（detect_all 批次預載）：偵測得到、訊號帶齊模板參數、只讀它用得到的資料。"""
 
     @pytest.fixture
     def spiking_repo(self, test_db, mock_repo):
@@ -444,7 +508,7 @@ class TestDetectAllBatchPath:
                 stars=stars, forks=10, watchers=5, open_issues=1,
             ))
 
-        # 兩筆 HN 訊號：批次 map 取最高分（150），fallback 查詢 order_by score desc 同義
+        # 兩筆 HN 訊號：批次 map 要取最高分（150）
         for ext_id, score in [("hn-1", 120), ("hn-2", 150)]:
             test_db.add(ContextSignal(
                 repo_id=mock_repo.id,
@@ -459,20 +523,14 @@ class TestDetectAllBatchPath:
         test_db.commit()
         return mock_repo
 
-    def test_batch_path_matches_fallback_path(self, test_db, spiking_repo):
-        """同一份資料，批次路徑與 fallback 路徑的偵測結果必須一致且非空。"""
-        detector = AnomalyDetector()
+    def test_batch_path_detects_the_spike_and_the_viral_hn(self, test_db, spiking_repo):
+        """同一份資料，批次路徑偵測出暴漲與 HN 爆紅兩種，沒有別的。"""
+        batch_types = {(s.repo_id, s.signal_type) for s in AnomalyDetector().detect_all(test_db)}
 
-        batch_signals = detector.detect_all(test_db)
-        batch_types = {(s.repo_id, s.signal_type) for s in batch_signals}
-
-        fallback_signals = detector.detect_all_for_repo(spiking_repo, test_db)
-        fallback_types = {(s.repo_id, s.signal_type) for s in fallback_signals}
-
-        # 有實際偵測到東西（測試有牙齒），且兩條路徑一致
-        assert (spiking_repo.id, EarlySignalType.SUDDEN_SPIKE) in batch_types
-        assert (spiking_repo.id, EarlySignalType.VIRAL_HN) in batch_types
-        assert batch_types == fallback_types
+        assert batch_types == {
+            (spiking_repo.id, EarlySignalType.SUDDEN_SPIKE),
+            (spiking_repo.id, EarlySignalType.VIRAL_HN),
+        }
 
     def test_batch_viral_hn_uses_highest_score(self, test_db, spiking_repo):
         """批次 hn_signal_map 對同 repo 多筆 HN 訊號必須取最高分（150 非 120）。"""
@@ -505,9 +563,6 @@ class TestDetectAllBatchPath:
 
     def test_batch_path_signals_carry_template_params(self, test_db, spiking_repo):
         self._assert_template_params(AnomalyDetector().detect_all(test_db))
-
-    def test_per_repo_path_signals_carry_template_params(self, test_db, spiking_repo):
-        self._assert_template_params(AnomalyDetector().detect_all_for_repo(spiking_repo, test_db))
 
     # ── 預載的份量：讀得到的才讀，沒有的不回查 ──
 
@@ -551,7 +606,7 @@ class TestDetectAllBatchPath:
         self, test_db, mock_repo
     ):
         """取的是筆數不是天數：快照只在 App 開著或背景收集器執行時抓，有缺口，最近 30 筆可能跨兩個月。
-        批次與逐筆路徑都只看最近 30 筆、算出同一個平均，更早的不算進去"""
+        只看最近 30 筆算平均，更早的不算進去"""
         today = utc_today()
         # 每兩天一筆。最近 30 筆跨 58 天，由舊到新：前 15 段每天 +5、接著 13 段每天 +50、最後一段每天 +1000
         rates = [5] * 15 + [50] * 13 + [1000]
@@ -570,13 +625,31 @@ class TestDetectAllBatchPath:
                                      forks=0, watchers=0, open_issues=0))
         test_db.commit()
 
-        single = AnomalyDetector.detect_sudden_spike(mock_repo, test_db)
         batch = [s for s in AnomalyDetector().detect_all(test_db) if s.signal_type == EarlySignalType.SUDDEN_SPIKE]
 
-        assert single is not None, "前提：逐筆路徑要偵測到暴漲，不然比不出平均"
+        assert len(batch) == 1, "前提：要偵測到暴漲，不然比不出平均"
         # 30 筆、扣掉最新一段後 28 段平均：(15×5 + 13×50) / 28 ≈ 25.9；只取近 30 天的話剩 14 段（13×50 + 5）、平均約 46.8
-        assert single.baseline_value == pytest.approx((15 * 5 + 13 * 50) / 28)
-        assert [s.baseline_value for s in batch] == [single.baseline_value]
+        assert batch[0].baseline_value == pytest.approx((15 * 5 + 13 * 50) / 28)
+
+    def test_batch_path_reads_the_newest_snapshot_not_the_oldest(self, test_db, mock_repo):
+        """預載的 snapshot_map 是每個 repo 最新的一筆（rising_star／breakout／viral_hn 都讀它），這裡用 rising_star 的星數驗。
+
+        刻意讓最舊的那筆星數最高、而且超過 rising star 的上限，這樣「取錯」不會剛好也答對：
+        取到最舊的 9000 就不算新星，取到今天的 2000 才是。
+        """
+        test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).delete()
+        for days_ago, stars in ((10, 9000), (5, 1500), (0, 2000)):
+            test_db.add(RepoSnapshot(repo_id=mock_repo.id, stars=stars, forks=0, watchers=0, open_issues=0,
+                                     snapshot_date=utc_today() - timedelta(days=days_ago),
+                                     fetched_at=utc_now() - timedelta(days=days_ago)))
+        test_db.add(Signal(repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=60.0,
+                           calculated_at=utc_now()))
+        test_db.commit()
+
+        rising = [s for s in AnomalyDetector().detect_all(test_db)
+                  if s.repo_id == mock_repo.id and s.signal_type == EarlySignalType.RISING_STAR]
+
+        assert [s.star_count for s in rising] == [2000], "應取今天那筆，不是最舊的 9000"
 
     @pytest.mark.parametrize("another_repo_has_snapshots", [False, True])
     def test_batch_path_does_not_query_per_repo_that_has_no_data_yet(
@@ -610,6 +683,41 @@ class TestDetectAllBatchPath:
         with_five = detect()
 
         assert with_five == with_one
+
+    def test_batch_path_ranks_percentile_among_velocity_signals_only(self, test_db, mock_repo):
+        """rising star 的百分位：跟資料庫裡所有 VELOCITY 訊號比，嚴格小於它的佔幾 %；別種訊號不算。
+
+        其他 repo 的 velocity 由大到小寫入、這個 repo 的最後寫入，資料庫讀出來的順序不是排好的：
+        沒排序就拿去 bisect 會得到 75%，反過來排是 0%；別種訊號的值都比 12 小，算進去會變 4/7（約 57%）。
+        """
+        for i, (velocity, delta_7d) in enumerate(((50.0, 1.0), (30.0, 2.0), (3.0, 4.0))):
+            other = Repo(owner="o", name=f"other-{i}", full_name=f"o/other-{i}",
+                         url=f"https://github.com/o/other-{i}")
+            test_db.add(other)
+            test_db.commit()
+            test_db.add_all([
+                Signal(repo_id=other.id, signal_type=SignalType.VELOCITY, value=velocity, calculated_at=utc_now()),
+                Signal(repo_id=other.id, signal_type=SignalType.STARS_DELTA_7D, value=delta_7d,
+                       calculated_at=utc_now()),
+            ])
+        test_db.commit()
+        _rising_star_conditions(test_db, mock_repo, velocity=12.0)
+
+        rising = [s for s in AnomalyDetector().detect_all(test_db)
+                  if s.repo_id == mock_repo.id and s.signal_type == EarlySignalType.RISING_STAR]
+
+        # velocity 由小到大是 3、12、30、50：嚴格小於 12 的只有 3 ⇒ 1/4
+        assert [s.percentile_rank for s in rising] == [pytest.approx(25.0)]
+
+    def test_batch_path_suppresses_an_unexpired_signal_of_the_same_severity(self, test_db, mock_repo):
+        """detect_all 把預載的抑制 map 傳下去：已經有一筆未過期的同級 rising star，就不再建一筆。"""
+        _existing(test_db, mock_repo, EarlySignalSeverity.LOW)
+        _rising_star_conditions(test_db, mock_repo, velocity=12.0)  # 1000 星、velocity 12 → low
+
+        rising = [s for s in AnomalyDetector().detect_all(test_db)
+                  if s.repo_id == mock_repo.id and s.signal_type == EarlySignalType.RISING_STAR]
+
+        assert rising == []
 
 
 class TestGetAnomalyDetector:
@@ -651,7 +759,7 @@ class TestViralHnUsesPublishTimeNotFetchTime:
     「48 小時內上 HN」要看發文時間，不是 StarScope 的抓取時間。
 
     原本篩 ContextSignal.fetched_at，而抓取排程每隔幾小時就刷新它一次，
-    所以那個條件恆真。2026-08-23 實測：用 fetched_at 篩出 348 筆（含 2021 年的
+    所以那個條件恆真。實測：用 fetched_at 篩出 348 筆（含 2021 年的
     uBlock Origin 與 TensorFlow 舊聞），用 published_at 篩出 0 筆。
 
     這是同一個 session 內第二次遇到的同款缺陷——weekly_summary 的 HN 區塊
@@ -684,38 +792,16 @@ class TestViralHnUsesPublishTimeNotFetchTime:
         return repo
 
     def test_old_post_fetched_just_now_does_not_fire(self, test_db):
-        from services.anomaly_detector import AnomalyDetector
-
         repo = self._repo_with_hn(test_db, published_days_ago=1000)
 
-        assert AnomalyDetector.detect_viral_hn(repo, test_db) is None, (
+        assert _viral_hn(test_db, repo) == [], (
             "五年前的 HN 貼文因為剛被重新抓取就觸發了——篩的是 fetched_at 而不是 published_at"
         )
 
     def test_recent_post_fires(self, test_db):
-        from services.anomaly_detector import AnomalyDetector
-
         repo = self._repo_with_hn(test_db, published_days_ago=1)
 
-        signal = AnomalyDetector.detect_viral_hn(repo, test_db)
-        assert signal is not None, "24 小時前發布、500 分的貼文應該觸發"
-
-    def test_batch_path_agrees_with_single_path(self, test_db):
-        """
-        detect_all 的批次預載與 detect_viral_hn 的單筆查詢用的是兩份分開寫的條件。
-        不同步的話結果會不一樣，而且不會有任何錯誤浮出來。
-        """
-        from services.anomaly_detector import AnomalyDetector
-
-        old = self._repo_with_hn(test_db, published_days_ago=1000)
-        recent = self._repo_with_hn(test_db, published_days_ago=1)
-
-        batch = {s.repo_id for s in AnomalyDetector().detect_all(test_db)
-                 if s.signal_type == "viral_hn"}
-        single = {r.id for r in (old, recent)
-                  if AnomalyDetector.detect_viral_hn(r, test_db) is not None}
-
-        assert batch == single, f"批次 {batch} 與單筆 {single} 不一致"
+        assert len(_viral_hn(test_db, repo)) == 1, "24 小時前發布、500 分的貼文應該觸發"
 
 
 class TestSeverityAndPercentileAreNotJustPlausibleNumbers:
@@ -736,16 +822,16 @@ class TestSeverityAndPercentileAreNotJustPlausibleNumbers:
         assert _determine_severity(50.0, 100.0, 50.0) == EarlySignalSeverity.MEDIUM
         assert _determine_severity(49.9, 100.0, 50.0) == EarlySignalSeverity.LOW
 
-    def test_percentile_counts_those_below_not_above(self, test_db):
+    def test_percentile_counts_those_below_not_above(self):
         """百分位是「贏過多少比例」。算成 100-x 的話，最慢的會顯示為最快。"""
         from services.anomaly_detector import _calculate_velocity_percentile
 
-        values = [1.0, 2.0, 3.0, 4.0]  # 已排序，走 bisect 那條路
+        values = [1.0, 2.0, 3.0, 4.0]  # 由小到大，跟 _build_velocity_values 給的一樣
         # 3.0 贏過 1.0 與 2.0 兩筆 ⇒ 2/4 = 50%
-        assert _calculate_velocity_percentile(3.0, values, test_db) == pytest.approx(50.0)
+        assert _calculate_velocity_percentile(3.0, values) == pytest.approx(50.0)
         # 最低的一筆贏過 0 筆，不是贏過全部
-        assert _calculate_velocity_percentile(1.0, values, test_db) == pytest.approx(0.0)
-        assert _calculate_velocity_percentile(5.0, values, test_db) == pytest.approx(100.0)
+        assert _calculate_velocity_percentile(1.0, values) == pytest.approx(0.0)
+        assert _calculate_velocity_percentile(5.0, values) == pytest.approx(100.0)
 
     def test_ratio_path_fires_for_a_small_repo_the_absolute_threshold_would_miss(self, test_db):
         """velocity/stars 這條路存在的理由：小專案的絕對速度永遠達不到門檻。
@@ -754,7 +840,6 @@ class TestSeverityAndPercentileAreNotJustPlausibleNumbers:
         而那正是這個產品刻意要避免的偏誤。
         """
         from db.models import Repo, RepoSnapshot, Signal
-        from services.anomaly_detector import AnomalyDetector
         from constants import SignalType
         from utils.time import utc_now, utc_today
 
@@ -772,7 +857,7 @@ class TestSeverityAndPercentileAreNotJustPlausibleNumbers:
                            value=5.0, calculated_at=utc_now()))
         test_db.commit()
 
-        signal = AnomalyDetector.detect_rising_star(repo, test_db)
+        signal = _rising_star(test_db, repo)
         assert signal is not None, "小專案靠比率這條路應該要觸發"
         assert signal.star_count == 200
 
@@ -784,7 +869,6 @@ class TestSeverityAndPercentileAreNotJustPlausibleNumbers:
         「不該觸發」的案例，顛倒才會被抓出來——800 遠大於 0.01。
         """
         from db.models import Repo, RepoSnapshot, Signal
-        from services.anomaly_detector import AnomalyDetector
         from constants import SignalType
         from utils.time import utc_now, utc_today
 
@@ -801,7 +885,7 @@ class TestSeverityAndPercentileAreNotJustPlausibleNumbers:
                            value=5.0, calculated_at=utc_now()))
         test_db.commit()
 
-        assert AnomalyDetector.detect_rising_star(repo, test_db) is None
+        assert _rising_star(test_db, repo) is None
 
 
 class TestDeltasAreNormalisedByActualDaySpan:
@@ -964,7 +1048,7 @@ class TestBreakoutUsesTheNormalisedVelocitySignal:
         """
         self._signals(test_db, mock_repo.id, delta_7d=16, delta_30d=10, velocity=16 / 9)
 
-        assert AnomalyDetector.detect_breakout(mock_repo, test_db) is None, (
+        assert _breakout(test_db, mock_repo) is None, (
             "真實日增 1.78 顆沒有越過門檻 2，不該因為分母寫死 7 就觸發"
         )
 
@@ -975,7 +1059,7 @@ class TestBreakoutUsesTheNormalisedVelocitySignal:
         """
         self._signals(test_db, mock_repo.id, delta_7d=35, delta_30d=30, velocity=5.0)
 
-        result = AnomalyDetector.detect_breakout(mock_repo, test_db)
+        result = _breakout(test_db, mock_repo)
         assert result is not None
         assert result.velocity_value == pytest.approx(5.0)
 
@@ -987,7 +1071,7 @@ class TestBreakoutUsesTheNormalisedVelocitySignal:
             test_db.add(Signal(repo_id=mock_repo.id, signal_type=st, value=v, calculated_at=utc_now()))
         test_db.commit()
 
-        assert AnomalyDetector.detect_breakout(mock_repo, test_db) is None
+        assert _breakout(test_db, mock_repo) is None
 
     def test_gate_uses_the_raw_delta_difference_not_a_nominal_rate(self, test_db, mock_repo):
         """閘門是正負號測試，不該依賴任何假分母。
@@ -996,7 +1080,7 @@ class TestBreakoutUsesTheNormalisedVelocitySignal:
         """
         self._signals(test_db, mock_repo.id, delta_7d=35, delta_30d=35, velocity=5.0)
 
-        assert AnomalyDetector.detect_breakout(mock_repo, test_db) is not None
+        assert _breakout(test_db, mock_repo) is not None
 
 
 def _existing(db, repo, severity, *, acknowledged=False, signal_type=EarlySignalType.RISING_STAR):
@@ -1033,7 +1117,7 @@ class TestEscalation:
         _existing(test_db, mock_repo, EarlySignalSeverity.LOW, acknowledged=True)
         _rising_star_conditions(test_db, mock_repo, velocity=60.0)
 
-        found = _rising_stars(AnomalyDetector.detect_all_for_repo(mock_repo, test_db))
+        found = _rising_stars(_detect_all_for_repo(test_db, mock_repo))
 
         assert [s.severity for s in found] == [EarlySignalSeverity.HIGH]
 
@@ -1041,7 +1125,7 @@ class TestEscalation:
         _existing(test_db, mock_repo, EarlySignalSeverity.MEDIUM)
         _rising_star_conditions(test_db, mock_repo, velocity=60.0)
 
-        found = _rising_stars(AnomalyDetector.detect_all_for_repo(mock_repo, test_db))
+        found = _rising_stars(_detect_all_for_repo(test_db, mock_repo))
 
         assert [s.severity for s in found] == [EarlySignalSeverity.HIGH]
 
@@ -1049,36 +1133,25 @@ class TestEscalation:
         _existing(test_db, mock_repo, EarlySignalSeverity.LOW, acknowledged=True)
         _rising_star_conditions(test_db, mock_repo, velocity=12.0)
 
-        assert _rising_stars(AnomalyDetector.detect_all_for_repo(mock_repo, test_db)) == []
+        assert _rising_stars(_detect_all_for_repo(test_db, mock_repo)) == []
 
     def test_lower_severity_is_still_suppressed(self, test_db, mock_repo):
         _existing(test_db, mock_repo, EarlySignalSeverity.HIGH)
         _rising_star_conditions(test_db, mock_repo, velocity=12.0)
 
-        assert _rising_stars(AnomalyDetector.detect_all_for_repo(mock_repo, test_db)) == []
+        assert _rising_stars(_detect_all_for_repo(test_db, mock_repo)) == []
 
-    def test_batch_map_suppresses_and_escalates_like_the_fallback(self, test_db, mock_repo):
-        from services.anomaly_detector import _build_active_severity_map
+    def test_map_keeps_the_highest_severity_and_a_higher_one_still_escalates(self, test_db, mock_repo):
+        """同一個 repo、同一種訊號有多筆未過期的時，抑制 map 記最高的那個；新訊號比它高仍要建立。"""
         _existing(test_db, mock_repo, EarlySignalSeverity.LOW, acknowledged=True)
         _existing(test_db, mock_repo, EarlySignalSeverity.MEDIUM)
         _rising_star_conditions(test_db, mock_repo, velocity=60.0)
 
         active = _build_active_severity_map(test_db)
 
-        # 同一個 key 有多筆時記最高的那個
         assert active[(mock_repo.id, EarlySignalType.RISING_STAR)] == EarlySignalSeverity.MEDIUM
-        found = _rising_stars(AnomalyDetector.detect_all_for_repo(mock_repo, test_db, active_signals=active))
+        found = _rising_stars(_detect_all_for_repo(test_db, mock_repo))
         assert [s.severity for s in found] == [EarlySignalSeverity.HIGH]
-
-    def test_batch_map_counts_acknowledged_signals_too(self, test_db, mock_repo):
-        # run_detection 走的是批次 map：按掉的 low 不能讓同級的 low 以新 id 重建
-        from services.anomaly_detector import _build_active_severity_map
-        _existing(test_db, mock_repo, EarlySignalSeverity.LOW, acknowledged=True)
-        _rising_star_conditions(test_db, mock_repo, velocity=12.0)
-
-        active = _build_active_severity_map(test_db)
-
-        assert _rising_stars(AnomalyDetector.detect_all_for_repo(mock_repo, test_db, active_signals=active)) == []
 
     def test_saving_never_expires_a_more_severe_signal(self, test_db, mock_repo):
         # collector 與 app 各自偵測：一邊依舊資料建好 map 後，另一邊先寫進了 HIGH；
@@ -1107,7 +1180,7 @@ class TestEscalation:
         test_db.commit()
         other_repos_signal = _existing(test_db, other_repo, EarlySignalSeverity.LOW)
         _rising_star_conditions(test_db, mock_repo, velocity=60.0)
-        found = _rising_stars(AnomalyDetector.detect_all_for_repo(mock_repo, test_db))
+        found = _rising_stars(_detect_all_for_repo(test_db, mock_repo))
 
         assert save_detected_signals(found, test_db) == 1
 
