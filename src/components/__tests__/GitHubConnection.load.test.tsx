@@ -221,6 +221,21 @@ describe("GitHubConnection loading", () => {
     expect(screen.queryByRole("button", { name: copy.disconnect })).toBeNull();
   });
 
+  it("says GitHub rejected the token but it could not be removed, offering neither connect nor disconnect", async () => {
+    // GitHub 回 401、Keyring 裡的 token 卻刪不掉（被鎖住、沒有允許存取）：token 還在，卡片不能換成未連線。
+    // 連結要存新 token、斷開要刪這一個，都碰同一個 Keyring：解鎖或允許存取之後重試，檢查會把它刪掉
+    vi.mocked(getGitHubConnectionStatus).mockRejectedValueOnce(
+      new ApiError(503, "GitHub token could not be removed from the keyring", "TOKEN_NOT_DELETED")
+    );
+    renderCard();
+
+    expect(await screen.findByTestId("github-status-load-error")).toHaveTextContent(
+      withCause(copy.loadFailed, copy.statusTokenNotDeleted)
+    );
+    expect(screen.queryByRole("button", { name: copy.connect })).toBeNull();
+    expect(screen.queryByRole("button", { name: copy.disconnect })).toBeNull();
+  });
+
   it("offers to disconnect when GitHub refuses the check, and shows the disconnected card once done", async () => {
     // 帳號被 GitHub 限制時一直是 403：重試沒有用，同一個帳號重新連結拿到的新 token 也被拒。斷開只刪本機的 token、
     // 不用連 GitHub，斷開之後才能改連其他帳號
@@ -441,6 +456,24 @@ describe("GitHubConnection writes", () => {
     expect(await connectedLine()).toBeInTheDocument();
     await waitFor(() => expect(getGitHubConnectionStatus).toHaveBeenCalledTimes(2));
     expect(keepRefetchingAfterTimeout).not.toHaveBeenCalled();
+  });
+
+  it("says disconnecting did not happen because the token could not be removed, and how to fix it", async () => {
+    // Keyring 裡的 token 刪不掉：後端什麼都沒清，卡片留在已連線，說解鎖或允許存取之後再試
+    vi.mocked(getGitHubConnectionStatus).mockResolvedValue(CONNECTED);
+    vi.mocked(disconnectGitHub).mockRejectedValueOnce(
+      new ApiError(503, "GitHub token could not be removed from the keyring", "TOKEN_NOT_DELETED")
+    );
+    renderCard();
+    await connectedLine();
+
+    fireEvent.click(screen.getByRole("button", { name: copy.disconnect }));
+
+    const banner = await screen.findByRole("alert");
+    expect(banner).toHaveTextContent(
+      withCause(copy.errors.disconnectFailed, t.failure.tokenNotDeleted)
+    );
+    expect(await connectedLine()).toBeInTheDocument();
   });
 
   it("says it is unclear whether it disconnected when disconnecting got no response, as a warning", async () => {

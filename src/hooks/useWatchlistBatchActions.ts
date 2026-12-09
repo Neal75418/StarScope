@@ -10,6 +10,7 @@ import { ApiError } from "../api/types";
 import type { WatchlistActions } from "../contexts/watchlistReducer";
 import { keepRefetchingAfterTimeout } from "../lib/react-query";
 import {
+  isGitHubAuthRejected,
   isGitHubQuotaExhausted,
   isGoneLocally,
   isRequestTimeout,
@@ -56,7 +57,8 @@ function reasonOf(err: unknown): keyof BatchFailures {
 /**
  * 逐一送出會打 GitHub 的請求（重新整理、取消追蹤）。GitHub 說限流之後不再送：後面的算配額、留在選取裡。
  * 讀不到存 token 的 Keyring 之後也不再送：每送一個伺服器就再讀一次（可能各跳一次授權視窗），結果也一樣；
- * 後面的算同一個原因、留在選取裡。
+ * GitHub 不接受存著的 token 之後也是：後面帶的是同一個 token，一樣被拒，無效的驗證送多了 GitHub 會暫時連正確的 token 也拒絕。
+ * 這兩種的後面算同一個原因、留在選取裡。
  * 本機已經沒有這一列＝不在追蹤清單上了，算完成：重新整理沒有要更新的（同單一重新整理說的已經不在），
  * 取消追蹤的結果就是使用者要的（同確認對話框的取消追蹤）；重讀之後它就不見了
  */
@@ -68,16 +70,17 @@ async function sendEach(
   const otherErrors: unknown[] = [];
   const doneIds: number[] = [];
   let rateLimited = false;
-  let tokenUnreadable: unknown = null;
+  // 讀不到 Keyring、GitHub 不接受 token：停下之後，後面的都算這個錯誤
+  let stoppedBy: unknown = null;
 
   for (const repoId of ids) {
     if (rateLimited) {
       failures.quota++;
       continue;
     }
-    if (tokenUnreadable) {
+    if (stoppedBy) {
       failures.other++;
-      otherErrors.push(tokenUnreadable);
+      otherErrors.push(stoppedBy);
       continue;
     }
     try {
@@ -93,7 +96,7 @@ async function sendEach(
       // 歸到「其他」的連錯誤一起留著：說明要看它們是不是同一種原因
       if (reason === "other") otherErrors.push(err);
       if (reason === "quota") rateLimited = true;
-      if (isTokenUnreadable(err)) tokenUnreadable = err;
+      if (isTokenUnreadable(err) || isGitHubAuthRejected(err)) stoppedBy = err;
     }
   }
   return {

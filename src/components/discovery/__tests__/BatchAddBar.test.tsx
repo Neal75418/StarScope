@@ -508,7 +508,7 @@ describe("BatchAddBar", () => {
 
     await waitFor(() =>
       expect(shownToasts("error")).toEqual([
-        "Not added to your watchlist. Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, StarScope may not be allowed to access it, or there may be no credential store on this computer. Unlock it or allow access, then try again.",
+        "Not added to your watchlist. Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, or StarScope may not be allowed to access it. Unlock it or allow access, then try again.",
       ])
     );
   });

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 import logging
 
 import keyring
-from keyring.errors import KeyringError, PasswordDeleteError
+from keyring.errors import KeyringError, NoKeyringError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -18,8 +18,14 @@ SERVICE_NAME = "starscope"
 
 
 class TokenUnreadableError(RuntimeError):
-    """存放 GitHub token 的鑰匙圈讀不到（被鎖住、沒有允許存取，或沒有可用的鑰匙圈），資料庫裡也沒有：
-    分不出有沒有 token。"""
+    """存放 GitHub token 的鑰匙圈讀不到（被鎖住、沒有允許存取，或讀取出錯）：分不出有沒有 token。
+    資料庫裡沒有 token，或只有 Keyring 之前的舊版留下、這次又搬不進鑰匙圈的 token 時丟出。
+    沒有可用的密碼儲存（或 sidecar 啟動時偵測不到）時不算讀不到（見 get_setting）。"""
+
+
+class TokenDeleteError(RuntimeError):
+    """鑰匙圈裡的 GitHub token 刪不掉（被拒絕、被鎖住），或刪除失敗之後讀不到鑰匙圈、確認不了還在不在。
+    不能當成刪掉了：token 還在的話，之後讀得到時 app 又會用它。"""
 
 
 @contextmanager
@@ -49,7 +55,7 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
     GITHUB_TOKEN 優先從 Keyring 取得，再從 DB 取得（若找到則自動遷移）。
 
     Raises:
-        TokenUnreadableError: GITHUB_TOKEN 在 Keyring 讀不到、DB 裡也沒有
+        TokenUnreadableError: GITHUB_TOKEN 在 Keyring 讀不到，DB 裡沒有、或有舊版留下的 token 卻搬不進 Keyring
     """
     keyring_failure: Exception | None = None
     # GITHUB_TOKEN 使用 Keyring 特殊處理
@@ -58,6 +64,11 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
             token = keyring.get_password(SERVICE_NAME, key)
             if token:
                 return token
+        except NoKeyringError:
+            # keyring 找不到能用的 backend，選到的 fail backend 每個操作都丟這個：這台電腦沒有可用的密碼儲存，或 sidecar
+            # 啟動時偵測不到（例如 Linux 的 Secret Service 還沒起來；keyring 偵測一次就固定，之後不再偵測）。
+            # 整個 process 都當成沒有 token，不當成讀不到。鑰匙圈鎖著、拒絕存取時 backend 丟的是別的 KeyringError
+            logger.debug(f"[設定] 沒有可用的密碼儲存，{key} 當成沒有")
         except KeyringError as e:
             logger.warning(f"[設定] 存取 keyring 失敗 ({key}): {e}")
             keyring_failure = e
@@ -89,10 +100,16 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
             except (KeyringError, SQLAlchemyError, ValueError) as e:
                 session.rollback()
                 logger.exception(f"[設定] Token 遷移失敗: {e}")
+                if keyring_failure is not None:
+                    # 一開始就讀不到 Keyring：跟資料庫沒有 token 時一樣是讀不到。丟一般的錯誤的話，
+                    # resolve_github_token 把它當成沒有 token
+                    raise TokenUnreadableError(f"Keyring 讀不到 {key}，資料庫裡的也搬不進去: {e}") from e
                 raise RuntimeError(f"Token 遷移失敗: {e}") from e
             except Exception as e:
                 session.rollback()
                 logger.critical(f"[設定] Token 遷移未預期錯誤: {e}", exc_info=True)
+                if keyring_failure is not None:
+                    raise TokenUnreadableError(f"Keyring 讀不到 {key}，資料庫裡的也搬不進去: {e}") from e
                 raise RuntimeError(f"Token 遷移未預期錯誤: {e}") from e
 
         if not value and keyring_failure is not None:
@@ -193,6 +210,9 @@ def delete_setting(key: str, db: Session | None = None) -> bool:
     """
     依 key 刪除設定。
     GITHUB_TOKEN 同時從 Keyring 與 DB 刪除。
+
+    Raises:
+        TokenDeleteError: GITHUB_TOKEN 在 Keyring 裡刪不掉，或確認不了刪掉了沒有。這時 DB 裡的不刪
     """
     deleted = False
 
@@ -202,17 +222,31 @@ def delete_setting(key: str, db: Session | None = None) -> bool:
             keyring.delete_password(SERVICE_NAME, key)
             deleted = True
             logger.info(f"[設定] 設定 '{key}' 已從 Keyring 刪除")
-        except PasswordDeleteError:
-            # Keyring 中找不到密碼
+        except NoKeyringError:
+            # 沒有可用的密碼儲存，或 sidecar 啟動時偵測不到（見 get_setting）：整個 process 都當成沒有 token，也就沒有
+            # 要刪的。偵測不到的那種，之前存的 token 其實還在密碼儲存裡，這裡刪不到；之後啟動時偵測得到就又讀得到
             pass
-        except KeyringError as e:
-            logger.warning(f"[設定] 刪除 {key} 時存取 keyring 失敗: {e}")
         except Exception as e:
-            logger.critical(f"[設定] 刪除 {key} 時 keyring 未預期錯誤: {e}", exc_info=True)
+            # 刪除失敗不等於本來就沒有：keyring 的 macOS backend 把找不到、拒絕存取、鑰匙圈鎖著都包成
+            # PasswordDeleteError，其他 backend 鎖著時丟別的錯誤。再讀一次才分得出來
+            _confirm_token_gone(key, e)
 
     # 從 DB 刪除
     db_deleted = delete_setting_from_db(key, db)
     return deleted or db_deleted
+
+
+def _confirm_token_gone(key: str, delete_error: Exception) -> None:
+    """Keyring 刪除失敗之後再讀一次：讀到沒有（本來就沒有，或其實已經刪掉）才算數，讀到值或讀不到都丟 TokenDeleteError。
+    讀的時候系統可能再跳一次授權視窗。空字串跟 get_setting 一樣當成沒有"""
+    try:
+        remaining = keyring.get_password(SERVICE_NAME, key)
+    except Exception as e:
+        logger.warning(f"[設定] 刪除 {key} 失敗（{delete_error!r}），再讀 Keyring 也失敗: {e!r}")
+        raise TokenDeleteError(f"Keyring 刪除 {key} 失敗，也確認不了還在不在") from e
+    if remaining:
+        logger.warning(f"[設定] Keyring 裡的 {key} 刪不掉: {delete_error!r}")
+        raise TokenDeleteError(f"Keyring 裡的 {key} 刪不掉") from delete_error
 
 
 def delete_setting_from_db(key: str, db: Session | None = None) -> bool:

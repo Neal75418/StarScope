@@ -52,7 +52,7 @@ from services.github import (
     GitHubAPIError, GitHubNotFoundError, GitHubRateLimitError, close_github_service, github_rejection_code,
 )
 from services.feed_generator import InterestsRejectedError
-from services.settings import TokenUnreadableError
+from services.settings import TokenDeleteError, TokenUnreadableError
 from services.hacker_news import close_hn_service
 from services.scheduler import start_scheduler, stop_scheduler, trigger_fetch_now
 from utils.parent_watchdog import parent_pid_from_env, start_parent_watchdog
@@ -391,6 +391,17 @@ async def token_unreadable_handler(request: Request, exc: TokenUnreadableError):
     return JSONResponse(
         status_code=503,
         content={"detail": "GitHub token could not be read from the keyring", "code": "TOKEN_UNREADABLE"},
+    )
+
+
+@app.exception_handler(TokenDeleteError)
+async def token_not_deleted_handler(request: Request, exc: TokenDeleteError):
+    # Keyring 裡的 token 刪不掉（被拒絕、鎖著）或確認不了刪掉沒有：不能回成功，token 還在的話 app 之後讀得到時又會用它。
+    # code 讓前端說中斷沒成功、解鎖或允許存取後再試
+    logger.warning(f"[GitHub 驗證] {request.method} {request.url.path} 刪不掉 token: {exc!r}")
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "GitHub token could not be removed from the keyring", "code": "TOKEN_NOT_DELETED"},
     )
 
 

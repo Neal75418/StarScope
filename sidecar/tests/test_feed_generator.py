@@ -422,10 +422,10 @@ class _FailingSearch:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("error_factory", [
-    lambda: GitHubAPIError("bad credentials", status_code=401),
     lambda: GitHubAPIError("server error", status_code=502),
     lambda: httpx.ConnectError("connection refused"),
-], ids=["401", "5xx", "connect-error"])
+    lambda: GitHubAPIError("forbidden", status_code=403),
+], ids=["5xx", "connect-error", "403"])
 async def test_every_search_failing_surfaces_the_error_instead_of_an_empty_feed(test_db, error_factory):
     """每個興趣都沒搜到（不是配額）時讓錯誤浮出去：回 0 的話畫面說今天沒有新的推薦，真正的原因在 GitHub 那端"""
     for term in ("rust", "tauri"):
@@ -440,6 +440,107 @@ async def test_every_search_failing_surfaces_the_error_instead_of_an_empty_feed(
     assert raised.value is error
     assert github.calls == 2, "單一查詢失敗不拖垮整批：兩個興趣都要試過"
     assert test_db.query(FeedItem).count() == 0
+
+
+class _Scripted:
+    """每一次搜尋照順序拿一個結果：例外就丟出，list 就當成搜到的 items"""
+
+    def __init__(self, *outcomes):
+        self.outcomes = list(outcomes)
+        self.calls = 0
+
+    async def search_repos(self, **_kwargs):
+        outcome = self.outcomes[self.calls]
+        self.calls += 1
+        if isinstance(outcome, Exception):
+            raise outcome
+        return {"items": outcome, "total_count": 0}
+
+
+def _three_interests(test_db):
+    for term in ("rust", "tauri", "flutter"):
+        test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_token_stops_at_the_first_search_and_is_reported(test_db):
+    """授權失效（401）：每個興趣帶的是同一個 token，剩下的一樣被拒。不再送出：GitHub 短時間內收到多次無效的憑證時，
+    會暫時擋下這個帳號的所有驗證（連有效的 token 也被拒）。一個都沒搜到：說授權失效，不說今天沒有新的推薦"""
+    _three_interests(test_db)
+    rejected = GitHubAPIError("bad credentials", status_code=401)
+    github = _Scripted(rejected, [], [])
+
+    with pytest.raises(GitHubAPIError) as raised:
+        await generate_feed(test_db, github, TODAY, now=NOW)
+
+    assert raised.value is rejected
+    assert github.calls == 1
+    assert test_db.query(FeedItem).count() == 0
+    assert not is_feed_generated(test_db, TODAY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first", [
+    GitHubAPIError("server error", status_code=502),
+    # 403 也帶 code（GITHUB_FORBIDDEN），但說的是「GitHub 拒絕了這個操作、過一分鐘再試」：token 不行時再試也一樣，
+    # 要到設定頁重新連結
+    GitHubAPIError("forbidden", status_code=403),
+    GitHubAPIError("Validation Failed", status_code=422),
+], ids=["5xx", "403", "422"])
+async def test_a_rejected_token_after_a_failed_search_stops_there(test_db, first):
+    """前面的興趣沒搜到（GitHub 出錯、拒絕、條件不收），接著授權失效：停在授權失效，說的也是它"""
+    _three_interests(test_db)
+    rejected = GitHubAPIError("bad credentials", status_code=401)
+    github = _Scripted(first, rejected, [])
+
+    with pytest.raises(GitHubAPIError) as raised:
+        await generate_feed(test_db, github, TODAY, now=NOW)
+
+    assert raised.value is rejected
+    assert github.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_token_partway_keeps_what_was_found_and_searches_again_later(test_db):
+    """搜到一部分之後授權失效：同配額中止，停下、保留已取得的寫進去，不記產生過（下次進探索頁再搜）"""
+    _three_interests(test_db)
+    github = _Scripted([_gh_item(1, "a/one", topics=["rust"])],
+                       GitHubAPIError("bad credentials", status_code=401), [])
+
+    assert await generate_feed(test_db, github, TODAY, now=NOW) == 1
+    assert github.calls == 2
+    assert not is_feed_generated(test_db, TODAY)
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_token_partway_with_nothing_new_is_reported(test_db):
+    """搜到的都推薦過、之後授權失效：一筆都沒寫，同配額中止時一樣說原因（授權失效），不說今天沒有新的推薦"""
+    _three_interests(test_db)
+    test_db.add(SeenRepo(github_id=1, full_name="a/one"))
+    test_db.commit()
+    rejected = GitHubAPIError("bad credentials", status_code=401)
+    github = _Scripted([_gh_item(1, "a/one", topics=["rust"])], rejected, [])
+
+    with pytest.raises(GitHubAPIError) as raised:
+        await generate_feed(test_db, github, TODAY, now=NOW)
+
+    assert raised.value is rejected
+    assert github.calls == 2
+    assert not is_feed_generated(test_db, TODAY)
+
+
+@pytest.mark.asyncio
+async def test_a_refused_search_does_not_stop_the_others(test_db):
+    """GitHub 拒絕（403）不是憑證無效：限流的 403 已經是 GitHubRateLimitError（會停），其餘的不一定每個興趣都一樣，照常搜下去"""
+    for term in ("rust", "tauri"):
+        test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+    github = _Scripted(GitHubAPIError("forbidden", status_code=403),
+                       [_gh_item(2, "b/two", topics=["tauri"])])
+
+    assert await generate_feed(test_db, github, TODAY, now=NOW) == 1
+    assert github.calls == 2
 
 
 @pytest.mark.asyncio
@@ -690,10 +791,11 @@ async def test_a_condition_github_never_accepts_does_not_keep_the_day_open(test_
 @pytest.mark.parametrize("error", [
     GitHubAPIError("server error", status_code=502),
     httpx.ConnectError("connection refused"),
-    GitHubAPIError("bad credentials", status_code=401),
-], ids=["5xx", "connect-error", "401"])
+    GitHubAPIError("forbidden", status_code=403),
+], ids=["5xx", "connect-error", "403"])
 async def test_an_interest_that_could_not_be_searched_is_searched_again(test_db, error):
-    """部分興趣沒搜成（例如喚醒後網路還在重連時補跑排程、授權失效）、其餘沒有新的：不記，下次進探索頁再搜，恢復了就找得到"""
+    """部分興趣沒搜成（例如喚醒後網路還在重連時補跑排程）、其餘沒有新的：不記，下次進探索頁再搜，恢復了就找得到。
+    授權失效的見 test_a_rejected_token_partway_with_nothing_new_is_reported"""
     for term in ("rust", "tauri"):
         test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
     test_db.add(SeenRepo(github_id=1, full_name="a/one"))

@@ -10,6 +10,7 @@ import { normalizeRepoName } from "./format";
 import { logger } from "./logger";
 import {
   describeWriteFailure,
+  isGitHubAuthRejected,
   isGitHubQuotaExhausted,
   isRequestTimeout,
   isTokenUnreadable,
@@ -42,9 +43,10 @@ async function runImportLoop(
   let skipped = 0;
   let failed = 0;
   let uncertain = 0;
-  // 碰到這兩種就停，後面的不送出，照實說沒有加入與原因；之後再匯入一次，已經加入的會略過。
+  // 碰到這三種就停，後面的不送出，照實說沒有加入與原因；之後再匯入一次，已經加入的會略過。
   // GitHub 的配額用完：要到 GitHub 的重置時間才恢復，GitHub 也要求那之前別再送（繼續送可能被封鎖）。
-  // 讀不到存 token 的 Keyring：每送一筆伺服器就再讀一次（可能各跳一次授權視窗），解鎖或允許之後再匯入
+  // 讀不到存 token 的 Keyring：每送一筆伺服器就再讀一次（可能各跳一次授權視窗），解鎖或允許之後再匯入。
+  // GitHub 不接受存著的 token：後面的一樣被拒，無效的驗證送多了 GitHub 會暫時連正確的 token 也拒絕，重新連結之後再匯入
   let stoppedBy: ApiError | null = null;
 
   for (const repo of reposToProcess) {
@@ -92,8 +94,8 @@ export async function executeImportFlow(
 ): Promise<ImportOutcome> {
   const loaded = await fetchExistingRepoSet(abortController.signal);
   const existingSet = loaded ?? new Set<string>();
-  // 預查讀不到時，停下（配額用完、讀不到 Keyring）就再讀一次（只讀本機、不打 GitHub）：之後的列不再送出，已經在追蹤的
-  // 要靠這份清單才認得出來，否則會被說成沒有加入
+  // 預查讀不到時，停下（配額用完、讀不到 Keyring、GitHub 不接受 token）就再讀一次（只讀本機、不打 GitHub）：
+  // 之後的列不再送出，已經在追蹤的要靠這份清單才認得出來，否則會被說成沒有加入
   const reloadExisting = loaded
     ? undefined
     : async () => {
@@ -170,7 +172,7 @@ function markNotSent(
 
 /**
  * 處理單一儲存庫的匯入。
- * 回傳結果狀態；GitHub 的配額用完、讀不到 Keyring 時回傳那個錯誤（這一列已標成失敗），呼叫端就停止送出。
+ * 回傳結果狀態；GitHub 的配額用完、讀不到 Keyring、GitHub 不接受 token 時回傳那個錯誤（這一列已標成失敗），呼叫端就停止送出。
  */
 async function processSingleRepo(
   repo: ParsedRepo,
@@ -208,7 +210,10 @@ async function processSingleRepo(
       existingSet.add(normalizeRepoName(repo.fullName));
       return "skipped";
     }
-    if (err instanceof ApiError && (isGitHubQuotaExhausted(err) || isTokenUnreadable(err))) {
+    if (
+      err instanceof ApiError &&
+      (isGitHubQuotaExhausted(err) || isTokenUnreadable(err) || isGitHubAuthRejected(err))
+    ) {
       updateRepo(repo.fullName, {
         status: "error",
         error: describeWriteFailure(err, t, t.discovery.addFailed),

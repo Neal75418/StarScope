@@ -344,6 +344,50 @@ def test_batch_stops_sending_to_github_after_a_rate_limit(client, test_db, monke
     assert _rows(test_db, "e/five")[0].unstarred_at is not None, "封存的沒有復原"
 
 
+@pytest.mark.parametrize("rejected_call", ["get_repo", "star_repo"])
+def test_batch_stops_sending_to_github_after_the_token_is_rejected(client, test_db, monkeypatch, rejected_call):
+    """GitHub 不接受 token（401）之後，同一批後面的不再送出：帶的是同一個 token，一樣被拒；無效的驗證送多了，
+    GitHub 會暫時連正確的 token 也拒絕。後面的列只看本機（同限流）：已在追蹤清單的照樣算略過，其餘算沒有加入、原因是授權失效
+    """
+    class RejectedAtTwo(FakeGitHub):
+        def __init__(self):
+            super().__init__()
+            self.asked: list[str] = []
+
+        async def get_repo(self, owner: str, name: str) -> dict:
+            self.asked.append(f"{owner}/{name}")
+            if rejected_call == "get_repo" and owner == "b":
+                raise GitHubAPIError("GitHub API authentication failed - check token", status_code=401)
+            return await super().get_repo(owner, name)
+
+        async def star_repo(self, owner: str, name: str) -> None:
+            if rejected_call == "star_repo" and owner == "b":
+                raise GitHubAPIError("GitHub API authentication failed - check token", status_code=401)
+            await super().star_repo(owner, name)
+
+    gh = RejectedAtTwo()
+    monkeypatch.setattr("routers.repos.get_github_service", lambda: gh)
+    test_db.add(Repo(owner="c", name="three", full_name="c/three",
+                     url="https://github.com/c/three", github_id=3))
+    test_db.add(Repo(owner="e", name="five", full_name="e/five",
+                     url="https://github.com/e/five", github_id=5, unstarred_at=datetime(2026, 8, 1)))
+    test_db.commit()
+
+    resp = client.post("/api/repos/batch",
+                       json={"repos": [{"owner": "a", "name": "one"}, {"owner": "b", "name": "two"},
+                                       {"owner": "c", "name": "three"}, {"owner": "e", "name": "five"},
+                                       {"owner": "d", "name": "four"}]})
+
+    data = resp.json()["data"]
+    assert gh.asked == ["a/one", "b/two"], "token 被拒之後不能再問 GitHub"
+    assert gh.starred == [("a", "one")]
+    assert (data["success"], data["skipped"], data["failed"]) == (1, 1, 3)
+    assert data["rate_limited"] is False
+    assert data["failures"] == [{"full_name": n, "code": "GITHUB_AUTH_FAILED"} for n in ("b/two", "e/five", "d/four")]
+    assert _rows(test_db, "d/four") == []
+    assert _rows(test_db, "e/five")[0].unstarred_at is not None, "封存的沒有復原"
+
+
 @pytest.mark.parametrize("endpoint", ["single", "batch"])
 def test_an_archived_repo_stays_archived_when_the_star_fails(client, test_db, monkeypatch,
                                                               endpoint):

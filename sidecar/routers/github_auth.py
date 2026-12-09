@@ -113,6 +113,7 @@ async def get_connection_status() -> dict:
     取得目前的 GitHub 連線狀態。
 
     回傳是否已連線、使用者名稱及 API 速率限制資訊。
+    GitHub 不接受存著的 token（401）、Keyring 裡的卻刪不掉時回 503 TOKEN_NOT_DELETED（main.py），什麼都不清。
     """
     auth_service = get_github_auth_service()
     status = await auth_service.get_connection_status()
@@ -133,8 +134,9 @@ def disconnect() -> dict:
     """
     移除已儲存的憑證以斷開 GitHub 連結。
 
-    從資料庫移除 OAuth token。
+    從 Keyring（與舊版留在資料庫的）移除 OAuth token。
     使用者需重新驗證才能使用 GitHub 功能。
+    Keyring 裡的 token 刪不掉時回 503 TOKEN_NOT_DELETED（main.py），什麼都不清。
     """
     auth_service = get_github_auth_service()
     was_connected = auth_service.disconnect()

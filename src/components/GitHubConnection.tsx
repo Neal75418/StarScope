@@ -7,6 +7,7 @@ import { useGitHubConnection } from "../hooks/useGitHubConnection";
 import { useAppStatus } from "../contexts/AppStatusContext";
 import { LoadError } from "./LoadError";
 import { ApiError } from "../api/types";
+import { isTokenNotDeleted } from "../utils/writeFailure";
 import {
   ConnectionLoading,
   ConnectionDisconnected,
@@ -58,13 +59,15 @@ export function GitHubConnection() {
       // 不給「連接 GitHub」，說是 GitHub 那端。其中 GitHub 拒絕（403）可能是短時間內請求太多，也可能是 token 已失效、
       // 而 GitHub 暫時擋下這個帳號的所有驗證：擋的期間同一個帳號重新連結拿到的新 token 一樣被拒；解除之後檢查拿到 401 的話，
       // 後端清掉 token，卡片就換成未連線。TOKEN_UNREADABLE 是讀不到存 token 的 Keyring（被鎖住、沒有允許存取）：
-      // 不等於沒連結，也不給「連接 GitHub」（重跑一次連結，存回 Keyring 時可能一樣失敗）
+      // 不等於沒連結，也不給「連接 GitHub」（重跑一次連結，存回 Keyring 時可能一樣失敗）。TOKEN_NOT_DELETED 是 GitHub
+      // 回 401、Keyring 裡的 token 卻刪不掉：token 還在，連結與斷開都碰同一個 Keyring，也都不給，解鎖或允許之後重試
       if (!load.failed) return <ConnectionLoading />;
       const sidecarDown = level === "sidecar-down";
       const upstream = loadError instanceof ApiError && loadError.status === 502;
       const forbidden = upstream && loadError.code === "GITHUB_FORBIDDEN";
       const tokenUnreadable =
         loadError instanceof ApiError && loadError.code === "TOKEN_UNREADABLE";
+      const tokenNotDeleted = isTokenNotDeleted(loadError);
       return (
         <>
           <LoadError
@@ -75,11 +78,13 @@ export function GitHubConnection() {
                 ? t.status.sidecarDown
                 : tokenUnreadable
                   ? t.failure.tokenUnreadable
-                  : forbidden
-                    ? t.githubConnection.statusForbidden
-                    : upstream
-                      ? t.failure.githubUnavailable
-                      : t.failure.retry,
+                  : tokenNotDeleted
+                    ? t.githubConnection.statusTokenNotDeleted
+                    : forbidden
+                      ? t.githubConnection.statusForbidden
+                      : upstream
+                        ? t.failure.githubUnavailable
+                        : t.failure.retry,
             })}
             onRetry={load.retry}
             isRetrying={load.inProgress}

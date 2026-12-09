@@ -250,6 +250,41 @@ describe("useWatchlistBatchActions", () => {
     });
   });
 
+  // 後面的帶的是同一個 token，一樣被拒；無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕：後面的不送出，算同一個原因
+  it.each([
+    ["batchRemove", "unstarRepo"],
+    ["batchRefresh", "fetchRepo"],
+  ] as const)("%s stops sending once GitHub rejects the saved sign-in", async (action, call) => {
+    const rejected = new ApiError(
+      502,
+      "GitHub API error: GitHub API authentication failed - check token",
+      "GITHUB_AUTH_FAILED"
+    );
+    vi.mocked(client[call])
+      .mockResolvedValueOnce(undefined as never)
+      .mockRejectedValueOnce(rejected)
+      .mockResolvedValue(undefined as never);
+    const selectedIds = new Set([1, 2, 3]);
+
+    const { result } = renderHook(() => useWatchlistBatchActions(selectedIds, mockActions));
+
+    let batchResult: BatchResult | undefined;
+    await act(async () => {
+      batchResult = await result.current[action]();
+    });
+
+    expect(client[call]).toHaveBeenCalledTimes(2);
+    expect(batchResult).toEqual({
+      success: 1,
+      failed: 2,
+      total: 3,
+      doneIds: [1],
+      rateLimited: false,
+      failures: { ...NO_FAILURES, other: 2 },
+      otherErrors: [rejected, rejected],
+    });
+  });
+
   it("keeps going after other failures, including the app's own throttle", async () => {
     // 本機節流（LOCAL_RATE_LIMIT）是點太快、跟 GitHub 無關；其他失敗也只算那一筆
     const throttled = new ApiError(429, "Too many requests", "LOCAL_RATE_LIMIT");
@@ -346,9 +381,10 @@ describe("useWatchlistBatchActions", () => {
   });
 
   it("batchRefresh hands back the failures it has no count of its own for", async () => {
-    const authFailed = new ApiError(502, "GitHub authentication failed", "GITHUB_AUTH_FAILED");
+    // GitHub 拒絕（403）不停：下一個照送。不接受 token（401）的會停，見上面
+    const forbidden = new ApiError(502, "GitHub API error: forbidden", "GITHUB_FORBIDDEN");
     vi.mocked(client.fetchRepo)
-      .mockRejectedValueOnce(authFailed)
+      .mockRejectedValueOnce(forbidden)
       .mockResolvedValue(undefined as never);
     const { result } = renderHook(() => useWatchlistBatchActions(new Set([1, 2]), mockActions));
 
@@ -364,9 +400,9 @@ describe("useWatchlistBatchActions", () => {
       doneIds: [2],
       rateLimited: false,
       failures: { ...NO_FAILURES, other: 1 },
-      otherErrors: [authFailed],
+      otherErrors: [forbidden],
     });
-    expect(batchResult?.otherErrors?.[0]).toBe(authFailed);
+    expect(batchResult?.otherErrors?.[0]).toBe(forbidden);
   });
 
   it.each(["batchRefresh", "batchRemove"] as const)(

@@ -593,7 +593,8 @@ async def generate_feed_job() -> None:
             # 才能與使用者查詢 /api/feed 時用的日期鍵一致（見 utils/time.local_today）
             count = await generate_feed(db, github, local_today())
             log.info(f"[排程] [{job_id}] 每日 feed 產生完成: 寫入 {count} 條")
-        # 每個興趣都沒搜到時 generate_feed 會拋出搜尋的錯誤（見 _explain_unsearched）：連不上 GitHub 也是預期中的失敗，不記成未預期
+        # 每個興趣都沒搜到，或搜到一部分之後授權失效、一筆都沒寫入時，generate_feed 會拋出搜尋的錯誤（見 generate_feed
+        # 的 unsearched_error、token_rejected）：連不上 GitHub 也是預期中的失敗，不記成未預期
         except (GitHubAPIError, httpx.HTTPError, SQLAlchemyError) as e:
             log.exception(f"[排程] [{job_id}] 資料庫/API 錯誤: {e}")
         except Exception as e:

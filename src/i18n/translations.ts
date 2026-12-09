@@ -871,7 +871,7 @@ export const translations = {
         skipped: {
           no_token: "Connect a GitHub account to sync.",
           token_unreadable:
-            "Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain) — nothing was synced. It may be locked, StarScope may not be allowed to access it, or there may be no credential store on this computer. Unlock it or allow access, then try again.",
+            "Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain) — nothing was synced. It may be locked, or StarScope may not be allowed to access it. Unlock it or allow access, then try again.",
           already_running: "A sync is already running.",
           fetch_failed: "Could not reach GitHub — nothing was changed.",
           empty_response: "GitHub returned no stars — nothing was changed.",
@@ -1229,7 +1229,10 @@ export const translations = {
       githubNotConnected: "GitHub isn't connected. Connect GitHub in Settings, then try again.",
       // 讀不到存 token 的 Keyring：帳號可能還連著，不能說成沒連結
       tokenUnreadable:
-        "Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, StarScope may not be allowed to access it, or there may be no credential store on this computer. Unlock it or allow access, then try again.",
+        "Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, or StarScope may not be allowed to access it. Unlock it or allow access, then try again.",
+      // Keyring 裡的 token 刪不掉：token 還在，不能說成已經中斷
+      tokenNotDeleted:
+        "Couldn't remove the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, or StarScope may not be allowed to access it. Unlock it or allow access, then try again.",
       starSyncRunning:
         "A star sync, or the last action on the pending list, is still running. Try again once it finishes.",
       engineUnreachable: "The data engine can't be reached.",
@@ -1268,6 +1271,8 @@ export const translations = {
       loadFailed: "Couldn't check the GitHub connection.",
       statusForbidden:
         "GitHub refused the check — possibly too many requests in a short time. Try again in a minute.",
+      statusTokenNotDeleted:
+        "GitHub rejected the saved sign-in — it may have expired or been revoked — but it couldn't be removed from the system's credential store (such as the macOS Keychain): it may be locked, or StarScope may not be allowed to access it. Unlock it or allow access, then try again.",
       forbiddenWayOut:
         "If GitHub keeps refusing (for example, this account is restricted), you can disconnect and connect another account.",
       refreshFailed:
@@ -2248,7 +2253,7 @@ export const translations = {
         skipped: {
           no_token: "請先連結 GitHub 帳號才能同步。",
           token_unreadable:
-            "讀不到存在系統密碼儲存（例如 macOS 鑰匙圈）裡的 GitHub token——沒有同步。可能被鎖住、沒有允許 StarScope 存取，或這台電腦沒有可用的密碼儲存。解鎖或允許存取之後再試一次。",
+            "讀不到存在系統密碼儲存（例如 macOS 鑰匙圈）裡的 GitHub token——沒有同步。可能被鎖住，或沒有允許 StarScope 存取。解鎖或允許存取之後再試一次。",
           already_running: "已有一輪同步在進行中。",
           fetch_failed: "無法連上 GitHub——沒有變更任何資料。",
           empty_response: "GitHub 回傳 0 個 star——沒有變更任何資料。",
@@ -2586,7 +2591,9 @@ export const translations = {
       githubUnavailable: "GitHub 回了錯誤或連不上，稍後再試。",
       githubNotConnected: "還沒連結 GitHub，到設定頁連結之後再試。",
       tokenUnreadable:
-        "讀不到存在系統密碼儲存（例如 macOS 鑰匙圈）裡的 GitHub token：可能被鎖住、沒有允許 StarScope 存取，或這台電腦沒有可用的密碼儲存。解鎖或允許存取之後再試一次。",
+        "讀不到存在系統密碼儲存（例如 macOS 鑰匙圈）裡的 GitHub token：可能被鎖住，或沒有允許 StarScope 存取。解鎖或允許存取之後再試一次。",
+      tokenNotDeleted:
+        "刪不掉存在系統密碼儲存（例如 macOS 鑰匙圈）裡的 GitHub token：可能被鎖住，或沒有允許 StarScope 存取。解鎖或允許存取之後再試一次。",
       starSyncRunning: "星標同步或上一次的清單處理還在進行，等它跑完再試。",
       engineUnreachable: "連不上資料引擎。",
       sessionRejected: "資料引擎不接受這個視窗的請求，關掉 StarScope 再重新開啟。",
@@ -2622,6 +2629,8 @@ export const translations = {
       disconnect: "中斷連線",
       loadFailed: "讀不到 GitHub 連線狀態。",
       statusForbidden: "GitHub 拒絕了這次檢查，可能是短時間內請求太多次。過一分鐘再試。",
+      statusTokenNotDeleted:
+        "GitHub 不接受目前的連結（授權可能已過期或被撤銷），但存在系統密碼儲存（例如 macOS 鑰匙圈）裡的 token 刪不掉：可能被鎖住，或沒有允許 StarScope 存取。解鎖或允許存取之後再試一次。",
       forbiddenWayOut: "一直被拒絕的話（例如這個帳號被 GitHub 限制），可以中斷連線、改連其他帳號。",
       refreshFailed: "GitHub 連線狀態沒有更新成功，顯示的是之前讀到的內容。",
       dismiss: "關閉",

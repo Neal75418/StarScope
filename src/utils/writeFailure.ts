@@ -25,11 +25,24 @@ export function isGitHubQuotaExhausted(err: unknown): err is ApiError {
 }
 
 /**
+ * GitHub 不接受存著的 token（授權過期或被撤銷）。逐筆送出的批次碰到它就要停：後面的帶的是同一個 token，一樣被拒；
+ * 無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕
+ */
+export function isGitHubAuthRejected(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 502 && err.code === "GITHUB_AUTH_FAILED";
+}
+
+/**
  * 讀不到存 token 的 Keyring（被鎖住、沒有允許存取）：不一定是沒連結，要寫 GitHub 的操作沒有做。
  * 讀不到的期間，伺服器每收到一次要寫 GitHub 的請求都會再讀一次（可能跳一次授權視窗）：逐筆送出的批次碰到它就要停
  */
 export function isTokenUnreadable(err: unknown): boolean {
   return err instanceof ApiError && err.status === 503 && err.code === "TOKEN_UNREADABLE";
+}
+
+/** Keyring 裡的 token 刪不掉（被鎖住、沒有允許存取），或確認不了刪掉沒有：後端什麼都沒清，token 還在 */
+export function isTokenNotDeleted(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 503 && err.code === "TOKEN_NOT_DELETED";
 }
 
 /** 前端自己等到逾時（不是伺服器回的錯誤）：請求可能還在伺服器上跑 */
@@ -127,6 +140,10 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
   // 讀不到存 token 的 Keyring：帳號可能還連著，不能說要先連結；解鎖或允許之後再試
   if (isTokenUnreadable(error)) {
     return t.failure.tokenUnreadable;
+  }
+  // Keyring 裡的 token 刪不掉（中斷連結時）：token 還在，解鎖或允許之後再試
+  if (isTokenNotDeleted(error)) {
+    return t.failure.tokenNotDeleted;
   }
   // 星標同步（可能是背景收集器那個行程的）拿著鎖：等它跑完再試就好
   if (error.status === 409 && error.code === "STAR_SYNC_RUNNING") {

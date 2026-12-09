@@ -12,7 +12,7 @@ from dataclasses import dataclass, fields
 import httpx
 
 from db.models import AppSettingKey
-from services.settings import get_setting, set_setting, delete_setting
+from services.settings import TokenDeleteError, get_setting, set_setting, delete_setting
 from services.github import (
     GitHubAPIError, github_api_override, note_github_token_accepted, note_github_token_readable, refresh_github_token,
     resolve_github_token,
@@ -72,6 +72,44 @@ class ConnectionStatus:
     rate_limit_total: int | None = None
     rate_limit_reset: int | None = None  # 限制重設的 Unix 時間戳記
     error: str | None = None
+
+
+def _delete_stored_token() -> bool:
+    """刪掉存著的 token（Keyring 裡的，與 Keyring 之前的舊版留在資料庫的），回傳有沒有刪到。
+
+    Raises:
+        TokenDeleteError: Keyring 裡的 token 刪不掉，或確認不了刪掉沒有。原樣往上丟，service 不換：token 還在，
+            跟設定卡說的「還連著」一致
+        其他例外：都來自刪資料庫那一份，Keyring 那一步已經過了（刪掉了、確認沒有，或沒有可用的密碼儲存）。
+            先讓 service 換成現在讀得到的再往上丟（讀到沒有就是沒有 token）：不換的話 app 一直帶著已經刪掉的 token
+            寫 GitHub，設定卡卻說未連線
+    """
+    try:
+        return delete_setting(AppSettingKey.GITHUB_TOKEN)
+    except TokenDeleteError:
+        raise
+    except Exception:
+        refresh_github_token()
+        raise
+
+
+def _clear_account_records() -> None:
+    """清掉同步紀錄（基準帳號、上次同步時間、同步結果）與 username。
+    存著的 token 刪掉了、或本來就沒存（只靠環境變數）之後呼叫。
+
+    失敗只記 warning、不往上丟：存著的 token 已經不在了，回失敗的話（例如中斷連結說沒有中斷）跟實際矛盾。
+    留下的紀錄：用 Device Flow 重新連結時先清同步紀錄；換成別的帳號時同步看基準帳號不同，當成首次同步。
+    同一個帳號改用環境變數的 token 時不算首次同步：沒有 token 的期間只在本機加入的，下一次同步會當成在 GitHub 上
+    取消了 star 而封存
+    """
+    try:
+        delete_setting(AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT)
+        delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
+        delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
+        delete_setting(AppSettingKey.GITHUB_USERNAME)
+    except Exception as e:
+        # 只記例外的型別與訊息，不帶設定值
+        logger.warning(f"[GitHub 驗證] 清同步紀錄與 username 失敗，先留著: {type(e).__name__}: {e}")
 
 
 class GitHubAuthService:
@@ -240,6 +278,8 @@ class GitHubAuthService:
         Raises:
             httpx.TransportError: 問 GitHub 時逾時或連不上（main.py 回 502）
             GitHubAPIError: GitHub 回了 200、401 以外的狀態，或改連時回了 200 以外的狀態（main.py 回 502；403 帶 GITHUB_FORBIDDEN）
+            TokenDeleteError: GitHub 回 401，但 Keyring 裡的 token 刪不掉（main.py 回 503）
+            其他刪 token 時的錯誤（例如 Keyring 刪掉了、刪資料庫那一份時出錯）照樣往上丟，見 _delete_stored_token
         """
         # 必須與 GitHubService 用同一套解析（Keyring → DB → 環境變數）。
         # 只查 get_setting 會漏掉 env token：API 明明打得通，設定頁卻顯示「未連接」。
@@ -277,21 +317,17 @@ class GitHubAuthService:
             if response.status_code == 401:
                 # Token 無效，清掉：不清的話每個請求都帶著它、全部 401，連匿名就能讀的也讀不到。
                 # 只清剛驗過的那一個：等 GitHub 回應的期間可能剛好連結了新帳號，存的已經是新 token
-                # 清掉 token 時也清同步紀錄（同斷開）：之後改用的 token（環境變數、重新連結）可能是另一個帳號
+                # 清掉 token 時也清同步紀錄（同斷開）：之後改用的 token（環境變數、重新連結）可能是另一個帳號。
+                # 先刪 token（同斷開，失敗時怎麼做見 _delete_stored_token）
                 stored = get_setting(AppSettingKey.GITHUB_TOKEN)
                 if stored == token:
-                    delete_setting(AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT)
-                    delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
-                    delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
-                    delete_setting(AppSettingKey.GITHUB_TOKEN)
-                    delete_setting(AppSettingKey.GITHUB_USERNAME)
-                elif stored is None:
-                    # 只靠環境變數的 token：快取的 username 是它的，換成別的帳號時不能還顯示舊的；
-                    # 下一個有效的 token 一定是換過的環境變數
-                    delete_setting(AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT)
-                    delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
-                    delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
-                    delete_setting(AppSettingKey.GITHUB_USERNAME)
+                    _delete_stored_token()
+                # stored 是 None：只靠環境變數的 token。快取的 username 是它的，換成別的帳號時不能還顯示舊的；
+                # 下一個有效的 token 一定是換過的環境變數
+                if stored == token or stored is None:
+                    _clear_account_records()
+                # 讓 service 改用現在的 token：不換的話它一直帶著被拒的 token（之後的連線檢查讀到沒有 token 就回未連線，
+                # note_github_token_readable 只在讀不到時換）
                 refresh_github_token()
                 return ConnectionStatus(
                     connected=False,
@@ -335,16 +371,17 @@ class GitHubAuthService:
     def disconnect() -> bool:
         """
         移除已儲存的憑證以中斷 GitHub 連結。
-        憑證已移除回傳 True，不存在回傳 False。
-        """
-        # 清掉同步紀錄（同連結成功時）：斷開之後還有環境變數的 token 的話，同步會改用那個帳號繼續跑。
-        # 先清再刪 token：刪 token 失敗時留下的是「沒有紀錄」
-        delete_setting(AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT)
-        delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
-        delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
-        token_deleted = delete_setting(AppSettingKey.GITHUB_TOKEN)
-        delete_setting(AppSettingKey.GITHUB_USERNAME)
+        憑證已移除回傳 True，不存在回傳 False。token 刪掉之後清同步紀錄與 username 失敗時只記 warning，照樣回傳。
 
+        Raises:
+            TokenDeleteError: Keyring 裡的 token 刪不掉，或確認不了刪掉沒有（main.py 回 503）。這時什麼都不清
+            其他刪 token 時的錯誤（例如 Keyring 刪掉了、刪資料庫那一份時出錯）照樣往上丟，見 _delete_stored_token
+        """
+        # 先刪 token：刪不掉時往上丟，同步紀錄與 username 跟著還在的 token 留著。先清的話留下「token 還在、沒有紀錄」，
+        # 讀不到 Keyring 的期間要寫 GitHub 的操作會當成沒連結、只改本機（見 star_sync.ensure_github_writable）
+        token_deleted = _delete_stored_token()
+        # 清掉同步紀錄（同連結成功時）：斷開之後還有環境變數的 token 的話，同步會改用那個帳號繼續跑
+        _clear_account_records()
         # 讓 GitHub 服務改用現在的 token（沒有了）
         refresh_github_token()
 

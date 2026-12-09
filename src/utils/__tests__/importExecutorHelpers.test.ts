@@ -438,6 +438,40 @@ describe("executeImportFlow", () => {
     }
   });
 
+  it("stops sending once GitHub rejects the saved sign-in: the rest say so without another request", async () => {
+    // 後面的帶的是同一個 token，一樣被拒；無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕。已經在追蹤清單的照樣算略過
+    vi.mocked(apiClient.getRepos).mockResolvedValue({
+      repos: [{ full_name: "owner/existing" }],
+      total: 1,
+    } as never);
+    vi.mocked(apiClient.addRepo).mockRejectedValueOnce(
+      new ApiError(
+        502,
+        "GitHub API error: GitHub API authentication failed - check token",
+        "GITHUB_AUTH_FAILED"
+      )
+    );
+
+    const repos = [
+      makeParsedRepo("owner/first"),
+      makeParsedRepo("owner/existing"),
+      makeParsedRepo("owner/later"),
+    ];
+    const result = await executeImportFlow(repos, new AbortController(), updateRepo, t);
+
+    expect(apiClient.addRepo).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ success: 0, skipped: 1, failed: 2, uncertain: 0 });
+    for (const fullName of ["owner/first", "owner/later"]) {
+      expect(updateRepo).toHaveBeenCalledWith(
+        fullName,
+        expect.objectContaining({
+          status: "error",
+          error: expect.stringContaining(t.failure.githubAuth),
+        })
+      );
+    }
+  });
+
   it("does not stop for a server error: the next one may go through", async () => {
     // 對照：其餘的失敗只算這一列，後面的照送
     vi.mocked(apiClient.addRepo).mockRejectedValueOnce(new ApiError(503, "Service Unavailable"));

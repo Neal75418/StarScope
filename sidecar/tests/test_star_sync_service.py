@@ -652,6 +652,24 @@ async def test_a_rate_limit_while_asking_stops_asking(test_db):
 
 
 
+async def test_a_rejected_token_while_asking_stops_asking(test_db):
+    """問「現在叫什麼」時 GitHub 不接受 token（401）：下一個帶的是同一個 token，一樣被拒，不再問（無效的驗證送多了，
+    GitHub 會暫時連正確的 token 也拒絕）。讓不開的照樣回報"""
+    from services.github import GitHubAPIError
+
+    _archived(test_db, 5, "a/one")
+    _archived(test_db, 6, "a/two")
+    gh = FakeGitHub(stars=[_star(2, "a/one"), _star(3, "a/two")],
+                    current_names={5: GitHubAPIError("bad credentials", status_code=401), 6: "a/moved"})
+
+    result = await sync_starred_repos(test_db, gh)
+
+    assert result.skipped_reason is None
+    assert gh.asked_by_id == [5]
+    assert sorted(result.name_held) == ["a/one", "a/two"]
+    assert result.name_held_by_deleted == []
+
+
 async def test_another_error_while_asking_moves_on_to_the_next(test_db):
     """GitHub 回錯誤（不是限流）只代表問不到這一個：下一個照樣問"""
     from services.github import GitHubAPIError
@@ -897,9 +915,10 @@ class TestANewConnectionStartsWithAFirstSync:
         self._assert_nothing_archived(test_db, result)
 
     @pytest.mark.asyncio
-    async def test_the_sync_record_is_cleared_before_the_token_changes(self, monkeypatch):
-        """連結先清紀錄再存 token，斷開先清紀錄再刪 token：第二步寫入失敗時留下的是「沒有紀錄」（安全的方向），
-        不是「新 token、舊紀錄」"""
+    async def test_the_sync_record_and_the_token_change_in_a_safe_order(self, monkeypatch):
+        """連結先清紀錄再存 token：存 token 失敗時留下的是「沒有紀錄」（安全的方向），不是「新 token、舊紀錄」。
+        斷開先刪 token 再清紀錄與 username：Keyring 裡的 token 刪不掉時什麼都不清，紀錄跟著還在的 token 留著；
+        先清的話留下「token 還在、沒有紀錄」，讀不到的期間要寫 GitHub 的操作會當成沒連結、只改本機"""
         import os
         from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -928,4 +947,6 @@ class TestANewConnectionStartsWithAFirstSync:
 
         for record in (AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, AppSettingKey.LAST_STAR_SYNC_AT):
             assert connect.index(("delete", record)) < connect.index(("set", AppSettingKey.GITHUB_TOKEN))
-            assert disconnect.index(("delete", record)) < disconnect.index(("delete", AppSettingKey.GITHUB_TOKEN))
+        for record in (AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, AppSettingKey.LAST_STAR_SYNC_AT,
+                       AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.GITHUB_USERNAME):
+            assert disconnect.index(("delete", AppSettingKey.GITHUB_TOKEN)) < disconnect.index(("delete", record))

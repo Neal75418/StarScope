@@ -83,7 +83,20 @@ describe("describeWriteFailure", () => {
     );
 
     expect(describeFailure(error)).toBe(
-      "Not added to your watchlist. Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, StarScope may not be allowed to access it, or there may be no credential store on this computer. Unlock it or allow access, then try again."
+      "Not added to your watchlist. Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, or StarScope may not be allowed to access it. Unlock it or allow access, then try again."
+    );
+  });
+
+  it("says the stored token could not be removed and how to fix it, when the keyring refused to delete it", () => {
+    // Keyring 裡的 token 刪不掉（被鎖住、沒有允許存取）：token 還在，解鎖或允許存取之後再試才刪得掉
+    const error = new ApiError(
+      503,
+      "GitHub token could not be removed from the keyring",
+      "TOKEN_NOT_DELETED"
+    );
+
+    expect(describeFailure(error)).toBe(
+      "Not added to your watchlist. Couldn't remove the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, or StarScope may not be allowed to access it. Unlock it or allow access, then try again."
     );
   });
 

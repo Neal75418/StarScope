@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from db.models import AppSettingKey, Repo
 from db.soft_delete import include_archived, restore
-from services.github import GitHubNotFoundError, GitHubRateLimitError
+from services.github import GitHubAPIError, GitHubNotFoundError, GitHubRateLimitError
 from services.settings import (
     TokenUnreadableError,
     clear_setting_if_equal,
@@ -215,7 +215,8 @@ async def _move_stale_holders_aside(local: list[Repo], remote: list[RemoteStar],
     它現在叫什麼，名稱空著就改過去讓位，改名與新增才不會撞 full_name 唯一鍵。
 
     不讓的話新的 star 每一輪都撞鍵（race_lost、同步時間永遠不更新），改名也一直被擋。
-    問不到（GitHub 上已經不在、沒有 github_id、其他錯誤）就不動；被限流就不再問下一個（限流時繼續送可能被封鎖）。
+    問不到（GitHub 上已經不在、沒有 github_id、其他錯誤）就不動；被限流就不再問下一個（限流時繼續送可能被封鎖），
+    GitHub 不接受 token（401）也是（下一個帶的是同一個 token；無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕）。
     名稱不分大小寫比（同 rename_to_github）。回傳用 github_id 問是 404 的列（GitHub 上已經刪掉）的 id。
     """
     starred_ids = {star.github_id for star in remote}
@@ -234,6 +235,12 @@ async def _move_stale_holders_aside(local: list[Repo], remote: list[RemoteStar],
         except GitHubRateLimitError:
             logger.warning("[Star 同步] 問名稱過期的列現在叫什麼時被限流，這一輪不再問")
             break
+        except GitHubAPIError as e:
+            if e.status_code == 401:
+                logger.warning("[Star 同步] 問名稱過期的列現在叫什麼時 GitHub 不接受 token，這一輪不再問")
+                break
+            logger.warning(f"[Star 同步] 問 {holder.full_name} 現在叫什麼失敗，先不動它: {e}")
+            continue
         except Exception as e:  # 問不到這一個（GitHub 錯誤、斷網、回應形狀不對）不能讓整輪同步失敗
             logger.warning(f"[Star 同步] 問 {holder.full_name} 現在叫什麼失敗，先不動它: {e}")
             continue
@@ -266,8 +273,9 @@ def _lock_is_held(raw: str | None) -> bool:
 
 # 這台電腦可能連著 GitHub 帳號的紀錄。username 在連結時寫（token 存進 Keyring 之後；存不進去就不寫），連線檢查發現
 # 沒有時也會補抓（只用環境變數 token 的人走這條）；同步（與處理待決清單）寫其餘兩個。中斷連結與 token 被 GitHub 拒絕時
-# 全部清掉，連結時先清同步紀錄再存 token。重置資料只清同步結果。v1.1.1 只有 username 與上次同步時間，而且從不清
-# 上次同步時間（中斷連結、token 被拒、重新連結都不清）：只剩它時分不出來，當成可能還連著。
+# 先刪 Keyring 裡的 token 再全部清掉（刪不掉就都不清），連結時先清同步紀錄再存 token。重置資料只清同步結果。
+# v1.1.1 只有 username 與上次同步時間，而且從不清上次同步時間（中斷連結、token 被拒、重新連結都不清）：
+# 只剩它時分不出來，當成可能還連著。
 # 同步基準帳號不用看：它只跟上次同步時間一起寫、一起清
 _MAY_BE_CONNECTED = (
     AppSettingKey.GITHUB_USERNAME,
@@ -285,9 +293,8 @@ def ensure_github_writable(github: Any, db: Session) -> None:
     這時先重讀一次 Keyring，還是讀不到就不做。
 
     Keyring 裡有沒有 token 讀不到，看的是 _MAY_BE_CONNECTED 那幾個紀錄：任一個在就當成可能還連著。
-    全都沒有的多半是從沒連結過、中斷連結之後，或沒有任何密碼儲存、從來存不了 token 的電腦，跟沒連結一樣只改本機。
-    例外是 Keyring 裡其實還有 token 的兩種：中斷連結時刪除被拒（macOS 的 keyring 把刪除失敗一律當成本來就沒有），
-    以及連結時與之後的連線檢查都沒抓到 username、又還沒同步過。這兩種在讀不到期間取消追蹤的，之後的首次同步會復原。
+    全都沒有的多半是從沒連結過或中斷連結之後，跟沒連結一樣只改本機。例外是連結時與之後的連線檢查都沒抓到 username、
+    又還沒同步過：Keyring 裡其實還有 token，在讀不到期間取消追蹤的，之後的首次同步會復原。
     只看其中一個不夠：待決清單還沒處理時沒有上次同步時間、重置資料與從 v1.1.1 升級上來時沒有同步結果、
     連結之後還沒同步過時只有 username，連結時沒抓到 username 的就沒有 username
 

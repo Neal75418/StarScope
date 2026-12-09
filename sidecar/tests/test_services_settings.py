@@ -5,9 +5,9 @@ Tests for services/settings.py - Application settings service.
 import pytest
 from unittest.mock import patch, MagicMock
 
-from keyring.errors import KeyringError
+from keyring.errors import KeyringError, KeyringLocked, NoKeyringError, PasswordDeleteError
 
-from services.settings import TokenUnreadableError, get_setting, set_setting, delete_setting
+from services.settings import TokenDeleteError, TokenUnreadableError, get_setting, set_setting, delete_setting
 from db.models import AppSetting, AppSettingKey
 
 
@@ -199,6 +199,9 @@ class TestGetSettingToken:
 
     @pytest.mark.parametrize("failure", [
         pytest.param(KeyringError("locked"), id="keyring-error"),
+        # keyring 25.7.0 的 macOS backend：鑰匙圈鎖著、拒絕存取（-128）時丟這個
+        pytest.param(KeyringLocked("Can't get password from keychain: (-128, 'Keychain Access Denied')"),
+                     id="macos-denied"),
         pytest.param(OSError("unexpected"), id="unexpected"),
     ])
     def test_an_unreadable_keyring_is_not_no_token(self, test_db, failure):
@@ -225,21 +228,58 @@ class TestGetSettingToken:
             assert get_setting(AppSettingKey.GITHUB_TOKEN, test_db) == "ghp_db_token"
             mock_keyring.set_password.assert_called_once_with("starscope", "github_token", "ghp_db_token")
 
-    def test_token_keyring_error_raises_migration_failure(self, test_db):
-        """Keyring 不可用時：DB 有 token 但遷移失敗 → 擲 RuntimeError（沒有靜默 fallback 路徑）。"""
-        from keyring.errors import KeyringError
-
-        setting = AppSetting(key="github_token", value="ghp_db_token")
-        test_db.add(setting)
+    @pytest.mark.parametrize("migration_failure", [
+        pytest.param(KeyringError("locked"), id="keyring-error"),
+        pytest.param(OSError("unexpected"), id="unexpected"),
+    ])
+    def test_a_database_token_that_cannot_be_moved_while_the_keyring_is_unreadable_is_unreadable(
+            self, test_db, migration_failure):
+        """Keyring 讀不到、資料庫還有 Keyring 之前的舊版留下的 token、搬進 Keyring 也失敗：跟資料庫沒有 token 時一樣是
+        讀不到。丟一般的 RuntimeError 的話，resolve_github_token 把它當成一般的錯誤、回 None，連線狀態說未連線"""
+        test_db.add(AppSetting(key="github_token", value="ghp_db_token"))
         test_db.commit()
 
         with patch('services.settings.keyring') as mock_keyring:
-            mock_keyring.get_password.side_effect = KeyringError("No backend")
-            # Also mock set_password to prevent migration attempt
-            mock_keyring.set_password.side_effect = KeyringError("No backend")
+            mock_keyring.get_password.side_effect = KeyringError("locked")
+            mock_keyring.set_password.side_effect = migration_failure
 
-            with pytest.raises(RuntimeError, match="Token 遷移失敗"):
-                get_setting("github_token", test_db)
+            with pytest.raises(TokenUnreadableError):
+                get_setting(AppSettingKey.GITHUB_TOKEN, test_db)
+
+        assert test_db.query(AppSetting).filter(AppSetting.key == "github_token").one().value == "ghp_db_token"
+
+    @pytest.mark.parametrize("migration_failure", [
+        pytest.param(KeyringError("cannot store"), id="keyring-error"),
+        pytest.param(OSError("unexpected"), id="unexpected"),
+    ])
+    def test_a_failed_migration_with_a_readable_keyring_is_not_unreadable(self, test_db, migration_failure):
+        """讀得到 Keyring（裡面沒有），只是搬不進去：不是讀不到，照舊是遷移失敗"""
+        test_db.add(AppSetting(key="github_token", value="ghp_db_token"))
+        test_db.commit()
+
+        with patch('services.settings.keyring') as mock_keyring:
+            mock_keyring.get_password.return_value = None
+            mock_keyring.set_password.side_effect = migration_failure
+
+            with pytest.raises(RuntimeError, match="Token 遷移") as raised:
+                get_setting(AppSettingKey.GITHUB_TOKEN, test_db)
+
+        assert not isinstance(raised.value, TokenUnreadableError)
+
+    def test_a_database_token_that_cannot_be_moved_resolves_as_unreadable(self, test_db, test_session_local):
+        """接到 resolve_github_token：沒有環境變數的 token 時說讀不到，不是沒有 token"""
+        from services.github import resolve_github_token
+
+        test_db.add(AppSetting(key="github_token", value="ghp_db_token"))
+        test_db.commit()
+
+        with patch('services.settings.SessionLocal', test_session_local), \
+             patch('services.settings.keyring') as mock_keyring:
+            mock_keyring.get_password.side_effect = KeyringError("locked")
+            mock_keyring.set_password.side_effect = KeyringError("locked")
+
+            with pytest.raises(TokenUnreadableError):
+                resolve_github_token()
 
     def test_token_migration_from_db_to_keyring(self, test_db):
         """Test migrates token from DB to keyring when found in DB but not keyring."""
@@ -339,26 +379,108 @@ class TestDeleteSettingToken:
             )
             assert result is True
 
-    def test_delete_token_password_delete_error(self, test_db):
-        """Test handles PasswordDeleteError gracefully (token not in keyring)."""
-        from keyring.errors import PasswordDeleteError
 
+# 刪除失敗的樣子。keyring 25.7.0 的 macOS backend 把刪除碰到的任何錯誤（找不到、拒絕存取、鑰匙圈鎖著）都包成
+# PasswordDeleteError；Secret Service 的鑰匙圈鎖著、使用者關掉解鎖視窗時丟 KeyringLocked；Windows 找不到以外的錯誤
+# 照原樣往上丟（不是 KeyringError）
+DELETE_FAILURES = [
+    pytest.param(PasswordDeleteError("Can't delete password in keychain: (-128, 'Keychain Access Denied')"),
+                 id="macos"),
+    pytest.param(KeyringLocked("Failed to unlock the collection!"), id="locked"),
+    pytest.param(OSError("unexpected"), id="unexpected"),
+]
+
+
+class TestDeleteSettingTokenThatFails:
+    """刪不掉不等於本來就沒有：當成刪掉的話，中斷連結說斷開了，token 其實還在，讀得到時 app 又用它"""
+
+    @staticmethod
+    def _legacy_token(db) -> None:
+        """Keyring 之前的舊版留在資料庫的 token"""
+        db.add(AppSetting(key="github_token", value="ghp_db_token"))
+        db.commit()
+
+    @staticmethod
+    def _legacy_token_left(db) -> bool:
+        return db.query(AppSetting).filter(AppSetting.key == "github_token").first() is not None
+
+    @pytest.mark.parametrize("delete_failure", DELETE_FAILURES)
+    def test_nothing_left_after_a_failed_delete_counts_as_deleted(self, test_db, delete_failure):
+        """再讀一次是 None：本來就沒有（macOS 找不到也丟 PasswordDeleteError），或其實已經刪掉"""
+        self._legacy_token(test_db)
         with patch('services.settings.keyring') as mock_keyring:
-            mock_keyring.delete_password.side_effect = PasswordDeleteError("Not found")
+            mock_keyring.delete_password.side_effect = delete_failure
+            mock_keyring.get_password.return_value = None
 
-            result = delete_setting("github_token", test_db)
+            assert delete_setting(AppSettingKey.GITHUB_TOKEN, test_db) is True
 
-            # Should still return False (not found in DB either)
-            assert result is False
+            mock_keyring.get_password.assert_called_once_with("starscope", "github_token")
+        assert not self._legacy_token_left(test_db)
 
-    def test_delete_token_keyring_error(self, test_db):
-        """Test handles KeyringError gracefully during delete."""
-        from keyring.errors import KeyringError
-
+    def test_an_empty_value_left_behind_counts_as_no_token(self, test_db):
+        """空字串跟讀取時一樣當成沒有 token（見 get_setting）"""
         with patch('services.settings.keyring') as mock_keyring:
-            mock_keyring.delete_password.side_effect = KeyringError("Backend error")
+            mock_keyring.delete_password.side_effect = PasswordDeleteError("Can't delete password in keychain")
+            mock_keyring.get_password.return_value = ""
 
-            result = delete_setting("github_token", test_db)
+            assert delete_setting(AppSettingKey.GITHUB_TOKEN, test_db) is False
 
-            # Not found in DB, keyring error - returns False
-            assert result is False
+    @pytest.mark.parametrize("delete_failure", DELETE_FAILURES)
+    def test_a_token_still_there_is_not_deleted(self, test_db, delete_failure):
+        self._legacy_token(test_db)
+        with patch('services.settings.keyring') as mock_keyring:
+            mock_keyring.delete_password.side_effect = delete_failure
+            mock_keyring.get_password.return_value = "ghp_kept"
+
+            with pytest.raises(TokenDeleteError):
+                delete_setting(AppSettingKey.GITHUB_TOKEN, test_db)
+
+        assert self._legacy_token_left(test_db)
+
+    @pytest.mark.parametrize("delete_failure", DELETE_FAILURES)
+    @pytest.mark.parametrize("read_failure", [
+        pytest.param(KeyringLocked("Can't get password from keychain: (-128, 'Keychain Access Denied')"), id="locked"),
+        pytest.param(OSError("unexpected"), id="unexpected"),
+    ])
+    def test_a_failed_delete_that_cannot_be_checked_is_not_deleted(self, test_db, delete_failure, read_failure):
+        """再讀一次也讀不到：確認不了還在不在，不能說刪掉了"""
+        self._legacy_token(test_db)
+        with patch('services.settings.keyring') as mock_keyring:
+            mock_keyring.delete_password.side_effect = delete_failure
+            mock_keyring.get_password.side_effect = read_failure
+
+            with pytest.raises(TokenDeleteError):
+                delete_setting(AppSettingKey.GITHUB_TOKEN, test_db)
+
+        assert self._legacy_token_left(test_db)
+
+    def test_other_settings_are_not_read_back(self, test_db):
+        """只有 token 存在 Keyring"""
+        with patch('services.settings.keyring') as mock_keyring:
+            assert delete_setting(AppSettingKey.GITHUB_USERNAME, test_db) is False
+
+            mock_keyring.delete_password.assert_not_called()
+            mock_keyring.get_password.assert_not_called()
+
+
+class TestNoCredentialStore:
+    """token 從來存不進去：讀不到就是沒有，不當成讀不到。當成讀不到的話，用環境變數的 token 連過、存過 username 或
+    同步結果之後拿掉環境變數，要寫 GitHub 的操作一直回讀不到，解鎖也解不了（見 test_token_unreadable_writes）"""
+
+    def test_the_backend_raises_no_keyring_error(self, no_credential_store):
+        """前提：這種電腦上讀取丟的是 NoKeyringError（它也是 KeyringError）"""
+        import keyring
+
+        with pytest.raises(NoKeyringError):
+            keyring.get_password("starscope", "github_token")
+
+    def test_reading_the_token_is_no_token(self, test_db, no_credential_store):
+        assert get_setting(AppSettingKey.GITHUB_TOKEN, test_db) is None
+
+    def test_deleting_the_token_is_nothing_to_delete(self, test_db, no_credential_store):
+        assert delete_setting(AppSettingKey.GITHUB_TOKEN, test_db) is False
+
+    def test_storing_the_token_still_fails(self, test_db, no_credential_store):
+        """存不進去要讓連結失敗：當成存好了的話，卡片說已連線，token 其實沒存下來"""
+        with pytest.raises(NoKeyringError):
+            set_setting(AppSettingKey.GITHUB_TOKEN, "ghp_new", test_db)

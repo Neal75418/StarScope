@@ -249,7 +249,7 @@ def test_a_write_after_unlocking_reads_the_keyring_again(client, test_db, synced
 
 
 def test_without_a_connection_stopping_tracking_stays_local(client, test_db, not_connected, keyring):
-    """看得出沒連結（沒有任何密碼儲存、從來存不了 token 的電腦也是從沒連結過）：跟沒連結一樣只改本機。
+    """看得出沒連結（從沒連結過，或中斷連結之後）：跟沒連結一樣只改本機。
     不重讀 Keyring：讀得到也是一樣的結果，每讀一次都可能跳一次授權視窗"""
     repo = _repo(test_db, "a/one")
     keyring.reset_mock()
@@ -323,3 +323,62 @@ async def test_without_a_stored_token_sync_says_to_connect(test_db):
     result = await sync_starred_repos(test_db, GitHubService(token=None))
 
     assert result.skipped_reason == "no_token"
+
+
+def test_a_disconnect_the_keychain_refused_leaves_the_account_possibly_connected(client, test_db, synced_before,
+                                                                                    keyring):
+    """中斷連結時 Keyring 不讓刪（照 keyring 25.7.0 的 macOS backend：刪除被拒絕丟 PasswordDeleteError，再讀還讀得到）：
+    說沒有斷開，紀錄都留著。之後讀不到的期間取消追蹤照樣先重讀、還是讀不到就不做；斷開時清掉紀錄的話會只改本機，
+    讀得到之後同步把它復原"""
+    from keyring.errors import PasswordDeleteError
+
+    kept = {key: get_setting(key, test_db) for key in (AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
+                                                       AppSettingKey.STAR_SYNC_OUTCOME,
+                                                       AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT)}
+    assert all(value is not None for value in kept.values())
+
+    with patch("services.settings.keyring") as stored:
+        stored.delete_password.side_effect = PasswordDeleteError(
+            "Can't delete password in keychain: (-128, 'Keychain Access Denied')")
+        stored.get_password.return_value = "ghp_kept"
+        response = client.post("/api/github-auth/disconnect")
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "TOKEN_NOT_DELETED"
+    test_db.expire_all()
+    assert {key: get_setting(key, test_db) for key in kept} == kept
+
+    repo = _repo(test_db, "a/one")
+    keyring.reset_mock()
+    with patch("routers.repos.get_github_service", return_value=_unreadable()):
+        response = client.post(f"/api/repos/{repo.id}/unstar")
+
+    assert _refused(response)
+    keyring.assert_called_once()
+    test_db.refresh(repo)
+    assert repo.unstarred_at is None
+
+
+def test_a_computer_with_no_credential_store_is_not_connected(client, test_db, no_credential_store):
+    """沒有任何密碼儲存的電腦，用環境變數的 token 連過（連線檢查補存了 username、同步存了同步結果），之後拿掉環境變數：
+    token 從來存不進去，是沒連結、不是讀不到。設定卡說未連線，取消追蹤跟沒連結一樣只改本機（同 v1.1.1）。
+    走真的 get_github_service → resolve_github_token → get_setting，不 patch"""
+    from services.github import reset_github_service
+
+    _connected_as_octo()
+    _tracked(test_db, 1, "a/one")
+    set_setting(AppSettingKey.STAR_SYNC_OUTCOME, "{}", test_db)
+    repo = _repo(test_db, "a/one")
+
+    reset_github_service()
+    try:
+        status = client.get("/api/github-auth/status")
+        response = client.post(f"/api/repos/{repo.id}/unstar")
+    finally:
+        reset_github_service()
+
+    assert status.status_code == 200
+    assert status.json()["data"]["connected"] is False
+    assert response.status_code == 200
+    test_db.refresh(repo)
+    assert repo.unstarred_at is not None

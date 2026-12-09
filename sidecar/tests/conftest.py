@@ -135,6 +135,21 @@ def isolate_github_credentials() -> Generator[None, None, None]:
         keyring.set_keyring(previous_backend)
 
 
+@pytest.fixture
+def no_credential_store() -> Generator[None, None, None]:
+    """這台電腦沒有任何可用的密碼儲存（例如沒有 Secret Service 的 Linux）：keyring 找不到能用的 backend 時選的就是
+    fail.Keyring，每個操作都丟 NoKeyringError。換上真的 backend，結束時換回 null backend"""
+    import keyring
+    from keyring.backends.fail import Keyring as FailKeyring
+
+    previous_backend = keyring.get_keyring()
+    keyring.set_keyring(FailKeyring())
+    try:
+        yield
+    finally:
+        keyring.set_keyring(previous_backend)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def block_real_network() -> Generator[None, None, None]:
     """httpx 的真 transport 一律拋錯，測試裡的 httpx 請求連不到外網。

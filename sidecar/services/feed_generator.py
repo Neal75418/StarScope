@@ -10,6 +10,7 @@ import re
 import logging
 import math
 from datetime import date, datetime, timedelta
+from typing import TypeGuard
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -143,9 +144,18 @@ def _is_query_rejected(error: Exception) -> bool:
     return isinstance(error, GitHubAPIError) and error.status_code == 422
 
 
+def _is_token_rejected(error: Exception) -> TypeGuard[GitHubAPIError]:
+    """GitHub 不接受這個 token（401，授權失效）：每個興趣帶的都是它，搜下一個也一樣"""
+    return isinstance(error, GitHubAPIError) and error.status_code == 401
+
+
 def _explain_unsearched(errors: list[Exception]) -> Exception:
-    """每個興趣都沒搜到時，挑最說得出怎麼處理的那個錯誤：授權失效、被拒絕（每個興趣都一樣，要使用者處理）
-    優先；其次是 GitHub 出錯、連不上這類暫時的（再試可能就好）；全部都是條件被拒才說要改興趣"""
+    """每個興趣都沒搜到時，挑最說得出怎麼處理的那個錯誤：授權失效不管排在哪裡都最優先（要到設定頁重新連結；
+    被拒絕的說明是過一分鐘再試，token 不行時再試也一樣）；其次是被拒絕（要使用者處理）；再其次是 GitHub 出錯、
+    連不上這類暫時的（再試可能就好）；全部都是條件被拒才說要改興趣"""
+    for error in errors:
+        if _is_token_rejected(error):
+            return error
     for error in errors:
         if isinstance(error, GitHubAPIError) and github_rejection_code(error) is not None:
             return error
@@ -159,13 +169,14 @@ def _explain_unsearched(errors: list[Exception]) -> Exception:
 
 async def _fetch_candidates(
     github, interests: list[Interest], created_after: str,
-) -> tuple[dict[int, dict], bool, Exception | None, bool]:
+) -> tuple[dict[int, dict], bool, GitHubAPIError | None, Exception | None, bool]:
     """每個興趣打一次 search，以 github_id 去重合併。
 
     Returns:
-        ``(merged, quota_tripped, unsearched_error, incomplete)``。``quota_tripped`` 為 True 表示 fan-out 是被
-        GitHub 配額中止的——呼叫端必須據此決定要不要讓錯誤浮出去，否則前端會把「配額用盡」說成
-        今天沒有新的推薦。``unsearched_error`` 是每個興趣都因為配額以外的原因沒搜到時要拋出的錯誤
+        ``(merged, quota_tripped, token_rejected, unsearched_error, incomplete)``。``quota_tripped`` 為 True 表示
+        fan-out 是被 GitHub 配額中止的——呼叫端必須據此決定要不要讓錯誤浮出去，否則前端會把「配額用盡」說成
+        今天沒有新的推薦。``token_rejected`` 是 fan-out 因為 GitHub 不接受 token（401）而中止時的那個錯誤，
+        沒有就是 None，理由同上。``unsearched_error`` 是每個興趣都因為配額以外的原因沒搜到時要拋出的錯誤
         （見 _explain_unsearched；有任何一個搜到就是 None），理由同上。``incomplete`` 是有興趣沒搜完、
         而且再搜可能就有結果（配額中止、GitHub 出錯、連不上、授權失效、GitHub 搜尋逾時只回了一部分）；
         條件被 GitHub 拒收的再搜也一樣，不算
@@ -174,6 +185,7 @@ async def _fetch_candidates(
     searched_any = False
     cut_short = False
     errors: list[Exception] = []
+    token_rejected: GitHubAPIError | None = None
     for interest in interests:
         base_q = f"created:>{created_after}"
         kwargs: dict = {
@@ -196,10 +208,17 @@ async def _fetch_candidates(
             logger.warning(
                 f"[Feed] GitHub 配額耗盡，於興趣 {interest.term!r} 中止；"
                 f"保留已取得的 {len(merged)} 個候選")
-            return merged, True, None, True
+            return merged, True, None, None, True
         except Exception as e:  # 單一查詢失敗不拖垮整批
             logger.warning(f"[Feed] 興趣 {interest.term} 搜尋失敗: {e}")
             errors.append(e)
+            if _is_token_rejected(e):
+                # 剩下的興趣帶的是同一個 token，一樣被拒。不再送出：GitHub 短時間內收到多次無效的憑證時，會暫時擋下
+                # 這個帳號的所有驗證（連有效的 token 也被拒）。同配額中止：保留已取得的候選
+                logger.warning(
+                    f"[Feed] GitHub 不接受 token，於興趣 {interest.term!r} 中止；保留已取得的 {len(merged)} 個候選")
+                token_rejected = e
+                break
             continue
         searched_any = True
         # GitHub 搜尋超過它的時間上限時照樣回 200，只給逾時前找到的，incomplete_results 是 true
@@ -207,7 +226,8 @@ async def _fetch_candidates(
         for item in result.get("items", []):
             merged.setdefault(item["id"], item)
     unsearched_error = None if searched_any or not errors else _explain_unsearched(errors)
-    return merged, False, unsearched_error, cut_short or any(not _is_query_rejected(e) for e in errors)
+    incomplete = cut_short or any(not _is_query_rejected(e) for e in errors)
+    return merged, False, token_rejected, unsearched_error, incomplete
 
 
 def _upsert_candidate(db: Session, item: dict) -> FeedCandidate:
@@ -292,9 +312,10 @@ async def generate_feed(db: Session, github, feed_date: date,
     watchlist_ids, watchlist_names = collect_watchlist_keys(db)
 
     created_after = (now - timedelta(days=CANDIDATE_WINDOW_DAYS)).date().isoformat()
-    merged, quota_tripped, unsearched_error, incomplete = await _fetch_candidates(github, interests, created_after)
+    merged, quota_tripped, token_rejected, unsearched_error, incomplete = await _fetch_candidates(
+        github, interests, created_after)
     if unsearched_error is not None:
-        # 每個興趣都沒搜到（授權失效、GitHub 出錯、連不上、條件都被拒）：回 0 的話前端會說今天沒有新的推薦，
+        # 一個興趣都沒搜到（授權失效、GitHub 出錯、連不上、條件都被拒）：回 0 的話前端會說今天沒有新的推薦，
         # 真正的原因在 GitHub 那端。拋出去由 main.py 的 handler 回應（授權失效、被拒絕、條件都被拒帶 code）。
         # 只有部分沒搜到時照常往下：某個興趣的條件 GitHub 永遠不收時，每天都報錯會誤導
         raise unsearched_error
@@ -377,6 +398,9 @@ async def generate_feed(db: Session, github, feed_date: date,
         # 有寫入時則不拋（保留部分結果，當日 existing>0 短路才會成立）。
         raise GitHubRateLimitError(
             "GitHub API rate limit exceeded during feed generation")
+    if token_rejected is not None and written == 0:
+        # 搜到一部分之後 GitHub 不接受 token、一筆都沒寫入：同配額，說授權失效，不說今天沒有新的推薦
+        raise token_rejected
 
     if quota_tripped:
         logger.warning(

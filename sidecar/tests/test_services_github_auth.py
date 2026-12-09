@@ -12,7 +12,7 @@ import httpx
 
 from db.models import AppSettingKey
 from services.github import GitHubAPIError, GitHubService, build_github_headers
-from services.settings import TokenUnreadableError
+from services.settings import TokenDeleteError, TokenUnreadableError
 from services.github_auth import (
     GitHubAuthService,
     DeviceCodeResponse,
@@ -576,6 +576,62 @@ class TestGetConnectionStatus:
                     }
 
     @pytest.mark.asyncio
+    async def test_a_refused_token_that_cannot_be_deleted_clears_nothing(self):
+        """GitHub 回 401、存著的就是它，但 Keyring 裡刪不掉（被拒絕、鎖著）：往上丟（main.py 回 503），什麼都不清，
+        service 也不換。清了同步紀錄的話，之後讀不到的期間要寫 GitHub 的操作會當成沒連結、只改本機"""
+        deleted: list[str] = []
+
+        def delete(key, db=None):
+            if key == AppSettingKey.GITHUB_TOKEN:
+                raise TokenDeleteError("keychain refused")
+            deleted.append(key)
+            return True
+
+        with patch('services.github_auth.resolve_github_token', return_value="ghp_old"), \
+             patch('services.github_auth.get_setting', return_value="ghp_old"), \
+             patch('services.github_auth.delete_setting', side_effect=delete), \
+             patch('services.github_auth.refresh_github_token') as refresh, \
+             patch('httpx.AsyncClient') as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.get.return_value = MagicMock(status_code=401)
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+
+            with pytest.raises(TokenDeleteError):
+                await GitHubAuthService.get_connection_status()
+
+        assert deleted == []
+        refresh.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_refused_token_that_was_deleted_reads_as_disconnected_even_if_clearing_the_records_fails(
+            self, caplog):
+        """GitHub 回 401、存著的 token 已經刪掉，之後清紀錄時資料庫出錯：照樣回未連線，service 也換掉 token。
+        不換的話它一直帶著被拒的 token：之後的連線檢查讀到沒有 token 就回未連線，不會再換（note_github_token_readable
+        只在讀不到時換）。記一行 warning，只有例外的型別與訊息"""
+        from sqlalchemy.exc import OperationalError
+
+        def delete(key, db=None):
+            if key == AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT:
+                raise OperationalError("DELETE", {}, Exception("database is locked"))
+            return True
+
+        with patch('services.github_auth.resolve_github_token', return_value="ghp_old"), \
+             patch('services.github_auth.get_setting', return_value="ghp_old"), \
+             patch('services.github_auth.delete_setting', side_effect=delete), \
+             patch('services.github_auth.refresh_github_token') as refresh, \
+             patch('httpx.AsyncClient') as mock_client_class, \
+             caplog.at_level(logging.WARNING, logger="services.github_auth"):
+            mock_client = AsyncMock()
+            mock_client.get.return_value = MagicMock(status_code=401)
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+
+            result = await GitHubAuthService.get_connection_status()
+
+        assert result.connected is False
+        refresh.assert_called_once_with()
+        _assert_one_records_warning(caplog)
+
+    @pytest.mark.asyncio
     async def test_a_refused_token_while_the_keyring_is_unreadable_clears_nothing(self):
         """鑰匙圈讀不到時用的是環境變數的 token。它被拒（401）時分不出鑰匙圈裡有沒有存著另一個：
         username 與同步紀錄可能是鑰匙圈那個帳號的，不能當成只靠環境變數而清掉。往上丟，由 main.py 回 503"""
@@ -695,6 +751,129 @@ class TestDisconnect:
                 AppSettingKey.GITHUB_TOKEN, AppSettingKey.GITHUB_USERNAME, AppSettingKey.LAST_STAR_SYNC_AT,
                         AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT,
             }
+
+
+    def test_a_token_left_in_the_keyring_clears_nothing(self):
+        """Keyring 裡的 token 刪不掉、或確認不了刪掉沒有：同步紀錄與 username 都留著，service 也不換 token。
+        清掉的話，讀不到的期間要寫 GitHub 的操作會當成沒連結、只改本機，之後讀得到時同步把它們復原；
+        token 讀得到時 refresh 又把它讀回來，卡片說未連線、app 卻還用它"""
+        deleted: list[str] = []
+
+        def delete(key, db=None):
+            if key == AppSettingKey.GITHUB_TOKEN:
+                raise TokenDeleteError("keychain refused")
+            deleted.append(key)
+            return True
+
+        with patch('services.github_auth.delete_setting', side_effect=delete), \
+             patch('services.github_auth.refresh_github_token') as refresh, \
+             pytest.raises(TokenDeleteError):
+            GitHubAuthService.disconnect()
+
+        assert deleted == []
+        refresh.assert_not_called()
+
+    def test_disconnecting_succeeds_even_if_clearing_the_records_fails(self, caplog):
+        """token 已經刪掉、之後清紀錄時資料庫出錯：已經斷開了，照樣回成功（回失敗的話說沒有中斷，跟實際矛盾）。
+        service 也換掉 token，不然 app 繼續用已經刪掉的 token。記一行 warning，只有例外的型別與訊息"""
+        from sqlalchemy.exc import OperationalError
+
+        def delete(key, db=None):
+            if key == AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT:
+                raise OperationalError("DELETE", {}, Exception("database is locked"))
+            return True
+
+        with patch('services.github_auth.delete_setting', side_effect=delete), \
+             patch('services.github_auth.refresh_github_token') as refresh, \
+             caplog.at_level(logging.WARNING, logger="services.github_auth"):
+            result = GitHubAuthService.disconnect()
+
+        assert result is True
+        refresh.assert_called_once_with()
+        _assert_one_records_warning(caplog)
+
+
+def _assert_one_records_warning(caplog) -> None:
+    """清紀錄失敗時記的那一行：例外的型別與訊息都在，不帶 traceback"""
+    warnings = [r for r in caplog.records if r.name == "services.github_auth" and r.levelno == logging.WARNING]
+    assert len(warnings) == 1, [r.getMessage() for r in warnings]
+    message = warnings[0].getMessage()
+    assert "OperationalError" in message
+    assert "database is locked" in message
+    assert warnings[0].exc_info is None
+
+
+class _DictKeyring:
+    """記憶體裡的 keyring，不碰真的 Keychain：刪掉之後就讀不到"""
+
+    def __init__(self, token: str):
+        self.store = {AppSettingKey.GITHUB_TOKEN.value: token}
+
+    def get_password(self, _service, key):
+        return self.store.get(key)
+
+    def set_password(self, _service, key, value):
+        self.store[key] = value
+
+    def delete_password(self, _service, key):
+        del self.store[key]
+
+
+class TestTheKeyringCopyDeletedButNotTheDatabaseOne:
+    """Keyring 裡的 token 刪掉了，接著刪資料庫那一份（Keyring 之前的舊版留下的）時資料庫出錯（例如鎖住超過等待時間）：
+    錯誤照樣往上丟，但 service 要先換成現在讀得到的：有環境變數的 token 時換成它，沒有就是沒有 token。不換的話
+    app 一直帶著已經刪掉的 token 寫 GitHub，設定卡卻說未連線，之後的連線檢查讀到沒有 token 也不會再換。
+    走真的 delete_setting、get_setting 與 refresh_github_token"""
+
+    @pytest.fixture(autouse=True, params=[None, "ghp_env"], ids=["no-env-token", "env-token"])
+    def _keyring_deleted_then_the_database_fails(self, request, monkeypatch, test_session_local):
+        from sqlalchemy.exc import OperationalError
+
+        import services.github as github_module
+        import services.settings as settings_module
+
+        self.keyring = _DictKeyring("ghp_old")
+        self.service = GitHubService(token="ghp_old")
+        self.env_token = request.param
+        if self.env_token is None:
+            monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+        else:
+            monkeypatch.setenv("GITHUB_TOKEN", self.env_token)
+        monkeypatch.setattr(settings_module, "keyring", self.keyring)
+        monkeypatch.setattr(settings_module, "SessionLocal", test_session_local)
+        monkeypatch.setattr(github_module, "_default_service", self.service)
+        real_delete_from_db = settings_module.delete_setting_from_db
+
+        def delete_from_db(key, db=None):
+            if key == AppSettingKey.GITHUB_TOKEN:
+                raise OperationalError("DELETE", {}, Exception("database is locked"))
+            return real_delete_from_db(key, db)
+
+        monkeypatch.setattr(settings_module, "delete_setting_from_db", delete_from_db)
+
+    def test_disconnecting(self):
+        from sqlalchemy.exc import OperationalError
+
+        with pytest.raises(OperationalError):
+            GitHubAuthService.disconnect()
+
+        assert self.keyring.store == {}
+        assert self.service.token == self.env_token
+
+    @pytest.mark.asyncio
+    async def test_a_token_github_refused(self):
+        from sqlalchemy.exc import OperationalError
+
+        with patch('httpx.AsyncClient') as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.get.return_value = MagicMock(status_code=401)
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+
+            with pytest.raises(OperationalError):
+                await GitHubAuthService.get_connection_status()
+
+        assert self.keyring.store == {}
+        assert self.service.token == self.env_token
 
 
 class TestGetGitHubAuthService:

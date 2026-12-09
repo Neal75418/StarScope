@@ -315,3 +315,20 @@ class TestDisconnect:
         data = response.json()
         assert data["data"]["success"] is True
         assert "No GitHub connection" in data["data"]["message"]
+
+    def test_a_token_left_in_the_keyring_is_not_disconnected(self, client):
+        """Keyring 裡的 token 刪不掉、或確認不了刪掉沒有：回錯誤，不說斷開了（前端說沒有中斷連線、請解鎖或允許存取再試）。
+        接真的 service 與 delete_setting，假的是 keyring：照 keyring 25.7.0 的 macOS backend，刪除被拒絕時丟 PasswordDeleteError"""
+        from keyring.errors import PasswordDeleteError
+
+        with patch("services.settings.keyring") as keyring, \
+             patch("services.github_auth.refresh_github_token"):
+            keyring.delete_password.side_effect = PasswordDeleteError(
+                "Can't delete password in keychain: (-128, 'Keychain Access Denied')")
+            keyring.get_password.return_value = "ghp_kept"
+
+            response = client.post("/api/github-auth/disconnect")
+
+        assert response.status_code == 503
+        assert response.json()["code"] == "TOKEN_NOT_DELETED"
+        assert "ghp_kept" not in response.text

@@ -38,7 +38,7 @@ from schemas import (
     BatchRepoCreate,
     BatchImportResult,
 )
-from schemas.repo import BatchAddFailure
+from schemas.repo import BatchAddFailure, BatchFailureCode
 from schemas.response import ApiResponse, success_response
 from services.github import (
     GitHubAPIError,
@@ -485,6 +485,8 @@ async def batch_add_repos(
     已在追蹤的 repo 會被跳過、封存的會復原（同單筆加入），失敗的不會中斷整個批次。
     GitHub 說限流之後，後面的不再送出（GitHub 文件：限流時繼續送可能讓整合被封鎖），
     只看本機：已在追蹤清單的照樣算略過，其餘算沒有加入，回應的 rate_limited 說明是限流停下的。
+    GitHub 不接受 token（401）之後也一樣（後面帶的是同一個 token；無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕），
+    沒加入的原因是 GITHUB_AUTH_FAILED。
     """
     _ = request  # 由 @limiter.limit decorator 隱式使用
     github = get_github_service()
@@ -493,6 +495,8 @@ async def batch_add_repos(
     skipped = 0
     failures: list[BatchAddFailure] = []
     rate_limited = False
+    # 停下之後，沒在追蹤清單的那些記成這個原因
+    stopped_code: BatchFailureCode | None = None
 
     for repo_input in batch.repos:
         try:
@@ -512,12 +516,12 @@ async def batch_add_repos(
             failures.append(BatchAddFailure(full_name=full_name, code="INVALID_NAME"))
             continue
 
-        if rate_limited:
+        if stopped_code is not None:
             existing = _find_tracked_or_archived(db, full_name)
             if existing is not None and existing.unstarred_at is None:
                 skipped += 1
             else:
-                failures.append(BatchAddFailure(full_name=full_name, code="GITHUB_RATE_LIMIT"))
+                failures.append(BatchAddFailure(full_name=full_name, code=stopped_code))
             continue
 
         try:
@@ -536,12 +540,16 @@ async def batch_add_repos(
             continue
         except GitHubRateLimitError:
             rate_limited = True
+            stopped_code = "GITHUB_RATE_LIMIT"
             failures.append(BatchAddFailure(full_name=full_name, code="GITHUB_RATE_LIMIT"))
             db.rollback()
             continue
         except GitHubAPIError as e:
             logger.warning(f"[批次加入] {full_name} GitHub 失敗: {e}")
-            failures.append(BatchAddFailure(full_name=full_name, code=github_rejection_code(e) or "GITHUB_UNAVAILABLE"))
+            code = github_rejection_code(e) or "GITHUB_UNAVAILABLE"
+            if e.status_code == 401:
+                stopped_code = code
+            failures.append(BatchAddFailure(full_name=full_name, code=code))
             db.rollback()
             continue
         except httpx.TransportError as e:
