@@ -439,7 +439,7 @@ class AppSettingKey(StrEnum):
     # 之後沒被截斷的那一輪才列出來
     STAR_SYNC_BASELINE_ACCOUNT = "star_sync_baseline_account"
     # 最近一次版本抓取開始的時間（naive 的 UTC isoformat；已安裝的舊版用 naive 的 utc_now 跟它相減，格式不能改）。
-    # 確實檢查到至少一個 repo、或追蹤清單空著時才記；之後才加入的專案還沒抓過版本（見 services/check_coverage.py）
+    # 確實檢查到至少一個 repo 時才記（追蹤清單空著時不記）；之後才加入的專案還沒抓過版本（見 services/check_coverage.py）
     LAST_RELEASE_FETCH_AT = "last_release_fetch_at"
     # 最近一次 HN 抓取開始的時間（帶時區的 ISO），記的規則同版本抓取
     LAST_HN_FETCH_AT = "last_hn_fetch_at"

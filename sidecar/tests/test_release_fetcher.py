@@ -4,7 +4,7 @@
 所以判準不是「找得到多少」，而是「不該標的有沒有被標到」——全部都亮起來的
 標記等於沒有標記。實測 60 個最新版本裡標了 13 個（22%），近 7 天的 14 個裡標了 2 個。
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -429,6 +429,32 @@ class TestSkipGuard:
                     (utc_now() - timedelta(hours=4)).isoformat(), test_db)
 
         assert fetched_recently(test_db) is False
+
+    @pytest.mark.parametrize("ahead", [timedelta(seconds=1), timedelta(days=1)], ids=["a-second", "a-day"])
+    def test_a_stamp_in_the_future_means_fetch(self, test_db, monkeypatch, ahead):
+        """寫下時系統時鐘快了、之後校正回來：時間戳在未來，當成該抓了，不是一直當成剛抓過"""
+        from db.models import AppSettingKey
+        from services.release_fetcher import fetched_recently
+        from services.settings import set_setting
+        from utils.time import utc_now
+
+        now = utc_now()
+        monkeypatch.setattr("services.release_fetcher.utc_now", lambda: now)
+        set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, (now + ahead).isoformat(), test_db)
+
+        assert fetched_recently(test_db) is False
+
+    def test_a_stamp_of_this_very_moment_is_recent(self, test_db, monkeypatch):
+        """剛記下、時間還沒走的那一刻算剛抓過：只有真的在未來的才當成該抓了"""
+        from db.models import AppSettingKey
+        from services.release_fetcher import fetched_recently
+        from services.settings import set_setting
+
+        now = datetime(2026, 1, 1, 12, 0, 0)
+        set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, now.isoformat(), test_db)
+        monkeypatch.setattr("services.release_fetcher.utc_now", lambda: now)
+
+        assert fetched_recently(test_db) is True
 
     def test_an_unparseable_stamp_means_fetch_rather_than_silence(self, test_db):
         # 壞掉的字串不該讓這個功能永遠靜默——寧可多抓一次

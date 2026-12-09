@@ -1,7 +1,8 @@
 """追蹤中的專案有幾個還沒被各種檢查涵蓋過：畫面說「沒有新版本／HN／訊號」之前，要先知道現在追蹤的每個都檢查過。
 
 只看加入與從封存放回的時間：在最後一次檢查（版本抓取、HN 抓取、訊號偵測）之後才加入或放回的，或那種檢查從沒做完過時，
-算還沒檢查（封存期間的檢查看不到它，放回的沿用第一次加入的時間，所以另外看放回的時間）。
+算還沒檢查（封存期間的檢查看不到它，放回的沿用第一次加入的時間，所以另外看放回的時間）。記下的檢查時間在未來時，
+也當成那種檢查沒做完過。
 不看那一輪裡個別 repo 的失敗：版本抓取與偵測都刻意不要求全部成功（一個壞掉的 repo 會讓畫面一直說沒檢查完）。
 """
 from datetime import datetime
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from db.models import AppSettingKey, Repo
 from services.anomaly_detector import last_detection_checked
 from services.settings import get_setting
-from utils.time import as_naive_utc
+from utils.time import as_naive_utc, utc_now
 
 
 class UncheckedRepos(TypedDict):
@@ -27,7 +28,12 @@ class UncheckedRepos(TypedDict):
 
 
 def _checked_at(key: str, db: Session) -> datetime | None:
-    """設定裡的檢查時間，換成跟 added_at 一樣的 naive UTC；沒有或讀不懂時回 None（當成沒檢查過）。"""
+    """設定裡的檢查時間，換成跟 added_at 一樣的 naive UTC；沒有、讀不懂或在未來時回 None（當成沒檢查過）。
+
+    在未來（寫下時系統時鐘快了、之後校正回來）時分不出那次檢查涵蓋了誰：之後才加入的，加入時間也比它早，
+    照比會被算成檢查過。版本與 HN 抓取的閘門也把在未來的時間當成該抓了（release_fetcher.fetched_recently、
+    context_fetcher.hn_fetched_recently），下一次那種檢查做完時記下的時間蓋掉它
+    """
     raw = get_setting(key, db)
     if not raw:
         return None
@@ -36,7 +42,8 @@ def _checked_at(key: str, db: Session) -> datetime | None:
     except ValueError:
         return None
     # 版本抓取的時間是 naive 的 UTC（已安裝的舊版也讀它，格式不能改），其他是帶時區的
-    return as_naive_utc(at)
+    at = as_naive_utc(at)
+    return None if at > utc_now() else at
 
 
 def unchecked_repos(db: Session) -> UncheckedRepos:

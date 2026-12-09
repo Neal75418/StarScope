@@ -185,12 +185,14 @@ def store_release(target: _ReleaseTarget, release: dict[str, Any], db: Session) 
 
 
 def fetched_recently(db: Session, within_minutes: int = RELEASE_FETCH_INTERVAL_MINUTES) -> bool:
-    """距上次抓取是否還在間隔內。
+    """距上次抓取（LAST_RELEASE_FETCH_AT，那一輪開始的時間）是否還不到排程間隔。
 
-    這個 app 每次開啟都會觸發一次抓取，否則 3 小時的排程在「開一小時就關掉」
-    的使用方式下可能一次都跑不到。但反覆開關就不該每次都重掃 94 個 repo，
-    所以記一個時間戳來擋。時間戳解析失敗一律當成「該抓了」——寧可多抓一次，
-    也不要因為一個壞掉的字串讓這個功能永遠靜默。
+    排程以外的觸發看它：這個 app 每次開啟都會觸發一次抓取，否則 3 小時的排程在「開一小時就關掉」
+    的使用方式下可能一次都跑不到；背景收集器每小時也會叫一次。反覆開關、或 App 開著時收集器再抓一遍，
+    都是把追蹤清單的每個 repo 重掃一次，所以記一個時間戳來擋。排程自己那一輪不看：記的是開始的時間，
+    下一輪觸發時常常只差幾毫秒不到一個間隔，看了就會隔一輪才抓一次。
+    時間戳沒有、解析失敗、或在未來（寫下時系統時鐘快了、之後校正回來）一律當成「該抓了」——寧可多抓一次，
+    也不要因為一個壞掉的字串讓這個功能永遠靜默，或因為時鐘調回來，要等真實時間追過它、再過一個間隔才抓。
     """
     raw = get_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, db)
     if not raw:
@@ -200,7 +202,8 @@ def fetched_recently(db: Session, within_minutes: int = RELEASE_FETCH_INTERVAL_M
     except (ValueError, TypeError):
         logger.warning(f"[版本] 無法解析上次抓取時間 {raw!r}，視為需要重抓")
         return False
-    return (utc_now() - last).total_seconds() < within_minutes * 60
+    elapsed = (utc_now() - last).total_seconds()
+    return 0 <= elapsed < within_minutes * 60
 
 
 async def fetch_all_releases(db: Session) -> dict[str, int]:
@@ -212,8 +215,9 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
     碰到 GitHub 限流或授權失效（401）就停下這一輪：剩下的只會拿到同一個錯誤；限流時繼續送，GitHub 文件說可能讓
     存取被封鎖，無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕。token 已經被拒絕過
     （GitHubService.token_rejected）時整輪不送。
-    抓取時間（fetched_recently）只在確實檢查到至少一個 repo 時記，追蹤清單空著也記：記了之後間隔內不再抓。
-    被停下時，已經檢查到的照記、沒送出的等下一個間隔；一個都沒檢查到就不記，下次觸發再抓。
+    抓取時間（fetched_recently）只在確實檢查到至少一個 repo 時記：記了之後，App 啟動與背景收集器在間隔內不再抓。
+    被停下時，已經檢查到的照記、沒送出的等下一個間隔；一個都沒檢查到就不記，下次觸發再抓。追蹤清單空著時也不記：
+    這一輪沒有送出任何請求，記了的話，之後加入的第一批在間隔內重開 app、背景收集器執行都不會抓。
     記的是開始的時間：抓取的對象在這裡就定了，之後才加入的這一輪沒有抓（畫面靠它分哪些專案還沒檢查過，見 check_coverage）
     """
     started = utc_now()
@@ -298,7 +302,7 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
     if not_sent:
         reason = "速率限制" if rate_limited.is_set() else "拒絕了 token（401）"
         logger.warning(f"[版本] GitHub {reason}，這一輪還有 {not_sent} 個 repo 沒有抓")
-    if not targets or checked:
+    if checked:
         set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, started.isoformat(), db)
 
     return {

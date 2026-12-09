@@ -536,10 +536,13 @@ async def fetch_context_signals_job(*, skip_if_recent: bool = False) -> str | No
             return "HN fetch failed"
 
 
-async def fetch_releases_job() -> str | None:
+async def fetch_releases_job(*, skip_if_recent: bool = False) -> str | None:
     """背景工作：抓取所有 repo 的最新版本。
 
-    回傳沒有全部抓到時的一句說明（背景收集器併進心跳；排程不看回傳值）；都抓到、或未滿間隔跳過時回 None
+    回傳沒有全部抓到時的一句說明（背景收集器併進心跳；排程不看回傳值）；都抓到、或因為剛抓過而跳過時回 None
+
+    skip_if_recent：距上次抓取還不到排程間隔就跳過（見 fetched_recently）。App 啟動與背景收集器帶 True；
+    排程登記時不帶，每個間隔照抓
     """
     job_id = uuid.uuid4().hex[:8]
     log = logging.LoggerAdapter(logger, {"job_id": job_id})
@@ -547,7 +550,7 @@ async def fetch_releases_job() -> str | None:
 
     with get_db_session() as db:
         try:
-            if fetched_recently(db):
+            if skip_if_recent and fetched_recently(db):
                 log.debug(f"[排程] [{job_id}] 距上次抓取未滿間隔，跳過")
                 return None
             result = await fetch_all_releases(db)
@@ -703,7 +706,7 @@ def _register_alert_job(scheduler, interval_minutes: int) -> None:
 def _register_context_job(scheduler) -> None:
     """註冊情境訊號工作（每 30 分鐘執行）。
 
-    不帶 skip_if_recent：排程自己就是那個間隔，看上次的時間會隔一輪才查一次（見 hn_fetched_recently）
+    不帶 skip_if_recent：排程自己就是那個間隔，看上次的時間常常會隔一輪才查一次（見 hn_fetched_recently）
     """
     scheduler.add_job(
         fetch_context_signals_job,
@@ -719,6 +722,7 @@ def _register_release_job(scheduler) -> None:
     """註冊新版本抓取工作。
 
     間隔比情境訊號長很多：發版不像 star 數持續變動，30 分鐘一次只是白燒配額。
+    不帶 skip_if_recent：排程自己就是那個間隔，看上次的時間常常會隔一輪才抓一次（見 fetched_recently）
     """
     scheduler.add_job(
         fetch_releases_job,
@@ -835,5 +839,5 @@ async def trigger_fetch_now() -> None:
     await fetch_context_signals_job(skip_if_recent=True)
     # 以及新版本。這個 job 的排程間隔是 3 小時，而這個 app 常常開不到 3 小時就關掉——
     # 少了這一行，「新版本」那一欄在很多使用方式下永遠是空的。
-    # 重複開關不會重掃：fetch_releases_job 自己有時間戳擋著。
-    await fetch_releases_job()
+    # 重複開關不會重掃：距上次抓取不到排程間隔就跳過，排程照樣每個間隔抓一次。
+    await fetch_releases_job(skip_if_recent=True)

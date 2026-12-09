@@ -1,8 +1,9 @@
 """版本抓取碰到 GitHub 限流或授權失效（401）就停下這一輪；token 已經被拒絕過時整輪不送。
-抓取時間只在確實檢查到至少一個 repo 時記（追蹤清單空著也記）。
+抓取時間只在確實檢查到至少一個 repo 時記（追蹤清單空著時不記）。
 
 限流時繼續送，GitHub 文件說可能讓存取被封鎖；授權失效時剩下的每一個也只會拿到 401，短時間內多次無效驗證，
-GitHub 會暫時連正確的 token 也拒絕。抓取時間記下之後 180 分鐘內不再抓，儀表板與週摘要也當成抓過了。
+GitHub 會暫時連正確的 token 也拒絕。抓取時間記下之後 180 分鐘內，App 啟動與背景收集器不再抓；
+這一輪開始時已經在追蹤清單上的專案，儀表板與週摘要也算檢查過了。
 """
 
 import asyncio
@@ -210,10 +211,11 @@ class TestTheFetchTime:
 
         assert fetched_recently(test_db) is True
 
-    async def test_marked_with_an_empty_watchlist(self, test_db, monkeypatch):
-        """追蹤清單空著照樣記：沒有東西要抓，不是沒抓成"""
-        _use(monkeypatch, _GitHub())
+    async def test_not_marked_with_an_empty_watchlist(self, test_db, monkeypatch):
+        """追蹤清單空著時沒有送出任何請求：記了的話，之後加入的第一批在間隔內重開 app 或背景收集器都不會抓"""
+        github = _use(monkeypatch, _GitHub())
 
         await fetch_all_releases(test_db)
 
-        assert fetched_recently(test_db) is True
+        assert github.sent == []
+        assert fetched_recently(test_db) is False

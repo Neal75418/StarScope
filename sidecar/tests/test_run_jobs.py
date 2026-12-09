@@ -80,14 +80,14 @@ class TestRunOnce:
         m["close_gh"].assert_awaited_once()
         m["close_hn"].assert_awaited_once()
 
-    def test_hn_scan_is_asked_to_skip_a_recent_scan(self):
-        """App 開著時排程每個間隔就查一次 HN：收集器每小時再整批查一次是重複的，所以要 HN 那支看上次抓取的時間。
-        跳過本身在排程那邊測；版本那支不用傳，時間戳在 job 裡面就擋著（排程登記時也一樣）"""
+    def test_hn_and_release_fetches_are_asked_to_skip_a_recent_fetch(self):
+        """App 開著時排程每個間隔就抓一次 HN 與新版本：收集器每小時再整批抓一次是重複的，所以兩支都要看上次抓取的時間。
+        跳過本身在排程那邊測（排程登記時不帶，每個間隔照抓）"""
         order: list = []
         m = _mocks(order)
         _run(m)
         m["context"].assert_awaited_once_with(skip_if_recent=True)
-        m["releases"].assert_awaited_once_with()
+        m["releases"].assert_awaited_once_with(skip_if_recent=True)
 
     def test_star_sync_failure_does_not_block_the_fetch(self):
         """與 main.py 啟動序列相同的容錯：沒有新 star 時既有清單仍該更新。"""

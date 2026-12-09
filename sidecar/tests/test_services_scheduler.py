@@ -662,6 +662,116 @@ class TestHnScanSkipsWhenScannedRecently:
         assert (tuple(job.args), dict(job.kwargs)) == ((), {})
 
 
+class TestReleaseFetchSkipsWhenFetchedRecently:
+    """App 啟動與背景收集器觸發的版本抓取，距上次抓取不到排程間隔就不再抓；排程自己那一輪照抓。"""
+
+    @staticmethod
+    def _last_fetch(db, minutes_ago: float) -> None:
+        """照版本抓取真正的寫法記：naive 的 UTC isoformat"""
+        from datetime import timedelta
+
+        from db.models import AppSettingKey
+        from services.settings import set_setting
+        from utils.time import utc_now
+
+        set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, (utc_now() - timedelta(minutes=minutes_ago)).isoformat(), db)
+
+    @staticmethod
+    async def _run(db, **kwargs) -> tuple[str | None, AsyncMock]:
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(db)), \
+             patch('services.scheduler.fetch_all_releases', new_callable=AsyncMock,
+                   return_value={"repos_processed": 1, "new_releases": 0, "repos_without_releases": 1,
+                                 "errors": 0}) as fetch:
+            outcome = await fetch_releases_job(**kwargs)
+        return outcome, fetch
+
+    @pytest.mark.asyncio
+    async def test_skips_when_the_last_fetch_is_within_the_interval(self, test_db):
+        from constants import RELEASE_FETCH_INTERVAL_MINUTES
+
+        self._last_fetch(test_db, RELEASE_FETCH_INTERVAL_MINUTES - 1)
+
+        outcome, fetch = await self._run(test_db, skip_if_recent=True)
+
+        fetch.assert_not_called()
+        # 跳過不是沒做完：背景收集器的心跳照樣是 ok
+        assert outcome is None
+
+    @pytest.mark.asyncio
+    async def test_fetches_once_the_interval_has_passed(self, test_db):
+        from constants import RELEASE_FETCH_INTERVAL_MINUTES
+
+        self._last_fetch(test_db, RELEASE_FETCH_INTERVAL_MINUTES + 1)
+
+        _, fetch = await self._run(test_db, skip_if_recent=True)
+
+        fetch.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_fetches_when_there_was_no_fetch_yet(self, test_db):
+        _, fetch = await self._run(test_db, skip_if_recent=True)
+
+        fetch.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_fetches_when_the_last_fetch_is_in_the_future(self, test_db):
+        """寫下時系統時鐘快了一天、之後校正回來：App 啟動與背景收集器照抓，不是一直當成剛抓過"""
+        self._last_fetch(test_db, -24 * 60)
+
+        _, fetch = await self._run(test_db, skip_if_recent=True)
+
+        fetch.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_the_scheduled_run_fetches_even_right_after_a_fetch(self, test_db):
+        """排程登記時不帶參數。記的是開始的時間：下一輪觸發時常常只差幾毫秒不到一個間隔，排程也看它的話會隔一輪才抓一次"""
+        self._last_fetch(test_db, 0)
+
+        _, fetch = await self._run(test_db)
+
+        fetch.assert_awaited_once()
+
+    def test_the_schedule_registers_the_job_without_arguments(self):
+        from apscheduler.schedulers.asyncio import AsyncIOScheduler
+        # noinspection PyProtectedMember
+        from services.scheduler import _register_release_job
+
+        scheduler = AsyncIOScheduler()
+        _register_release_job(scheduler)
+        job = scheduler.get_job("fetch_releases")
+
+        assert job is not None
+        assert job.func is fetch_releases_job
+        assert (tuple(job.args), dict(job.kwargs)) == ((), {})
+
+    @pytest.mark.asyncio
+    async def test_an_empty_watchlist_does_not_hold_back_the_first_batch(self, test_db, monkeypatch):
+        """追蹤清單空著的那一輪沒有送出任何請求，不算抓過：之後加入的第一批，下一次開 app 或背景收集器執行就抓，
+        不用等排程那一輪"""
+        from db.models import Repo
+
+        asked: list[str] = []
+
+        class _GitHub:
+            token = None
+            token_rejected = False
+
+            @staticmethod
+            async def get_latest_release(_owner, name):
+                asked.append(name)
+                return None
+
+        monkeypatch.setattr("services.release_fetcher.get_github_service", lambda: _GitHub())
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
+            assert await fetch_releases_job(skip_if_recent=True) is None
+            test_db.add(Repo(owner="o", name="first", full_name="o/first", url="https://github.com/o/first"))
+            test_db.commit()
+
+            assert await fetch_releases_job(skip_if_recent=True) is None
+
+        assert asked == ["first"]
+
+
 class TestTriggerFetchNow:
     """Tests for trigger_fetch_now function."""
 
@@ -677,9 +787,9 @@ class TestTriggerFetchNow:
 
             mock_fetch.assert_called_once()
             mock_alerts.assert_called_once()
-            # 啟動時（反覆開關 App、開發模式熱重載）剛查過就不重查 HN
+            # 啟動時（反覆開關 App、開發模式熱重載）間隔內剛抓過就不重抓 HN 與新版本
             mock_ctx.assert_awaited_once_with(skip_if_recent=True)
-            mock_releases.assert_awaited_once_with()
+            mock_releases.assert_awaited_once_with(skip_if_recent=True)
 
 
 class TestTrackRepoFailure:
@@ -987,7 +1097,7 @@ class TestBackgroundJobsReportWhatTheyMissed:
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.fetched_recently', return_value=True), \
              patch('services.scheduler.fetch_all_releases', new_callable=AsyncMock) as fetch:
-            assert await fetch_releases_job() is None
+            assert await fetch_releases_job(skip_if_recent=True) is None
         fetch.assert_not_called()
 
 

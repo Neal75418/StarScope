@@ -210,7 +210,7 @@ async def fetch_all_context_signals(db: Session) -> dict[str, Any]:
     網路併發、DB 寫入序列：先把所有 repo 的 HN 查詢跑完，再依序寫入。
     寫入不能一起併發，理由見 _FetchTarget。
 
-    抓取時間（LAST_HN_FETCH_AT）記的規則同版本抓取：至少一個 repo 存進去、或追蹤清單空著時才記，記開始的時間
+    抓取時間（LAST_HN_FETCH_AT）記的規則同版本抓取：至少一個 repo 存進去時才記（追蹤清單空著時不記），記開始的時間
     （之後才加入的這一輪沒有抓；畫面靠它分哪些專案還沒查過 HN，見 check_coverage）。
 
     Args:
@@ -267,7 +267,7 @@ async def fetch_all_context_signals(db: Session) -> dict[str, Any]:
             errors += 1
             logger.exception(f"[上下文] {target.full_name} HN 訊號儲存失敗: {e}")
 
-    if not targets or checked:
+    if checked:
         try:
             set_setting(AppSettingKey.LAST_HN_FETCH_AT, to_utc_iso(started), db)
         except SQLAlchemyError:
@@ -288,7 +288,7 @@ def hn_fetched_recently(db: Session, within_minutes: int = CONTEXT_FETCH_INTERVA
     排程以外的觸發看它：App 每次開啟（含開發模式熱重載）與背景收集器每小時都會叫整批查詢，反覆開關、或 App 開著時
     收集器再查一遍，都是把追蹤清單裡每個 repo 重查一次（每個兩個請求）。排程自己那一輪不看：記的是開始的時間，
     下一輪觸發時常常只差幾毫秒不到一個間隔，看了就會隔一輪才查一次。時間戳沒有、讀不懂、或在未來（寫下時系統時鐘快了、
-    之後校正回來）都當成「該查了」：在未來的話，背景收集器會一直跳過到真實時間追過它為止。
+    之後校正回來）都當成「該查了」：在未來的話，背景收集器會一直跳過到真實時間追過它、再過一個間隔為止。
     """
     raw = get_setting(AppSettingKey.LAST_HN_FETCH_AT, db)
     if not raw:

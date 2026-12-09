@@ -312,6 +312,15 @@ class TestHnFetchedRecently:
 
         assert context_fetcher_module.hn_fetched_recently(test_db) is True
 
+    @pytest.mark.asyncio
+    async def test_an_empty_watchlist_is_not_a_scan(self, test_db):
+        """追蹤清單空著時沒有查任何 repo：記了的話，之後加入的第一批在間隔內重開 app 或背景收集器都不會查"""
+        with patch('services.context_fetcher.fetch_hn_mentions', new_callable=AsyncMock, return_value=[]) as hn:
+            await fetch_all_context_signals(test_db)
+
+        hn.assert_not_called()
+        assert context_fetcher_module.hn_fetched_recently(test_db) is False
+
     @pytest.mark.parametrize(
         ("minutes_ago", "recent"),
         [

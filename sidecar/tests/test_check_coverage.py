@@ -86,7 +86,7 @@ class TestUncheckedRepos:
 
         assert unchecked_repos(test_db) == {"releases": 0, "hn": 0, "signals": 0, "any": 0, "tracked": 1}
 
-    def test_a_repo_put_back_from_the_archive_is_not_checked_yet(self, test_db):
+    def test_a_repo_put_back_from_the_archive_is_not_checked_yet(self, test_db, monkeypatch):
         """封存期間的檢查看不到它，加入時間卻是第一次加入的：移除後再加回來，不能因此算成檢查過。"""
         now = utc_now()
         repo = _repo(test_db, "a", added_at=now - timedelta(days=30), archived=True)
@@ -96,8 +96,10 @@ class TestUncheckedRepos:
         test_db.commit()
 
         assert unchecked_repos(test_db) == {"releases": 1, "hn": 1, "signals": 1, "any": 1, "tracked": 1}
-        # 放回之後每種都再做過一次，就算檢查過
-        _all_checked_at(test_db, utc_now() + timedelta(seconds=1))
+        # 放回之後每種都再做過一次，就算檢查過（檢查時間比放回晚一秒，所以讀的時候也要過了那一秒：在未來的檢查時間不算）
+        checked_at = utc_now() + timedelta(seconds=1)
+        _all_checked_at(test_db, checked_at)
+        monkeypatch.setattr("services.check_coverage.utc_now", lambda: checked_at + timedelta(seconds=1))
         assert unchecked_repos(test_db)["any"] == 0
 
     def test_restoring_a_repo_that_is_still_tracked_changes_nothing(self, test_db):
@@ -171,16 +173,57 @@ class TestUncheckedRepos:
 
         assert unchecked_repos(test_db)["hn"] == 1
 
-    def test_a_time_with_another_offset_is_compared_as_the_same_moment(self, test_db):
-        """比的是那個時刻、不是牆上的時間：一小時前用 +08:00 寫，牆上時間比現在晚七小時，半小時前加入的照樣算沒查過。"""
+    @pytest.mark.parametrize("hours", [8, -8], ids=["plus8", "minus8"])
+    def test_a_time_with_another_offset_is_compared_as_the_same_moment(self, test_db, hours):
+        """比的是那個時刻、不是牆上的時間：一小時前用別的時區寫下 HN 抓取時間，兩小時前加入的算查過、半小時前加入的算沒查過。
+        +08:00 的牆上時間比現在晚七小時（照比會當成在未來），-08:00 的比現在早九小時（照比兩個都算之後才加入）"""
         now = utc_now()
-        _repo(test_db, "a", added_at=now - timedelta(minutes=30))
+        _repo(test_db, "before", added_at=now - timedelta(hours=2))
+        _repo(test_db, "after", added_at=now - timedelta(minutes=30))
         _all_checked_at(test_db, now - timedelta(hours=1))
         an_hour_ago = (now - timedelta(hours=1)).replace(tzinfo=timezone.utc)
         set_setting(AppSettingKey.LAST_HN_FETCH_AT,
-                    an_hour_ago.astimezone(timezone(timedelta(hours=8))).isoformat(), test_db)
+                    an_hour_ago.astimezone(timezone(timedelta(hours=hours))).isoformat(), test_db)
 
         assert unchecked_repos(test_db)["hn"] == 1
+
+    @pytest.mark.parametrize("late", ["releases", "hn", "signals"])
+    def test_a_check_time_in_the_future_counts_as_never_checked(self, test_db, late):
+        """寫下時系統時鐘快了、之後校正回來：分不出那次檢查涵蓋了誰（之後才加入的，加入時間也比它早），
+        跟抓取的閘門一樣當成還沒做過，不說全部檢查過。"""
+        now = utc_now()
+        _repo(test_db, "old", added_at=now - timedelta(days=3))
+        _all_checked_at(test_db, now - timedelta(days=2))
+        _repo(test_db, "new", added_at=now - timedelta(minutes=1))
+        _all_checked_at(test_db, now)
+        key = {"releases": AppSettingKey.LAST_RELEASE_FETCH_AT, "hn": AppSettingKey.LAST_HN_FETCH_AT,
+               "signals": AppSettingKey.LAST_SIGNAL_DETECTION_AT}[late]
+        ahead = now + timedelta(days=1)
+        set_setting(key, ahead.isoformat() if late == "releases" else to_utc_iso(ahead), test_db)
+
+        result: dict[str, object] = dict(unchecked_repos(test_db).items())
+
+        assert result[late] == 2
+        assert result["any"] == 2
+        assert [k for k in ("releases", "hn", "signals") if result[k]] == [late]
+
+    def test_a_check_time_of_this_very_moment_is_not_in_the_future(self, test_db, monkeypatch):
+        """剛記下、時間還沒走的那一刻照常比：只有真的在未來的才當成沒做過"""
+        now = utc_now()
+        _repo(test_db, "a", added_at=now - timedelta(hours=1))
+        _all_checked_at(test_db, now)
+        monkeypatch.setattr("services.check_coverage.utc_now", lambda: now)
+
+        assert unchecked_repos(test_db) == {"releases": 0, "hn": 0, "signals": 0, "any": 0, "tracked": 1}
+
+    def test_a_check_time_a_second_ahead_is_in_the_future(self, test_db, monkeypatch):
+        """只快一秒也算在未來：剛好等於現在才照常比（見上一條）"""
+        now = utc_now()
+        _repo(test_db, "a", added_at=now - timedelta(hours=1))
+        _all_checked_at(test_db, now + timedelta(seconds=1))
+        monkeypatch.setattr("services.check_coverage.utc_now", lambda: now)
+
+        assert unchecked_repos(test_db) == {"releases": 1, "hn": 1, "signals": 1, "any": 1, "tracked": 1}
 
     def test_detection_without_a_checked_count_has_not_run(self, test_db):
         """訊號摘要的 detection_ran 也這樣判斷：只記下時間、沒有檢查數時不算做完過。"""
@@ -227,6 +270,17 @@ class TestReleaseFetchTime:
         assert unchecked_repos(test_db)["releases"] == 1
 
     @pytest.mark.asyncio
+    async def test_an_empty_watchlist_does_not_record_the_time(self, test_db, monkeypatch):
+        """沒有送出任何請求，不算抓過：之後加入的照樣算沒檢查，也不擋下一次開 app 或背景收集器去抓。"""
+        monkeypatch.setattr("services.release_fetcher.get_github_service", lambda: _NoReleases())
+
+        await fetch_all_releases(test_db)
+        _repo(test_db, "later")
+
+        assert get_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, test_db) is None
+        assert unchecked_repos(test_db)["releases"] == 1
+
+    @pytest.mark.asyncio
     async def test_the_release_fetch_time_stays_naive(self, test_db, monkeypatch):
         """已安裝的舊版用 naive 的 utc_now 跟它相減：寫成帶時區的，舊版的版本抓取會在相減時丟例外。"""
         _repo(test_db, "a")
@@ -254,16 +308,16 @@ class TestHnFetchTime:
         assert unchecked_repos(test_db)["hn"] == 0
 
     @pytest.mark.asyncio
-    async def test_an_empty_watchlist_still_records_the_time(self, test_db):
-        """同版本抓取：記了之後才加入的照樣算沒檢查，不會因此說沒事。"""
+    async def test_an_empty_watchlist_does_not_record_the_time(self, test_db):
+        """同版本抓取：沒有查任何 repo 不算查過，之後加入的照樣算沒檢查，也不擋下一次開 app 或背景收集器去查。"""
         async def _none(_owner, _name):
             return []
 
         with patch("services.context_fetcher.fetch_hn_mentions", new=_none):
             await fetch_all_context_signals(test_db)
-        _repo(test_db, "later", added_at=utc_now() + timedelta(seconds=1))
+        _repo(test_db, "later")
 
-        assert get_setting(AppSettingKey.LAST_HN_FETCH_AT, test_db) is not None
+        assert get_setting(AppSettingKey.LAST_HN_FETCH_AT, test_db) is None
         assert unchecked_repos(test_db)["hn"] == 1
 
     @pytest.mark.asyncio

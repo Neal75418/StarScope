@@ -71,7 +71,7 @@ async def run_once() -> str:
         fetch_counts = await fetch_all_repos_job()
         alert_problem = check_alerts_job()
         context_problem = await fetch_context_signals_job(skip_if_recent=True)
-        release_problem = await fetch_releases_job()
+        release_problem = await fetch_releases_job(skip_if_recent=True)
 
         # ⑥ 備份兜底：超過 24 小時沒備份就補一次
         backup_ok = _backup_if_stale()
