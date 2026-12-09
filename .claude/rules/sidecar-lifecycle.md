@@ -63,7 +63,7 @@ paths:
     - 還是紅、而且是 npm 的 plugin 升了但 crate 沒升：多半是 Dependabot 對那個 crate 判了「No update possible」（Dependabot
       Updates 的 log 搜 crate 名可以確認），cargo 卻可能升得上去（2026-11 的 notification 2.5→2.8：新版要 tauri-plugin
       `^2.7.1`，lock 裡是 2.7.0）。在 `src-tauri/` 跑 `cargo update -p <crate> --precise <npm 那邊的版本>`；失敗（例如新版要的
-      tauri minor 超出 `~2.12`）就把 npm 那邊的 plugin 退回同一個 minor，tauri 的 minor 改天兩邊一起升
+      tauri minor 超出 Cargo.toml 用 `~` 鎖住的那個）就把 npm 那邊的 plugin 退回同一個 minor，tauri 的 minor 改天兩邊一起升
     - 成功之後拿補之前的 Cargo.lock 用 `git diff` 逐條比對：
       - 版本有變、新增或移除的 package：要能從新版本的需求推出來，而且每個版本都要過 7 天 cooldown（`--precise` 連帶升的是
         需求允許的最高版，不看發佈時間），沒過就等過了再做，或把 npm 那邊退回
@@ -75,6 +75,9 @@ paths:
     - 改完跑 `cargo metadata --locked --format-version 1 >/dev/null`，它只證明 lock 合法、cargo 不會再改寫，不證明改回的是
       原本的值，所以要再跟補之前的 lock diff 一次，確認只剩推得出來的變動，然後再跑一次 `test_tauri_versions.py`
     - 推上去，等 test.yml 與 rust.yml 綠燈再合；剩下那個 PR Dependabot 下一輪看到版本已經更新通常會自己關，沒關就手動關。
+    - 升 notification plugin 時，看 crate 的 `src/init-iife.js`、桌面端 `src/lib.rs` 的 `generate_handler!` 與 npm 的
+      `dist-js/index.js` 會 invoke 哪些指令，對照 `capabilities/default.json` 的 `notification:allow-*`：少了不會編譯失敗，
+      通知默默發不出去
   - npm 的 typescript：超出 typescript-eslint peer 上限的版本被 ignore（見 dependabot.yml 的註解），其餘不進
     npm-minor-and-patch、單獨開 PR（minor 與 major 都會改 lib.d.ts 或預設值，在那個 PR 修型別錯誤）。處理 npm-minor-and-patch
     的 PR 時，順便用 `npm view typescript-eslint peerDependencies` 看 typescript 的範圍，上限變了就照 dependabot.yml 的註解改 ignore

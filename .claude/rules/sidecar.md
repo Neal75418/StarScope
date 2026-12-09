@@ -53,9 +53,10 @@ Dependabot 的 pip PR：每月一個 python group，加上 sqlalchemy、ruff、m
 
 ⚠️ conftest 的 GitHub 憑證與外網隔離**別拿掉**（`client` 測試打的端點——刪除 repo 會到 GitHub 取消 star、查 rate limit——走
 `get_github_service()`，照 Keychain → 資料庫 → 環境變數解析 token；沒有隔離的話本機測試會拿真 token 打 GitHub）：
-- conftest 開頭、任何 import 之前把 `GITHUB_TOKEN` 設成**空字串佔位而不是刪掉**——`main.py` import 時的 `load_dotenv()`
-  會補回不存在的 key（收集階段就可能 import main）。它從 `main.py` 所在目錄往上找第一個 `.env`（coverage／debugger 底下改從
-  cwd 找），沒有 `sidecar/.env` 時就會找到 repo 根目錄那份放著真 token 的
+- conftest 開頭、任何 import 之前設 `PYTHON_DOTENV_DISABLED=1`：`main.py` import 時的 `load_dotenv()` 從 `main.py` 所在目錄
+  往上找第一個 `.env`（設了 trace function 時改從 cwd 找），沒有 `sidecar/.env` 時找到的是 repo 根目錄那份放著真 token 的；
+  收集階段就可能 import main。第二道：`GITHUB_TOKEN` 設成**空字串佔位而不是刪掉**（python-dotenv 1.2 以前不認那個開關，
+  `load_dotenv()` 會補回不存在的 key、不覆蓋已存在的）
 - session autouse fixture `isolate_github_credentials`：keyring 換成 null
 - `block_real_network`：httpx 的真 transport 一律拋錯（MockTransport、TestClient 不受影響）。它只擋流量：錯誤一樣被 lifespan
   吞掉、全套照樣綠，只在 captured log 留一行「測試不能連外網」——漏 mock 不會因此浮上來
@@ -104,6 +105,8 @@ Session 是同步的：`async def` 裡的查詢跑在 event loop 上，連線池
 測試的 `StaticPool` 看不到這個問題；`tests/test_endpoint_concurrency.py` 守住。
 有 await 的 endpoint（如 `feed/generate`）、啟動同步、排程 job 仍在 loop 上做 DB，靠 engine 用 `NullPool`
 （`create_app_engine`）不排隊撐住。⚠️ 別改回有上限的連線池：連線佔用數跟著進行中的請求數走，加大池子也擋不住。
+正式用的 engine 要設 `hide_parameters=True`：SQLAlchemy 的錯誤字串預設附上 SQL 參數的值，會跟著寫進 log（理由見
+`create_app_engine`；`tests/test_db_errors_hide_values.py` 兩個 engine 各一條）
 
 ## 封存的 repo：查別張表要 join Repo
 
@@ -121,7 +124,8 @@ TriggeredAlert、RepoSnapshot、Signal、ContextSignal、EarlySignal…）沒有
 
 ## 本機防護與 middleware 順序
 
-- `SessionAuthMiddleware`：只在 Tauri 注入 secret 時生效（正式版）；手動啟動的 sidecar（start-dev.sh、e2e）整個放行
+- `SessionAuthMiddleware`：只在 Tauri 注入 secret 時生效（正式版）；手動啟動的 sidecar（start-dev.sh、e2e）整個放行；
+  擋不住同一使用者的程式（macOS 量過讀得到 sidecar 的環境變數，範圍見 `session_auth.py` 的 docstring）
 - `LocalRequestGuardMiddleware`：不分模式，Host 必須是 loopback、帶 Origin 就必須在 `ALLOWED_ORIGINS`
 - ⚠️ `add_middleware` 後加的在外層：`CORSMiddleware` 必須**最後** add。沒接住的例外由 `UnhandledErrorMiddleware`
   轉成 500 才會經過 CORS。順序錯了，內層的 403／500 不帶 CORS header，前端只顯示「Network error」
@@ -147,3 +151,6 @@ backup、context_fetcher、feed_generator、github、release_fetcher、settings�
 - ⚠️ **INFO 級的日誌在 collector 完全看不到**：它從不呼叫 `setup_logging`，root logger 沒有 handler，只有
   `logging.lastResort`（WARNING 級）在收。所以「jobs.log 沒有某條 INFO」**不能**當成「那件事沒發生」的證據；
   WARNING 以上缺席才是有效證據
+- GitHub 限流到什麼時候記在 DB（帶 token、不帶 token 兩個鍵），App 與 collector 的背景工作都看它（`services/github.py` 的
+  `note_core_rate_limit`、`core_rate_limited_until`）；只記在行程記憶體的狀態（例如 `GitHubService.token_rejected`）擋不住
+  另一個行程。被限流跳過時的 log 是 INFO，collector 那邊看心跳的 `GitHub rate limited until …`

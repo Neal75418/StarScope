@@ -70,7 +70,7 @@ npm run build:analyze    # Bundle 大小分析
 ### Python Sidecar
 
 ⚠️ **一律走 `sidecar/.venv/`，不要用裸 `python` / `pytest`。** macOS 內建的 `python3` 是 3.9，而 `constants.py` 與
-`db/models.py` 用了 `StrEnum`（Python 3.11+，共 11 個類別的基底），裸執行會直接 `ImportError: cannot import name 'StrEnum'`。
+`db/models.py` 用了 `StrEnum`（Python 3.11+，共 9 個類別的基底），裸執行會直接 `ImportError: cannot import name 'StrEnum'`。
 Python 版本以 repo 根目錄的 `.python-version`（3.14）為準：CI 的 `actions/setup-python` 讀它，本機 venv 也要用同一版
 （`python3.14 -m venv`；`uv venv --seed`、pyenv 會自動讀），mypy 不另設 `python_version`、跟著直譯器走。
 升版改 `.python-version`，然後跑 `tests/test_python_version_single_source.py`：它會指出 README、本段、CI 裡還有哪裡沒跟上，
@@ -188,12 +188,14 @@ tag 也不能移動，發佈前先確認安裝檔。
 - ⚠️ 正式版 CSP 的 `img-src` 不含 `blob:`：單元測試與 Vite 下的 e2e 都沒有 CSP，這類錯誤只會在正式版出現
 - ⚠️ tauri-plugin-dialog 會把 `window.confirm` 換成回傳 Promise 的版本（永遠 truthy）；ESLint 的 `no-alert` 擋著，確認一律用 `ConfirmDialog`
 - ⚠️ 改 Tauri 平台或 scheme 時同步 `sidecar/main.py` 的 `get_allowed_origins()`：漏一個＝那個平台每個請求 403（Windows 是 `http://tauri.localhost`）
+- ⚠️ 逐一打 GitHub 的迴圈（後端逐 repo、前端逐筆送出）碰到 401 跟限流一樣停下，後面沒送的算沒完成：短時間太多次無效的驗證，
+  GitHub 會暫時連正確的 token 也拒絕。判斷看 401（前端是 502＋`GITHUB_AUTH_FAILED`），403 不停
 
 ---
 
 ## 提交慣例
 
-提交前跑一次（husky 的 pre-commit 只擋 token 外洩與 prettier，不跑型別與測試）：
+提交前跑一次（husky 的 hook 只擋 GitHub token，pre-commit 另外對 `src` 跑 prettier；都不跑型別與測試）：
 
 ```bash
 npm run lint && npm run format:check && npm run type-check
