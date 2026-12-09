@@ -295,10 +295,6 @@ JSON 端點成功時使用統一的 `ApiResponse[T]` 格式 `{success, data, mes
 
 StarScope 是我的個人作品集 side project，仍在持續開發，之後會繼續加功能、修問題；每個版本改了什麼見 [CHANGELOG.md](CHANGELOG.md)。
 
-- 自用 + 公開供觀摩，不預期外部使用者
-- Issues / PRs 不保證回應（這不是 OSS project，是「公開的個人專案」）
-- 想要不同方向？直接 fork 自由發揮
-
 ## 📄 授權
 
 本專案採用 [MIT License](LICENSE)。
