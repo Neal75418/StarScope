@@ -2,7 +2,7 @@
 無頭收集器：不開 GUI 也能收資料。
 
 launchd 每小時執行一次（睡眠期間跳過，開蓋後補跑一次）。跑的是跟 App 啟動時同一輪收集
-（services/collection.py 的 run_collection_cycle：星標同步 → 抓取 → 警報 → HN → 新版本），
+（services/collection.py 的 run_collection_cycle：星標同步 → 抓取 → 警報 → HN → 新版本 → 快照清理），
 另外補跑超過 24 小時的備份（App 的 02:00 排程備份只在 App 恰好開著時跑）。
 
 與開著的 App 併發是安全的：抓取的 skip 依據是 DB 裡的 fetched_at（不是行程內
@@ -73,10 +73,10 @@ async def run_once() -> str:
 
         # 心跳不能對抓取失敗說「ok」：job 把可恢復錯誤吞掉是為了不讓排程中斷，
         # 但 launchd 這邊每輪的結果摘要只有這一行——94/94 失敗還寫 ok 的話，
-        # 「心跳正常、資料黑洞」的盲區就回來了。警報有規則沒檢查完、HN 與版本沒抓完、補跑的備份失敗也一樣：
+        # 「心跳正常、資料黑洞」的盲區就回來了。警報有規則沒檢查完、HN 與版本沒抓完、快照沒清成、補跑的備份失敗也一樣：
         # 同目錄的備份是本機資料唯一的保護
         outcome = _describe_fetch(result.fetch_counts)
-        for problem in (result.alert_problem, result.context_problem, result.release_problem):
+        for problem in (result.alert_problem, result.context_problem, result.release_problem, result.cleanup_problem):
             if problem is not None:
                 outcome = _with_problem(outcome, problem)
         return _with_problem(outcome, "backup failed") if backup_ok is False else outcome
@@ -112,7 +112,7 @@ def _describe_fetch(counts: "dict[str, int | str] | None") -> str:
 
 
 def _with_problem(outcome: str, problem: str) -> str:
-    """把一項沒做成的事（警報沒檢查完、HN 或版本沒抓完、補跑的備份失敗）併進心跳字串，保留前面的結果。"""
+    """把一項沒做成的事（警報沒檢查完、HN 或版本沒抓完、快照沒清成、補跑的備份失敗）併進心跳字串，保留前面的結果。"""
     if outcome == "ok":
         return f"degraded ({problem})"
     if outcome.startswith("degraded (") and outcome.endswith(")"):

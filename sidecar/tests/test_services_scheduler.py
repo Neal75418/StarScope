@@ -903,19 +903,21 @@ class TestCleanupOldSnapshots:
         assert datetime.fromisoformat(recorded).tzinfo is not None
 
     def test_old_snapshots_stay_when_the_cleanup_time_cannot_be_recorded(self, test_db, mock_repo):
-        """刪了卻沒記下時間的話，前端要等下一次抓取寫入快照才會重讀，這段期間圖表留著被刪的日子：寫不進去就連刪除一起退回，明天再清。"""
+        """刪了卻沒記下時間的話，前端要等下一次抓取寫入快照才會重讀，這段期間圖表留著被刪的日子：寫不進去就連刪除一起退回，
+        下一輪再清。回 None（沒清成），不是 0（沒得刪）"""
         from db.models import RepoSnapshot
 
         self._old_and_new_snapshot(test_db, mock_repo)
 
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.set_setting', side_effect=SQLAlchemyError("database is locked")):
-            assert cleanup_old_snapshots(retention_days=90) == 0
+            assert cleanup_old_snapshots(retention_days=90) is None
 
         assert test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).count() == 2
 
     def test_a_cleanup_that_deleted_nothing_is_not_recorded(self, test_db, mock_repo):
-        """沒刪到東西時畫面上的不用重讀：每天都記的話，前端每天多重讀一次追蹤清單、圖表與儀表板。"""
+        """沒刪到東西時畫面上的不用重讀：每一輪收集都會清（背景收集器每小時一輪），沒刪也記的話，前端每一輪都多重讀一次
+        追蹤清單、圖表與儀表板。"""
         from db.models import AppSettingKey
         from services.settings import get_setting
 
@@ -924,14 +926,187 @@ class TestCleanupOldSnapshots:
 
         assert get_setting(AppSettingKey.LAST_SNAPSHOT_CLEANUP_AT, test_db) is None
 
-    def test_cleanup_db_error(self, test_db):
-        """Test cleanup handles DB error gracefully."""
+    def test_a_database_error_is_not_reported_as_nothing_to_delete(self, test_db):
+        """資料庫出錯回 None、不回 0：0 是「沒得刪」，背景收集器的心跳要分得出這一輪沒清成"""
         from sqlalchemy.exc import SQLAlchemyError
 
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch.object(test_db, 'query', side_effect=SQLAlchemyError("DB error")):
-            deleted = cleanup_old_snapshots()
-            assert deleted == 0
+            assert cleanup_old_snapshots() is None
+
+    @staticmethod
+    def _rows(db, repo, observed_days_ago, backfilled_days_ago):
+        """先寫抓取的觀測列，再寫回填的舊日期列：回填新建的列 id 比較大，fetched_at 是回填當下（不是觀測列）"""
+        from datetime import datetime, time, timedelta
+        from db.models import RepoSnapshot
+        from utils.time import utc_now
+
+        now = utc_now()
+        for days_ago in observed_days_ago:
+            day = (now - timedelta(days=days_ago)).date()
+            db.add(RepoSnapshot(repo_id=repo.id, snapshot_date=day, fetched_at=datetime.combine(day, time(12)),
+                                stars=500 - days_ago, forks=7, watchers=3, open_issues=2))
+            db.commit()
+        for days_ago in backfilled_days_ago:
+            db.add(RepoSnapshot(repo_id=repo.id, snapshot_date=(now - timedelta(days=days_ago)).date(), fetched_at=now,
+                                stars=500 - days_ago, forks=0, watchers=0, open_issues=0))
+            db.commit()
+
+    @staticmethod
+    def _left(db, repo):
+        """留下的列：(幾天前, 是不是觀測列)，由新到舊"""
+        from db.models import RepoSnapshot
+        from utils.time import utc_now
+
+        today = utc_now().date()
+        rows = db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == repo.id).order_by(RepoSnapshot.snapshot_date.desc())
+        return [((today - row.snapshot_date).days, row.observed) for row in rows]
+
+    def test_backfilled_rows_past_retention_go_even_when_their_id_is_the_largest(self, test_db, mock_repo):
+        """回填（routers/star_history.py）新建的舊日期列 id 比抓取寫下的大：看 id 挑「最新」的話，會留下一列回填的舊日子。
+        保留天數內的觀測列照樣留著"""
+        self._rows(test_db, mock_repo, observed_days_ago=(0, 10), backfilled_days_ago=(200, 150))
+
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
+            assert cleanup_old_snapshots(retention_days=90) == 2
+
+        assert self._left(test_db, mock_repo) == [(0, True), (10, True)]
+
+    def test_the_newest_date_stays_when_every_row_is_past_retention(self, test_db, mock_repo, mock_multiple_repos):
+        """這個 repo 每一列都超過保留天數（例如封存了、或一直抓不到）時留下日期最新的那一列：目前的星數讀的是它。
+        回填的舊日期列 id 比較大也一樣留觀測列。另一個 repo 有今天的列，「最新」是每個 repo 各自算的"""
+        other = mock_multiple_repos[0]
+        self._rows(test_db, mock_repo, observed_days_ago=(120, 100), backfilled_days_ago=(300, 200))
+        self._rows(test_db, other, observed_days_ago=(0,), backfilled_days_ago=())
+
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
+            assert cleanup_old_snapshots(retention_days=90) == 3
+
+        assert self._left(test_db, mock_repo) == [(100, True)]
+        assert self._left(test_db, other) == [(0, True)]
+
+    def test_a_row_exactly_retention_days_old_stays(self, test_db, mock_repo):
+        """刪的是日期早於「今天（UTC）減保留天數」的列：剛好是那一天的列留著，早一天的才刪"""
+        self._rows(test_db, mock_repo, observed_days_ago=(91, 90, 0), backfilled_days_ago=())
+
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
+            assert cleanup_old_snapshots(retention_days=90) == 1
+
+        assert self._left(test_db, mock_repo) == [(0, True), (90, True)]
+
+    def test_when_the_newest_date_is_a_backfilled_row_it_stays_and_older_rows_go(self, test_db, mock_repo):
+        """日期最新的那一列是回填列時（回填補到最後一次觀測之後、之後一直沒抓成功）留的是它，不是最新的觀測列：
+        比它舊、超過保留天數的列照刪，回填列也一樣"""
+        self._rows(test_db, mock_repo, observed_days_ago=(120,), backfilled_days_ago=(110, 100))
+
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
+            assert cleanup_old_snapshots(retention_days=90) == 2
+
+        assert self._left(test_db, mock_repo) == [(100, False)]
+
+
+class TestBothCleanupPathsReadTheSameRetention:
+    """排程的快照清理（App 連續開著時每 24 小時）與每一輪收集的清理（App 啟動、背景收集器）都照設定頁的保留天數刪，
+    沒設定過用預設值。兩條路各讀各的話，同一份設定會被照兩個天數刪。
+
+    讀設定丟例外、或存的值不是設定頁能設的 30–730 天時，記一行 WARNING（帶這一步的 job_id）、這一輪不清，收集那條回報
+    沒清成。不退回預設值：設了 730 天的人，一次讀失敗就會照 90 天永久刪掉 90～730 天前的快照"""
+
+    @staticmethod
+    def _scheduled():
+        from services.scheduler import _cleanup_snapshots_job
+        _cleanup_snapshots_job()
+        return None
+
+    @staticmethod
+    def _in_collection():
+        from services.scheduler import cleanup_snapshots_for_collection
+        return cleanup_snapshots_for_collection()
+
+    PATHS = [pytest.param("_scheduled", id="scheduled"), pytest.param("_in_collection", id="collection")]
+
+    def _run(self, path, test_db, **get_setting_patch):
+        """跑一條路，清理本身換掉：回傳（換掉的清理, 這一步回報的問題）。排程那條不回報，問題一律是 None"""
+        with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
+             patch('services.scheduler.cleanup_old_snapshots', return_value=0) as cleanup:
+            if get_setting_patch:
+                with patch('services.scheduler.get_setting', **get_setting_patch):
+                    problem = getattr(self, path)()
+            else:
+                problem = getattr(self, path)()
+        return cleanup, problem
+
+    def _retention_used(self, path, test_db, **get_setting_patch):
+        cleanup, problem = self._run(path, test_db, **get_setting_patch)
+        assert problem is None
+        cleanup.assert_called_once()
+        return cleanup.call_args.args[0]
+
+    def _skipped(self, path, test_db, caplog, **get_setting_patch):
+        """這一輪沒清：清理沒被叫到；收集那條回報沒清成。回傳 WARNING 的訊息"""
+        import logging
+
+        with caplog.at_level(logging.INFO, logger="services.scheduler"):
+            cleanup, problem = self._run(path, test_db, **get_setting_patch)
+
+        cleanup.assert_not_called()
+        assert problem == (None if path == "_scheduled" else "snapshot cleanup failed")
+        return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+
+    @staticmethod
+    def _store(test_db, value):
+        from db.models import AppSettingKey
+        from services.settings import set_setting
+
+        set_setting(AppSettingKey.SNAPSHOT_RETENTION_DAYS, value, test_db)
+
+    @pytest.mark.parametrize("path", PATHS)
+    @pytest.mark.parametrize("days", [30, 45, 730])
+    def test_the_setting_is_used(self, test_db, path, days):
+        """設定頁能設的頭尾兩個值也照用"""
+        self._store(test_db, str(days))
+
+        assert self._retention_used(path, test_db) == days
+
+    @pytest.mark.parametrize("path", PATHS)
+    def test_the_default_when_never_set(self, test_db, path):
+        from constants import DEFAULT_SNAPSHOT_RETENTION_DAYS
+
+        assert self._retention_used(path, test_db) == DEFAULT_SNAPSHOT_RETENTION_DAYS
+
+    @pytest.mark.parametrize("path", PATHS)
+    def test_nothing_is_cleaned_when_the_setting_cannot_be_read(self, test_db, path, caplog):
+        import re
+
+        self._store(test_db, "730")
+        warnings = self._skipped(path, test_db, caplog, side_effect=SQLAlchemyError("database is locked"))
+
+        assert len(warnings) == 1, warnings
+        assert re.fullmatch(
+            r"\[排程\] \[[0-9a-f]{8}\] 讀取快照保留天數失敗，這一輪不清理快照: database is locked", warnings[0]
+        ), warnings[0]
+
+    @pytest.mark.parametrize("path", PATHS)
+    @pytest.mark.parametrize("value", [
+        pytest.param("29", id="below-the-range"),
+        pytest.param("731", id="above-the-range"),
+        pytest.param("ninety", id="not-a-number"),
+        pytest.param("", id="empty"),
+        pytest.param("90.0", id="not-an-integer"),
+    ])
+    def test_nothing_is_cleaned_when_the_stored_value_is_not_a_retention(self, test_db, path, value, caplog):
+        """API 只收 30–730，範圍外的值要有人直接改資料庫才會出現。空字串不是沒設定過（沒設定過讀到的是 None）"""
+        import re
+
+        self._store(test_db, value)
+        warnings = self._skipped(path, test_db, caplog)
+
+        assert len(warnings) == 1, warnings
+        assert re.fullmatch(
+            rf"\[排程\] \[[0-9a-f]{{8}}\] 快照保留天數的設定值 {re.escape(repr(value))} 不是 30–730 之間的整數，"
+            r"這一輪不清理快照",
+            warnings[0],
+        ), warnings[0]
 
 
 class TestBackupJob:
@@ -1318,7 +1493,7 @@ async def _cleanup_with_an_unreadable_setting(test_db):
     from services.scheduler import _cleanup_snapshots_job
 
     with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
-         patch('services.settings.get_setting', side_effect=SQLAlchemyError("database is locked")), \
+         patch('services.scheduler.get_setting', side_effect=SQLAlchemyError("database is locked")), \
          patch('services.scheduler.cleanup_old_snapshots', return_value=0):
         _cleanup_snapshots_job()
 

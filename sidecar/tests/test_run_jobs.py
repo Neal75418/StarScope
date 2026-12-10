@@ -10,7 +10,8 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -36,6 +37,8 @@ def _mocks(order: list) -> dict:
         "alerts": rec("alerts", async_=False),
         "context": rec("context"),
         "releases": rec("releases"),
+        # 快照清理預設換掉：真的清理要讀寫資料庫，用到的在 TestSnapshotCleanupInTheRound
+        "cleanup": rec("cleanup", async_=False),
         "close_gh": AsyncMock(),
         "close_hn": AsyncMock(),
     }
@@ -57,6 +60,7 @@ def _run(m, online=True, sync_result=None, backup_result=None):
          patch("services.scheduler.check_alerts_job", m["alerts"]), \
          patch("services.scheduler.fetch_context_signals_job", m["context"]), \
          patch("services.scheduler.fetch_releases_job", m["releases"]), \
+         patch("services.scheduler.cleanup_snapshots_for_collection", m["cleanup"]), \
          patch.object(run_jobs, "_backup_if_stale", return_value=backup_result):
         return asyncio.run(run_jobs.run_once())
 
@@ -83,7 +87,7 @@ class TestRunOnce:
         # 而「sync 先於 fetch」正是這條測試存在的理由
         m["sync"].side_effect = _sync_and_record
         assert _run(m, sync_result="recorded") == "ok"
-        assert order == ["sync", "fetch", "alerts", "context", "releases"]
+        assert order == ["sync", "fetch", "alerts", "context", "releases", "cleanup"]
         m["sync"].assert_awaited_once()
         m["close_gh"].assert_awaited_once()
         m["close_hn"].assert_awaited_once()
@@ -105,7 +109,7 @@ class TestRunOnce:
         # "recorded"：保留上面設的 side_effect，不讓 _run 換成成功的同步
         assert _run(m, sync_result="recorded") == "ok"
         m["sync"].assert_awaited_once()
-        assert order == ["fetch", "alerts", "context", "releases"]
+        assert order == ["fetch", "alerts", "context", "releases", "cleanup"]
 
     def test_a_star_sync_that_timed_out_says_so(self, caplog):
         """httpx 的逾時 str() 是空字串：同步失敗那一行要寫出例外型別，不能只剩「已忽略」"""
@@ -127,6 +131,7 @@ class TestRunOnce:
             alert_problem="alert check failed",
             context_problem="2/94 HN fetch failed",
             release_problem="3/94 release fetch failed",
+            cleanup_problem="snapshot cleanup failed",
         ))
         with patch.object(run_jobs, "_online", return_value=True), \
              patch("db.database.init_db"), \
@@ -137,7 +142,10 @@ class TestRunOnce:
             outcome = asyncio.run(run_jobs.run_once())
 
         cycle.assert_awaited_once_with(caller="collector")
-        assert outcome == "degraded (4/94 fetch failed; alert check failed; 2/94 HN fetch failed; 3/94 release fetch failed)"
+        assert outcome == (
+            "degraded (4/94 fetch failed; alert check failed; 2/94 HN fetch failed; 3/94 release fetch failed; "
+            "snapshot cleanup failed)"
+        )
 
     def test_services_are_closed_even_when_a_job_raises(self):
         order: list = []
@@ -241,6 +249,12 @@ class TestHeartbeatHonesty:
         m["releases"] = AsyncMock(return_value="release fetch failed")
         assert _run(m) == "degraded (release fetch failed)"
 
+    def test_a_failed_snapshot_cleanup_reads_degraded(self):
+        """快照沒清成也要看得出來：清理把資料庫錯誤吞掉、回一句說明，心跳是每輪唯一的結果摘要"""
+        m = _mocks([])
+        m["cleanup"] = MagicMock(return_value="snapshot cleanup failed")
+        assert _run(m) == "degraded (snapshot cleanup failed)"
+
     def test_every_problem_is_kept_in_order(self):
         order: list = []
         m = _mocks(order)
@@ -248,9 +262,10 @@ class TestHeartbeatHonesty:
         m["alerts"] = MagicMock(return_value="alert check failed")
         m["context"] = AsyncMock(return_value="2/94 HN fetch failed")
         m["releases"] = AsyncMock(return_value="3/94 release fetch failed")
+        m["cleanup"] = MagicMock(return_value="snapshot cleanup failed")
         assert _run(m, backup_result=False) == (
             "degraded (4/94 fetch failed; alert check failed; 2/94 HN fetch failed; "
-            "3/94 release fetch failed; backup failed)"
+            "3/94 release fetch failed; snapshot cleanup failed; backup failed)"
         )
 
     def test_lock_held_by_app_is_ok(self):
@@ -259,6 +274,134 @@ class TestHeartbeatHonesty:
         m = _mocks(order)
         m["fetch"] = AsyncMock(return_value=None)
         assert _run(m) == "ok (fetch busy elsewhere)"
+
+
+class TestSnapshotCleanupInTheRound:
+    """背景收集器的每一輪最後清快照（照設定的保留天數，services/scheduler.py 的 cleanup_snapshots_for_collection）。
+    App 的 24 小時排程每次啟動都重新計時，常關的 App 輪不到它：沒有這一步的話，保留天數對這種使用方式不生效。
+    這裡讓真的清理跑在測試資料庫上，其他四步照樣換掉"""
+
+    @staticmethod
+    def _rows(db, repo, *days_ago):
+        from db.models import RepoSnapshot
+        from utils.time import utc_now
+
+        today = utc_now().date()
+        for days in days_ago:
+            day = today - timedelta(days=days)
+            db.add(RepoSnapshot(repo_id=repo.id, snapshot_date=day, fetched_at=datetime.combine(day, time(12)),
+                                stars=100 - days, forks=0, watchers=0, open_issues=0))
+        db.commit()
+
+    @staticmethod
+    def _days_left(db, repo):
+        from db.models import RepoSnapshot
+        from utils.time import utc_now
+
+        today = utc_now().date()
+        rows = db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == repo.id).order_by(RepoSnapshot.snapshot_date.desc())
+        return [(today - row.snapshot_date).days for row in rows]
+
+    @staticmethod
+    def _run_with(db, m, cleanup, **run_kwargs):
+        """清理換成 cleanup 跑一輪；清理用的資料庫 session 是 db"""
+        @contextmanager
+        def session():
+            yield db
+
+        m["cleanup"] = cleanup
+        with patch("services.scheduler.get_db_session", new=session):
+            return _run(m, **run_kwargs)
+
+    def test_old_snapshots_are_deleted_and_the_cleanup_is_recorded(self, test_db, mock_repo, caplog):
+        """刪到東西時記下清理時間：最新快照的寫入時間不會因為刪了舊的而變，App 的前端靠同步狀態裡的這個時間重讀圖表。
+        收集器是另一個行程，記在同一個資料庫裡 App 才讀得到。jobs.log 多兩行：寫設定時 set_setting 記的那一行、說刪了幾筆的那一行
+        （其他四步換掉了，這一輪自己只寫「收集開始」）"""
+        from db.models import AppSettingKey
+        from services.scheduler import cleanup_snapshots_for_collection
+        from services.settings import get_setting
+
+        self._rows(test_db, mock_repo, 0, 100, 120)
+
+        with caplog.at_level(logging.INFO):
+            assert self._run_with(test_db, _mocks([]), cleanup_snapshots_for_collection) == "ok"
+
+        assert self._days_left(test_db, mock_repo) == [0]
+        recorded = get_setting(AppSettingKey.LAST_SNAPSHOT_CLEANUP_AT, test_db)
+        assert recorded is not None
+        assert datetime.fromisoformat(recorded).tzinfo is not None
+        assert [(r.name, r.levelno, r.getMessage()) for r in caplog.records if r.name != "services.collection"] == [
+            ("services.settings", logging.INFO, "[設定] 設定 'last_snapshot_cleanup_at' 已成功儲存"),
+            ("services.scheduler", logging.INFO, "[排程] 快照清理: 刪除 2 筆超過 90 天的快照"),
+        ]
+
+    def test_a_round_with_nothing_to_delete_writes_no_extra_line(self, test_db, mock_repo, mock_multiple_repos,
+                                                                  caplog, capsys):
+        """jobs.log 沒有輪替、一輪 20 幾行，收集器每小時一輪、幾乎每輪都沒得刪：沒得刪時清理一行都不能多寫。
+        跟清理換成什麼都不做的同一輪比：日誌（INFO 以上，jobs.log 收的等級）與直接寫到 stdout、stderr 的都一樣。
+        另一個 repo 只剩一列超過保留天數的（日期最新的那一列，要留著）"""
+        from db.models import RepoSnapshot
+        from services.scheduler import cleanup_snapshots_for_collection
+
+        self._rows(test_db, mock_repo, 0, 10)
+        self._rows(test_db, mock_multiple_repos[0], 200)
+
+        def one_round(cleanup):
+            caplog.clear()
+            with caplog.at_level(logging.INFO):
+                assert self._run_with(test_db, _mocks([]), cleanup) == "ok"
+            return [(r.name, r.levelno, r.getMessage()) for r in caplog.records], capsys.readouterr()
+
+        real = MagicMock(wraps=cleanup_snapshots_for_collection)
+        with_cleanup = one_round(real)
+        without_cleanup = one_round(MagicMock(return_value=None))
+
+        real.assert_called_once_with()
+        assert test_db.query(RepoSnapshot).count() == 3
+        assert with_cleanup == without_cleanup
+
+    def test_a_failed_cleanup_reads_degraded_and_the_round_still_finishes(self, test_db, mock_repo):
+        """清理碰到資料庫錯誤時連刪除一起退回、回一句說明：心跳標成 degraded，前面四步照樣跑完，後面的備份補跑照樣做"""
+        from sqlalchemy.exc import SQLAlchemyError
+
+        from services.scheduler import cleanup_snapshots_for_collection
+
+        self._rows(test_db, mock_repo, 0, 100)
+        order: list = []
+        m = _mocks(order)
+
+        with patch("services.scheduler.set_setting", side_effect=SQLAlchemyError("database is locked")):
+            outcome = self._run_with(test_db, m, cleanup_snapshots_for_collection, backup_result=False)
+
+        assert outcome == "degraded (snapshot cleanup failed; backup failed)"
+        assert order == ["fetch", "alerts", "context", "releases"]
+        assert self._days_left(test_db, mock_repo) == [0, 100]
+
+    @pytest.mark.parametrize("stored, read_fails", [
+        pytest.param("730", True, id="setting-unreadable"),
+        pytest.param("7", False, id="setting-out-of-range"),
+    ])
+    def test_a_retention_it_cannot_use_deletes_nothing_and_reads_degraded(self, test_db, mock_repo, stored,
+                                                                           read_fails):
+        """保留天數讀不到、或存的值不是設定頁能設的 30–730 天：這一輪一列都不刪、心跳標成 degraded，下一輪再讀。
+        不照預設的 90 天刪：設了 730 天的人，一次讀失敗就會永久少掉 90～730 天前的快照"""
+        from sqlalchemy.exc import SQLAlchemyError
+
+        from db.models import AppSettingKey
+        from services.scheduler import cleanup_snapshots_for_collection
+        from services.settings import set_setting
+
+        set_setting(AppSettingKey.SNAPSHOT_RETENTION_DAYS, stored, test_db)
+        self._rows(test_db, mock_repo, 0, 100)
+        order: list = []
+        read_error = patch("services.scheduler.get_setting", side_effect=SQLAlchemyError("database is locked"))
+
+        with read_error if read_fails else nullcontext():
+            outcome = self._run_with(test_db, _mocks(order), cleanup_snapshots_for_collection)
+
+        assert outcome == "degraded (snapshot cleanup failed)"
+        assert order == ["fetch", "alerts", "context", "releases"]
+        assert self._days_left(test_db, mock_repo) == [0, 100]
 
 
 class TestBackupCatchUp:
@@ -362,7 +505,7 @@ class TestCollectorLog:
         assert all(parsed), logged
         records = [(m[1], m[2], m[3]) for m in parsed if m]
         assert (
-            "INFO", "services.collection", "[收集] [collector] 收集開始：星標同步 → 抓取 → 警報 → HN → 新版本",
+            "INFO", "services.collection", "[收集] [collector] 收集開始：星標同步 → 抓取 → 警報 → HN → 新版本 → 快照清理",
         ) in records
         assert ("INFO", "services.collection", "[收集] [collector] star 同步略過: no_token") in records
         assert any(

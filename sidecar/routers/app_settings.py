@@ -22,7 +22,13 @@ from db.models import (
     SimilarRepo, RepoCategory, Category,
 )
 from schemas.response import ApiResponse, success_response
-from constants import APP_VERSION, DEFAULT_FETCH_INTERVAL_MINUTES, DEFAULT_SNAPSHOT_RETENTION_DAYS
+from constants import (
+    APP_VERSION,
+    DEFAULT_FETCH_INTERVAL_MINUTES,
+    DEFAULT_SNAPSHOT_RETENTION_DAYS,
+    MAX_SNAPSHOT_RETENTION_DAYS,
+    MIN_SNAPSHOT_RETENTION_DAYS,
+)
 from services.digest import clear_cursor
 from services.log_export import read_recent_log
 from services.settings import delete_setting, get_setting, set_setting
@@ -64,8 +70,10 @@ class SnapshotRetentionUpdate(BaseModel):
     @field_validator("retention_days")
     @classmethod
     def validate_retention(cls, v: int) -> int:
-        if not (30 <= v <= 730):
-            raise ValueError("retention_days must be between 30 and 730")
+        if not (MIN_SNAPSHOT_RETENTION_DAYS <= v <= MAX_SNAPSHOT_RETENTION_DAYS):
+            raise ValueError(
+                f"retention_days must be between {MIN_SNAPSHOT_RETENTION_DAYS} and {MAX_SNAPSHOT_RETENTION_DAYS}"
+            )
         return v
 
 

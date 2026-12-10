@@ -542,6 +542,7 @@ def test_the_collector_sync_is_a_background_one():
          patch("services.scheduler.check_alerts_job", MagicMock(return_value=None)), \
          patch("services.scheduler.fetch_context_signals_job", AsyncMock(return_value=None)), \
          patch("services.scheduler.fetch_releases_job", AsyncMock(return_value=None)), \
+         patch("services.scheduler.cleanup_snapshots_for_collection", MagicMock(return_value=None)), \
          patch.object(run_jobs, "_backup_if_stale", return_value=None):
         asyncio.run(run_jobs.run_once())
 

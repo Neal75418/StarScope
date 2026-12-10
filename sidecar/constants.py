@@ -26,6 +26,9 @@ RECOMMENDER_FLUSH_SIZE = 500
 
 # 快照保留天數（DB 設定缺失時的預設值）
 DEFAULT_SNAPSHOT_RETENTION_DAYS = 90
+# 設定頁能設的快照保留天數範圍：API 只收這個範圍；快照清理讀到範圍外的值時那一輪不清
+MIN_SNAPSHOT_RETENTION_DAYS = 30
+MAX_SNAPSHOT_RETENTION_DAYS = 730
 
 # GitHub 連線狀態檢查逾時（比一般 API 短，因為只是 health check）
 GITHUB_STATUS_CHECK_TIMEOUT_SECONDS = 10.0

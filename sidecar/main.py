@@ -134,7 +134,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # 啟動背景排程器
     start_scheduler(fetch_interval_minutes=DEFAULT_FETCH_INTERVAL_MINUTES)
 
-    # 啟動後立即跑一輪收集（星標同步 → 抓取 → 警報 → HN → 新版本），不等第一個排程週期。
+    # 啟動後立即跑一輪收集（星標同步 → 抓取 → 警報 → HN → 新版本 → 快照清理），不等第一個排程週期。
     # 回傳的各步結果是給背景收集器的心跳用的，這裡不看
     startup_task = asyncio.create_task(run_collection_cycle(caller="啟動"))
 

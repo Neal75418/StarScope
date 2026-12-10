@@ -23,12 +23,14 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import create_engine, event, func, select as sa_select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Query, Session
+from sqlalchemy.orm import Query, Session, aliased
 
 from constants import (
     CONTEXT_FETCH_INTERVAL_MINUTES,
     RELEASE_FETCH_INTERVAL_MINUTES,
     DEFAULT_SNAPSHOT_RETENTION_DAYS,
+    MAX_SNAPSHOT_RETENTION_DAYS,
+    MIN_SNAPSHOT_RETENTION_DAYS,
 )
 from db.database import DATABASE_URL, get_db_session
 from db.models import AppSettingKey, Repo, RepoSnapshot
@@ -46,7 +48,7 @@ from services.github import (
 from services.alerts import check_all_alerts
 from services.snapshot import update_repo_from_github
 from services.backup import backup_database
-from services.settings import set_setting
+from services.settings import get_setting, set_setting
 from schemas.time import to_utc_iso
 from utils.errors import describe_failure
 from utils.time import local_time_text, local_today, utc_now
@@ -256,19 +258,62 @@ def _apply_fetched_repo_data(
         return False
 
 
-def _cleanup_snapshots_job() -> None:
-    """快照清理工作，從 DB 讀取保留天數設定。"""
-    with _job_context("快照清理") as log:
+def _snapshot_retention_days(log: logging.LoggerAdapter) -> int | None:
+    """設定頁的快照保留天數，沒設定過用預設值。
+
+    讀設定丟例外、或存的值不是設定頁能設的範圍內的整數時，用 log 記一行 WARNING、回 None：呼叫端這一輪不清，下一輪再讀。
+    不退回預設值：設的天數比預設長時，照預設刪會永久刪掉使用者要留的快照。
+    排程的快照清理與每一輪收集的清理（cleanup_snapshots_for_collection）都從這裡讀，兩條路照同一個天數刪、讀不到時都不刪
+    """
+    try:
         with get_db_session() as db:
-            try:
-                from db.models import AppSettingKey
-                from services.settings import get_setting
-                value = get_setting(AppSettingKey.SNAPSHOT_RETENTION_DAYS, db)
-                retention_days = int(value) if value else DEFAULT_SNAPSHOT_RETENTION_DAYS
-            except Exception as e:
-                log.warning(f"讀取快照保留天數失敗（使用預設值 {DEFAULT_SNAPSHOT_RETENTION_DAYS} 天）: {e}")
-                retention_days = DEFAULT_SNAPSHOT_RETENTION_DAYS
-        cleanup_old_snapshots(retention_days)
+            value = get_setting(AppSettingKey.SNAPSHOT_RETENTION_DAYS, db)
+    except Exception as e:
+        log.warning(f"讀取快照保留天數失敗，這一輪不清理快照: {e}")
+        return None
+    if value is None:
+        return DEFAULT_SNAPSHOT_RETENTION_DAYS
+    try:
+        days = int(value)
+    except ValueError:
+        days = None
+    if days is None or not MIN_SNAPSHOT_RETENTION_DAYS <= days <= MAX_SNAPSHOT_RETENTION_DAYS:
+        log.warning(
+            f"快照保留天數的設定值 {value!r} 不是 {MIN_SNAPSHOT_RETENTION_DAYS}–{MAX_SNAPSHOT_RETENTION_DAYS} "
+            f"之間的整數，這一輪不清理快照"
+        )
+        return None
+    return days
+
+
+def _cleanup_snapshots_job() -> None:
+    """排程的快照清理，每 24 小時一次：給連續開著的 App。
+
+    APScheduler 每次啟動都從「現在＋24 小時」重新計時，App 沒連續開滿 24 小時就輪不到它；App 啟動與背景收集器的每一輪
+    收集都會清（cleanup_snapshots_for_collection），不靠這一條。清理失敗時 cleanup_old_snapshots 自己記了 traceback；
+    保留天數讀不到或存的值不合法時 _snapshot_retention_days 記了 WARNING，這一次不清
+    """
+    with _job_context("快照清理") as log:
+        retention_days = _snapshot_retention_days(log)
+        if retention_days is not None:
+            cleanup_old_snapshots(retention_days)
+
+
+def cleanup_snapshots_for_collection() -> str | None:
+    """每一輪收集（App 啟動、背景收集器）的最後一步：照設定的保留天數清理快照。
+
+    回傳沒清成時的一句說明（背景收集器併進心跳；App 啟動不看），清完或沒得刪時回 None。保留天數讀不到或存的值不合法時
+    這一輪不清，也算沒清成。
+    不看距上次清理多久：刪的是日期早於「今天減保留天數」的列，同一天裡清過一次之後，下一輪通常沒得刪，只花讀設定與一次
+    走索引的 DELETE（150 個 repo × 730 天實測約 3 ms）。
+    不用 _job_context：背景收集器每小時一輪、幾乎每輪都沒得刪，開始與完成那兩行會讓沒有輪替的 jobs.log 每輪多兩行。
+    沒得刪時不寫日誌；刪到東西時 cleanup_old_snapshots 記刪了幾筆（寫清理時間的 set_setting 另記一行），失敗時記 traceback；
+    保留天數讀不到或不合法時記的那一行帶這一步的 job_id
+    """
+    retention_days = _snapshot_retention_days(_JobLogger())
+    if retention_days is None or cleanup_old_snapshots(retention_days) is None:
+        return "snapshot cleanup failed"
+    return None
 
 
 async def fetch_all_repos_job(skip_recent_minutes: int = 30) -> dict[str, int | str] | None:
@@ -641,33 +686,36 @@ async def generate_feed_job() -> None:
             log.critical(f"未預期錯誤: {e}", exc_info=True)
 
 
-def cleanup_old_snapshots(retention_days: int = 90) -> int:
+def cleanup_old_snapshots(retention_days: int = 90) -> int | None:
     """
-    清理超過保留天數的舊快照，防止資料庫無限增長。
-    每個 repo 至少保留一筆最新快照。
+    刪掉日期早於「今天（UTC）減保留天數」的快照，防止資料庫無限增長。
+
+    每個 repo 日期最新的那一列一律留著，不管多舊：目前的星數讀的是最新日期那一列（services/queries.py），
+    封存或一直抓不到的 repo 才不會整個沒有資料。看日期、不看 id：回填（routers/star_history.py）新建的舊日期列
+    id 比抓取寫下的大。(repo_id, snapshot_date) 唯一，最新日期只有一列。
 
     Args:
         retention_days: 快照保留天數（預設 90 天）
 
     Returns:
-        已刪除的快照數量
+        刪掉幾列，沒得刪是 0；資料庫出錯時 None（已 rollback、記了 traceback）：呼叫端要分得出「沒得刪」與「沒清成」
     """
     with get_db_session() as db:
         try:
             cutoff = (utc_now() - timedelta(days=retention_days)).date()
 
-            # 子查詢：每個 repo 的最新快照 ID（絕不刪除）
-            latest_ids = (
-                sa_select(func.max(RepoSnapshot.id))
-                .group_by(RepoSnapshot.repo_id)
+            # 同一個 repo 最新的快照日期：日期比它早的才刪得到
+            newer = aliased(RepoSnapshot)
+            latest_date = (
+                sa_select(func.max(newer.snapshot_date))
+                .where(newer.repo_id == RepoSnapshot.repo_id)
+                .scalar_subquery()
             )
-
-            # 刪除過期快照，但保留每個 repo 的最新一筆
             deleted = (
                 db.query(RepoSnapshot)
                 .filter(
                     RepoSnapshot.snapshot_date < cutoff,
-                    ~RepoSnapshot.id.in_(latest_ids)
+                    RepoSnapshot.snapshot_date < latest_date,
                 )
                 .delete(synchronize_session=False)
             )
@@ -684,7 +732,7 @@ def cleanup_old_snapshots(retention_days: int = 90) -> int:
         except SQLAlchemyError as e:
             db.rollback()
             logger.exception(f"[排程] 快照清理失敗: {e}")
-            return 0
+            return None
 
 
 def backup_job() -> None:

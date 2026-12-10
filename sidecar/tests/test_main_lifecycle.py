@@ -107,3 +107,68 @@ class TestStartupResilience:
             await asyncio.sleep(0.01)  # 讓 task 執行並失敗
 
         # 如果到這裡沒拋出，表示 shutdown 正確消化了 task 的例外
+
+
+class TestStartupRoundCleansSnapshots:
+    """App 啟動那一輪收集的最後清快照，不看上次什麼時候清過：App 的 24 小時排程每次啟動都從「現在＋24 小時」重新計時，
+    App 沒連續開滿 24 小時就輪不到它，常關的 App 靠的是這一步。那一輪本身在 test_collection 守，這裡讓真的那一輪與真的清理
+    跑在測試資料庫上，其他四步換掉"""
+
+    @pytest.mark.asyncio
+    async def test_reopening_within_a_day_still_cleans(self, test_db, mock_repo):
+        import threading
+        from contextlib import contextmanager
+        from datetime import datetime, time, timedelta
+        from unittest.mock import MagicMock
+
+        from db.models import AppSettingKey, RepoSnapshot
+        from schemas.time import to_utc_iso
+        from services.scheduler import cleanup_snapshots_for_collection
+        from services.settings import get_setting, set_setting
+        from services.star_sync import SyncResult
+        from utils.time import utc_now
+
+        now = utc_now()
+        for days_ago in (0, 100):
+            day = now.date() - timedelta(days=days_ago)
+            test_db.add(RepoSnapshot(repo_id=mock_repo.id, snapshot_date=day, fetched_at=datetime.combine(day, time(12)),
+                                     stars=10, forks=0, watchers=0, open_issues=0))
+        # 一小時前清過一次（上一次開 App 時）
+        an_hour_ago = to_utc_iso(now - timedelta(hours=1))
+        set_setting(AppSettingKey.LAST_SNAPSHOT_CLEANUP_AT, an_hour_ago, test_db)
+
+        @contextmanager
+        def session():
+            yield test_db
+
+        cleaned = threading.Event()
+
+        def cleanup():
+            try:
+                return cleanup_snapshots_for_collection()
+            finally:
+                cleaned.set()
+
+        with (
+            patch("main.init_db"),
+            patch("main.start_scheduler"),
+            patch("main.stop_scheduler", new_callable=AsyncMock),
+            patch("main.close_github_service", new_callable=AsyncMock),
+            patch("db.database.SessionLocal", return_value=MagicMock()),
+            patch("services.github.get_github_service", return_value=MagicMock()),
+            patch("services.star_sync.sync_starred_repos", AsyncMock(return_value=SyncResult())),
+            patch("services.scheduler.fetch_all_repos_job", AsyncMock(return_value={"success": 1, "errors": 0, "skipped": 0})),
+            patch("services.scheduler.check_alerts_job", MagicMock(return_value=None)),
+            patch("services.scheduler.fetch_context_signals_job", AsyncMock(return_value=None)),
+            patch("services.scheduler.fetch_releases_job", AsyncMock(return_value=None)),
+            patch("services.scheduler.get_db_session", new=session),
+            patch("services.scheduler.cleanup_snapshots_for_collection", cleanup),
+        ):
+            from main import lifespan, app
+
+            async with lifespan(app):
+                assert await asyncio.to_thread(cleaned.wait, 5)
+
+        left = test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).all()
+        assert [row.snapshot_date for row in left] == [now.date()]
+        assert get_setting(AppSettingKey.LAST_SNAPSHOT_CLEANUP_AT, test_db) > an_hour_ago

@@ -1,15 +1,17 @@
 """
-收集一輪：星標同步 → 全量抓取 → 警報 → HN → 新版本。
+收集一輪：星標同步 → 全量抓取 → 警報 → HN → 新版本 → 快照清理。
 
 App 啟動（main.py 的 lifespan）與背景收集器（run_jobs.py）跑的都是這一輪，只寫在這裡：順序、容錯與各步怎麼叫
-（警報在執行緒裡跑、HN 與新版本在間隔內剛抓過就跳過、星標同步是背景的）兩邊才會一樣。
+（警報與快照清理在執行緒裡跑、HN 與新版本在間隔內剛抓過就跳過、星標同步是背景的）兩邊才會一樣。
 
 - 星標同步先於抓取：抓取跑的是當下的追蹤清單，先抓的話這一輪會漏掉同步剛加進來的 repo，也會浪費請求在剛被封存的
   那些上面
-- 同步失敗不擋抓取：沒有新的 star 時，既有清單的資料仍然該更新。後四步各自把可恢復的錯誤吞掉、以回傳值表示（見各 job），
+- 同步失敗不擋抓取：沒有新的 star 時，既有清單的資料仍然該更新。後五步各自把可恢復的錯誤吞掉、以回傳值表示（見各 job），
   這裡原樣帶回；沒吞掉的例外往外拋
-- 取消時停在正在 await 的那一步，後面的不跑。警報是同步函式、放在執行緒裡跑（不卡住 event loop）：取消只停得了等它的
-  這一端，執行緒會跑到做完
+- 快照清理放最後：這一輪的抓取與偵測先用到現有的快照。每一輪都清、不看上次清理的時間（理由見
+  cleanup_snapshots_for_collection）：App 的 24 小時排程每次啟動都重新計時，常關的 App 輪不到
+- 取消時停在正在 await 的那一步，後面的不跑。警報與快照清理是同步函式、放在執行緒裡跑（不卡住 event loop）：取消只停得了
+  等它的這一端，執行緒會跑到做完
 """
 
 import asyncio
@@ -21,17 +23,18 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class CollectionResult:
-    """一輪裡後四步的結果：背景收集器寫進心跳，App 啟動不看（各 job 自己記了日誌，抓取與警報另外記了診斷頁的健康狀態）。
+    """一輪裡後五步的結果：背景收集器寫進心跳，App 啟動不看（各 job 自己記了日誌，抓取與警報另外記了診斷頁的健康狀態）。
 
     星標同步沒有欄位：略過或失敗時這一輪記一行日誌，心跳不報它（同步失敗不擋抓取，資料照樣更新）
     """
 
     # fetch_all_repos_job 的回傳；None＝同一個行程裡已經有一輪在抓
     fetch_counts: dict[str, int | str] | None
-    # 以下三個：沒有全部做完時的一句說明；都做完、或剛做過而跳過時是 None
+    # 以下四個：沒有全部做完時的一句說明；都做完（清理沒得刪也算）、或剛做過而跳過時是 None
     alert_problem: str | None
     context_problem: str | None
     release_problem: str | None
+    cleanup_problem: str | None
 
 
 async def run_collection_cycle(*, caller: str) -> CollectionResult:
@@ -49,6 +52,7 @@ async def run_collection_cycle(*, caller: str) -> CollectionResult:
     from services.github import get_github_service
     from services.scheduler import (
         check_alerts_job,
+        cleanup_snapshots_for_collection,
         fetch_all_repos_job,
         fetch_context_signals_job,
         fetch_releases_job,
@@ -57,7 +61,7 @@ async def run_collection_cycle(*, caller: str) -> CollectionResult:
     from utils.errors import describe_failure
 
     tag = f"[收集] [{caller}]"
-    logger.info(f"{tag} 收集開始：星標同步 → 抓取 → 警報 → HN → 新版本")
+    logger.info(f"{tag} 收集開始：星標同步 → 抓取 → 警報 → HN → 新版本 → 快照清理")
 
     db = SessionLocal()
     try:
@@ -77,9 +81,11 @@ async def run_collection_cycle(*, caller: str) -> CollectionResult:
     # 新版本的排程間隔是 3 小時，而這個 app 常常開不到 3 小時就關掉：啟動時不抓的話「新版本」那一欄在很多使用方式下永遠是空的
     context_problem = await fetch_context_signals_job(skip_if_recent=True)
     release_problem = await fetch_releases_job(skip_if_recent=True)
+    cleanup_problem = await asyncio.to_thread(cleanup_snapshots_for_collection)
     return CollectionResult(
         fetch_counts=fetch_counts,
         alert_problem=alert_problem,
         context_problem=context_problem,
         release_problem=release_problem,
+        cleanup_problem=cleanup_problem,
     )
