@@ -6,6 +6,7 @@
 """
 
 import os
+import re
 import shutil
 import signal
 import socket
@@ -49,18 +50,55 @@ def shared_fake_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _executable(
         fake_bin / "kill", '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$KILL_CALLS"\n'
     )
+    # 設了 FAKE_CURL_GATE 時等那個檔出現才回答（最多等 3000 次、每次 0.01 秒）：讀端關掉之後才讓主流程的下一個 echo 執行
     _executable(
         fake_bin / "curl",
-        '#!/bin/sh\n[ "$FAKE_SIDECAR_READY" = 1 ] && exit 0\nexit 7\n',
+        '#!/bin/sh\nif [ -n "$FAKE_CURL_GATE" ]; then\n'
+        "    n=0\n"
+        '    while [ ! -e "$FAKE_CURL_GATE" ] && [ "$n" -lt 3000 ]; do /bin/sleep 0.01; n=$((n + 1)); done\n'
+        "fi\n"
+        '[ "$FAKE_SIDECAR_READY" = 1 ] && exit 0\nexit 7\n',
     )
-    _executable(fake_bin / "sleep", "#!/bin/sh\nexit 0\n")
-    # 假 sidecar 跟腳本同一個 process group：腳本結束後 group 裡還有行程＝sidecar 沒被收掉
-    _executable(fake_bin / "python", "#!/bin/sh\nexec >/dev/null 2>&1\nexec /bin/sleep 300\n")
+    # 等 sidecar 就緒的 `sleep 1` 立刻結束（等不到的測試才不用真的等 10 秒）。cleanup 等 sidecar 結束用的小數秒
+    # 交給真的 sleep，假 sidecar 才有時間處理補送的 TERM；設了 SLEEP_CALLS 時把秒數記進那個檔（數 cleanup 等了幾輪），
+    # 設了 FAKE_SLEEP_SECONDS 時改睡那麼久（等滿上限的測試不用真的等 10 秒）
+    _executable(
+        fake_bin / "sleep",
+        '#!/bin/sh\ncase "$1" in *.*)\n'
+        '    [ -z "$SLEEP_CALLS" ] || echo "$1" >> "$SLEEP_CALLS"\n'
+        '    exec /bin/sleep "${FAKE_SLEEP_SECONDS:-$1}" ;;\nesac\nexit 0\n',
+    )
+    # 假 sidecar 跟腳本同一個 process group：腳本結束後 group 裡還有行程＝sidecar 沒被收掉。
+    # 設了 FAKE_SIDECAR_ARMED 時吞掉第一個 TERM、第二個才把自己與 sleep 子行程一起收掉；掛好 trap 後寫那個記號。
+    # 再設 FAKE_SIDECAR_IGNORES_TERM 時 TERM 一律無效（忽略的設定 exec 之後照樣在），忽略之後寫同一個記號
+    _executable(
+        fake_bin / "python",
+        "#!/bin/sh\nexec >/dev/null 2>&1\n"
+        'if [ -n "$FAKE_SIDECAR_IGNORES_TERM" ]; then\n'
+        "    trap '' TERM\n"
+        '    : > "$FAKE_SIDECAR_ARMED"\n'
+        "    exec /bin/sleep 300\n"
+        "fi\n"
+        'if [ -n "$FAKE_SIDECAR_ARMED" ]; then\n'
+        "    /bin/sleep 300 &\n"
+        "    child=$!\n"
+        "    trap 'trap \"kill $child; exit 0\" TERM' TERM\n"
+        '    : > "$FAKE_SIDECAR_ARMED"\n'
+        '    while kill -0 "$child" 2>/dev/null; do wait "$child"; done\n'
+        "    exit 0\n"
+        "fi\n"
+        "exec /bin/sleep 300\n",
+    )
     _executable(
         fake_bin / "npm",
         # 用內建的重導向寫記號，不用 touch：macOS 的 sh（bash 3.2）在等子行程時收到 SIGINT、子行程又正常結束，
-        # 會當成子行程自己處理掉了而繼續往下，假 npm 就不會死
+        # 會當成子行程自己處理掉了而繼續往下，假 npm 就不會死。
+        # 設了 FAKE_SIDECAR_ARMED 時等假 sidecar 掛好 trap 才結束（最多等 3000 次、每次 0.01 秒），cleanup 的 TERM 才不會早到
         '#!/bin/sh\n: > "$NPM_STARTED"\n'
+        'if [ -n "$FAKE_SIDECAR_ARMED" ]; then\n'
+        "    n=0\n"
+        '    while [ ! -e "$FAKE_SIDECAR_ARMED" ] && [ "$n" -lt 3000 ]; do /bin/sleep 0.01; n=$((n + 1)); done\n'
+        "fi\n"
         '[ "$FAKE_NPM" = block ] && exec /bin/sleep 30\nexit "$FAKE_NPM"\n',
     )
     return fake_bin
@@ -169,6 +207,11 @@ def _wait_for(path: Path, timeout: float = WAIT_SECONDS) -> bool:
 
 def _lsof_args(sandbox: Path) -> list[str]:
     return (sandbox / "lsof-args").read_text(encoding="utf-8").splitlines()
+
+
+def _sleep_calls(path: Path) -> list[str]:
+    """cleanup 每一輪 sleep 的秒數（假 sleep 記下的；一輪都沒等時沒有這個檔）"""
+    return path.read_text(encoding="utf-8").split() if path.exists() else []
 
 
 def test_kills_whatever_lsof_reports_on_the_sidecar_port(sandbox: Path, run):
@@ -285,6 +328,92 @@ def test_tauri_exiting_normally_ends_the_script_and_stops_the_sidecar(sandbox: P
     assert output.count("Shutting down...") == 1
 
 
+def test_a_term_without_effect_is_sent_again(sandbox: Path, run):
+    """緊接著背景啟動送出的 TERM 偶爾沒有效果，sidecar 之後照樣跑起來（`| head -2` 這類讀的那端在啟動途中關掉時）：
+    cleanup 要補送 TERM，不能送一次就走。假 sidecar 吞掉第一個 TERM、第二個才結束；補送有效時一兩輪就收掉，
+    cleanup 隨即離開，不等滿 50 輪。"""
+    armed = sandbox / "sidecar-armed"
+    calls = sandbox / "sleep-calls"
+    proc = run(FAKE_NPM="0", FAKE_SIDECAR_ARMED=str(armed), SLEEP_CALLS=str(calls))
+    assert _wait_for(armed)
+    status, _ = _finish(proc)
+
+    assert status == 0
+    # 沒有補送時 sidecar 一直不結束，這裡就紅
+    assert _group_gone(proc.pid)
+    # 收掉之後就離開，不等滿 50 輪
+    assert len(_sleep_calls(calls)) < 50
+
+
+def test_a_sidecar_that_never_stops_is_waited_for_a_limited_time(sandbox: Path, run):
+    """sidecar 一直不結束時（例如正常關閉卡在不回的請求），腳本每 0.2 秒看一次、等滿 50 輪（約 10 秒）後照實結束：
+    不 kill -9，也不永遠等下去。假 sidecar 對 TERM 一律無效；補送本身由上一條守。
+    每輪的 sleep 換成很短的，只數 cleanup 等了幾輪、每輪等幾秒，不真的等 10 秒。"""
+    armed = sandbox / "sidecar-armed"
+    calls = sandbox / "sleep-calls"
+    proc = run(
+        FAKE_NPM="3",
+        FAKE_SIDECAR_ARMED=str(armed),
+        FAKE_SIDECAR_IGNORES_TERM="1",
+        SLEEP_CALLS=str(calls),
+        FAKE_SLEEP_SECONDS="0.01",
+    )
+    assert _wait_for(armed)
+    status, _ = _finish(proc)
+
+    assert status == 3
+    # 等待沒有盡頭時 _finish 會逾時
+    assert _sleep_calls(calls) == ["0.2"] * 50
+    # 腳本離開時 sidecar 還在＝沒有 kill -9（留給 fixture 收掉）
+    assert not _group_gone(proc.pid, timeout=0.5)
+
+
+def test_signals_go_to_the_sidecar_by_job_number_only():
+    """每個非註解行裡出現的 kill（含子 shell、命令替換、trap 字串裡的），對象都要是 job 編號（kill %1）：
+    sidecar 結束後被 bash 收走時，PID 可能已經換人，寫明 PID 的 kill（$SIDECAR_PID、它的副本、$!）會送到不相干的行程上。
+    對象由 xargs 給、原始碼裡沒有寫明的，只准是清 8008 那行。
+    這件事在測試裡觀察不到，只能看原始碼：送到已經收走的 PID 只會失敗（錯誤訊息被 2>/dev/null 吞掉），
+    測試裡也不會剛好有 PID 被重用。"""
+    # kill 這個字（/bin/kill、(kill 也算，pkill 不算）跳過選項之後，到這個指令結束為止的每個字都是對象：
+    # 重導向（含 `2> /dev/null` 分開寫的檔名）與行尾註解不算；kill 在引號字串裡（trap '…'、bash -c "…"）時到字串結束為止。
+    # re.ASCII：預設的 \b 把中文也當成字的一部分，kill 緊貼中文時會認不出來
+    kill = re.compile(r"\bkill\b(?:\s+-[sn]\s+\S+|\s+-\S+)*", re.ASCII)
+    word = re.compile(r"\s*([^\s;|&)]+)", re.ASCII)
+    redirection = re.compile(r"[0-9&]?[<>]", re.ASCII)
+    targets: list[str] = []
+    for line in (REPO / "start-dev.sh").read_text(encoding="utf-8").splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        for match in kill.finditer(line):
+            quote = next((q for q in "'\"" if line[: match.start()].count(q) % 2), None)
+            operands: list[str] = []
+            pos, skip = match.end(), False
+            while found := word.match(line, pos):
+                pos, token = found.end(), found.group(1)
+                closing = False
+                if quote is not None and quote in token:
+                    token, closing = token.split(quote, 1)[0], True
+                if skip:
+                    skip = False
+                elif token.startswith("#"):
+                    break
+                elif redirection.match(token):
+                    skip = token.endswith(("<", ">"))
+                elif token:
+                    operands.append(token)
+                if closing:
+                    break
+            if not operands:
+                assert line.startswith("lsof "), line
+                assert "| xargs kill" in line, line
+                continue
+            targets += operands
+
+    # 一個對象都沒讀到時，下一條會空過
+    assert targets
+    assert all(target.startswith("%") for target in targets), targets
+
+
 def test_tauri_failure_keeps_its_exit_status_and_stops_the_sidecar(sandbox: Path, run):
     proc = run(FAKE_NPM="3")
     status, _ = _finish(proc)
@@ -318,8 +447,10 @@ def test_interrupt_stops_the_sidecar_once_and_reports_the_signal(
 
 def test_interrupt_stops_the_sidecar_even_when_nobody_reads_the_output(sandbox: Path, run):
     """輸出接到 pipe（例如 `./start-dev.sh | tee log`）時按 Ctrl+C，tee 先結束：收尾印字碰到沒人讀的 pipe
-    （SIGPIPE），腳本不能在收掉 sidecar 之前就死，結束碼也照樣是 130。"""
-    proc = run(FAKE_NPM="block")
+    （SIGPIPE），腳本不能在收掉 sidecar 之前就死，結束碼也照樣是 130；寫不出去的字也不能讓 cleanup 以為 sidecar 還在、
+    等滿等待上限。"""
+    calls = sandbox / "sleep-calls"
+    proc = run(FAKE_NPM="block", SLEEP_CALLS=str(calls))
     try:
         assert _wait_for(sandbox / "npm-started")
         assert proc.stdout is not None
@@ -330,3 +461,35 @@ def test_interrupt_stops_the_sidecar_even_when_nobody_reads_the_output(sandbox: 
 
     assert _group_gone(proc.pid)
     assert status == 130
+    # sidecar 第一個 TERM 就結束：收掉之後就離開，不等滿 50 輪
+    assert len(_sleep_calls(calls)) < 50
+
+
+def test_output_closed_during_startup_does_not_wait_out_the_limit(sandbox: Path, run):
+    """讀輸出的那端在啟動途中關掉（例如 `./start-dev.sh | head -3`）：主流程的 echo 收到 SIGPIPE、由 EXIT 收尾。
+    那個 echo 沒寫出去的字留在 bash 3.2 的輸出緩衝；sidecar 要補送 TERM 才結束時，收掉之後照樣要離開，不等滿 50 輪。
+    bash 5 不會留下沒寫出去的字：拿掉沖緩衝那行，這條在 bash 5 上也是綠的。"""
+    armed = sandbox / "sidecar-armed"
+    gate = sandbox / "curl-gate"
+    calls = sandbox / "sleep-calls"
+    proc = run(
+        FAKE_NPM="block",
+        FAKE_SIDECAR_ARMED=str(armed),
+        FAKE_CURL_GATE=str(gate),
+        SLEEP_CALLS=str(calls),
+    )
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if "Waiting for sidecar to start" in line:
+                break
+        assert _wait_for(armed)
+        # 讀端關掉之後才讓假 curl 回答：下一個 echo（Sidecar is ready!）一定寫不出去
+        proc.stdout.close()
+        gate.write_text("", encoding="utf-8")
+    finally:
+        status = proc.wait(timeout=WAIT_SECONDS)
+
+    assert status == -signal.SIGPIPE
+    assert _group_gone(proc.pid)
+    assert len(_sleep_calls(calls)) < 50

@@ -26,8 +26,26 @@ cleanup() {
     trap '' PIPE
     set +e
     { echo ""; echo "Shutting down..."; } 2>/dev/null
-    if [ -n "$SIDECAR_PID" ]; then
-        kill $SIDECAR_PID 2>/dev/null || true
+    # 讀輸出的那端已經關掉時，寫不出去的字 bash 3.2 會留在自己的輸出緩衝（主流程更早寫不出去的字也在），
+    # 之後 fork 出去的 $(jobs -rp) 會連它一起印出來，下面看 job 表的檢查就一直以為 sidecar 還在、白等滿約 10 秒。
+    # 對 /dev/null 印一次 echo 會把整個緩衝沖掉（printf '' 不會）；只在 bash 3.2 量過，bash 5.2 本來就不會留
+    echo -n >/dev/null
+    # 結束後被 bash 收走的 sidecar，PID 可能已換人，不能再對它送任何訊號：
+    # 結束了沒有看 bash 的 job 表（jobs -r），判斷本身不送訊號；TERM 用 job 編號送（kill %1），由 bash 跳過已經收走的行程。
+    # 腳本裡的背景工作只有 sidecar 一個，所以它是 %1；jobs -r 列不出任何工作就是它已經結束
+    if [ -n "$SIDECAR_PID" ] && [ -n "$(jobs -rp)" ]; then
+        kill %1 2>/dev/null || true
+        # 等它結束，每 0.2 秒先看 job 表、它還在執行才補送一次 TERM：緊接著背景啟動送出的 TERM 偶爾沒有效果，
+        # sidecar 之後照樣跑起來（讀輸出的那端在啟動途中關掉，SIGPIPE 落在啟動後第一個 echo 時就會這樣）。
+        # uvicorn 重複收到 TERM 只是再設一次 should_exit，不會打斷正常關閉。
+        # 最多等約 10 秒，到了也不 kill -9：uvicorn 收到 TERM 後要等進行中的請求回完、lifespan 的關閉跑完才結束，
+        # 不能從中打斷；熱重載模式下 kill -9 只殺得到 reloader，worker 收不到 TERM 會留下來。
+        # 到時還佔著 8008 的，下次啟動時清 8008 那行會收掉
+        for _ in {1..50}; do
+            sleep 0.2
+            [ -n "$(jobs -rp)" ] || break
+            kill %1 2>/dev/null || break
+        done
     fi
     exit "$status"
 }
