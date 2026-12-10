@@ -1,15 +1,14 @@
 /**
  * e2e 資料清理 helpers。
  *
- * e2e 可能重用開發者本機正在跑的 sidecar（playwright.config 的 reuseExistingServer），
- * 這時寫入的是**真實資料庫**。任何會新增資料的測試都必須遵守三條紀律：
+ * e2e 一律起自己的 sidecar（port 8009、資料目錄 /tmp/starscope-e2e；本機見 playwright.config 的 webServer，
+ * CI 由 test.yml 用同一組值起），不重用開發者正在跑的 server，碰不到真實資料庫。但這個資料目錄跑完不會清掉，
+ * 本機的下一輪接著用；同一輪的所有 project（各瀏覽器與 db-mutating）也都寫同一個資料庫。
+ * 任何會新增資料的測試都必須遵守三條紀律：
  *
- * 1. 用專屬的 sentinel 名稱（絕不可能與真實資料撞名，例如 e2e-probe-*）
+ * 1. 用專屬的 sentinel 名稱（例如 e2e-probe-*：清理只刪得到自己的資料，也不會跟別的 spec 撞名）
  * 2. 開跑前先清一次殘留（上次中斷的殘留會讓「新增」變成重複而失敗）
- * 3. 清理放在 finally（斷言失敗也不能把資料留在使用者的資料庫裡）
- *
- * 教訓來源：add-repo 測試曾把 vitejs/vite 留在開發者的 watchlist、
- * interests 測試曾反覆把使用者刻意刪掉的 tauri 加回興趣清單並污染當日 feed。
+ * 3. 清理放在 finally（斷言失敗也不能把資料留給同一輪的其他 spec 與下一輪）
  */
 
 import type { APIRequestContext } from "@playwright/test";
@@ -22,8 +21,7 @@ import type { APIRequestContext } from "@playwright/test";
 export const SIDECAR = "http://127.0.0.1:8009";
 
 /**
- * 測試用 repo 一律取自 GitHub 官方 fixture 帳號 octocat——沒有人會真的追蹤，
- * 所以 pre-clean 刪掉殘留不會誤刪使用者的真資料（教訓：vitejs/vite）。
+ * 測試用 repo 一律取自 GitHub 官方 fixture 帳號 octocat。
  * e2e 的 sidecar 連的是本機的假 GitHub（e2e/fake_github），它只認 repos/ 裡錄下來的這幾個：
  * 新增 fixture 要先錄那個 repo 的真實回應（sidecar/tests/test_e2e_fake_github.py 會檢查）。
  * fullyParallel 之下各 spec 平行跑，fixture 不得跨 spec 共用，撞名會互刪。

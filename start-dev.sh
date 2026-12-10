@@ -1,13 +1,13 @@
 #!/bin/bash
-# StarScope Development Startup Script
-# Starts both the Python sidecar (backend) and Tauri GUI (frontend)
+# StarScope 開發環境的啟動腳本
+# 在背景啟動 Python sidecar（後端），再在前景跑 Tauri GUI（前端）
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SIDECAR_DIR="$SCRIPT_DIR/sidecar"
 
-# Cleanup function to kill sidecar when script exits
+# cleanup：腳本結束時收掉 sidecar
 # 結束碼照實留下：失敗照原本的碼，中斷是 130／143。訊號的 trap 直接呼叫、不靠 exit 再觸發 EXIT：
 # bash 3.2 在訊號 trap 裡 exit 時偶爾不跑 EXIT trap（負載下 Ctrl+C 實測約 3%），sidecar 就沒人收
 # 先清空：環境變數剛好有同名的值時，cleanup 會以為已經在收而直接 return，或去殺一個不相干的 PID
@@ -35,12 +35,12 @@ trap cleanup EXIT
 trap 'cleanup 130' INT
 trap 'cleanup 143' TERM
 
-# Kill any existing process listening on port 8008（只選 LISTEN：連到 8008 的瀏覽器、app 不能被 kill -9）
+# 清掉正在 8008 上 LISTEN 的行程（只選 LISTEN：連到 8008 的瀏覽器、app 不能被 kill -9）
 lsof -tiTCP:8008 -sTCP:LISTEN | xargs kill -9 2>/dev/null || true
 
 echo "=== Starting StarScope Development Environment ==="
 
-# Check if virtual environment exists
+# 確認 sidecar 的 venv 存在
 if [ ! -d "$SIDECAR_DIR/.venv" ]; then
     echo "Error: Virtual environment not found. Please run:"
     # 版本以 repo 根目錄的 .python-version 為準（系統 python3 在 macOS 是 3.9，缺 StrEnum）
@@ -48,14 +48,14 @@ if [ ! -d "$SIDECAR_DIR/.venv" ]; then
     exit 1
 fi
 
-# Start sidecar in background
+# 在背景啟動 sidecar
 echo "[1/2] Starting Python sidecar..."
 cd "$SIDECAR_DIR"
 source .venv/bin/activate
 python main.py &
 SIDECAR_PID=$!
 
-# Wait for sidecar to be ready
+# 等 sidecar 就緒（/api/health 有回應），最多約 10 秒
 echo "Waiting for sidecar to start..."
 SIDECAR_READY=false
 for _ in {1..10}; do
@@ -72,7 +72,7 @@ if [ "$SIDECAR_READY" = false ]; then
     exit 1
 fi
 
-# Start Tauri dev
+# 啟動 Tauri 開發模式
 echo "[2/2] Starting Tauri GUI..."
 cd "$SCRIPT_DIR"
 # tauri dev 結束（關掉 app）時腳本跟著結束，由 EXIT 的 trap 收掉 sidecar。後面不能接 wait：背景的 sidecar 不會自己結束，腳本會停住

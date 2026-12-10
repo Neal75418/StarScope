@@ -9,7 +9,7 @@ _Don't just count stars — catch rising stars early._
 ![Tauri](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.129+-009688?logo=fastapi&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.137.2+-009688?logo=fastapi&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-Database-003B57?logo=sqlite&logoColor=white)
 
@@ -71,7 +71,7 @@ graph LR
 
 **✨ 使用者體驗** — 中／英雙語 · 淺色／深色主題 · 虛擬滾動 · 頁面過場動畫
 
-> **測試覆蓋**：前後端合計 **2,000+ 個測試案例**，另有 45 個 E2E 案例；CI 門檻 coverage 前端 80% / 後端 85%、bundle 400KB gzipped
+> **測試**：前端單元測試（Vitest）、後端測試（pytest）、Rust 單元測試（cargo test）、E2E（Playwright，sidecar 連本機的假 GitHub）。CI 門檻：前端覆蓋率 80%（lines、functions、branches、statements 各自）、後端覆蓋率 85%、前端 JS bundle gzipped 合計 400KB 以內
 
 ## 🏗️ 技術架構
 
@@ -216,7 +216,7 @@ npm run test:e2e                                # E2E 測試
 ```
 StarScope/
 ├── src/                           # React 前端（TypeScript）
-│   ├── api/                       #   API 客戶端 + 自動生成型別
+│   ├── api/                       #   API 客戶端 + 手寫的型別（types.ts）
 │   ├── components/                #   UI 元件
 │   │   ├── motion/                #     CSS 動畫元件（FadeIn、AnimatedPage）
 │   │   ├── settings/              #     設定頁面元件
