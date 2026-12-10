@@ -273,7 +273,7 @@ def _format_scheduler_health(health: dict) -> dict:
         return _iso(ts) if ts else None
 
     # last_backup 不讀記憶體：備份是每天凌晨兩點的 cron，而 _scheduler_health
-    # 重啟就歸零，所以當天重開過 App 這一格就會顯示「—」。2026-08-23 實測：
+    # 重啟就歸零，所以當天重開過 App 這一格就會顯示「—」。實測：
     # 當天 02:00 明明成功備份了、檔案就在目錄裡，畫面卻說沒有備份。
     # 檔案系統才是這個問題的答案來源。
     #

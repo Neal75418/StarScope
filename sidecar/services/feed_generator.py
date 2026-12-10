@@ -33,7 +33,7 @@ MAX_PER_TERM = math.ceil(FEED_SIZE / 3)  # 同一 term 來源的多樣性上限�
 
 # 只搜此天數內建立的 repo。
 #
-# 設成 60 的話 feed 在第八天就枯竭：2026-08 實測每天 20 / 20 / 20 / 19 /
+# 設成 60 的話 feed 在第八天就枯竭：實測每天 20 / 20 / 20 / 19 /
 # 16 / 7 / 4 筆，單調下降。原因不是 GitHub 沒東西——當時 7 個興趣在 60 天窗口
 # 內合計有 3033 個符合條件的 repo，而候選池從頭到尾只累積 167 個。
 #
@@ -100,7 +100,7 @@ def is_usable_exclude_term(term: str) -> bool:
 def compile_exclusions(exclude: set[str]) -> list[re.Pattern[str]]:
     """把黑名單詞預先編成 regex（每輪 feed 只做一次，不要在每個候選上重編）。
 
-    規約（每條都對應一個踩過的 bug，改動前先看 test_exclude_matching_rules）：
+    規約（改動前先看 test_exclude_matching_rules）：
 
     - 前後都要是詞界：`ai` 既不吃 tailwind**css** 也不吃 **ai**rbnb，
       只有整個詞是 ai 才擋。裸子字串與「前綴比對」都試過，兩者都會誤殺

@@ -132,7 +132,7 @@ class EarlySignalSeverity(StrEnum):
     HIGH = "high"
 
 
-# 「自上次以來」摘要（services/digest.py）。門檻依 2026-09-25 真實資料 30 天的頻率訂：
+# 「自上次以來」摘要（services/digest.py）。門檻依真實資料 30 天的頻率訂：
 # 98 個 repo 每天約 4 個 release，帶這兩種標記的 30 天共 10 次；HN ≥ 50 分 30 天 7 次
 DIGEST_HIGHLIGHT_RELEASE_TAGS = frozenset({"breaking", "security"})
 DIGEST_HIGHLIGHT_SEVERITIES = frozenset({EarlySignalSeverity.HIGH, EarlySignalSeverity.MEDIUM})

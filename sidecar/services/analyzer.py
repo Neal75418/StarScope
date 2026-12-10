@@ -168,10 +168,9 @@ def calculate_acceleration(
     if current_snapshot is None or week_ago_snapshot is None or two_week_ago_snapshot is None:
         return None
 
-    # 每一週各自除以自己的實際跨距，不是寫死的 7.0。
-    # 2026-09-08 的真實後果：08-24／08-25 沒有快照，那天的 today-14 正好落在 08-25，
-    # 回溯到 08-23 之後上週 velocity 被灌水 9/7 倍，97 個 repo 有 55 個被標成
-    # 「動能下降」（三天前是 30 個）——一個完全不存在的集體衰退。
+    # 每一週各自除以自己的實際跨距，不是寫死的 7.0。today-14、today-15 都沒有快照而 today-16 有時，
+    # 過去端回溯到 today-16，除以 7 的話上週 velocity 被灌水 9/7 倍。實測：這樣算的話
+    # 97 個 repo 有 55 個被標成「動能下降」（三天前是 30 個）——一個完全不存在的集體衰退。
     this_span = _span_days(current_snapshot, week_ago_snapshot)
     last_span = _span_days(week_ago_snapshot, two_week_ago_snapshot)
     if this_span < 1 or last_span < 1:

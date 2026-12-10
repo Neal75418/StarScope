@@ -24,7 +24,7 @@ export const CLIPBOARD_FEEDBACK_MS = 2000;
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
 /**
- * 全量抓取的逾時。逐一抓取的實作（2026-08）94 個 repo 實測 43.3 秒，遠超過預設的 30 秒。
+ * 全量抓取的逾時。逐一抓取時 94 個 repo 實測 43.3 秒，遠超過預設的 30 秒。
  * 前端逾時放棄並不會讓伺服器停下（uvicorn 不會因 client 斷線取消 handler）：太短的話抓取照樣跑完，
  * 前端卻拿不到成功／失敗數（部分失敗的提示就靠它），使用者還以為失敗了。
  * 若哪天逼近這個值，正解是後端改成「收下工作立刻回 202」，不是再把數字調大。
@@ -41,7 +41,7 @@ export const STAR_WRITE_INTERVAL_MS = 1_000;
 
 /**
  * 批次加入的逾時（每筆另加 STAR_WRITE_INTERVAL_MS，見 batchAddRepos）。最多 100 筆，有 token 時每筆先讀 GitHub
- * 再加星；被 GitHub 限流時後端不等、後面的不送出。批次加入是逐筆做的；逐一抓取的全量抓取每筆也是一兩次 GitHub 請求，
+ * 再加星；被 GitHub 限流時後端不等、後面的不送出。批次加入是逐筆做的；全量抓取逐一做時每筆也是一兩次 GitHub 請求，
  * 94 筆實測 43.3 秒，所以筆數多時 30 秒做不完。理由同 FETCH_ALL_TIMEOUT_MS：提早放棄只會讓前端顯示失敗，伺服器照樣把它做完。
  * 也是逾時之後繼續重讀追蹤清單的時間長度（keepRefetchingAfterTimeout）。
  */

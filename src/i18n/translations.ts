@@ -2369,7 +2369,7 @@ export const translations = {
         description: "調整早期訊號偵測的靈敏度。數值越低，偵測到的訊號越多。",
         risingStar: "Rising Star — 最低 velocity（顆/天）",
         risingStarHint:
-          "另有一個條件：僅適用於 5,000 星以下的專案。大專案不論 velocity 多高都不會觸發。",
+          "另有一個條件：僅適用於未滿 5,000 星的專案。大專案不論 velocity 多高都不會觸發。",
         suddenSpike: "Sudden Spike — 倍率（相對平均值）",
         breakout: "Breakout — velocity 門檻（顆/天）",
         viralHn: "Viral HN — 最低分數",

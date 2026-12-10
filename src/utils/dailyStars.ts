@@ -18,7 +18,7 @@
  *    偏低。不標記的話每天最右邊那根都會看起來像崩盤。
  *
  * 增量取後端的 `stars_gained`，不用 `total_stars` 相減：總星數相減會把清單成員
- * 變動當成成長——9/21 加入一個本來就有 8 萬星的 repo，那天就畫出 +88K，實際只漲 6.8K。
+ * 變動當成成長——實測加入一個本來就有 8 萬星的 repo 的那天，相減畫出 +88K，實際只漲 6.8K。
  */
 
 import type { PortfolioHistoryPoint } from "../api/types";

@@ -11,8 +11,8 @@ import { loadStatus, queryKeys } from "../lib/react-query";
 import type { EarlySignal } from "../api/types";
 
 /**
- * @param repoIds - Repo ID 陣列。呼叫端應以 `useMemo` 穩定化此陣列，
- *   避免每次 render 產生新 reference 導致不必要的 re-fetch。
+ * @param repoIds - Repo ID 陣列，順序不拘（排序後才當 queryKey）。queryKey 依內容雜湊，
+ *   每次 render 傳新的陣列也不會重抓；呼叫端用 `useMemo` 穩定這個陣列，只省下這裡重新排序的那一次。
  */
 export function useTrendEarlySignals(repoIds: number[]) {
   const stableKey = useMemo(() => [...repoIds].sort((a, b) => a - b), [repoIds]);

@@ -369,10 +369,9 @@ class AnomalyDetector:
         每一對相鄰快照要除以它們實際相隔的天數。抓取只在 App 執行時進行，
         所以快照序列本來就會有缺口——把跨三天的增量當成單日，數字會被膨脹三倍。
 
-        2026-08-26 的真實誤報：tensorflow/tensorflow 在 08-23 → 08-26 之間
-        增加 266 顆星，偵測器當成「今天 +266」而平均是 65，266 > 65×3 於是觸發
-        「暴增」。按實際天數歸一化之後是 88.7/天，而平均是 44/天——88.7 < 44×3，
-        根本不該觸發。那是 early_signals 表有史以來的第一筆訊號，而它是錯的。
+        真實資料的例子：tensorflow/tensorflow 相隔三天的兩筆快照之間增加 266 顆星。
+        當成「今天 +266」的話平均是 65，266 > 65×3 就觸發「暴增」；按實際天數歸一化
+        之後是 88.7/天，而平均是 44/天——88.7 < 44×3，根本不該觸發。
 
         回傳 (latest_daily, avg_daily)，兩者都是「每天」。
         """
@@ -467,8 +466,7 @@ class AnomalyDetector:
         不是 7 天），而 calculate_delta 刻意不縮放計數，所以 delta_7d/7 會把 velocity
         高估最多 29%——真實日增 1.56 顆的 repo 被算成 2.0 而觸發不存在的 breakout。
         analyzer.calculate_velocity 已經是「除以兩個快照實際間隔」的單一真相。
-        （同一個 bug class 的另外兩處：analyzer 的速率函式、本檔的
-        _calculate_star_deltas，都已修正。）
+        analyzer.calculate_acceleration 與本檔的 _calculate_star_deltas 也照實際間隔算。
         """
         repo_id: int = repo.id
 
