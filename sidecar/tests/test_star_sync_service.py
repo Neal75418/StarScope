@@ -398,7 +398,7 @@ async def test_a_case_only_twin_that_stays_still_blocks_the_name(test_db):
 async def test_truncated_fetch_never_archives(test_db):
     """清單被分頁上限截斷時，缺的那截是「沒看到」不是「已取消 star」。
 
-    第三方審查發現：starred 超過上限時，較舊的 star 會全數落進 diff.archived
+    starred 超過上限時照常比對的話，較舊的 star 會全數落進 diff.archived
     並被非首次同步靜默批次封存。模組守則「資訊不足時不執行移除」必須涵蓋截斷。
     """
     _tracked(test_db, github_id=1, full_name="a/kept")      # 在回傳清單裡

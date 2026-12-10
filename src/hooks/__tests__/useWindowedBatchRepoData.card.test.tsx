@@ -176,7 +176,7 @@ describe("卡片跟著批次重抓", () => {
   });
 
   it("sends no per-card requests while the batch owns the data, also when the list is read again", async () => {
-    // 批次負責時卡片不自己抓（W80 之前 200 個 repo 的格狀檢視因此發出 348 個請求）；
+    // 批次負責時卡片不自己抓（卡片自己抓的話，200 個 repo 的格狀檢視會發出 348 個請求）；
     // 追蹤清單重讀時卡片的查詢也只標過期，不另外發請求
     vi.mocked(getRepoSignalsBatch).mockResolvedValue(signals(2) as never);
     const client = createTestQueryClient();

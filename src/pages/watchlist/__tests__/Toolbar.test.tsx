@@ -49,7 +49,7 @@ describe("Toolbar", () => {
 
   it("debounces search input by 300ms", async () => {
     // fake timers 才守得住 debounce：打完字不得立即呼叫、299ms 仍不得呼叫、
-    // 滿 300ms 才以最終值呼叫一次。舊版只 waitFor(被呼叫)，拔掉 debounce 也綠。
+    // 滿 300ms 才以最終值呼叫一次。只 waitFor(被呼叫) 的話，拔掉 debounce 也綠。
     vi.useFakeTimers();
     try {
       render(<Toolbar {...defaultProps} />);

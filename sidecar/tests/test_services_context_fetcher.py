@@ -113,7 +113,7 @@ class TestFetchAllContextSignals:
     ):
         """安全網要真的只攔住那一個 repo。
 
-        原本三個 repo 全部失敗時也會 errors == 1（因為整批只有一個 mock），
+        整批只用一個 mock 的話，三個 repo 全部失敗時也會 errors == 1，
         看不出隔離有沒有生效。這裡只讓中間那個炸掉。
         """
         attempted: list[str] = []
@@ -176,8 +176,8 @@ class TestFetchAllConcurrency:
     async def test_requests_run_concurrently_but_within_the_cap(self, test_db, many_repos):
         """直接數「同時在飛的最大數」，不量時間。
 
-        牆鐘時間分不出「序列」與「併發但機器很忙」——先前用時間門檻寫的併發測試
-        就是這樣在 CI 上偽陽性的。這裡數的是行為本身。
+        牆鐘時間分不出「序列」與「併發但機器很忙」——用時間門檻寫的併發測試
+        會因此在 CI 上偽陽性。這裡數的是行為本身。
         """
         in_flight = 0
         peak = 0

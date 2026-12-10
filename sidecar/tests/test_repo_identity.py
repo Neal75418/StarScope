@@ -159,7 +159,7 @@ def test_a_missing_github_id_is_filled_in(test_db):
 
 
 def test_a_manual_fetch_does_not_fail_on_a_held_name(client, test_db):
-    """手動抓取（卡片上的抓取）原本在這裡撞唯一鍵回 500"""
+    """手動抓取（卡片上的抓取）遇到名稱被佔著時，不能撞唯一鍵回 500"""
     from unittest.mock import AsyncMock, patch
 
     repo = _tracked(test_db)
@@ -174,7 +174,7 @@ def test_a_manual_fetch_does_not_fail_on_a_held_name(client, test_db):
 
 
 def test_a_manual_fetch_whose_name_now_belongs_to_another_repo_updates_from_the_id(client, test_db):
-    """名稱過期、舊名被別人拿去用：用名稱查到別人的 repo，改用 id 查到自己的資料照常更新（不再無聲地停在舊資料）"""
+    """名稱過期、舊名被別人拿去用：用名稱查到別人的 repo，改用 id 查到自己的資料照常更新（不會無聲地停在舊資料）"""
     from unittest.mock import AsyncMock, patch
     from utils.time import utc_today
 

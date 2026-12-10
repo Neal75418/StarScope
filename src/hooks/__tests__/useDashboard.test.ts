@@ -332,8 +332,8 @@ describe("useDashboard", () => {
   });
 
   it("reports weeklyStars as null when no repo has a 7-day baseline", async () => {
-    // 這條原本斷言 weeklyStars === 0，把 bug 寫成了規格：全新安裝的 app 沒有 7 天
-    // 快照，畫面因此顯示「近 7 天星數 0」，讀起來像「這週一顆星都沒漲」。
+    // 斷言 weeklyStars === 0 等於把 bug 寫成規格：全新安裝的 app 沒有 7 天
+    // 快照，回 0 的話畫面顯示「近 7 天星數 0」，讀起來像「這週一顆星都沒漲」。
     // stars 仍然是 0：那個 ?? 0 是對的，null 星數的 repo 就是沒有星數可加。
     vi.mocked(apiClient.getRepos).mockResolvedValue({
       repos: [makeRepo({ stars: null, stars_delta_7d: null })],
@@ -415,8 +415,8 @@ describe("useDashboard", () => {
 
     // 預設 mock 有 1 筆 early signal（earlySignals 專區看得到），活動清單不得再列一次
     expect(result.current.earlySignals).toHaveLength(1);
-    // 訊號早已不進活動清單；先前斷言的 "signal-" 前綴在 production 也不存在，
-    // 換成「活動只能是這些型別」，訊號若被加回來會多出一種型別而紅
+    // 訊號不進活動清單；production 也沒有 "signal-" 前綴可以斷言，
+    // 所以斷言「活動只能是這些型別」：訊號若被加進來，會多出一種型別而紅
     const allowed = new Set(["alert_triggered", "repo_added"]);
     expect(result.current.recentActivity.every((a) => allowed.has(a.type))).toBe(true);
     expect(result.current.recentActivity).toHaveLength(2); // 1 repo + 1 alert，沒有多出來的
@@ -443,7 +443,7 @@ describe("useDashboard", () => {
       expect(result.current.load.ready).toBe(true);
     });
 
-    // 原本 low 是 3：velocity 為 null 的那個被 ?? 0 併進了 0-10 桶。
+    // velocity 為 null 的那個不能被 ?? 0 併進 0-10 桶（併進去的話 low 是 3）：
     // 剛裝好的 app 每個 repo 都是 null，整張圖會全部擠在最低那一格，
     // 看起來像「所有 repo 都幾乎不成長」，而實際上只是還沒得算。
     const dist = result.current.velocityDistribution;

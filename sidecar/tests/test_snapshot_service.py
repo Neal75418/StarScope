@@ -25,7 +25,7 @@ SAMPLE_GITHUB_DATA = {
 
 
 def _today_snapshot(db, repo_id) -> RepoSnapshot:
-    """upsert 之後不再回傳 ORM 物件（原子寫入沒有東西可回），驗證一律查 DB——
+    """upsert 不回傳 ORM 物件（原子寫入沒有東西可回），驗證一律查 DB——
     這本來就更誠實：驗的是實際存了什麼，不是函式想像自己存了什麼。"""
     snap: RepoSnapshot = (
         db.query(RepoSnapshot)
@@ -164,7 +164,7 @@ class TestUpsertSurvivesCrossProcessRace:
 def test_first_fetch_of_day_is_visible_to_same_transaction_signals(test_db, mock_repo):
     """upsert 立即落 DB（autoflush=False 下 ORM add() 做不到）：當天首次抓取後，
     同一 transaction 內的 calculate_signals 查得到今日快照，stars_delta_1d
-    不再被吞成 None。改回 ORM 寫法會讓每天第一輪的 delta 靜默消失。"""
+    不會被吞成 None。寫成 ORM add() 的話，每天第一輪的 delta 會靜默消失。"""
     from services.analyzer import calculate_signals
 
     yesterday = utc_today() - timedelta(days=1)

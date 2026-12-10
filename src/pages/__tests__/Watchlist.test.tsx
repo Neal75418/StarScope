@@ -454,7 +454,7 @@ describe("Watchlist", () => {
 
   it("摘要的「有訊號」數整份清單，不是只數畫面上已載入的那幾張卡", () => {
     // 批次資料只載入可見範圍 ±10 張卡（這裡 mock 成一張都沒載入）；
-    // 舊做法從批次資料數，訊號落在畫面外的 repo 就被算成 0
+    // 從批次資料數的話，訊號落在畫面外的 repo 就被算成 0
     mockState.repos = [makeRepo()];
     signalSummary.value = signalSummaryQuery({ data: { repos_with_signals: 2 } });
 

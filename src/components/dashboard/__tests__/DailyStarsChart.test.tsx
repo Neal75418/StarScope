@@ -4,9 +4,6 @@
  * 淡色（fillOpacity 0.4）代表推估或未完成的資料——缺口攤平出來的日子、
  * 以及還沒過完的今天。那是這張圖唯一的誠實機制：沒有它，推估值看起來
  * 就跟實測值一樣可信。
- *
- * 這個檔案在 Cell → shape prop 遷移（Recharts 4 會移除 Cell）時補上：
- * 當時三張長條圖都沒有任何測試覆蓋顏色與透明度，改壞了不會有人知道。
  */
 import { cloneElement, type ReactElement } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -111,10 +108,8 @@ describe("DailyStarsChart 的長條標記", () => {
 
 describe("資料縮短時的 re-render", () => {
   it("days 從 30 切到 7 且快取命中（同步縮短）時不得崩潰", async () => {
-    // 第三方審查抓到的 Critical：shape callback 用 props.index 回查自己的陣列，
-    // 但 Recharts 的 store 要到 effect 才更新——資料縮短的那一次 render，
-    // Bar 仍拿舊資料的 rectangle 呼叫 shape，index 超過新陣列長度就是 undefined。
-    // 舊的 Cell 路徑有 `cells[index] &&` 守著，遷移時被拿掉。
+    // shape callback 若用 props.index 回查自己的陣列：Recharts 的 store 要到 effect 才更新——
+    // 資料縮短的那一次 render，Bar 仍拿舊資料的 rectangle 呼叫 shape，index 超過新陣列長度就是 undefined。
     // 快取命中讓兩筆資料在同一次 render 內切換，正是最容易踩到的路徑
     // （React Query gcTime 30 分鐘，切回去過的區間都是同步命中）。
     const client = new QueryClient({

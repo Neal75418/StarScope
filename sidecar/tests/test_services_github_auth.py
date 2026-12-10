@@ -160,7 +160,7 @@ class TestInitiateDeviceFlow:
     )
     @pytest.mark.asyncio
     async def test_a_200_without_a_device_code_is_an_upstream_error(self, body, says):
-        # GitHub 回 200 但帶 error 或回應不完整時，以前是 KeyError 之類 → 500
+        # GitHub 回 200 但帶 error 或回應不完整時，是上游錯誤，不能變成 KeyError 之類 → 500
         mock_response = MagicMock()
         mock_response.status_code = 200
         if isinstance(body, Exception):
@@ -255,7 +255,7 @@ class TestPollForToken:
 
     @pytest.mark.asyncio
     async def test_a_200_without_a_token_or_an_error_is_logged(self, caplog):
-        # 以前 log 只有一行「輪詢回應狀態: success」，查不出 GitHub 回了什麼。只記欄位名：值可能是憑證之類
+        # log 只有一行「輪詢回應狀態: success」的話，查不出 GitHub 回了什麼。只記欄位名：值可能是憑證之類
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {"token_type": "bearer", "scope": "public_repo"}

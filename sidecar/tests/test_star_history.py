@@ -154,7 +154,7 @@ class TestStarHistoryBackfill:
 
     @pytest.mark.parametrize("token", [None, ""])
     def test_backfill_says_github_must_be_connected_when_there_is_no_token(self, client, mock_repo, token):
-        """GitHub 只給登入後的請求列出 stargazers（不帶 token 回 401 Requires authentication，2026-11-29 實測）：
+        """GitHub 只給登入後的請求列出 stargazers（實測不帶 token 回 401 Requires authentication）：
         沒有連結 GitHub 時不打 GitHub，說要先連結——不能落到「離線」或「授權過期」，這些人根本沒連結過。
         用真的 GitHubService：安裝版沒設環境變數時 token 是 None，conftest 的 GITHUB_TOKEN= 則讓它是空字串"""
         from services.github import GitHubService

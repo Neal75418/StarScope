@@ -82,7 +82,7 @@ describe("ForYouFeed", () => {
     const reasonLine = screen.getByTestId("feed-reason-1");
     expect(reasonLine).toHaveTextContent("tauri");
     expect(reasonLine.textContent).not.toContain("topic:");
-    // 星數只在 meta 列出現一次，理由行不再重複同一個數字
+    // 星數只在 meta 列出現一次，理由行不重複同一個數字
     expect(reasonLine.textContent).not.toContain("380");
   });
 
@@ -115,7 +115,7 @@ describe("ForYouFeed", () => {
     expect(screen.getByTestId("feed-age-1")).toHaveTextContent("Created today");
   });
 
-  // 這一列旁邊就是「Last push 4h」。原本寫成 `45 days old`——跟鄰居比不只
+  // 這一列旁邊就是「Last push 4h」。寫成 `45 days old` 的話，跟鄰居比不只
   // 單位不同（英文縮寫 vs 完整字），語序也相反（值+標籤 vs 標籤+值）。
   // 全站 14 個相對時間呼叫端都用縮寫，同一頁的搜尋結果卡也是。
   it("建立時間與鄰居同一套縮寫、同一種語序", async () => {

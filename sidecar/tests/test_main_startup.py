@@ -44,8 +44,7 @@ def test_record_app_version_failure_is_logged_at_warning(test_session_local, cap
 def test_github_token_check_runs_after_init_db(test_session_local, inert_lifespan):
     """token 檢查會讀 app_settings；全新安裝時那張表要等 init_db() 才存在。
 
-    檢查若排在 init_db() 之前，每次首次啟動都會記一條「no such table」的 WARNING——
-    重審抓到的：把 log 等級從 debug 升上來時沒注意到它的位置。
+    檢查若排在 init_db() 之前，每次首次啟動都會記一條「no such table」的 WARNING。
     """
     from fastapi.testclient import TestClient
     from main import app

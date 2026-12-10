@@ -18,7 +18,7 @@ class TestEarlySignalsEndpoints:
         response = client.get("/api/early-signals")
         assert response.status_code == 200
         data = response.json()
-        # 驗證統一的 API 響應格式
+        # 驗證統一的 API 回應格式
         assert data["success"] is True
         assert data["data"]["signals"] == []
         assert data["data"]["total"] == 0

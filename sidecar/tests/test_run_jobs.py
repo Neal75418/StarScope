@@ -161,7 +161,7 @@ class TestRunOnce:
 
 class TestHeartbeatHonesty:
     """心跳是 launchd 側唯一的診斷面。94/94 抓取失敗還寫 ok 的話，
-    「心跳正常、資料黑洞」的盲區就回來了——第三方審查抓到的正是這條。"""
+    就成了「心跳正常、資料黑洞」的盲區。"""
 
     def test_partial_fetch_failure_reads_degraded(self):
         order: list = []

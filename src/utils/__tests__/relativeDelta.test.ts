@@ -1,7 +1,7 @@
 /**
  * 相對變化的算法與呈現。
  *
- * 數字取自 2026-08-22 的真實追蹤清單（94 個 repo）。
+ * 數字取自真實追蹤清單（94 個 repo）。
  */
 
 import { describe, it, expect } from "vitest";

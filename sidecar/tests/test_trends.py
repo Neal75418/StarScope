@@ -11,7 +11,7 @@ class TestTrendsEndpoints:
         response = client.get("/api/trends/")
         assert response.status_code == 200
         data = response.json()
-        # 驗證統一的 API 響應格式
+        # 驗證統一的 API 回應格式
         assert data["success"] is True
         assert data["data"]["repos"] == []
         assert data["data"]["total"] == 0
@@ -100,8 +100,8 @@ class TestTrendsOnlyRanksReposThatHaveTheMetric:
     """
     依某個指標排序時，沒有那個指標的 repo 不該出現在榜上。
 
-    原本是 OUTER JOIN 配 coalesce(value, 0)，把「沒資料」當成「零成長」。
-    2026-08-22 實測：signals 表裡沒有半筆 stars_delta_30d，於是 94 個 repo
+    OUTER JOIN 配 coalesce(value, 0) 會把「沒資料」當成「零成長」。
+    實測：signals 表裡沒有半筆 stars_delta_30d 時，94 個 repo
     全部並列 0，順序由資料庫決定——第 5 名是七天只漲 62 顆星的專案，而漲了
     2,033 的不在前六。看起來卻像一份真的排行榜。
     """
@@ -185,8 +185,7 @@ class TestTrendsReportsWhichSortsHaveNoData:
 
     def test_empty_sorts_survives_the_response_model(self, client):
         """
-        response_model 會靜默丟掉未宣告的欄位——這個專案被咬過兩次
-        （repos_compared、releases_ever_fetched）。這條測的是「電線有沒有通」，
+        response_model 會靜默丟掉未宣告的欄位。這條測的是「電線有沒有通」，
         不是後端算得對不對。
         """
         body = client.get("/api/trends/").json()["data"]
@@ -199,8 +198,8 @@ class TestTrendStableIsNotMissing:
     """
     trend 為 0 代表「持平」，不是「沒有資料」。
 
-    原本寫 `int(trend_val) if trend_val else None`，0.0 是 falsy，於是持平的
-    repo 回 None，前端畫成「—」（無資料）而不是「→」（持平）。2026-08-22 實測
+    寫成 `int(trend_val) if trend_val else None` 的話，0.0 是 falsy，持平的
+    repo 會回 None，前端畫成「—」（無資料）而不是「→」（持平）。實測真實資料裡
     10 個 repo 中招，同一個 repo 在追蹤清單 API 回 0、在趨勢 API 回 None。
     """
 

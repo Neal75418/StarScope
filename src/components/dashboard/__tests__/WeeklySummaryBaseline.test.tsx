@@ -92,7 +92,7 @@ describe("WeeklySummary without a 7-day baseline", () => {
 
 describe("WeeklySummary against an older sidecar", () => {
   it("treats a missing repos_compared as nothing compared", () => {
-    // 前端比後端新時（開發常態）欄位不存在。舊寫法 `undefined === 0` 是 false，
+    // 前端比後端新時（開發常態）欄位不存在。只比 `=== 0` 的話，`undefined === 0` 是 false，
     // 於是走進有把握的那一支，把「沒得比」講成「0 顆星」——正是要消掉的行為。
     const { repos_compared: _omitted, ...withoutField } = summary({ total_new_stars: 0 });
     renderWith(withoutField as WeeklySummaryResponse);
@@ -101,8 +101,8 @@ describe("WeeklySummary against an older sidecar", () => {
   });
 });
 
-describe("WeeklySummary after signals refactor", () => {
-  it("不再渲染訊號總覽——那四個數字都有更好的去處", () => {
+describe("WeeklySummary signals overview", () => {
+  it("不渲染訊號總覽——那四個數字都有更好的去處", () => {
     // 觸發警報 → 段一；早期訊號 → 段二上層的項目本身；加速/減速 → 段二的排行。
     // 「早期訊號 2」不能點、不能確認、不告訴你是哪兩個。
     renderWith(summary({ alerts_triggered: 3, early_signals_detected: 2 }));

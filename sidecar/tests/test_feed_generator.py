@@ -302,7 +302,7 @@ async def test_concurrent_generate_race_with_multiple_candidates():
 
 
 def test_exclude_matching_rules():
-    """黑名單比對規約。每個 assert 都對應一個實際踩過的 bug，改動實作前先讓這些通過。"""
+    """黑名單比對規約：改動實作前先讓這些 assert 通過。"""
     from services.feed_generator import _is_excluded, compile_exclusions
 
     def check(terms, full_name="x/y", topics=None):
@@ -650,9 +650,9 @@ class TestCandidateWindowMustNotTruncate:
     """
     候選窗口不能大到讓單一興趣的結果被 PER_QUERY_RESULTS 截斷。
 
-    2026-08-23 的實例：窗口是 60 天時，feed 從第八天起枯竭
+    實例：窗口是 60 天時，feed 從第八天起枯竭
     （20 / 20 / 20 / 19 / 16 / 7 / 4 筆，單調下降）。原因不是 GitHub 沒東西
-    ——當時 7 個興趣在 60 天窗口內合計有 3033 個符合條件的 repo，候選池卻只
+    ——實測 7 個興趣在 60 天窗口內合計有 3033 個符合條件的 repo，候選池卻只
     累積 167 個 ≈ 7 興趣 × 前 30 名去重。
 
     每次查詢都取 `sort=stars desc` 的前 30 名，而星數排名一天之內幾乎不變，
@@ -664,8 +664,8 @@ class TestCandidateWindowMustNotTruncate:
         from services.feed_generator import CANDIDATE_WINDOW_DAYS, PER_QUERY_RESULTS
 
         # 這條不是驗某個數字，是釘住「窗口」與「每次查詢筆數」的關係。
-        # 2026-08-23 實測各興趣在 7 天窗口下的供給量最高是 26 < 30；
-        # 14 天會跳到 105，遠超過上限，截斷與凍結會一起回來。
+        # 實測各興趣在 7 天窗口下的供給量最高是 26 < 30；
+        # 14 天會跳到 105，遠超過上限，截斷與凍結都會出現。
         assert CANDIDATE_WINDOW_DAYS <= 7, (
             f"窗口放大到 {CANDIDATE_WINDOW_DAYS} 天之前，先實測各興趣的供給量是否仍"
             f"小於 PER_QUERY_RESULTS={PER_QUERY_RESULTS}；超過就會有候選被藏在第二頁，"

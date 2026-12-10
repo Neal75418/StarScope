@@ -1,5 +1,5 @@
 /**
- * ContextBadges 元件單元測試（簡化後僅 HN）
+ * ContextBadges 元件單元測試（只有 HN）
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -253,7 +253,7 @@ describe("ContextBadges", () => {
   });
 
   it("says it is loading the discussions while they load", async () => {
-    // 面板讀的是 HN 討論，不是徽章（原本借用卡片徽章的「載入徽章中」）
+    // 面板讀的是 HN 討論，不是徽章：不借用卡片徽章的「載入徽章中」
     const user = userEvent.setup();
     mockGetContextSignals.mockReturnValueOnce(new Promise(() => {}));
 

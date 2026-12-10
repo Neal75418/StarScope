@@ -180,7 +180,7 @@ describe("useCategoryTree", () => {
   });
 
   it("keeps showing the current tree while it reloads after a change", async () => {
-    // 以前每次重讀都整塊換成 Loading，編輯框與刪除確認也跟著被卸掉
+    // 重讀時整塊換成 Loading 的話，編輯框與刪除確認也跟著被卸掉
     vi.mocked(apiClient.getCategoryTree)
       .mockResolvedValueOnce({ tree: mockTree, total: 1 })
       .mockImplementationOnce(() => new Promise(() => {}));

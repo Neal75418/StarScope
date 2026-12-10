@@ -210,7 +210,7 @@ describe("Compare chart loading", () => {
   });
 
   it("keeps the message and the retry button while retrying after the first load failed, without the server's words", async () => {
-    // 之前顯示後端的原字，按重試後換成骨架、按鈕跟著消失
+    // 不顯示後端的原字；按重試後說明與按鈕都留著，不換成骨架
     let answerRetry: (value: ComparisonChartResponse) => void = () => {};
     vi.mocked(getComparisonChart)
       .mockRejectedValueOnce(new Error("Internal server error"))
@@ -240,7 +240,7 @@ describe("Compare chart loading", () => {
   });
 
   it("keeps the chart and says it was not updated when a reload fails, until a retry comes back", async () => {
-    // 之前錯誤框疊在舊圖上，沒說畫的是之前讀到的
+    // 有圖時重讀失敗：圖留著並說畫的是之前讀到的，不疊一個「讀不到」的錯誤框
     let answerRetry: (value: ComparisonChartResponse) => void = () => {};
     vi.mocked(getComparisonChart)
       .mockResolvedValueOnce(chart)

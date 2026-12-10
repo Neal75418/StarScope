@@ -88,7 +88,7 @@ vi.mock("../../contexts/NavigationContext", () => ({
 }));
 
 vi.mock("../../i18n", async () => {
-  // 這次加的突破訊號說明直接取真的 en 文案：手抄一份的話，改了真的文案這裡不會跟著紅
+  // 突破訊號說明直接取真的 en 文案：手抄一份的話，改了真的文案這裡不會跟著紅
   const real = (
     await vi.importActual<typeof import("../../i18n/translations")>("../../i18n/translations")
   ).translations.en.compare;
@@ -794,7 +794,7 @@ describe("Compare — 涵蓋天數提示只在需要時出現", () => {
 describe("Compare — 算不出百分比時說明原因", () => {
   // 正規化算 (現值-基期)/基期，基期為 0 就算不出來，後端回 null，
   // Recharts 整條線都不畫——圖例還列著它，看起來像圖表壞了。
-  // 實測 2026-08-15 有兩個追蹤中的 repo 的 open_issues 是 0。
+  // 真實資料裡就有兩個追蹤中的 repo 的 open_issues 是 0。
   const withNullMetric = () => {
     mockComparisonReturn = {
       data: {

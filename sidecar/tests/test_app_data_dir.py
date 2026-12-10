@@ -11,8 +11,8 @@ def test_uses_the_explicit_override(monkeypatch, tmp_path):
 
 
 def test_the_installed_app_uses_the_same_folder_as_dev_mode(monkeypatch, tmp_path):
-    # 舊版 Rust 會傳 TAURI_APP_DATA_DIR（Application Support），安裝版因此看不到 collector 的資料：
-    # 就算有人把它加回去，也不能採用
+    # 採用 TAURI_APP_DATA_DIR（Application Support）的話，安裝版看不到 collector 的資料：
+    # Rust 端不傳它，就算有人加上，也不能採用
     monkeypatch.delenv("STARSCOPE_DATA_DIR", raising=False)
     monkeypatch.setenv("TAURI_APP_DATA_DIR", str(tmp_path / "app-support"))
     monkeypatch.setenv("HOME", str(tmp_path))  # 家目錄：Unix 看 HOME，Windows 看 USERPROFILE

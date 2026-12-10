@@ -24,8 +24,7 @@ def _service_answering(handler) -> HackerNewsService:
     """裝上真的 httpx.AsyncClient，只把傳輸層換成 MockTransport。
 
     不用 MagicMock 假冒 client：它的 .json() 是樁，回應想長什麼樣就長什麼樣，
-    測不出真實回應的形狀（GitHub 那邊的 204 空 body 解析錯誤就是這樣整組躲過測試的）。
-    順帶一提，這樣寫也不再綁定「client 是不是每次呼叫新建」這個實作細節。
+    測不出真實回應的形狀（例如 204 空 body 的解析錯誤）。
     """
     service = HackerNewsService()
     service._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -57,8 +56,8 @@ class TestParseCreatedAt:
         assert result.tzinfo is not None
 
     def test_returns_none_on_invalid(self):
-        """解析失敗回 None——先前偽造成 now() 會讓多年舊文以「剛剛」進入
-        週報近 7 天過濾與 recent 徽章（第三方審查發現）。缺值比錯值誠實。"""
+        """解析失敗回 None——偽造成 now() 的話，多年舊文會以「剛剛」進入
+        週報近 7 天過濾與 recent 徽章。缺值比錯值誠實。"""
         assert hn_module._parse_created_at("invalid-timestamp") is None
 
 
@@ -314,8 +313,8 @@ class TestSharedClient:
     async def test_one_client_is_reused_across_calls(self):
         """每次呼叫開新 client 等於每次重跑 TLS 握手。
 
-        94 個 repo × 2 次查詢實測 104 秒，光是改成共用連線就降到 80 秒——這條測的是
-        那個 80 秒不會被改回去。
+        94 個 repo × 2 次查詢實測：每次開新 client 104 秒，共用連線 80 秒——這條守的是
+        共用連線。
         """
         service = HackerNewsService()
         seen: list[httpx.AsyncClient] = []

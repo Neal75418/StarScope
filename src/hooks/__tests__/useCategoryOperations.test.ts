@@ -51,7 +51,7 @@ describe("useCategoryOperations", () => {
   });
 
   it("says it was not removed, in the app's words, and reads the list again when removing fails", async () => {
-    // 之前把後端的英文原字直接給使用者看；失敗也可能是別處改過，一律重讀
+    // 用 app 自己的話說，不把後端的英文原字直接給使用者看；失敗也可能是別處改過，一律重讀
     mockRemove.mockRejectedValue(new ApiError(500, "Internal Server Error"));
 
     const { result } = renderHook(() => useCategoryOperations(reload, onReport));

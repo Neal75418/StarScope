@@ -3,8 +3,8 @@
  * 驗證 repo 選擇、指標切換與圖表渲染。
  *
  * 前置資料自備：用 API 播種兩個 octocat fixture repo（afterAll 無條件清掉兩個），
- * 讓核心測試在乾淨 DB 上也真的執行——舊版靠「watchlist 剛好有 2 個 repo」
- * 否則 skip，在隔離環境等於永遠不跑的死測試。
+ * 讓核心測試在乾淨 DB 上也真的執行——靠「watchlist 剛好有 2 個 repo」、
+ * 否則 skip 的話，在隔離環境等於永遠不跑的死測試。
  */
 
 import { test, expect } from "@playwright/test";

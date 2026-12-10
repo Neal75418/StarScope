@@ -50,7 +50,7 @@ describe("ExportDropdown", () => {
     expect(screen.getByTestId("export-menu")).toBeInTheDocument();
   });
 
-  it("匯出經由 saveExport 取得內容並存檔，不再是 <a href download>", async () => {
+  it("匯出經由 saveExport 取得內容並存檔，不用 <a href download>", async () => {
     // <a href download> 是頁面導覽：不帶 X-Session-Secret，正式版的 sidecar 一律 403
     renderDropdown();
     fireEvent.click(screen.getByTestId("export-btn"));

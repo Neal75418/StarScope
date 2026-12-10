@@ -75,7 +75,7 @@ class TestReposEndpoints:
         response = client.get("/api/repos")
         assert response.status_code == 200
         data = response.json()
-        # 驗證統一的 API 響應格式
+        # 驗證統一的 API 回應格式
         assert data["success"] is True
         assert data["data"]["repos"] == []
         assert data["data"]["total"] == 0
@@ -443,9 +443,8 @@ class TestGitHubFailuresSayWhatKind:
 
 
 class TestStarsDelta1dOnTheWire:
-    """stars_delta_1d 原本只在 service 層驗過（test_services_analyzer.py），沒有人
-    驗過它真的活著走出 RepoWithSignals 這個 response_model——weekly summary 就是
-    在這個位置漏過一次欄位（repos_compared），而且完全沒有錯誤訊息。掉了的話
+    """service 層的測試（test_services_analyzer.py）驗不到 stars_delta_1d 真的活著走出
+    RepoWithSignals 這個 response_model：response_model 濾掉欄位時完全沒有錯誤訊息。掉了的話
     computeMovers 會永遠回傳一個 null 窗口，movers 面板會永遠卡在
     「Building history」，沒有任何地方會報錯。
     """

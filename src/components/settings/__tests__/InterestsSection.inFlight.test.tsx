@@ -1,5 +1,5 @@
 /**
- * 送出中再按（連點、按住 Enter）不重送：以前第二次會說已經在、已經不在，跟第一次的「已加入」「已移除」一起跳出來。
+ * 送出中再按（連點、按住 Enter）不重送：重送的話第二次會說已經在、已經不在，跟第一次的「已加入」「已移除」一起跳出來。
  * 送出中的按鈕用 aria-disabled 而不是 disabled：停用正拿著焦點的按鈕，焦點會掉到 body。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";

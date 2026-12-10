@@ -408,7 +408,7 @@ describe("StarsChart", () => {
   });
 
   it("aborts the in-flight request on unmount", async () => {
-    // 舊版斷言驗的是 React 18 已移除的 console 警告（恆空集合、永不可能失敗）。
+    // 不用 console 警告斷言：那則警告 React 18 已移除，斷言它等於驗一個恆空的集合、永不可能失敗。
     // 真正要守的行為：queryFn 的 AbortSignal 有接進 API 呼叫，unmount 即取消。
     const captured: { signal?: AbortSignal } = {};
     vi.mocked(apiClient.getStarsChart).mockImplementation((_id, _range, signal) => {

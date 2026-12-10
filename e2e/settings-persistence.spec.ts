@@ -35,7 +35,7 @@ test.describe("Settings Persistence", () => {
 
       // 儲存完成的訊號是按鈕「維持 disabled」：點擊後先因 isPending 而 disabled，
       // 成功後 inputDays 歸零、currentDays 同步 → 無變更可存 → 依設計繼續 disabled。
-      // （舊斷言等 toBeEnabled，賭的是 invalidate 落地前的暫態窗口，約半數機率失敗）
+      // （等 toBeEnabled 的話，賭的是 invalidate 落地前的暫態窗口，約半數機率失敗）
       await expect(saveBtn).toBeDisabled({ timeout: 5000 });
       await expect
         .poll(

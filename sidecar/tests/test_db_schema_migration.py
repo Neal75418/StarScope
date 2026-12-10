@@ -91,12 +91,12 @@ def test_missing_columns_are_restored_without_touching_rows(tmp_path):
 def test_source_of_truth_is_the_model_not_a_hand_written_list(tmp_path):
     """任一個可為空的欄位被刪掉都補得回來——不需要在任何地方登記。
 
-    先前靠手工維護的清單：漏登記時開發者的空資料庫由 create_all() 建好、
-    一切正常，只有既有使用者會炸，而那是本機重現不出來的。改成從 model
-    metadata 推導後，「忘了登記」這個失敗模式不存在。
+    靠手工維護的清單的話，漏登記時開發者的空資料庫由 create_all() 建好、
+    一切正常，只有既有使用者會炸，而那是本機重現不出來的。從 model
+    metadata 推導，「忘了登記」這個失敗模式就不存在。
     """
     # 刻意挑「從來沒有出現在任何登記清單裡」的欄位——它們從初始 schema
-    # 就存在，所以舊機制永遠不會補它們。能補回來才證明來源是 model 而非清單。
+    # 就存在，所以手工登記清單永遠不會補它們。能補回來才證明來源是 model 而非清單。
     # （被索引或約束涵蓋的欄位 SQLite 不允許 DROP，所以取樣限於可刪的那些）
     never_registered = ["velocity_value", "star_count", "percentile_rank"]
 
@@ -160,7 +160,7 @@ def _insert_repo(conn, id_: int) -> None:
 def test_not_null_with_server_default_keeps_both_constraints(tmp_path):
     """文件承諾支援「NOT NULL + server_default」，補上去的欄位就必須真的帶著這兩個約束。
 
-    先前 DDL 只產型別，NOT NULL 與 DEFAULT 都被丟掉：既有列全 NULL、ORM 省略該欄位的
+    DDL 只產型別的話，NOT NULL 與 DEFAULT 都被丟掉：既有列全 NULL、ORM 省略該欄位的
     INSERT 也寫 NULL，而 SQLite 對此完全不吭聲——正是這套機制要消滅的「開發者的
     空資料庫正常、只有既有使用者壞掉」。
     """
@@ -193,7 +193,7 @@ def test_constrained_new_column_fails_loudly(tmp_path, make_column, reason):
     REFERENCES。兩種放行的結果一樣：補成沒有約束的欄位。（非唯一索引不在此列——
     索引階段會用 CREATE INDEX IF NOT EXISTS 補上，見下面的測試。）
 
-    先前會靜默補成沒有約束的欄位——新資料庫有 sqlite_autoindex、既有使用者沒有——
+    靜默放行的話，新資料庫有 sqlite_autoindex、既有使用者沒有，
     而三份文件都宣稱會拋錯。實作要對得上文件，不然文件就是在說謊。
     """
     engine = _old_db(tmp_path / f"{reason}.db", {})
@@ -246,7 +246,7 @@ def _index_names(engine: sa.Engine, table: str) -> set[str]:
 
 
 def test_indexed_new_column_gets_both_column_and_index(tmp_path):
-    """index=True 的新欄位：欄位補上、索引也補上。先前一律 raise——開發者的空資料庫和 CI
+    """index=True 的新欄位：欄位補上、索引也補上。一律 raise 的話，開發者的空資料庫和 CI
     都正常，每個既有使用者卻會因為 SchemaNeedsMigration 起不來，而非唯一索引其實可以
     安全地補。"""
     engine = _old_db(tmp_path / "idx.db", {})
@@ -329,7 +329,7 @@ def _replace_index(engine: sa.Engine, ddl: str) -> None:
 
 def test_same_name_index_on_other_columns_is_rebuilt(tmp_path):
     """資料庫裡有跟 model 同名、但欄位不同的索引：只靠 CREATE INDEX IF NOT EXISTS 會因為
-    同名無聲跳過，還每次啟動記一條「已補上」的假成功，資料庫永遠對不齊（重審抓到的）。
+    同名無聲跳過，還每次啟動記一條「已補上」的假成功，資料庫永遠對不齊。
     非唯一索引可以安全重建。"""
     engine = _old_db(tmp_path / "twin.db", {})
     _replace_index(engine, "CREATE INDEX ix_repos_owner_name ON repos (owner)")

@@ -115,7 +115,7 @@ describe("CategorySidebar loading", () => {
   });
 
   it("keeps the tree and says it was not updated when a reload fails, also the second time in a row", async () => {
-    // 之前只由追蹤清單跳一次 toast：重讀失敗的狀態一直是 true，連續第二次失敗沒有任何提示
+    // 只由追蹤清單跳一次 toast 的話，重讀失敗的狀態一直是 true，連續第二次失敗沒有任何提示
     let failRetry: (reason: Error) => void = () => {};
     vi.mocked(apiClient.getCategoryTree)
       .mockResolvedValueOnce({ tree, total: 1 })

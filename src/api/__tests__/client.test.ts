@@ -999,7 +999,7 @@ describe("API Client", () => {
 
       await acknowledgeTriggeredAlert(1, "2026-11-25T00:00:00.123456+00:00");
 
-      // + 不編碼的話，後端會把它讀成空白，時間就對不上
+      // + 不編碼的話，後端會把它讀成空白，解析失敗回 422
       const url = String(mockFetch.mock.calls[0][0]);
       expect(url).toContain("/alerts/triggered/1/acknowledge?");
       expect(new URL(url).searchParams.get("triggered_at")).toBe(

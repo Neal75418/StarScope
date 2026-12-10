@@ -184,7 +184,7 @@ class TestWeeklySummaryEndpoint:
     def test_hn_mentions(self, client, mock_repo, test_db):
         """Test HN mentions in weekly summary.
 
-        這條原本只設 fetched_at 就期待故事出現，等於把 bug 寫成規格：
+        只設 fetched_at 就期待故事出現，等於把 bug 寫成規格：
         「本週」看的必須是故事何時發表，不是我們何時抓到它。
         """
         now = utc_now()
@@ -273,8 +273,8 @@ class TestWeeklySummaryEndpoint:
         date.fromisoformat(data["period_end"])
 
     def test_period_label_spans_exactly_seven_calendar_days(self, client):
-        """「近 7 天」的標籤兩端含入共 7 個日曆天。先前 period_start 用星數
-        基準日（today−7），前端 (start – end) 顯示出來讀起來是 8 天。"""
+        """「近 7 天」的標籤兩端含入共 7 個日曆天。period_start 用星數
+        基準日（today−7）的話，前端 (start – end) 顯示出來讀起來是 8 天。"""
         from datetime import date
         response = client.get("/api/summary/weekly")
         data = response.json()["data"]
@@ -395,7 +395,7 @@ class TestWeeklyReleases:
 
 
 class TestWeeklyDeltaRespectsTheBacktrackLimit:
-    """摘要原本沒有回溯上限，可以拿三個月前的快照當「七天前」。
+    """摘要沒有回溯上限的話，可以拿三個月前的快照當「七天前」。
 
     KPI 卡與摘要徽章顯示的是同一個概念，規則不同就會各說各話。
 
@@ -464,7 +464,7 @@ class TestWeeklyDeltaRespectsTheBacktrackLimit:
 
 
 class TestLatestSideBoundToToday:
-    """latest 端原本沒有下限，`func.max(snapshot_date)` 不管多舊都當「最新」。
+    """latest 端沒有下限的話，`func.max(snapshot_date)` 不管多舊都當「最新」。
 
     baseline 端已經有回溯上限（見 TestWeeklyDeltaRespectsTheBacktrackLimit），但那
     只保護了「基準抓太舊」；latest 端沒有下限的話，抓取斷了好幾天的 repo 照樣會
@@ -477,7 +477,7 @@ class TestLatestSideBoundToToday:
     ):
         """newest 快照停在 today-4（抓取已經斷 4 天），baseline 落在 today-9。
 
-        修好之前：latest 端撿到 today-4 當「最新」，跟 today-9 配對出 900——
+        latest 端沒有下限的話，會撿到 today-4 當「最新」，跟 today-9 配對出 900——
         實際只跨了 5 天，不是宣稱的 7 天。這個 repo 在 analyzer 那側因為今天
         沒有精確快照，stars_delta_7d/velocity 全部是 None；weekly_summary
         必須跟它站在同一邊，今天沒快照就整個不算。
@@ -521,10 +521,9 @@ class TestLatestSideBoundToToday:
 class TestTheWireCarriesEveryField:
     """response_model 會濾掉沒宣告的欄位，而且不會有任何錯誤訊息。
 
-    repos_compared 就是這樣掉的：service 算出來了、前端也讀了，中間被 Pydantic
-    無聲擋下。而「欄位不存在」與「欄位為 0」在前端走同一個分支，所以畫面看起來
-    完全正確——真正的症狀要等使用者累積滿 7 天快照才會出現，那時它會固執地
-    繼續說「還沒得比」。
+    沒宣告的欄位：service 算出來、前端也讀，中間卻被 Pydantic 無聲擋下。前端把缺席當成 0
+    的欄位最難發現：例如 repos_compared 用 `?? 0`，被擋下時畫面看起來完全正確，要等使用者
+    累積滿 7 天快照，才會發現週摘要一直說「尚無可比對的基準」。
     """
 
     def test_every_key_the_service_produces_survives_the_endpoint(self, client, test_db):
@@ -541,7 +540,7 @@ class TestTheWireCarriesEveryField:
 class TestEventWindowBoundary:
     """事件窗口從 period_start 當天 00:00（含）起算，不是 now − N×24h。
 
-    兩種算法對 now−1d、now−10d 這種樣本給一樣的答案，先前的測試全落在那裡；
+    兩種算法對 now−1d、now−10d 這種樣本給一樣的答案，測試資料只落在那裡的話分不出來；
     只有「起點前一天的最後一秒」與「起點當天的 00:00」分得出來。
     """
 

@@ -50,8 +50,8 @@ describe("WidgetCustomizer", () => {
     fireEvent.click(firstCheckbox);
 
     expect(onChange).toHaveBeenCalledTimes(1);
-    // 不綁特定 widget：原本斷言的是 portfolioHealth，因為它剛好排第一。
-    // 改成「剛好一個鍵翻轉、其餘不動」之後，清單增刪或重排都不會弄壞這條。
+    // 不綁特定 widget：斷言剛好排第一的那個（例如 portfolioHealth）的話，清單增刪或重排就會弄壞這條；
+    // 斷言「剛好一個鍵翻轉、其餘不動」就不會。
     const newVisibility = onChange.mock.calls[0][0] as WidgetVisibility;
     const changed = (Object.keys(defaultVisibility) as (keyof WidgetVisibility)[]).filter(
       (k) => newVisibility[k] !== defaultVisibility[k]

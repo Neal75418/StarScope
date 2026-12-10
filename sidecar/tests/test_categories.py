@@ -14,7 +14,7 @@ class TestCategoryEndpoints:
         response = client.get("/api/categories/tree")
         assert response.status_code == 200
         response_data = response.json()
-        # 驗證統一的 API 響應格式
+        # 驗證統一的 API 回應格式
         assert response_data["success"] is True
         assert "data" in response_data
         data = response_data["data"]
@@ -31,7 +31,7 @@ class TestCategoryEndpoints:
         })
         assert response.status_code == 200
         response_data = response.json()
-        # 驗證統一的 API 響應格式
+        # 驗證統一的 API 回應格式
         assert response_data["success"] is True
         assert "data" in response_data
         data = response_data["data"]
@@ -46,7 +46,7 @@ class TestCategoryEndpoints:
         })
         assert response.status_code == 200
         response_data = response.json()
-        # 驗證統一的 API 響應格式
+        # 驗證統一的 API 回應格式
         assert response_data["success"] is True
         assert "data" in response_data
         data = response_data["data"]

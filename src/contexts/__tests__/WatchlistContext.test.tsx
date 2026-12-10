@@ -1,6 +1,6 @@
 /**
  * WatchlistContext 是所有寫入操作的必經之路（addRepo / confirmRemove / fetchRepo /
- * refreshAll / recalculateAll），先前覆蓋率 1.4%、沒有測試檔。
+ * refreshAll / recalculateAll）。
  *
  * 這裡守的是 reducer 測不到的那一層：呼叫哪支 API、失敗怎麼分類、成功後有沒有
  * invalidate。reducer 的狀態轉移已經在 watchlistReducer.test.ts 驗過，不重複。
@@ -147,7 +147,7 @@ describe("WatchlistContext actions", () => {
 
     it("surfaces partial failure as a toast — 94/94 failed still returns 200", async () => {
       // 後端把失敗數放進 data（message 會被 apiCall 丟棄）。沒有這個 toast，
-      // 轉圈結束＝使用者以為資料是新的，實際上畫面全是舊快照（第三方審查發現）。
+      // 轉圈結束＝使用者以為資料是新的，實際上畫面全是舊快照。
       mockFetchAllRepos.mockResolvedValue({
         repos: [],
         total: 0,
@@ -803,8 +803,8 @@ describe("WatchlistContext category filter", () => {
   });
 
   it("picks a category without waiting for anything", () => {
-    // 分類篩選用每個 repo 自己的 category_ids（追蹤清單回傳時就帶著）：選下去就生效。以前另查成員，
-    // 那支端點預設只回 100 筆，還得處理載入中先列出全部、載入失敗、換分類時的競態
+    // 分類篩選用每個 repo 自己的 category_ids（追蹤清單回傳時就帶著）：選下去就生效。另查成員的話，
+    // 端點若預設只回 100 筆就會截斷，還得處理載入中先列出全部、載入失敗、換分類時的競態
     const { result } = renderCtx();
 
     act(() => result.current.actions.setCategory(5));

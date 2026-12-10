@@ -61,7 +61,7 @@ class TestDeviceFlow:
         ],
     )
     def test_github_failing_to_start_is_an_upstream_error_without_a_code(self, client, status, body):
-        # 真的 service、假的 GitHub。502 讓前端說是 GitHub 那端（以前 400／500，前端只能說請再試一次）；
+        # 真的 service、假的 GitHub。502 讓前端說是 GitHub 那端（400／500 的話，前端只能說請再試一次）；
         # 這時使用者還沒授權，不能帶 GITHUB_AUTH_FAILED（前端會說授權失效、要重新連結）
         github_says = MagicMock(status_code=status, text="")
         github_says.json.return_value = body

@@ -166,7 +166,7 @@ class TestAccelerationDirectionAndMagnitude:
         assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) == pytest.approx(-0.5)
 
     def test_zero_baseline_growth_is_undefined_not_plus_one(self, test_db, mock_repo):
-        # 上週完全沒動、本週開始漲：週對週比例沒有定義。先前回 +1.0，前端顯示成 +100%，
+        # 上週完全沒動、本週開始漲：週對週比例沒有定義。回 +1.0 的話前端顯示成 +100%，
         # 跟「每天 5 顆變 10 顆」的真實 +100% 撞在同一個值上，永遠分不出來
         self._seed(test_db, mock_repo.id, two_weeks_ago=1000, one_week_ago=1000, today_stars=1070)
         assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) is None
@@ -181,8 +181,8 @@ class TestAccelerationDirectionAndMagnitude:
         assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) == 0.0
 
     def test_stale_sentinel_row_is_removed_when_acceleration_becomes_undefined(self, test_db, mock_repo):
-        # 上一版把 +1.0 寫進 signals；改回 None 之後若只是「不寫」，舊列會永遠留著，
-        # docker-elk 那種零活動的 repo 會一直顯示 -100%
+        # signals 裡可能留著舊版本寫的 ±1.0 暗號：acceleration 變成沒有定義時只是「不寫」的話，
+        # 那筆舊列會永遠留著，畫面一直顯示 ±100%（docker-elk 那種零活動的 repo 是 -100%）
         from constants import SignalType
         from db.models import Signal
         from utils.time import utc_now
@@ -456,13 +456,12 @@ class TestRatesAreNormalisedByActualDaySpan:
     過去那一端會在回溯上限內（_find_snapshot 的 backtrack）取到更早的快照，
     這時要是除以**名目**天數，跨了 9 天的成長被當成 7 天，速率就多算 29%。
 
-    這個 bug class 在 AnomalyDetector 已經修過一次（見該檔的
-    TestDeltasAreNormalisedByActualDaySpan，起因是 2026-08-26 tensorflow 的誤報），
-    但 analyzer 沒有跟上。
+    AnomalyDetector 有同一個 bug class 的守門（見 test_services_anomaly_detector.py 的
+    TestDeltasAreNormalisedByActualDaySpan：不歸一化的話，tensorflow 跨三天的增量被當成單日，觸發假的暴增）。
 
-    2026-09-08 的真實後果：08-24／08-25 兩天沒有快照，而那天的 today-14 正好落在
-    08-25，回溯到 08-23 之後上週 velocity 被灌水 9/7 倍，於是 97 個 repo 裡有 55 個
-    被標成「動能下降」（三天前是 30 個）。畫面上完全看不出那是量測假象。
+    today-14 與 today-15 兩天沒有快照時，上週那一端回溯到 today-16；這時仍除以 7 的話，
+    上週 velocity 被灌水 9/7 倍。真實資料裡這樣算會讓 97 個 repo 有 55 個被標成「動能下降」（三天前是 30 個），
+    畫面上完全看不出那是量測假象。
 
     計數類（calculate_delta）刻意不在此列：它回報的是「我實際有的兩個快照之間增加了
     多少」，把 9 天的真實成長縮放成 7 天等於發明資料。回溯上限本身就是那個近似的界線
@@ -500,7 +499,7 @@ class TestRatesAreNormalisedByActualDaySpan:
         assert calculate_delta(_preloaded(test_db, mock_repo.id), 7) == pytest.approx(90.0)
 
     def test_acceleration_uses_each_weeks_real_span(self, test_db, mock_repo):
-        """重現 2026-09-08 的假象：today-14 缺，回溯到 today-16。
+        """重現上面的量測假象：today-14 缺，回溯到 today-16。
 
         兩週的**每日**速率其實一模一樣（都是 10.0/天），所以加速度應該是 0。
         兩邊都除以 7 的話：本週 70/7=10、上週 90/7=12.857
@@ -561,7 +560,7 @@ class TestRatesAreNormalisedByActualDaySpan:
         assert calculate_acceleration(crafted) is None
 
     def test_acceleration_guards_each_span_independently(self, test_db, mock_repo):
-        """只有單邊跨距為 0 也要擋——先前只有「兩邊同時為 0」被釘住，
+        """只有單邊跨距為 0 也要擋——只釘住「兩邊同時為 0」的話，
         把 `or` 寫成 `and` 的突變會靜默通過。"""
         from datetime import timedelta
         from utils.time import utc_today

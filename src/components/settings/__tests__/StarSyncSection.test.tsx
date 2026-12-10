@@ -125,7 +125,7 @@ describe("StarSyncSection", () => {
   });
 
   it("後端會產生的每個 skipped_reason 都有對應文案（新 reason 不得塌回計數顯示）", async () => {
-    // race_lost 曾漏掉：後端建立了可區分狀態，前端查無 key 就靜默顯示
+    // 後端建立了可區分的狀態、前端卻查無 key 的話，會靜默顯示
     // 「新增 0 · 復原 0 …」——正是這個元件 docstring 說要消滅的平靜假象
     const backendReasons = [
       "no_token",

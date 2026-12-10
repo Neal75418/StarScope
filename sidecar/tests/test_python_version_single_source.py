@@ -1,7 +1,7 @@
 """Python 版本只寫在 repo 根目錄的 .python-version：CI 每個 setup-python 都讀它、mypy 跟著執行它的
 直譯器、文件裡寫到的版本號都要等於它、本機 venv 也要是它。
 
-以前 CI 寫 3.12、本機 venv 是 3.13，constraints.txt 從本機產生，CI 卻用另一個版本去裝；
+CI 寫 3.12、本機 venv 是 3.13 的話，constraints.txt 從本機產生，CI 卻用另一個版本去裝；
 本機全綠的東西到 CI 才第一次在別的版本上跑。版本號多寫一份，就多一個會漂走的地方。
 
 不用 YAML 解析：setup-python 的 with 區塊結構固定，用文字切就夠。
@@ -64,5 +64,5 @@ def test_the_docs_quote_the_same_version():
 
 
 def test_the_venv_running_the_tests_matches_the_file():
-    # 這次問題的根因：本機 venv 是別的版本，constraints.txt 從它產生，CI 用另一版去裝
+    # 本機 venv 是別的版本時，constraints.txt 從它產生，CI 卻用另一版去裝
     assert VERSION == f"{sys.version_info[0]}.{sys.version_info[1]}"

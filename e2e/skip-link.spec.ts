@@ -16,8 +16,8 @@ test.describe("Skip to content", () => {
   });
 
   // WebKit 預設不把連結放進 Tab 順序（WKPreferences.tabFocusesLinks 預設 NO），要用
-  // Option+Tab 才會停在連結上；Chromium / Firefox 的 Tab 就會。本機跑三個引擎時
-  // 這兩條先前在 WebKit 一律紅，CI 只跑 Chromium 所以沒被看見。
+  // Option+Tab 才會停在連結上；Chromium / Firefox 的 Tab 就會。本機跑三個引擎時，
+  // WebKit 也按 Tab 的話這兩條一律紅；CI 只跑 Chromium，看不見這種紅。
   // 真正的 app 不受此限：wry 對每個 WKWebView 無條件設 tabFocusesLinks = YES
   // （wry/src/wkwebview/mod.rs），所以 app 裡 Tab 就會停在連結上，跟任何 macOS 設定無關；
   // Playwright 的 WebKit 沒有這個設定，測試用 Option+Tab 模擬同一件事。
@@ -54,5 +54,5 @@ test.describe("Skip to content", () => {
   // 那個行為靠瀏覽器的「循序焦點導覽起點」，headless Chromium 沒有實作：
   // 實測 headed 會落在 main 內的 widget-customizer-btn，headless 則退回
   // skip link 本身。CI 跑 headless，寫進去只會得到一條假紅。
-  // 真實使用者（Tauri 的 headed webview）行為正確，已於 2026-09-02 手動驗證。
+  // 真實使用者（Tauri 的 headed webview）行為正確，手動驗證過。
 });

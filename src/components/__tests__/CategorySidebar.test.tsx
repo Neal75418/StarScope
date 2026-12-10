@@ -780,7 +780,7 @@ describe("CategorySidebar", () => {
     });
 
     // Now resolve the slow Frontend request - it should be discarded.
-    // 用 act 包住並 flush microtask：舊寫法的 waitFor 會在 stale promise 的
+    // 用 act 包住並 flush microtask：用 waitFor 的話，它會在 stale promise 的
     // .then 落地「之前」同步先跑一次斷言就通過——stale-guard 拔掉也綠。
     await act(async () => {
       resolveFirst({

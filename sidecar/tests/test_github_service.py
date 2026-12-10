@@ -1568,7 +1568,7 @@ class TestARejectedTokenIsRemembered:
 class TestGetLatestReleaseHandlesNeverReleased:
     """`/releases/latest` 對「從沒發過版」的 repo 回 404，那不是錯誤。
 
-    這條路徑先前沒有測試：把 `if response.status_code == 404: return None`
+    少了這條，實測把 `if response.status_code == 404: return None`
     拿掉，767 個測試全綠。而該函式的 docstring 自己就記著——94 個追蹤中的
     repo 有 34 個從沒發過版，全部走這條路。少了這個分支，每次版本檢查都會
     對三分之一的清單拋 GitHubNotFoundError。

@@ -347,9 +347,9 @@ class TestDiagnosticsSnapshotFreshness:
     """「最近快照」要回答『資料多久前寫入』，而不是『距今天午夜多久』。"""
 
     def test_reports_write_time_not_the_calendar_date(self, client, test_db):
-        """先前取的是 MAX(snapshot_date)——Date 欄位，序列化成 "2026-08-29" 後
+        """取 MAX(snapshot_date) 的話，那是 Date 欄位，序列化成 "2026-08-29" 後
         前端當午夜解析。於是這一格整天增長、午夜歸零，跟收集器有沒有在工作無關：
-        當日停滯看起來與健康時一模一樣。2026-08-29 實測畫面說「14h」，
+        當日停滯看起來與健康時一模一樣。實測畫面說「14h」時，
         實際最後一次寫入是 30 分鐘前。"""
         from datetime import date, datetime
 

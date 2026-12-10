@@ -1,29 +1,35 @@
 """註解不寫變更史與審查流程（CLAUDE.md「註解與日誌慣例」）。
 
-掃前端、後端與 Rust 的原始碼，出現下面這些句式就紅，並列出位置。這是絆線，不是語意分析：
+掃前端、後端與 Rust 的原始碼（連同測試與 e2e），出現下面這些句式就紅，並列出位置。這是絆線，不是語意分析：
 只收常見的幾種寫法，同一類的別種說法（含英文、跨行的）抓不到；反過來，少數講現況的句子
 也會被抓（例如「覆蓋先前寫入的快照」），遇到時換個說法即可。「它原本的名字」「先前的焦點」
 這類不在清單內。逐行比對、不要求同一行有註解符號：區塊註解與 docstring 的接續行沒有符號。
-只掃這幾處：SOURCE_DIRS 底下 SUFFIXES 列的副檔名（含 .github 的 workflow 與 composite action、scripts/）、
-.husky 的 git hook、根目錄的 .ts／.js／.sh（vite.config.ts、start-dev.sh 等）。其餘都不掃，例如 e2e/、
-src-tauri 的 build.rs 與 Cargo.toml、sidecar 底下的 .ini、.toml 與 PyInstaller 的 .spec、index.html、launchd 的 plist、
-requirements 這類清單檔、JSON 與 Markdown 文件。
+只掃這幾處：SOURCE_DIRS 底下 SUFFIXES 列的副檔名（含 sidecar/tests、src 底下的各個 __tests__、e2e/、
+.github 的 workflow 與 composite action、scripts/）、.husky 的 git hook、根目錄的 .ts／.js／.sh（vite.config.ts、
+start-dev.sh 等）。SOURCE_DIRS 底下不掃的是測試基建 src/test（只排除這個路徑）、alembic 的模板產物、翻譯檔、
+這支絆線自己（NARRATION_EXAMPLES 就是例句），以及 .venv、node_modules 這類套件與建置目錄。
+其餘都不掃，例如 src-tauri 的 build.rs 與 Cargo.toml、sidecar 底下的 .ini、
+.toml 與 PyInstaller 的 .spec、index.html、launchd 的 plist、requirements 這類清單檔、JSON 與 Markdown 文件。
 """
 
 import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-SOURCE_DIRS = ("sidecar", "src", "src-tauri/src", ".github", "scripts")
+SOURCE_DIRS = ("sidecar", "src", "src-tauri/src", ".github", "scripts", "e2e")
 SUFFIXES = {".py", ".ts", ".tsx", ".rs", ".css", ".yml", ".sh"}
 # 根目錄只看這幾種（設定檔與腳本），不往下找：子目錄由 SOURCE_DIRS 決定
 ROOT_SUFFIXES = {".ts", ".js", ".sh"}
 # git hook 沒有副檔名
 HOOK_DIR = ".husky"
-# 測試、模板產物（alembic）與測試基建（src/test）不在慣例範圍內
-EXCLUDED_DIRS = {"tests", "__tests__", "alembic", "test", ".venv", "node_modules", "target", "__pycache__"}
+# 模板產物（alembic）與套件、建置目錄不在慣例範圍內；測試（tests、__tests__）與 e2e 在範圍內
+EXCLUDED_DIRS = {"alembic", ".venv", "node_modules", "target", "__pycache__"}
+# 測試基建只排除 src/test 這個路徑：測試或 e2e 底下名為 test 的目錄照樣掃
+EXCLUDED_PREFIXES = ("src/test/",)
+# 這支絆線自己：NARRATION_EXAMPLES 與下面幾條測試的字串就是要抓的句式
+SELF = Path(__file__).resolve().relative_to(REPO).as_posix()
 # 翻譯檔是給使用者看的文案，不是註解
-EXCLUDED_FILES = {"src/i18n/translations.ts"}
+EXCLUDED_FILES = {"src/i18n/translations.ts", SELF}
 
 HISTORY_PHRASES = re.compile(
     "原本(是|用|這裡|會|只|的寫法|都|兩種|跟|的折線|讀的|改用)"
@@ -69,16 +75,21 @@ NARRATION_EXAMPLES = (
 )
 
 
+def _in_scope(relative: Path) -> bool:
+    """SOURCE_DIRS 底下的這個相對路徑要不要掃。"""
+    return (
+        relative.suffix in SUFFIXES
+        and not EXCLUDED_DIRS.intersection(relative.parts)
+        and not relative.as_posix().startswith(EXCLUDED_PREFIXES)
+        and relative.as_posix() not in EXCLUDED_FILES
+    )
+
+
 def _source_files() -> list[Path]:
     files: list[Path] = []
     for directory in SOURCE_DIRS:
         for path in (REPO / directory).rglob("*"):
-            relative = path.relative_to(REPO)
-            if (
-                path.suffix in SUFFIXES
-                and not EXCLUDED_DIRS.intersection(relative.parts)
-                and relative.as_posix() not in EXCLUDED_FILES
-            ):
+            if _in_scope(path.relative_to(REPO)):
                 files.append(path)
     files.extend(path for path in REPO.iterdir() if path.is_file() and path.suffix in ROOT_SUFFIXES)
     files.extend(path for path in (REPO / HOOK_DIR).iterdir() if path.is_file())
@@ -99,8 +110,10 @@ def test_the_scan_reaches_every_kind_of_source_file():
 
     assert {
         "sidecar/main.py",
+        "sidecar/tests/conftest.py",
         "src/App.css",
         "src/components/ConfirmDialog.tsx",
+        "src/components/__tests__/ConfirmDialog.test.tsx",
         "src/i18n/index.ts",
         "src/utils/format.ts",
         "src-tauri/src/lib.rs",
@@ -108,13 +121,25 @@ def test_the_scan_reaches_every_kind_of_source_file():
         ".github/actions/setup-sidecar/action.yml",
         "scripts/check-staged-secrets.sh",
         "scripts/stage_sidecar.py",
+        "e2e/helpers.ts",
+        "e2e/fake_github/server.py",
         "vite.config.ts",
         "eslint.config.js",
         "start-dev.sh",
         ".husky/pre-commit",
     } <= scanned
     assert "src/i18n/translations.ts" not in scanned
-    assert not [name for name in scanned if "/tests/" in name or "/__tests__/" in name or "/alembic/" in name]
+    assert SELF not in scanned
+    assert not [name for name in scanned if name.startswith("src/test/") or "/alembic/" in name]
+
+
+def test_only_the_src_test_path_is_exempt_not_every_directory_named_test():
+    """測試基建只排除 src/test 這個路徑：測試或 e2e 底下開一個 test 子目錄，裡面的檔照樣要掃。"""
+    assert _in_scope(Path("e2e/test/probe.spec.ts"))
+    assert _in_scope(Path("sidecar/tests/test/probe.py"))
+    assert _in_scope(Path("src/components/__tests__/test/Probe.test.tsx"))
+    assert _in_scope(Path("src/testing/probe.ts"))
+    assert not _in_scope(Path("src/test/setup.ts"))
 
 
 def test_comments_do_not_narrate_how_the_code_got_here():

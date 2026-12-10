@@ -59,7 +59,7 @@ test.describe("Category Management", () => {
   });
 
   test("category node shows repo count", async ({ page, request, browserName }) => {
-    // 自備前置資料：API 播種一個 sentinel 分類再驗節點——舊版在空 DB 直接 skip，
+    // 自備前置資料：API 播種一個 sentinel 分類再驗節點——空 DB 時直接 skip 的話，
     // 隔離環境下等於永遠不跑。
     const uniqueName = `E2E-Count-${browserName}-${Date.now()}`;
     const created = await request.post(`${SIDECAR}/api/categories`, {

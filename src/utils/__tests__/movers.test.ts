@@ -47,7 +47,7 @@ describe("computeMovers 的窗口選擇", () => {
   });
 
   it("七日涵蓋數少於單日時仍留在單日", () => {
-    // 8/22 當天可能只有少數 repo 補齊七日資料，排行榜不該因此縮成一列
+    // 某一天可能只有少數 repo 補齊七日資料，排行榜不該因此縮成一列
     const result = computeMovers([
       repo({ id: 1, stars_delta_1d: 5, stars_delta_7d: 30 }),
       repo({ id: 2, stars_delta_1d: 5 }),
@@ -110,7 +110,7 @@ describe("computeMovers 的門檻與取樣", () => {
 
   it("母體為偶數時取中間兩個的平均——那是實際上跑的那條路", () => {
     // 追蹤 94 個 repo 時母體是偶數，所以正式環境每次都走 median() 的平均分支，
-    // 而先前的測試資料全是 3 個元素（奇數），那條路從來沒被斷言過。
+    // 測試資料全是 3 個元素（奇數）的話，那條路就沒有被斷言到。
     // 畫出雜訊線的門檻就是這裡算出來的。
     const repos = [
       repo({ id: 1, stars: 1010, stars_delta_1d: 10 }), // base=1000, relative=0.01

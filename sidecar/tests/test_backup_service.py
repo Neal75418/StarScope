@@ -257,10 +257,10 @@ class TestFindLatestBackup:
     """
     診斷頁的「最近備份」要看檔案系統，不是記憶體旗標。
 
-    原本讀 _scheduler_health["last_backup"]，那是記憶體狀態、重啟就歸零；
-    而備份是每天凌晨兩點的 cron。2026-08-23 實測：當天 02:00 成功備份了
-    （starscope_20260822_180000.db 就在目錄裡），但因為之後重開過 App，
-    畫面顯示「—」——告訴使用者沒有備份，實際上有一個 12 小時前的。
+    _scheduler_health["last_backup"] 是記憶體狀態、重啟就歸零；
+    而備份是每天凌晨兩點的 cron。實測：02:00 成功備份了
+    （starscope_20260822_180000.db 就在目錄裡），但之後重開過 App 的話，
+    讀記憶體旗標的畫面顯示「—」——告訴使用者沒有備份，實際上有一個 12 小時前的。
     """
 
     @staticmethod
@@ -342,10 +342,10 @@ class TestWriteReadRoundTrip:
     """create_backup 寫出來的檔案，find_latest_backup 必須找得到。
 
     本檔其他測試都是手工拼檔名（starscope_20260822_180000.db）來驗讀取端，
-    等於測試自己編碼了一份格式——寫入端改了不會有任何測試變紅。實測：把
-    create_backup 的 strftime 換成 "%Y-%m-%d_%H-%M-%S"，全套 776 個測試全綠，
-    而 find_latest_backup 會靜默回 None，診斷頁就回到「明明有備份卻說沒有」，
-    正是它當初要修的那個問題。
+    等於測試自己編碼了一份格式——寫入端的格式改了，它們照樣過（實測：只把
+    create_backup 的 strftime 換成 "%Y-%m-%d_%H-%M-%S"，本檔只有這個 class 的兩條紅），
+    而 find_latest_backup 會靜默回 None，診斷頁就會說「明明有備份卻說沒有」，
+    正是 find_latest_backup 要防的。
     """
 
     def test_a_freshly_created_backup_is_found(self, service, temp_db, backup_dir):

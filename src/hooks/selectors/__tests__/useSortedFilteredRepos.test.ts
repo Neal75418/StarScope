@@ -1,6 +1,6 @@
 /**
- * 分類篩選直接用每個 repo 自己的 category_ids：不另查分類成員，所以沒有上限（以前的成員端點預設只回
- * 100 筆，大分類被截斷），選下去的那一刻就是完整的篩選結果（以前等成員回來之前會先列出全部）。
+ * 分類篩選直接用每個 repo 自己的 category_ids：不另查分類成員，所以沒有上限（另查的成員端點若預設只回
+ * 100 筆，大分類會被截斷），選下去的那一刻就是完整的篩選結果（另查的話，成員回來之前會先列出全部）。
  */
 import { describe, it, expect, vi } from "vitest";
 import { renderHook } from "@testing-library/react";

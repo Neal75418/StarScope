@@ -107,7 +107,7 @@ describe("a read that keeps failing", () => {
     });
 
     it("says it failed when the engine goes away again during the read after reconnecting", async () => {
-      // 只等一次（同原本 retry 1 的上限）：連上後那次又讀不到就照實說，不一直重來
+      // 只等一次：連上後那次又讀不到就照實說，不一直重來
       vi.useFakeTimers();
       const fetchMock = vi.fn<() => Promise<unknown>>(() => {
         onlineManager.setOnline(false);

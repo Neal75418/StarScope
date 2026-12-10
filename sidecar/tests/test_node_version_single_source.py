@@ -1,6 +1,6 @@
 """Node 版本只寫在 repo 根目錄的 .nvmrc：CI 每個 setup-node 都讀它、README 寫的版本也要等於它。
 
-CI 曾經寫死 Node 20，本機是 24；20 在 2026-04 停止維護後，vitest 5、jest-dom 7 等新版套件宣告
+CI 寫死 Node 20、本機是 24 的話，20 在 2026-04 停止維護後，vitest 5、jest-dom 7 等新版套件宣告
 要 22 以上，CI 卻還在舊版上跑。版本號多寫一份，就多一個會漂走的地方
 （同樣的理由見 test_python_version_single_source.py）。
 """

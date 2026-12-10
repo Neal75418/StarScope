@@ -86,7 +86,7 @@ describe("RepoCardStats", () => {
       expect(screen.getByText("+500")).toHaveClass("positive");
     });
 
-    it("沒有資料不能被畫成正成長——「—」原本跟「+500」同一個綠", () => {
+    it("沒有資料不能被畫成正成長——「—」不能跟「+500」同一個綠", () => {
       render(<RepoCardStats repo={makeRepo({ stars_delta_30d: null })} />);
 
       const dash = screen.getAllByText("—")[0];

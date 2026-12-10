@@ -212,8 +212,8 @@ Commit 訊息用 [Conventional Commits](https://www.conventionalcommits.org/)（
 - 只寫程式碼本身看不出來的約束或原因（why），不重述下一行在做什麼，不寫變更史（「原本」「新增」「取代」「簡化後」句式禁用——
   改寫成現在式的約束句）
 - 變更史與審查流程的常見句式由 `sidecar/tests/test_comment_conventions.py` 擋下（絆線：只收清單裡的固定寫法（「原本是」「先前只」這類），
-  同一類的別種說法、「新增」「簡化後」與不接「原本」的「取代」都抓不到；掃 `sidecar`、`src`、`src-tauri/src`、`.github`、`scripts`、`.husky`
-  與根目錄的 .ts／.js／.sh，測試、alembic、`src/test`、`e2e/` 不掃）
+  同一類的別種說法、「新增」「簡化後」與不接「原本」的「取代」都抓不到；掃 `sidecar`、`src`、`src-tauri/src`、`.github`、`scripts`、`e2e`、`.husky`
+  與根目錄的 .ts／.js／.sh，測試（`sidecar/tests`、`__tests__`）也掃；alembic、`src/test`、翻譯檔與絆線自己不掃）
 - 檔案頭一律 `/** */`（TS）／`"""docstring"""`（Python）描述模組職責；公開函式配一行說明（與 Python docstring 全覆蓋的立場一致），
   行內註解只留 why
 - **豁免區**（維持原樣，勿翻譯或改寫）：`sidecar/alembic/`（模板產物）、Rust `SAFETY:` 區塊（生態慣例用英文）、`src/test/` 測試基建

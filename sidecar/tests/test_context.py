@@ -27,7 +27,7 @@ class TestContextEndpoints:
         response = client.get(f"/api/context/{mock_repo.id}/badges")
         assert response.status_code == 200
         data = response.json()
-        # 驗證統一的 API 響應格式
+        # 驗證統一的 API 回應格式
         assert data["success"] is True
         assert "data" in data
         badges_response = data["data"]
@@ -39,7 +39,7 @@ class TestContextEndpoints:
         response = client.get(f"/api/context/{mock_repo.id}/signals")
         assert response.status_code == 200
         data = response.json()
-        # 驗證統一的 API 響應格式
+        # 驗證統一的 API 回應格式
         assert data["success"] is True
         assert "data" in data
         signals_response = data["data"]
@@ -52,7 +52,7 @@ class TestContextEndpoints:
         response = client.post("/api/context/badges/batch", json={"repo_ids": []})
         assert response.status_code == 200
         data = response.json()
-        # 驗證統一的 API 響應格式
+        # 驗證統一的 API 回應格式
         assert data["success"] is True
         assert "data" in data
         batch_response = data["data"]

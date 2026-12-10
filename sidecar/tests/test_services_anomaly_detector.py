@@ -304,7 +304,7 @@ class TestDetectBreakout:
             Signal(
                 repo_id=mock_repo.id,
                 signal_type=SignalType.VELOCITY,
-                value=5.0,  # 本週 velocity 直接讀這個訊號，不再由 delta_7d/7 推導
+                value=5.0,  # 本週 velocity 直接讀這個訊號，不由 delta_7d/7 推導
                 calculated_at=utc_now(),
             ),
         ]
@@ -771,12 +771,11 @@ class TestViralHnUsesPublishTimeNotFetchTime:
     """
     「48 小時內上 HN」要看發文時間，不是 StarScope 的抓取時間。
 
-    原本篩 ContextSignal.fetched_at，而抓取排程每隔幾小時就刷新它一次，
-    所以那個條件恆真。實測：用 fetched_at 篩出 348 筆（含 2021 年的
+    篩 ContextSignal.fetched_at 的話，抓取排程每隔幾小時就刷新它一次，
+    那個條件恆真。實測：用 fetched_at 篩出 348 筆（含 2021 年的
     uBlock Origin 與 TensorFlow 舊聞），用 published_at 篩出 0 筆。
 
-    這是同一個 session 內第二次遇到的同款缺陷——weekly_summary 的 HN 區塊
-    先前也是篩 fetched_at。
+    weekly_summary 的 HN 區塊有同款的約束：看發文時間，不看抓取時間。
     """
 
     @staticmethod
@@ -905,12 +904,11 @@ class TestDeltasAreNormalisedByActualDaySpan:
     """快照序列有缺口時，每一對的增量要除以實際相隔天數。
 
     抓取只在 App 執行時進行，所以缺口是常態而非例外。把跨三天的增量當成單日，
-    數字直接膨脹三倍——而所有既有測試用的都是連續日期，span 恆為 1，歸一化是
-    no-op，所以它們對這個缺陷完全不敏感（實測：修好前後 30 條全過）。
+    數字直接膨脹三倍——而連續日期的資料 span 恆為 1，歸一化是 no-op，
+    用這種資料的測試對這個缺陷完全不敏感。
 
-    2026-08-26 的真實誤報：tensorflow/tensorflow 在 08-23 → 08-26 增加 266 顆星，
-    偵測器報「今天 +266，平均 65」而觸發暴增。那是 early_signals 表有史以來的
-    第一筆訊號，而它是錯的。
+    真實資料裡的誤報：tensorflow/tensorflow 相隔三天的兩筆快照之間增加 266 顆星，
+    不歸一化的偵測器報「今天 +266，平均 65」而觸發暴增。
     """
 
     @staticmethod
@@ -989,8 +987,8 @@ class TestDeltasAreNormalisedByActualDaySpan:
 class TestSaveFailureIsDistinguishableFromNoSignals:
     """「偵測到 5 個但存不進去」與「今天真的沒訊號」必須可區分。
 
-    先前 save_detected_signals 失敗回 0，job 摘要讀起來就是「今天很平靜」——
-    early_signals 曾經空了幾個月沒人發現，這條路徑是同一個黑洞的另一個入口。
+    save_detected_signals 失敗時回 0 的話，job 摘要讀起來就是「今天很平靜」——
+    early_signals 表可以空上幾個月都沒人發現，這條路徑就是這種黑洞的一個入口。
     """
 
     def test_save_failure_returns_none_not_zero(self, test_db, monkeypatch):
@@ -1034,9 +1032,8 @@ class TestSaveFailureIsDistinguishableFromNoSignals:
 class TestBreakoutUsesTheNormalisedVelocitySignal:
     """本週 velocity 讀 VELOCITY 訊號，不要自己拿 delta_7d 除以名目的 7。
 
-    這是「用假設的天數當分母」這個 bug class 的第三處。前兩處是
-    analyzer.calculate_velocity/calculate_acceleration（2026-09-08 修）與
-    _calculate_star_deltas（2026-08 修），detect_breakout 一直沒跟上。
+    「用假設的天數當分母」這個 bug class 的另外兩處也都除以實際天數：
+    analyzer.calculate_velocity/calculate_acceleration 與 _calculate_star_deltas。
 
     快照有缺口時回溯會讓「7 日窗」實際跨 8–10 天（對正式資料庫實測：1507 個
     觀測有 376 個、25% 不是 7 天），而 calculate_delta 刻意不縮放，所以

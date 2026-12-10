@@ -395,7 +395,7 @@ describe("BatchActionBar", () => {
     });
 
     it("closes when the user tabs out of it, leaving focus where it went", async () => {
-      // 以前 Tab 到「刷新」按 Enter 時選單還開著，處理中也還點得到分類
+      // Tab 離開時選單不收的話，Tab 到「刷新」按 Enter 時選單還開著，處理中也還點得到分類
       const user = userEvent.setup();
       render(<BatchActionBar {...defaultProps} />);
       await user.click(screen.getByTestId("batch-add-to-category"));

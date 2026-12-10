@@ -49,7 +49,7 @@ def clean_health():
     """把 _scheduler_health 清空再還原。
 
     它是模組級全域字典，不重設的話前一個測試留下的值會讓「有沒有寫入」
-    這件事無法區分——正是這批測試原本測不到東西的原因之一。
+    這件事無法區分，測試就測不到東西。
     """
     with _health_lock:
         saved = dict(_scheduler_health)
@@ -240,8 +240,8 @@ class TestFetchAllReposJob:
     async def test_handles_fetch_error(self, test_db, mock_repo, clean_health):
         """抓不到資料要記成失敗，不能只是「沒有爆炸」。
 
-        原本這條沒有任何斷言，只驗到不拋例外。實測：把整段 _update_health
-        刪掉，750 個測試依然全綠——而診斷頁與儀表板都在讀那些值。
+        只驗到不拋例外的話，_update_health 那幾行被刪掉，這條也照樣過——
+        而診斷頁與儀表板都在讀那些值。
         """
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.fetch_repo_data', new_callable=AsyncMock) as mock_fetch:
@@ -289,7 +289,7 @@ class TestFetchAllReposJob:
     async def test_job_level_failure_is_recorded_with_the_reason(self, test_db, clean_health):
         """整輪失敗（不是單一 repo 失敗）要把原因記進 health。
 
-        這條路徑先前一個測試都沒有：把 _update_health 那行刪掉，750 個測試
+        少了這條，實測把 _update_health 那行刪掉，750 個測試
         全綠。而設定頁的診斷區塊顯示的就是 last_fetch_error，使用者會看到
         一片空白，以為排程一切正常。
         """
@@ -1356,10 +1356,9 @@ class TestEarlySignalDetectionRunsAfterFetch:
     """
     早期訊號偵測必須真的被呼叫。
 
-    2026-08-23 發現 run_detection 沒有任何呼叫端——不在排程的任何一個任務裡、
-    也不在任何路由裡。early_signals 表從產品上線起都是 0 筆，儀表板的訊號
-    區塊因此永遠不出現，而設定頁那四個門檻調了完全沒作用。測試會綠，
-    因為測試直接呼叫 run_detection。
+    run_detection 沒有呼叫端的話（不在排程的任何一個任務裡、也不在任何路由裡），
+    early_signals 表永遠是 0 筆，儀表板的訊號區塊永遠不出現，設定頁那四個門檻
+    調了也完全沒作用。直接呼叫 run_detection 的測試照樣會綠。
 
     掛在 fetch_all_repos_job 之後而不是自己一個排程任務，理由是：
     偵測吃的正是抓取剛寫進去的資料；而且這個 job 在 App 啟動時那一輪收集

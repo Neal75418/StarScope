@@ -8,7 +8,7 @@ def test_health_check(client):
     response = client.get("/api/health")
     assert response.status_code == 200
     data = response.json()
-    # 驗證統一的 API 響應格式
+    # 驗證統一的 API 回應格式
     assert data["success"] is True
     assert data["data"]["status"] == "ok"
     assert "timestamp" in data["data"]

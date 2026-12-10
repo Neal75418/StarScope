@@ -251,10 +251,9 @@ const EMPTY_MOVERS: MoversResult = {
   totalDelta: null,
 };
 
-// 重設計把大部分 widget 的預設值改成關閉（見 WidgetCustomizer 的 DEFAULT_VISIBILITY），
-// 但下面這些既有測試是在「使用者已經打開全部 widget」的前提下寫的——那正是重設計前
-// 唯一存在過的狀態，不是憑空捏造的情境。用 localStorage 把這個前提補回來，
-// 讓這些測試繼續驗證各 widget 自己的渲染邏輯，不必逐條測試加開關。
+// 大部分 widget 預設是關的（見 WidgetCustomizer 的 DEFAULT_VISIBILITY）。下面這些測試驗的是各 widget 自己的
+// 渲染邏輯，要它們都畫出來：用 localStorage 把全部打開（使用者在 WidgetCustomizer 也能這樣設），
+// 不必逐條測試加開關。
 // 真正的「預設狀態長怎樣」由下面的「三段排列」describe 另外驗證。
 const ALL_WIDGETS_VISIBLE: WidgetVisibility = {
   statsGrid: true,
@@ -483,7 +482,7 @@ describe("Dashboard", () => {
 
   it("clicking the digest panel's refresh actually fetches from GitHub, then invalidates — invalidating alone re-reads the same local rows and changes nothing on screen", async () => {
     // DigestPanel 是真的元件（不 mock），跟下面 acknowledge 那條測試對 SignalSpotlight
-    // 的待遇一致：onAcknowledge 有端對端點擊測試釘住，onRefresh 之前沒有，
+    // 的待遇一致：onAcknowledge 有端對端點擊測試釘住，onRefresh 也要有。沒有的話，
     // 錯接一個什麼都不做的函式會 tsc 通過、沒有任何測試發現——按鈕還在、還能點，
     // 只是點了沒反應，畫面上也不會有任何提示。
     const user = userEvent.setup();
@@ -553,9 +552,8 @@ describe("Dashboard", () => {
   });
 
   it("shows the backend's last GitHub fetch time, not React Query's dataUpdatedAt", () => {
-    // 這條釘住的是被修掉的缺陷本身：舊版顯示前端最後一次收到 HTTP 回應的時間，
-    // 重讀一次本機 DB 它就變「剛剛」，跟資料有多新無關。實測後端 last_fetch_success
-    // 是 10:59 而畫面在 11:05 仍顯示「剛剛」。
+    // 顯示前端最後一次收到 HTTP 回應的時間的話，重讀一次本機 DB 它就變「剛剛」，
+    // 跟資料有多新無關。實測後端 last_fetch_success 是 10:59 時，畫面在 11:05 仍顯示「剛剛」。
     mockDashboard.lastFetchAt = new Date(Date.now() - 42 * 60 * 1000).toISOString();
     render(<Dashboard />);
     expect(screen.getByTestId("digest-panel")).toHaveTextContent("42m");
@@ -703,7 +701,7 @@ describe("Dashboard", () => {
     expect(screen.getAllByText("3").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Rising Star")).toBeInTheDocument();
     // 結構化參數齊全（velocity 100、stars 200000）→ 依語系渲染模板，
-    // 不再直接顯示 DB 的英文 description
+    // 不直接顯示 DB 的英文 description
     expect(screen.getByText("Rising star: 200.0K stars, +100/day")).toBeInTheDocument();
     expect(screen.getByText("facebook/react")).toBeInTheDocument();
     expect(screen.getByText("high")).toBeInTheDocument();
@@ -782,8 +780,8 @@ describe("Dashboard", () => {
   });
 
   it("超過一週的活動仍顯示相對時間，不落回絕對日期", () => {
-    // 之前超過 7 天會轉 toLocaleDateString()——同一清單混著「14h」與
-    // 「2026/8/15」兩種格式；改用 formatRelativeTime 全程相對時間
+    // 超過 7 天就轉 toLocaleDateString() 的話，同一清單會混著「14h」與
+    // 「2026/8/15」兩種格式；formatRelativeTime 全程用相對時間
     const twoWeeksAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
     mockDashboard.recentActivity = [makeActivity({ title: "Old action", timestamp: twoWeeksAgo })];
     render(<Dashboard />);
@@ -838,15 +836,15 @@ describe("Dashboard", () => {
 
   describe("三段排列", () => {
     // 排序測的是「使用者第一次打開」這個預設狀態，不是被使用者調整過的畫面，
-    // 所以要蓋掉外層 beforeEach 為了相容舊測試而塞回去的「全部打開」。
+    // 所以要蓋掉外層 beforeEach 塞的「全部打開」。
     beforeEach(() => {
       localStorage.clear();
     });
 
     it("段一在段二之前，段二在段三之前", () => {
       // 順序就是設計本身：依「漏看的代價」由高到低。
-      // 原題目只查 order[0] 與 order[order.length-1]：只要頭尾對，中間即使
-      // 整段消失（例如 MoversPanel 整個被刪掉）也測不出來，這裡改成比對
+      // 只查 order[0] 與 order[order.length-1] 的話，只要頭尾對，中間即使
+      // 整段消失（例如 MoversPanel 整個被刪掉）也測不出來；這裡比對
       // 完整序列，任何一段被拿掉、重排、或多插一段都會讓陣列對不上。
       render(<Dashboard />, { wrapper: createWrapper() });
 
@@ -866,8 +864,8 @@ describe("Dashboard", () => {
     });
 
     it("SignalSpotlight 排在排行之前——持久層在上、即時層在下", () => {
-      // 原本這條只斷言 movers-empty 存在，不管兩者誰先誰後都會通過（見 task-8-brief
-      // 的已知缺陷記錄）。改成先讓 SignalSpotlight 真的有訊號可顯示，
+      // 只斷言 movers-empty 存在的話，不管兩者誰先誰後都會通過。
+      // 這裡先讓 SignalSpotlight 真的有訊號可顯示，
       // 再比較它與 MoversPanel 在 DOM 中的相對位置。
       mockDashboard.signalSummary = makeSummary();
       mockDashboard.earlySignals = [makeSignal()];

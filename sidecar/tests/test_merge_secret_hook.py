@@ -177,7 +177,7 @@ def _token_in_a_file_with_textconv(repo: Path) -> None:
 )
 def test_the_printed_command_finds_only_the_token_commit(repo: Path, setup, token_commit: str):
     # 腳本擋得到的這幾種，說明印的指令都要列得出加 token 的那個 commit，而且只列它（照說明去改的就是列出來的）。
-    # 以前說明印的是一行 git log，每一種都要另外補：改名（拿 merge 結果的檔名過濾會列成改名的 commit 或列不出來）、
+    # 說明若印一行 git log，每一種都要另外補：改名（拿 merge 結果的檔名過濾會列成改名的 commit 或列不出來）、
     # binary 檔與 textconv（git log -G 預設跳過 binary、比的是 textconv 之後的內容）、UTF-8 locale 下的非 UTF-8 位元組
     setup(repo)
 

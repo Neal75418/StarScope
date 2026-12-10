@@ -25,7 +25,7 @@ class TestExportWatchlistJson:
         assert response.status_code == 200
         assert response.headers["content-type"] == "application/json"
 
-        # 解析 JSON 響應
+        # 解析 JSON 回應
         data = response.json()
         assert "exported_at" in data
         assert "total" in data

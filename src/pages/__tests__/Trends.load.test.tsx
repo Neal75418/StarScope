@@ -244,7 +244,7 @@ describe("Trends loading", () => {
   });
 
   it("keeps the table and says it was not updated when a reload fails, until a retry comes back", async () => {
-    // 自動更新、重新連線、追蹤清單一變都會重讀：有資料時讀不到，之前整張表換成錯誤頁
+    // 自動更新、重新連線、追蹤清單一變都會重讀：有資料時讀不到，表格留著、說沒有更新成功，不整張換成錯誤頁
     let answerRetry: (value: TrendsResponse) => void = () => {};
     vi.mocked(getTrends)
       .mockResolvedValueOnce(response([trending()]))
@@ -275,7 +275,7 @@ describe("Trends loading", () => {
   });
 
   it("shows a retry pressed while offline as in progress, not as an empty list", async () => {
-    // 斷線時重試在等連線恢復（paused）：之前掉到「篩選後沒有結果」
+    // 斷線時重試在等連線恢復（paused）：顯示重試中，不掉到「篩選後沒有結果」
     vi.mocked(getTrends)
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValueOnce(response([trending()]));

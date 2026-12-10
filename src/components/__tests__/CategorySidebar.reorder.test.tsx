@@ -91,7 +91,7 @@ describe("CategorySidebar reorder failure", () => {
   });
 
   it("says the new order was not fully saved, in the app's words, and reads the tree again", async () => {
-    // 之前把後端的英文原字塞進「排序未儲存：{reason}」
+    // 用 app 自己的話說，不把後端的英文原字塞進訊息
     vi.mocked(apiClient.updateCategory).mockRejectedValue(
       new ApiError(500, "Internal Server Error")
     );

@@ -28,9 +28,8 @@ test.describe("Alert Rules", () => {
     });
   });
 
-  // 建立按鈕的實際文案是 "Create Alert"／「建立警報」。舊版 selector 找
-  // "Add"／「新增」永遠 0 命中，兩條測試從誕生起就一直靜默 skip——
-  // 條件 skip 改為硬斷言：按鈕找不到就該紅，不是跳過。
+  // 建立按鈕的實際文案是 "Create Alert"／「建立警報」。selector 找錯文案（例如 "Add"／「新增」）
+  // 會永遠 0 命中：按鈕找不到就該紅，不是跳過——條件 skip 的話，兩條測試會一直靜默不跑。
   const CREATE_BTN = 'button:has-text("Create Alert"), button:has-text("建立警報")';
 
   test("create alert button opens form", async ({ page }) => {

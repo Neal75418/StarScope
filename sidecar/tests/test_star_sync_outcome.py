@@ -93,7 +93,7 @@ def test_handling_part_of_the_list_keeps_the_rest_pending(client, test_db):
 
 
 async def test_names_held_in_a_background_sync_show_on_the_settings_page(client, test_db):
-    """GitHub 上新加星、名稱被本機另一列佔著而沒加入的：背景同步原本只寫 log，設定頁看不到"""
+    """GitHub 上新加星、名稱被本機另一列佔著而沒加入的：背景同步不能只寫 log，設定頁要看得到"""
     from services.github import GitHubRateLimitError
 
     test_db.add(Repo(owner="a", name="one", full_name="a/one", url="https://github.com/a/one",
@@ -108,7 +108,7 @@ async def test_names_held_in_a_background_sync_show_on_the_settings_page(client,
 
 
 def test_handling_the_pending_list_keeps_the_held_names(client, test_db):
-    """處理完待決清單，名稱被擋的清單照樣留著：原本前端把整份同步結果清掉，它也跟著不見"""
+    """處理完待決清單，名稱被擋的清單照樣留著，不跟著待決清單一起清掉"""
     from services.github import GitHubRateLimitError
 
     _tracked(test_db, 1, "a/local-only")
