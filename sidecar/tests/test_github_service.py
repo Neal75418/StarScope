@@ -1,5 +1,5 @@
 """
-Tests for GitHub service.
+GitHub 服務的測試。
 """
 
 import asyncio
@@ -31,7 +31,7 @@ from services.settings import TokenUnreadableError
 
 
 def _make_response(status_code: int = 200, json_data=None, headers=None):
-    """Build a MagicMock that mimics an httpx.Response."""
+    """做一個模仿 httpx.Response 的 MagicMock。"""
     resp = MagicMock()
     resp.status_code = status_code
     if json_data is not None:
@@ -43,7 +43,7 @@ def _make_response(status_code: int = 200, json_data=None, headers=None):
 
 @contextmanager
 def _mock_http_client(response):
-    """Patch httpx.AsyncClient so that .get() returns *response*."""
+    """patch httpx.AsyncClient，讓 .get() 回傳 *response*。"""
     with patch("httpx.AsyncClient") as mock_cls:
         mock_client = AsyncMock()
         mock_client.get.return_value = response
@@ -53,10 +53,10 @@ def _mock_http_client(response):
 
 
 class TestBuildGitHubHeaders:
-    """Tests for build_github_headers function."""
+    """build_github_headers 的測試。"""
 
     def test_headers_without_token(self):
-        """Test headers without authentication token."""
+        """沒有認證 token 時的 header。"""
         headers = build_github_headers()
 
         assert "Accept" in headers
@@ -65,7 +65,7 @@ class TestBuildGitHubHeaders:
         assert "Authorization" not in headers
 
     def test_headers_with_token(self):
-        """Test headers with authentication token."""
+        """有認證 token 時的 header。"""
         headers = build_github_headers(token="test-token")
 
         assert headers["Authorization"] == "Bearer test-token"
@@ -73,15 +73,15 @@ class TestBuildGitHubHeaders:
 
 
 class TestHandleGitHubResponse:
-    """Tests for handle_github_response function."""
+    """handle_github_response 的測試。"""
 
     def test_handles_successful_response(self):
-        """Test handles 200 response correctly."""
+        """正確處理 200 回應。"""
         result = handle_github_response(_make_response(200, {"stargazers_count": 1000}))
         assert result == {"stargazers_count": 1000}
 
     def test_handles_404_with_raise(self):
-        """Test raises GitHubNotFoundError on 404."""
+        """404 時丟 GitHubNotFoundError。"""
         response = _make_response(404)
         with pytest.raises(GitHubNotFoundError) as exc_info:
             handle_github_response(response, raise_on_error=True, context="owner/repo")
@@ -90,12 +90,12 @@ class TestHandleGitHubResponse:
         assert "owner/repo" in str(exc_info.value)
 
     def test_handles_404_without_raise(self):
-        """Test returns None on 404 when raise_on_error=False."""
+        """raise_on_error=False 時 404 回 None。"""
         result = handle_github_response(_make_response(404), raise_on_error=False)
         assert result is None
 
     def test_handles_403_rate_limit(self):
-        """Test raises GitHubRateLimitError on 403."""
+        """403 且配額用完（X-RateLimit-Remaining 是 0）時丟 GitHubRateLimitError。"""
         resp = _make_response(403, headers={"X-RateLimit-Remaining": "0"})
         with pytest.raises(GitHubRateLimitError) as exc_info:
             handle_github_response(resp, raise_on_error=True)
@@ -129,13 +129,13 @@ class TestHandleGitHubResponse:
         assert handle_github_response(resp, raise_on_error=False) is None
 
     def test_handles_403_without_raise(self):
-        """Test returns None on 403 when raise_on_error=False."""
+        """raise_on_error=False 時 403 回 None。"""
         resp = _make_response(403, headers={"X-RateLimit-Remaining": "0"})
         result = handle_github_response(resp, raise_on_error=False, context="test")
         assert result is None
 
     def test_handles_401_unauthorized(self):
-        """Test raises GitHubAPIError on 401."""
+        """401 時丟 GitHubAPIError。"""
         response = _make_response(401)
         with pytest.raises(GitHubAPIError) as exc_info:
             handle_github_response(response, raise_on_error=True)
@@ -144,7 +144,7 @@ class TestHandleGitHubResponse:
         assert "authentication" in str(exc_info.value).lower()
 
     def test_handles_401_without_raise(self):
-        """Test returns None on 401 when raise_on_error=False."""
+        """raise_on_error=False 時 401 回 None。"""
         result = handle_github_response(_make_response(401), raise_on_error=False)
         assert result is None
 
@@ -289,11 +289,11 @@ class TestRateLimitShapesFromGitHubDocs:
 
 
 class TestFetchRepoData:
-    """Tests for fetch_repo_data function."""
+    """fetch_repo_data 的測試。"""
 
     @pytest.mark.asyncio
     async def test_fetch_repo_data_success(self):
-        """Test successful repo data fetch."""
+        """成功抓到 repo 資料。"""
         reset_github_service()
 
         mock_response = {"stargazers_count": 1000, "forks_count": 100}
@@ -344,11 +344,11 @@ class TestErrorStatusesWithoutTheirOwnBranch:
 
 
 class TestGitHubServiceGetRepo:
-    """Tests for GitHubService.get_repo method."""
+    """GitHubService.get_repo 的測試。"""
 
     @pytest.mark.asyncio
     async def test_get_repo_success(self):
-        """Test successful repo fetch."""
+        """成功抓到 repo。"""
         service = GitHubService(token="test-token")
 
         with _mock_http_client(_make_response(200, {"stargazers_count": 1000})) as mock_client:
@@ -359,10 +359,10 @@ class TestGitHubServiceGetRepo:
 
 
 class TestGitHubServiceTokenPriority:
-    """Tests for GitHub service token priority."""
+    """GitHub 服務取 token 的優先順序。"""
 
     def test_uses_database_token_first(self):
-        """Test prefers database token over environment."""
+        """資料庫的 token 優先於環境變數。"""
         reset_github_service()
 
         with patch('services.settings.get_setting') as mock_get_setting:
@@ -375,7 +375,7 @@ class TestGitHubServiceTokenPriority:
         reset_github_service()
 
     def test_falls_back_to_env_token(self):
-        """Test falls back to environment when no database token."""
+        """資料庫沒有 token 時改用環境變數。"""
         reset_github_service()
 
         with patch('services.settings.get_setting') as mock_get_setting:
@@ -388,7 +388,7 @@ class TestGitHubServiceTokenPriority:
         reset_github_service()
 
     def test_handles_database_exception(self):
-        """Test handles exception when reading from database."""
+        """讀資料庫丟例外時照樣取得 token（改用環境變數）。"""
         reset_github_service()
 
         with patch('services.settings.get_setting') as mock_get_setting:
@@ -518,13 +518,13 @@ class TestAnUnreadableKeyring:
 
 
 class TestGitHubService:
-    """Test cases for GitHub service."""
+    """GitHub 服務的測試。"""
 
     def test_get_github_service_reads_token_from_env(self):
-        """Test that get_github_service reads token from environment."""
+        """get_github_service 從環境變數讀 token。"""
         from services.github import get_github_service, reset_github_service
 
-        # Reset to ensure clean state
+        # 先重設，確保從乾淨的狀態開始
         reset_github_service()
 
         with patch('services.settings.get_setting', return_value=None):
@@ -534,14 +534,13 @@ class TestGitHubService:
                 assert "Authorization" in service.headers
                 assert service.headers["Authorization"] == "Bearer test-token-123"
 
-        # Clean up
         reset_github_service()
 
     def test_get_github_service_no_token(self):
-        """Test that service works without token (with rate limits)."""
+        """沒有 token 時服務照樣能用（會受限流）。"""
         from services.github import get_github_service, reset_github_service
 
-        # Reset to ensure clean state
+        # 先重設，確保從乾淨的狀態開始
         reset_github_service()
 
         with patch('services.settings.get_setting', return_value=None):
@@ -550,14 +549,13 @@ class TestGitHubService:
                 assert service.token is None
                 assert "Authorization" not in service.headers
 
-        # Clean up
         reset_github_service()
 
     def test_get_github_service_singleton(self):
-        """Test that get_github_service returns same instance."""
+        """get_github_service 每次回傳同一個實例。"""
         from services.github import get_github_service, reset_github_service
 
-        # Reset to ensure clean state
+        # 先重設，確保從乾淨的狀態開始
         reset_github_service()
 
         # patch 掉 token 讀取：不得碰真實 Keychain / 真實 DB 檔
@@ -567,11 +565,10 @@ class TestGitHubService:
             service2 = get_github_service()
             assert service1 is service2
 
-        # Clean up
         reset_github_service()
 
     def test_reset_github_service(self):
-        """Test that reset_github_service creates new instance."""
+        """reset_github_service 之後會建立新的實例。"""
         from services.github import get_github_service, reset_github_service
 
         with patch('services.settings.get_setting', return_value=None), \
@@ -582,11 +579,10 @@ class TestGitHubService:
 
             assert service1 is not service2
 
-        # Clean up
         reset_github_service()
 
     def test_github_service_headers(self):
-        """Test that GitHub service has correct default headers."""
+        """GitHub 服務的預設 header 正確。"""
         from services.github import GitHubService
 
         service = GitHubService()
@@ -596,11 +592,11 @@ class TestGitHubService:
 
 
 class TestGitHubServiceSearchRepos:
-    """Tests for GitHubService.search_repos method."""
+    """GitHubService.search_repos 的測試。"""
 
     @pytest.mark.asyncio
     async def test_search_repos_basic(self):
-        """Test basic repo search."""
+        """基本的 repo 搜尋。"""
         service = GitHubService(token="test-token")
         search_result = {"total_count": 1, "items": [{"full_name": "facebook/react"}]}
 
@@ -611,13 +607,12 @@ class TestGitHubServiceSearchRepos:
 
     @pytest.mark.asyncio
     async def test_search_repos_with_filters(self):
-        """Test repo search with language and min_stars filters."""
+        """帶 language、min_stars、topic 篩選的 repo 搜尋。"""
         service = GitHubService(token="test-token")
 
         with _mock_http_client(_make_response(200, {"total_count": 0, "items": []})) as mock_client:
             await service.search_repos("web", language="Python", min_stars=100, topic="api")
 
-            # Verify query params include filters
             call_kwargs = mock_client.get.call_args
             params = call_kwargs.kwargs.get("params", call_kwargs[1].get("params"))
             assert "language:Python" in params["q"]
@@ -626,7 +621,7 @@ class TestGitHubServiceSearchRepos:
 
     @pytest.mark.asyncio
     async def test_search_repos_star_range(self):
-        """Test repo search with min_stars and max_stars produces range syntax."""
+        """同時給 min_stars 與 max_stars 時，搜尋條件用區間語法。"""
         service = GitHubService(token="test-token")
 
         with _mock_http_client(_make_response(200, {"total_count": 0, "items": []})) as mock_client:
@@ -638,7 +633,7 @@ class TestGitHubServiceSearchRepos:
 
     @pytest.mark.asyncio
     async def test_search_repos_max_stars_only(self):
-        """Test repo search with only max_stars."""
+        """只給 max_stars 的 repo 搜尋。"""
         service = GitHubService(token="test-token")
 
         with _mock_http_client(_make_response(200, {"total_count": 0, "items": []})) as mock_client:
@@ -650,7 +645,7 @@ class TestGitHubServiceSearchRepos:
 
     @pytest.mark.asyncio
     async def test_search_repos_license_filter(self):
-        """Test repo search with license qualifier."""
+        """帶 license 條件的 repo 搜尋。"""
         service = GitHubService(token="test-token")
 
         with _mock_http_client(_make_response(200, {"total_count": 0, "items": []})) as mock_client:
@@ -662,7 +657,7 @@ class TestGitHubServiceSearchRepos:
 
     @pytest.mark.asyncio
     async def test_search_repos_hide_archived(self):
-        """Test repo search with hide_archived qualifier."""
+        """帶 hide_archived 條件的 repo 搜尋。"""
         service = GitHubService(token="test-token")
 
         with _mock_http_client(_make_response(200, {"total_count": 0, "items": []})) as mock_client:
@@ -674,7 +669,7 @@ class TestGitHubServiceSearchRepos:
 
     @pytest.mark.asyncio
     async def test_search_repos_order_param(self):
-        """Test repo search passes order parameter."""
+        """repo 搜尋會帶上 order 參數。"""
         service = GitHubService(token="test-token")
 
         with _mock_http_client(_make_response(200, {"total_count": 0, "items": []})) as mock_client:
@@ -686,7 +681,7 @@ class TestGitHubServiceSearchRepos:
 
 
 class TestGitHubServiceStargazers:
-    """Tests for GitHubService.get_stargazers_with_dates method."""
+    """GitHubService.get_stargazers_with_dates 的測試。"""
 
     @pytest.mark.asyncio
     async def test_stargazers_exceeds_max_stars(self):
@@ -705,7 +700,7 @@ class TestGitHubServiceStargazers:
 
     @pytest.mark.asyncio
     async def test_stargazers_single_page(self):
-        """Test fetching stargazers that fit in a single page."""
+        """stargazer 一頁就裝得下時的抓取。"""
         service = GitHubService(token="test-token")
         stargazer_data = [
             {"starred_at": "2024-01-15T10:00:00Z", "user": {"login": "user1"}},

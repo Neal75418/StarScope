@@ -107,7 +107,7 @@ describe("useBackfillStatus", () => {
       wrapper: createWrapper(),
     });
 
-    // Query is disabled — should never fire
+    // 查詢停用，不會送出
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
     });

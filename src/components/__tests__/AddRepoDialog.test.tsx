@@ -1,5 +1,5 @@
 /**
- * Unit tests for AddRepoDialog component
+ * AddRepoDialog 元件的單元測試。
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -179,7 +179,7 @@ describe("AddRepoDialog", () => {
     await waitFor(() => {
       expect(mockOnAdd).toHaveBeenCalledWith("test/repo");
     });
-    // Input preserved — on failure, user can edit and retry
+    // 送出後保留輸入：失敗時使用者可以修改再重試
     expect(input.value).toBe("test/repo");
   });
 
@@ -194,7 +194,6 @@ describe("AddRepoDialog", () => {
     const input = screen.getByPlaceholderText("owner/repo or GitHub URL") as HTMLInputElement;
     await user.type(input, "test/repo");
 
-    // Dialog closes then reopens — input should be cleared
     rerender(<AddRepoDialog isOpen={false} onClose={mockOnClose} onAdd={mockOnAdd} />);
     rerender(<AddRepoDialog isOpen={true} onClose={mockOnClose} onAdd={mockOnAdd} />);
 

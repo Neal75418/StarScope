@@ -100,9 +100,9 @@ describe("MetricsTable", () => {
     ];
     render(<MetricsTable repos={repos} t={mockT as never} />);
     const rows = screen.getAllByRole("row");
-    // Header + 2 data rows
+    // 標題列＋2 列資料
     expect(rows).toHaveLength(3);
-    // fast/repo should be first (highest velocity)
+    // velocity 最高的 fast/repo 排第一
     expect(rows[1]).toHaveTextContent("fast/repo");
     expect(rows[2]).toHaveTextContent("slow/repo");
   });
@@ -155,7 +155,7 @@ describe("MetricsTable", () => {
         t={mockT as never}
       />
     );
-    // Zero deltas should have no trend class
+    // delta 是 0 時不加趨勢的 class
     expect(container.querySelector(".trend-up")).not.toBeInTheDocument();
     expect(container.querySelector(".trend-down")).not.toBeInTheDocument();
   });
@@ -198,7 +198,7 @@ describe("MetricsTable", () => {
     ];
     render(<MetricsTable repos={repos} t={mockT as never} />);
     const rows = screen.getAllByRole("row");
-    // has/vel (10.0) should sort before null/vel (0 fallback)
+    // has/vel（10.0）排在 null/vel 前面（null 當成 0）
     expect(rows[1]).toHaveTextContent("has/vel");
     expect(rows[2]).toHaveTextContent("null/vel");
   });

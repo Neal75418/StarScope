@@ -1,5 +1,5 @@
 """
-Tests for comparison chart endpoint.
+比較圖表端點的測試。
 """
 
 from datetime import timedelta
@@ -10,33 +10,33 @@ from utils.time import utc_now, utc_today
 
 
 class TestComparisonEndpoint:
-    """Test cases for POST /api/comparison/chart."""
+    """POST /api/comparison/chart 的測試。"""
 
     def test_requires_at_least_2_repos(self, client, mock_repo):
-        """Test that fewer than 2 repos returns 422."""
+        """少於 2 個 repo 時回 422。"""
         response = client.post("/api/comparison/chart", json={
             "repo_ids": [mock_repo.id],
         })
         assert response.status_code == 422
 
     def test_max_5_repos(self, client, mock_multiple_repos):
-        """Test that more than 5 repos returns 422."""
+        """超過 5 個 repo 時回 422。"""
         ids = [r.id for r in mock_multiple_repos]
-        # mock_multiple_repos has 3, create extra IDs to exceed 5
+        # mock_multiple_repos 只有 3 個，再補幾個 ID 讓總數超過 5
         response = client.post("/api/comparison/chart", json={
             "repo_ids": ids + [9991, 9992, 9993],
         })
         assert response.status_code == 422
 
     def test_duplicate_repo_ids(self, client, mock_repo):
-        """Test that duplicate repo IDs returns 422."""
+        """repo ID 重複時回 422。"""
         response = client.post("/api/comparison/chart", json={
             "repo_ids": [mock_repo.id, mock_repo.id],
         })
         assert response.status_code == 422
 
     def test_missing_repo(self, client, mock_repo):
-        """Test that nonexistent repo ID returns 404."""
+        """repo ID 不存在時回 404。"""
         response = client.post("/api/comparison/chart", json={
             "repo_ids": [mock_repo.id, 99999],
         })
@@ -44,7 +44,7 @@ class TestComparisonEndpoint:
         assert "not found" in response.json()["detail"]
 
     def test_comparison_chart_success(self, client, mock_multiple_repos, test_db):
-        """Test successful comparison with data points."""
+        """比較成功，回傳資料點。"""
         repos = mock_multiple_repos[:2]
         today = utc_today()
         now = utc_now()
@@ -71,20 +71,18 @@ class TestComparisonEndpoint:
         assert len(data["repos"]) == 2
         assert data["time_range"] == "7d"
 
-        # Each repo should have data points
         for repo_data in data["repos"]:
             assert len(repo_data["data_points"]) == 5
             assert repo_data["color"].startswith("#")
-            # Last snapshot stars = 1000 + 4*100 + repo_id*10
+            # 最後一筆快照的星數是 1000 + 4*100 + repo_id*10
             assert repo_data["current_stars"] >= 1400
 
     def test_comparison_with_signals(self, client, mock_multiple_repos, test_db):
-        """Test comparison includes signal data."""
+        """比較結果帶訊號資料。"""
         repos = mock_multiple_repos[:2]
         today = utc_today()
         now = utc_now()
 
-        # Create snapshots
         for repo in repos:
             snap = RepoSnapshot(
                 repo_id=repo.id,
@@ -94,7 +92,6 @@ class TestComparisonEndpoint:
             )
             test_db.add(snap)
 
-        # Create signals for first repo
         test_db.add(Signal(repo_id=repos[0].id, signal_type=SignalType.VELOCITY, value=25.5))
         test_db.add(Signal(repo_id=repos[0].id, signal_type="trend", value=1))
         test_db.commit()
@@ -105,14 +102,13 @@ class TestComparisonEndpoint:
         assert response.status_code == 200
         data = response.json()["data"]
 
-        # First repo should have velocity
         assert data["repos"][0]["velocity"] == 25.5
         assert data["repos"][0]["trend"] == 1
-        # Second repo has no signals
+        # 第二個 repo 沒有訊號
         assert data["repos"][1]["velocity"] is None
 
     def test_normalize_mode(self, client, mock_multiple_repos, test_db):
-        """Test normalized (percentage change) mode."""
+        """正規化（百分比變化）模式。"""
         repos = mock_multiple_repos[:2]
         today = utc_today()
         now = utc_now()
@@ -137,18 +133,18 @@ class TestComparisonEndpoint:
         assert response.status_code == 200
         data = response.json()["data"]
 
-        # First data point should be 0% (baseline)
+        # 第一個資料點是基準，為 0%
         for repo_data in data["repos"]:
             assert repo_data["data_points"][0]["stars"] == 0
 
     def test_time_range_all(self, client, mock_multiple_repos, test_db):
-        """Test 'all' time range includes all snapshots."""
+        """time_range 為 'all' 時包含所有快照。"""
         repos = mock_multiple_repos[:2]
         today = utc_today()
         now = utc_now()
 
         for repo in repos:
-            for i in [180, 90, 0]:  # 180 days ago, 90 days ago, today
+            for i in [180, 90, 0]:  # 180 天前、90 天前、今天
                 snap = RepoSnapshot(
                     repo_id=repo.id,
                     snapshot_date=today - timedelta(days=i),
@@ -165,12 +161,11 @@ class TestComparisonEndpoint:
         })
         assert response.status_code == 200
         data = response.json()["data"]
-        # Should have all 3 snapshots per repo
         for repo_data in data["repos"]:
             assert len(repo_data["data_points"]) == 3
 
     def test_invalid_time_range(self, client, mock_multiple_repos):
-        """Test invalid time_range returns 422."""
+        """time_range 不合法時回 422。"""
         ids = [r.id for r in mock_multiple_repos[:2]]
         response = client.post("/api/comparison/chart", json={
             "repo_ids": ids,
@@ -179,7 +174,7 @@ class TestComparisonEndpoint:
         assert response.status_code == 422
 
     def test_colors_are_different(self, client, mock_multiple_repos, test_db):
-        """Test each repo gets a distinct color."""
+        """每個 repo 拿到不同的顏色。"""
         repos = mock_multiple_repos
         today = utc_today()
         now = utc_now()
@@ -197,7 +192,7 @@ class TestComparisonEndpoint:
         })
         data = response.json()["data"]
         colors = [r["color"] for r in data["repos"]]
-        assert len(set(colors)) == len(colors)  # All unique
+        assert len(set(colors)) == len(colors)
 
 
 class TestNormalizeWithZeroBase:

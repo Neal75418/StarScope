@@ -6,7 +6,6 @@ import {
   fetchSearchResults,
 } from "../searchHelpers";
 
-// Mock the api/client module
 vi.mock("../../api/client", () => {
   class MockApiError extends Error {
     status: number;
@@ -24,7 +23,6 @@ vi.mock("../../api/client", () => {
   };
 });
 
-// Import after mock setup
 import { searchRepos, ApiError } from "../../api/client";
 const mockSearchRepos = vi.mocked(searchRepos);
 

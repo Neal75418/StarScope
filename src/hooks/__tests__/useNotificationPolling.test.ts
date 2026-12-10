@@ -47,7 +47,7 @@ describe("useNotificationPolling", () => {
   });
 
   afterEach(() => {
-    // Restore document.hidden to default (tests may override it)
+    // 有些測試會改 document.hidden，結束後設回預設值
     Object.defineProperty(document, "hidden", { value: false, writable: true });
   });
 
@@ -84,7 +84,7 @@ describe("useNotificationPolling", () => {
       { wrapper: createWrapper() }
     );
 
-    // React Query will fetch immediately
+    // React Query 掛上就會讀取
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });
@@ -185,10 +185,10 @@ describe("useNotificationPolling", () => {
 
     unmount();
 
-    // Flush pending microtasks after unmount
+    // 卸載後把還沒跑的 microtask 跑完
     await act(async () => {});
 
-    // After unmount, no more fetches should occur
+    // 卸載後不再讀取
     expect(vi.mocked(apiClient.listTriggeredAlerts).mock.calls.length).toBe(1);
   });
 

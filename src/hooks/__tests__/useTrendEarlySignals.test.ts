@@ -133,7 +133,7 @@ describe("useTrendEarlySignals", () => {
 
     await waitFor(() => expect(result.current.load.ready).toBe(true));
 
-    // Repo 1 has signals, repo 2 has signals, repo 3 has none
+    // repo 1、2 有訊號，repo 3 沒有
     expect(Object.keys(result.current.signalsByRepoId)).toHaveLength(2);
     expect(result.current.signalsByRepoId[1]).toHaveLength(1);
     expect(result.current.signalsByRepoId[2]).toHaveLength(1);
@@ -147,11 +147,11 @@ describe("useTrendEarlySignals", () => {
 
     await waitFor(() => expect(result.current.load.ready).toBe(true));
 
-    // Repo 1 has unacknowledged signal → breakout
+    // repo 1 有未 acknowledged 的訊號 → 算突破
     expect(result.current.reposWithBreakouts.has(1)).toBe(true);
-    // Repo 2 has only acknowledged signal → not a breakout
+    // repo 2 只有 acknowledged 過的訊號 → 不算突破
     expect(result.current.reposWithBreakouts.has(2)).toBe(false);
-    // Repo 3 has no signals
+    // repo 3 沒有訊號
     expect(result.current.reposWithBreakouts.has(3)).toBe(false);
   });
 
@@ -166,11 +166,11 @@ describe("useTrendEarlySignals", () => {
 
     await waitFor(() => expect(getRepoSignalsBatch).toHaveBeenCalledWith([1, 2, 3]));
 
-    // Rerender with same IDs in different order — should not trigger a new fetch
+    // 同一組 ID 換個順序 rerender，不會重新讀取
     vi.mocked(getRepoSignalsBatch).mockClear();
     rerender({ ids: [2, 3, 1] });
 
-    // Query key is the same (sorted), so no additional call
+    // query key 排序過所以相同，不會多呼叫
     expect(getRepoSignalsBatch).not.toHaveBeenCalled();
   });
 

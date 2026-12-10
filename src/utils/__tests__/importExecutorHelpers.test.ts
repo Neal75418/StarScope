@@ -111,7 +111,6 @@ describe("executeImportFlow", () => {
 
     await executeImportFlow(repos, new AbortController(), updateRepo, t);
 
-    // First updateRepo call should be "importing"
     expect(updateRepo.mock.calls[0]).toEqual(["owner/repo", { status: "importing" }]);
   });
 
@@ -279,7 +278,7 @@ describe("executeImportFlow", () => {
     const controller = new AbortController();
 
     vi.mocked(apiClient.addRepo).mockImplementation(async () => {
-      // Abort after the first successful import
+      // 第一次匯入時就中止（這一次本身照樣成功）
       controller.abort();
       return undefined as never;
     });
@@ -292,9 +291,9 @@ describe("executeImportFlow", () => {
 
     const result = await executeImportFlow(repos, controller, updateRepo, t);
 
-    // First repo succeeds, then abort triggers
+    // 第一個成功，接著中止生效
     expect(result.success).toBe(1);
-    // Second and third should not be fully processed
+    // 第二、三個不會送出
     expect(apiClient.addRepo).toHaveBeenCalledTimes(1);
   });
 
@@ -309,13 +308,12 @@ describe("executeImportFlow", () => {
     const repos = [makeParsedRepo("owner/repo1")];
     const result = await executeImportFlow(repos, controller, updateRepo, t);
 
-    // Aborted during dedup — should not proceed to import
+    // 去重檢查時就中止，不會進到匯入
     expect(result.success).toBe(0);
     expect(apiClient.addRepo).not.toHaveBeenCalled();
-    // Abort is not a dedup error
   });
 
-  // ==================== Rate limit ====================
+  // ==================== 限流 ====================
 
   it("does not retry GitHub's rate limit: the quota resets on GitHub's clock, not in seconds", async () => {
     // 主要配額要等到 GitHub 的重置時間（可能一小時）；次級限制讀取被擋時後端不等，加星被擋且有 Retry-After 時
@@ -555,8 +553,8 @@ describe("executeImportFlow", () => {
     } as never);
 
     vi.mocked(apiClient.addRepo)
-      .mockResolvedValueOnce(undefined as never) // repo1 succeeds
-      .mockRejectedValueOnce(new Error("fail")); // repo3 fails
+      .mockResolvedValueOnce(undefined as never) // repo1 成功
+      .mockRejectedValueOnce(new Error("fail")); // repo3 失敗
 
     const repos = [
       makeParsedRepo("owner/repo1"),
@@ -574,14 +572,12 @@ describe("executeImportFlow", () => {
   it("adds successfully imported repos to existing set for subsequent dedup", async () => {
     vi.mocked(apiClient.addRepo).mockResolvedValue(undefined as never);
 
-    // Two repos with the same name — second one should be imported too
-    // since they're different entries, but if we import owner/repo first,
-    // it gets added to existingSet, so a duplicate later would be skipped.
+    // 同一個 repo 在清單裡出現兩次
     const repos = [makeParsedRepo("owner/repo"), makeParsedRepo("owner/repo")];
 
     const result = await executeImportFlow(repos, new AbortController(), updateRepo, t);
 
-    // First succeeds, second should be skipped (added to existingSet after first)
+    // 第一筆成功、第二筆跳過（第一筆成功後已加進 existingSet）
     expect(result.success).toBe(1);
     expect(result.skipped).toBe(1);
     expect(apiClient.addRepo).toHaveBeenCalledTimes(1);

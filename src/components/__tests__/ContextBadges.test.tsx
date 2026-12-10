@@ -13,12 +13,11 @@ import type { ContextBadge, ContextSignal } from "../../api/client";
 import { getContextSignals } from "../../api/client";
 import { createTestQueryClient, invalidateTrackedRepos, queryClient } from "../../lib/react-query";
 
-// Mock the openUrl function
 vi.mock("@tauri-apps/plugin-opener", () => ({
   openUrl: vi.fn(),
 }));
 
-// Mock getContextSignals for expand tests
+// getContextSignals 換成 mock：展開的測試要控制它的回應
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
   return {
@@ -99,10 +98,9 @@ describe("ContextBadges", () => {
   it("renders HN badge with icon, label and parsed value", () => {
     renderWithClient(<ContextBadges badges={[mockHnBadge]} />);
 
-    // Icon and "HN" label
     expect(screen.getByText("🔶")).toBeInTheDocument();
     expect(screen.getByText("HN")).toBeInTheDocument();
-    // Parsed value from "HN: 500 pts"
+    // 從 "HN: 500 pts" 解析出的數字
     expect(screen.getByText("500")).toBeInTheDocument();
 
     const button = screen.getByRole("button");
@@ -156,7 +154,7 @@ describe("ContextBadges", () => {
       is_recent: false,
     };
     renderWithClient(<ContextBadges badges={[unknownBadge]} />);
-    // formatValue: label "no-number-here" doesn't match \d+ regex → returns full label
+    // label 裡沒有 \d+ 對得上的數字，formatValue 回傳整個 label
     expect(screen.getByText("no-number-here")).toBeInTheDocument();
   });
 
@@ -219,11 +217,11 @@ describe("ContextBadges", () => {
     const user = userEvent.setup();
 
     renderWithClient(<ContextBadges badges={[mockHnBadge]} repoId={1} />);
-    // Initially collapsed
+    // 一開始是收合的
     expect(screen.getByText("▸")).toBeInTheDocument();
     await user.click(screen.getByRole("button"));
 
-    // After expand
+    // 展開後
     await waitFor(() => {
       expect(screen.getByText("▾")).toBeInTheDocument();
     });
@@ -344,13 +342,13 @@ describe("ContextBadges", () => {
     mockGetContextSignals.mockResolvedValue({ signals: [], total: 0, repo_id: 1 });
 
     renderWithClient(<ContextBadges badges={[mockHnBadge]} repoId={1} />, clientWithAppStaleTime());
-    // First click: expand (fetches)
+    // 第一次點：展開（會讀取）
     await user.click(screen.getByRole("button"));
     await waitFor(() => expect(mockGetContextSignals).toHaveBeenCalledTimes(1));
 
-    // Second click: collapse
+    // 第二次點：收合
     await user.click(screen.getByRole("button"));
-    // Third click: expand again：5 分鐘內、追蹤清單也沒重讀過，用讀過的那份
+    // 第三次點：再展開。5 分鐘內、追蹤清單也沒重讀過，用讀過的那份
     await user.click(screen.getByRole("button"));
     await settle();
     expect(mockGetContextSignals).toHaveBeenCalledTimes(1);
@@ -548,7 +546,7 @@ describe("ContextBadges", () => {
   it("toggleExpand does nothing when repoId is undefined", async () => {
     const user = userEvent.setup();
     renderWithClient(<ContextBadges badges={[mockHnBadge]} />);
-    // Badge without repoId has no onClick
+    // 沒有 repoId 的 badge 沒有 onClick
     const button = screen.getByRole("button");
     await user.click(button);
     expect(mockGetContextSignals).not.toHaveBeenCalled();
@@ -579,9 +577,9 @@ describe("ContextBadges", () => {
     await user.click(screen.getByRole("button"));
 
     await waitFor(() => {
-      // Empty title falls back to "Untitled"
+      // 標題是空字串時顯示 "Untitled"
       expect(screen.getByText("Untitled")).toBeInTheDocument();
-      // Null score/comment_count/author/published_at should not render
+      // score、comment_count 是 null 時不顯示 ▲、💬
       expect(screen.queryByText(/▲/)).not.toBeInTheDocument();
       expect(screen.queryByText(/💬/)).not.toBeInTheDocument();
     });

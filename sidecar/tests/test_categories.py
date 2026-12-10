@@ -1,16 +1,16 @@
 """
-Tests for category endpoints.
+分類端點的測試。
 """
 
-# ID guaranteed not to exist in the test database
+# 測試資料庫裡一定不存在的 ID
 NONEXISTENT_CATEGORY_ID = 99999
 
 
 class TestCategoryEndpoints:
-    """Test cases for /api/categories endpoints."""
+    """/api/categories 端點的測試。"""
 
     def test_get_category_tree_empty(self, client):
-        """Test getting category tree when empty."""
+        """沒有分類時取得空的分類樹。"""
         response = client.get("/api/categories/tree")
         assert response.status_code == 200
         response_data = response.json()
@@ -22,7 +22,7 @@ class TestCategoryEndpoints:
         assert data["tree"] == []
 
     def test_create_category(self, client):
-        """Test creating a category."""
+        """建立分類。"""
         response = client.post("/api/categories", json={
             "name": "Test Category",
             "description": "A test category",
@@ -40,7 +40,7 @@ class TestCategoryEndpoints:
         assert "id" in data
 
     def test_create_category_minimal(self, client):
-        """Test creating a category with only name."""
+        """只給名稱也能建立分類。"""
         response = client.post("/api/categories", json={
             "name": "Minimal Category"
         })
@@ -53,39 +53,37 @@ class TestCategoryEndpoints:
         assert data["name"] == "Minimal Category"
 
     def test_create_category_missing_name(self, client):
-        """Test creating a category without name fails."""
+        """沒給名稱時建立分類失敗。"""
         response = client.post("/api/categories", json={
             "description": "No name"
         })
-        assert response.status_code == 422  # Validation error
+        assert response.status_code == 422  # 驗證錯誤
 
     def test_get_category_not_found(self, client):
-        """Test getting a nonexistent category."""
+        """取得不存在的分類回 404。"""
         response = client.get(f"/api/categories/{NONEXISTENT_CATEGORY_ID}")
         assert response.status_code == 404
 
     def test_delete_category_not_found(self, client):
-        """Test deleting a nonexistent category."""
+        """刪除不存在的分類回 404。"""
         response = client.delete(f"/api/categories/{NONEXISTENT_CATEGORY_ID}")
         assert response.status_code == 404
 
     def test_update_category_not_found(self, client):
-        """Test updating a nonexistent category."""
+        """更新不存在的分類回 404。"""
         response = client.put(f"/api/categories/{NONEXISTENT_CATEGORY_ID}", json={
             "name": "Updated Name"
         })
         assert response.status_code == 404
 
     def test_category_with_parent(self, client):
-        """Test creating a category with a parent."""
-        # Create parent category
+        """建立有父分類的分類。"""
         parent_response = client.post("/api/categories", json={
             "name": "Parent Category"
         })
         assert parent_response.status_code == 200
         parent_id = parent_response.json()["data"]["id"]
 
-        # Create child category
         child_response = client.post("/api/categories", json={
             "name": "Child Category",
             "parent_id": parent_id
@@ -95,26 +93,22 @@ class TestCategoryEndpoints:
         assert child_data["parent_id"] == parent_id
 
     def test_category_tree_structure(self, client):
-        """Test that category tree reflects parent-child relationships."""
-        # Create parent
+        """分類樹要反映父子關係。"""
         parent_response = client.post("/api/categories", json={
             "name": "Tree Parent"
         })
         parent_id = parent_response.json()["data"]["id"]
 
-        # Create child
         client.post("/api/categories", json={
             "name": "Tree Child",
             "parent_id": parent_id
         })
 
-        # Get tree
         tree_response = client.get("/api/categories/tree")
         assert tree_response.status_code == 200
         tree_data = tree_response.json()["data"]
         tree = tree_data["tree"]
 
-        # Find parent in tree
         parents = [n for n in tree if n["name"] == "Tree Parent"]
         assert len(parents) == 1
         parent_node = parents[0]
@@ -142,10 +136,10 @@ class TestCategoryEndpoints:
         assert {node["name"]: node["repo_count"] for node in tree} == {"Two": 2, "One": 1, "Empty": 0}
 
 class TestCategoryUpdate:
-    """Test cases for category update operations."""
+    """更新分類的測試。"""
 
     def test_update_category_name(self, client, mock_category):
-        """Test updating a category's name."""
+        """更新分類名稱。"""
         response = client.put(f"/api/categories/{mock_category.id}", json={
             "name": "Updated Name"
         })
@@ -153,7 +147,7 @@ class TestCategoryUpdate:
         assert response.json()["data"]["name"] == "Updated Name"
 
     def test_update_category_partial_fields(self, client, mock_category):
-        """Test updating only specific fields via model_fields_set."""
+        """只更新有送的欄位（看 model_fields_set）。"""
         response = client.put(f"/api/categories/{mock_category.id}", json={
             "icon": "star",
             "color": "#00ff00"
@@ -162,7 +156,7 @@ class TestCategoryUpdate:
         data = response.json()["data"]
         assert data["icon"] == "star"
         assert data["color"] == "#00ff00"
-        # Name should remain unchanged
+        # 沒送的名稱維持原值
         assert data["name"] == "Frontend Frameworks"
 
     def test_update_category_leaves_unsent_fields_and_clears_fields_sent_as_null(self, client, mock_category):
@@ -194,8 +188,7 @@ class TestCategoryUpdate:
             assert after[field] == before[field], field
 
     def test_update_category_parent(self, client):
-        """Test updating a category's parent_id."""
-        # Create two categories
+        """更新分類的 parent_id。"""
         parent = client.post("/api/categories", json={"name": "Parent"}).json()["data"]
         child = client.post("/api/categories", json={"name": "Child"}).json()["data"]
 
@@ -206,13 +199,13 @@ class TestCategoryUpdate:
         assert response.json()["data"]["parent_id"] == parent["id"]
 
     def test_update_category_circular_reference(self, client):
-        """Test that circular parent references are rejected."""
+        """父分類形成循環時拒絕。"""
         parent = client.post("/api/categories", json={"name": "A"}).json()["data"]
         child = client.post("/api/categories", json={
             "name": "B", "parent_id": parent["id"]
         }).json()["data"]
 
-        # Try to make A's parent be B (circular: A -> B -> A)
+        # 把 A 的父分類設成 B（循環：A -> B -> A）
         response = client.put(f"/api/categories/{parent['id']}", json={
             "parent_id": child["id"]
         })
@@ -220,7 +213,7 @@ class TestCategoryUpdate:
         assert "Circular reference" in response.json()["detail"]
 
     def test_update_category_indirect_circular_reference(self, client):
-        """Test that indirect circular references (A->B->C->A) are detected."""
+        """間接的循環（A->B->C->A）也要偵測出來。"""
         a = client.post("/api/categories", json={"name": "A"}).json()["data"]
         b = client.post("/api/categories", json={
             "name": "B", "parent_id": a["id"]
@@ -229,7 +222,7 @@ class TestCategoryUpdate:
             "name": "C", "parent_id": b["id"]
         }).json()["data"]
 
-        # Try to make A's parent be C (circular: A -> B -> C -> A)
+        # 把 A 的父分類設成 C（循環：A -> B -> C -> A）
         response = client.put(f"/api/categories/{a['id']}", json={
             "parent_id": c["id"]
         })
@@ -237,7 +230,7 @@ class TestCategoryUpdate:
         assert "Circular reference" in response.json()["detail"]
 
     def test_update_category_nonexistent_parent(self, client, mock_category):
-        """Test updating parent_id to a nonexistent category."""
+        """parent_id 設成不存在的分類時回 404。"""
         response = client.put(f"/api/categories/{mock_category.id}", json={
             "parent_id": NONEXISTENT_CATEGORY_ID
         })
@@ -246,15 +239,14 @@ class TestCategoryUpdate:
 
 
 class TestCategoryDelete:
-    """Test cases for category deletion."""
+    """刪除分類的測試。"""
 
     def test_delete_category_success(self, client, mock_category):
-        """Test deleting an existing category."""
+        """刪除既有的分類。"""
         response = client.delete(f"/api/categories/{mock_category.id}")
         assert response.status_code == 200
         assert response.json()["data"]["status"] == "ok"
 
-        # Verify category is gone
         response = client.get(f"/api/categories/{mock_category.id}")
         assert response.status_code == 404
 
@@ -273,10 +265,10 @@ class TestCategoryDelete:
 
 
 class TestCategoryRepoOperations:
-    """Test cases for repo-category association operations."""
+    """repo 與分類關聯操作的測試。"""
 
     def test_add_repo_to_category(self, client, mock_category, mock_repo):
-        """Test adding a repo to a category."""
+        """把 repo 加進分類。"""
         response = client.post(
             f"/api/categories/{mock_category.id}/repos/{mock_repo.id}"
         )
@@ -284,7 +276,7 @@ class TestCategoryRepoOperations:
         assert response.json()["data"]["status"] == "ok"
 
     def test_add_repo_to_category_duplicate(self, client, mock_category, mock_repo):
-        """Test adding same repo again returns 409."""
+        """同一個 repo 再加一次回 409。"""
         client.post(f"/api/categories/{mock_category.id}/repos/{mock_repo.id}")
 
         response = client.post(
@@ -294,7 +286,7 @@ class TestCategoryRepoOperations:
         assert "already in category" in response.json()["detail"]
 
     def test_remove_repo_from_category(self, client, mock_category, mock_repo):
-        """Test removing a repo from a category."""
+        """把 repo 從分類移除。"""
         client.post(f"/api/categories/{mock_category.id}/repos/{mock_repo.id}")
 
         response = client.delete(
@@ -324,7 +316,7 @@ class TestCategoryRepoOperations:
         assert remaining == 0
 
     def test_remove_repo_not_in_category(self, client, mock_category, mock_repo):
-        """Test removing a repo that isn't in the category returns 404."""
+        """移除不在分類裡的 repo 回 404。"""
         response = client.delete(
             f"/api/categories/{mock_category.id}/repos/{mock_repo.id}"
         )

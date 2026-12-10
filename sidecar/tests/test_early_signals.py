@@ -1,5 +1,5 @@
 """
-Tests for early signals endpoints.
+早期訊號端點的測試。
 """
 
 from datetime import datetime, timedelta, timezone
@@ -11,10 +11,10 @@ from utils.time import utc_now
 
 
 class TestEarlySignalsEndpoints:
-    """Test cases for /api/early-signals endpoints."""
+    """/api/early-signals 端點的測試。"""
 
     def test_list_signals_empty(self, client):
-        """Test listing signals when none exist."""
+        """沒有訊號時列出空清單。"""
         response = client.get("/api/early-signals")
         assert response.status_code == 200
         data = response.json()
@@ -24,8 +24,7 @@ class TestEarlySignalsEndpoints:
         assert data["data"]["total"] == 0
 
     def test_list_signals_with_filters(self, client, test_db, mock_repo):
-        """Test that filters correctly include/exclude signals by type and severity."""
-        # Create two signals with different type/severity
+        """篩選條件依類型與嚴重度正確納入或排除訊號。"""
         signal_match = EarlySignal(
             repo_id=mock_repo.id,
             signal_type="rising_star",
@@ -51,7 +50,7 @@ class TestEarlySignalsEndpoints:
         test_db.add_all([signal_match, signal_no_match])
         test_db.commit()
 
-        # Filter by rising_star + high — should return only the matching signal
+        # 篩 rising_star + high，只回符合的那一筆
         response = client.get("/api/early-signals?signal_type=rising_star&severity=high")
         assert response.status_code == 200
         data = response.json()
@@ -65,7 +64,7 @@ class TestEarlySignalsEndpoints:
         assert data["data"]["signals"][0]["context_title"] == "HN title"
 
     def test_get_signal_summary(self, client):
-        """Test getting signal summary returns correct values for empty DB."""
+        """資料庫是空的時，訊號摘要回傳正確的值。"""
         response = client.get("/api/early-signals/summary")
         assert response.status_code == 200
         data = response.json()
@@ -77,12 +76,12 @@ class TestEarlySignalsEndpoints:
         assert summary["repos_with_signals"] == 0
 
     def test_get_repo_signals_not_found(self, client):
-        """Test getting signals for nonexistent repo."""
+        """取不存在的 repo 的訊號回 404。"""
         response = client.get("/api/early-signals/repo/99999")
         assert response.status_code == 404
 
     def test_acknowledge_signal_not_found(self, client):
-        """Test acknowledging a nonexistent signal."""
+        """確認不存在的訊號回 404。"""
         response = client.post("/api/early-signals/99999/acknowledge",
                                params={"detected_at": "2026-12-01T00:00:00+00:00"})
         assert response.status_code == 404

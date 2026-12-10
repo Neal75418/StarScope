@@ -1,13 +1,13 @@
 """
-Tests for trends endpoints.
+趨勢端點的測試。
 """
 
 
 class TestTrendsEndpoints:
-    """Test cases for /api/trends endpoints."""
+    """/api/trends 端點的測試。"""
 
     def test_get_trends_empty(self, client):
-        """Test getting trends when no repos exist."""
+        """沒有 repo 時查趨勢回空清單。"""
         response = client.get("/api/trends/")
         assert response.status_code == 200
         data = response.json()
@@ -19,12 +19,12 @@ class TestTrendsEndpoints:
         assert "velocity" in data["message"]  # message 包含 sort_by 資訊
 
     def test_get_trends_with_sort(self, client, test_db):
-        """Test that sort_by parameter changes the result ordering."""
+        """sort_by 參數會改變結果的排序。"""
         from db.models import Repo, Signal
         from utils.time import utc_now
         from constants import SignalType
 
-        # Create 2 repos: repo_a has higher velocity, repo_b has higher stars_delta_7d
+        # 兩個 repo：repo_a 的 velocity 較高，repo_b 的 stars_delta_7d 較高
         repo_a = Repo(
             owner="alpha", name="fast", full_name="alpha/fast",
             url="https://github.com/alpha/fast",
@@ -38,33 +38,28 @@ class TestTrendsEndpoints:
         test_db.add_all([repo_a, repo_b])
         test_db.flush()
 
-        # repo_a: velocity=100, stars_delta_7d=10
         test_db.add(Signal(repo_id=repo_a.id, signal_type=SignalType.VELOCITY, value=100.0, calculated_at=utc_now()))
         test_db.add(Signal(repo_id=repo_a.id, signal_type=SignalType.STARS_DELTA_7D, value=10.0, calculated_at=utc_now()))
-        # repo_b: velocity=20, stars_delta_7d=500
         test_db.add(Signal(repo_id=repo_b.id, signal_type=SignalType.VELOCITY, value=20.0, calculated_at=utc_now()))
         test_db.add(Signal(repo_id=repo_b.id, signal_type=SignalType.STARS_DELTA_7D, value=500.0, calculated_at=utc_now()))
         test_db.commit()
 
-        # Sort by velocity — alpha/fast should be first
         resp_vel = client.get("/api/trends/?sort_by=velocity")
         repos_vel = resp_vel.json()["data"]["repos"]
         assert len(repos_vel) == 2, f"Expected 2 repos, got {len(repos_vel)}"
         assert repos_vel[0]["full_name"] == "alpha/fast"
 
-        # Sort by stars_delta_7d — beta/popular should be first
         resp_delta = client.get("/api/trends/?sort_by=stars_delta_7d")
         repos_delta = resp_delta.json()["data"]["repos"]
         assert len(repos_delta) == 2, f"Expected 2 repos, got {len(repos_delta)}"
         assert repos_delta[0]["full_name"] == "beta/popular"
 
     def test_get_trends_with_limit(self, client, test_db):
-        """Test that limit parameter restricts the number of returned repos."""
+        """limit 參數會限制回傳的 repo 數量。"""
         from db.models import Repo, Signal
         from utils.time import utc_now
         from constants import SignalType
 
-        # Create 3 repos with velocity signals
         for i in range(3):
             repo = Repo(
                 owner=f"org{i}", name=f"lib{i}", full_name=f"org{i}/lib{i}",
@@ -79,11 +74,9 @@ class TestTrendsEndpoints:
             ))
         test_db.commit()
 
-        # Without limit — should return all 3
         resp_all = client.get("/api/trends/")
         assert resp_all.json()["data"]["total"] == 3
 
-        # With limit=2 — should return at most 2
         resp_limited = client.get("/api/trends/?limit=2")
         assert resp_limited.status_code == 200
         data = resp_limited.json()
@@ -91,7 +84,7 @@ class TestTrendsEndpoints:
         assert len(data["data"]["repos"]) == 2
 
     def test_get_trends_invalid_sort(self, client):
-        """Test getting trends with invalid sort option returns validation error."""
+        """sort_by 不合法時回驗證錯誤。"""
         response = client.get("/api/trends/?sort_by=invalid")
         assert response.status_code == 422
 

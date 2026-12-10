@@ -1,5 +1,5 @@
 /**
- * Unit tests for ConfirmDialog component
+ * ConfirmDialog 元件的單元測試。
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";

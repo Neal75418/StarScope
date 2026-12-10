@@ -1,18 +1,18 @@
 """
-Tests for chart endpoints.
+圖表端點的測試。
 """
 
 
 class TestChartEndpoints:
-    """Test cases for /api/charts endpoints."""
+    """/api/charts 端點的測試。"""
 
     def test_get_stars_chart_not_found(self, client):
-        """Test getting star chart for nonexistent repo."""
+        """取不存在的 repo 的星數圖表回 404。"""
         response = client.get("/api/charts/99999/stars")
         assert response.status_code == 404
 
     def test_get_stars_chart_valid_time_ranges(self, client, mock_repo_with_snapshots):
-        """Test that valid time_range values return real data points, not just 200."""
+        """合法的 time_range 要回真的資料點，不只是 200。"""
         repo, _ = mock_repo_with_snapshots
         # fixture: 31 天快照（day -30 to 0），stars 從 1000 線性長到 2500
         expected_points = {"7d": 8, "30d": 31, "90d": 31}
@@ -51,7 +51,7 @@ class TestChartEndpoints:
                 assert len(data["data_points"]) == expected, time_range
 
     def test_get_stars_chart_invalid_time_range(self, client, mock_repo_with_snapshots):
-        """Test that invalid time_range returns 422."""
+        """time_range 不合法時回 422。"""
         repo, _ = mock_repo_with_snapshots
         response = client.get(f"/api/charts/{repo.id}/stars?time_range=invalid")
         assert response.status_code == 422

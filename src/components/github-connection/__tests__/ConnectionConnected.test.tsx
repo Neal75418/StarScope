@@ -94,7 +94,7 @@ describe("ConnectionConnected", () => {
   });
 
   it("shows countdown timer", () => {
-    const resetTime = Math.floor(Date.now() / 1000) + 2700; // 45 min from now
+    const resetTime = Math.floor(Date.now() / 1000) + 2700; // 45 分鐘後
     render(
       <ConnectionConnected
         status={makeStatus({ rate_limit_reset: resetTime })}
@@ -103,12 +103,12 @@ describe("ConnectionConnected", () => {
       />
     );
 
-    // Should show something like "45m 0s" or "44m 59s"
+    // 會是 "45m 0s" 或 "44m 59s" 這類
     expect(screen.getByText(/\d+m \d+s/)).toBeInTheDocument();
   });
 
   it("countdown updates every second", () => {
-    const resetTime = Math.floor(Date.now() / 1000) + 60; // 60 seconds
+    const resetTime = Math.floor(Date.now() / 1000) + 60; // 60 秒後
     render(
       <ConnectionConnected
         status={makeStatus({ rate_limit_reset: resetTime })}
@@ -123,7 +123,6 @@ describe("ConnectionConnected", () => {
       vi.advanceTimersByTime(1000);
     });
 
-    // Countdown should have decreased
     const updatedText = screen.getByText(/\d+s/).textContent;
     expect(updatedText).not.toBe(initialText);
   });
@@ -162,7 +161,7 @@ describe("ConnectionConnected", () => {
     fireEvent.click(refreshBtn);
 
     expect(onRefresh).toHaveBeenCalledTimes(1);
-    // During refresh, button shows spinning icon
+    // 重新整理中，按鈕顯示旋轉的圖示
     expect(refreshBtn.textContent).toBe("⟳");
     expect(refreshBtn).toHaveAttribute("aria-disabled", "true");
     expect(refreshBtn).not.toBeDisabled();
@@ -171,7 +170,7 @@ describe("ConnectionConnected", () => {
       resolveRefresh();
     });
 
-    // After refresh, button shows "↻" again
+    // 完成後換回 "↻"
     expect(refreshBtn.textContent).toBe("↻");
     expect(refreshBtn).toHaveAttribute("aria-disabled", "false");
   });
@@ -200,7 +199,7 @@ describe("ConnectionConnected", () => {
       setLanguage: vi.fn(),
     });
 
-    const resetTime = Math.floor(Date.now() / 1000) + 2700; // 45 min
+    const resetTime = Math.floor(Date.now() / 1000) + 2700; // 45 分鐘後
     render(
       <ConnectionConnected
         status={makeStatus({ rate_limit_reset: resetTime })}
@@ -209,7 +208,7 @@ describe("ConnectionConnected", () => {
       />
     );
 
-    // zh-TW should render "45分 0秒" style, not "45m 0s"
+    // zh-TW 要顯示成 "45分 0秒" 這種格式，不是 "45m 0s"
     expect(screen.getByText(/\d+分 \d+秒/)).toBeInTheDocument();
     expect(screen.queryByText(/\d+m \d+s/)).not.toBeInTheDocument();
 

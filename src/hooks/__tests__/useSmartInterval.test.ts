@@ -12,7 +12,6 @@ vi.mock("../../utils/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
-// Mock useOnlineStatus
 let mockOnline = true;
 vi.mock("../useOnlineStatus", () => ({
   useOnlineStatus: () => mockOnline,

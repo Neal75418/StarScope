@@ -1,5 +1,5 @@
 """
-Tests for repository endpoints.
+repo 端點的測試。
 """
 
 import asyncio
@@ -55,10 +55,10 @@ MOCK_GITHUB_REPO_DATA = {
 
 
 def _mock_github_service(**repo_overrides):
-    """Create a patched GitHub service returning the given repo data.
+    """做一個假的 GitHub service，get_repo 回傳指定的 repo 資料。
 
-    Returns a tuple of (patch_context, mock_service) for use with ``with``.
-    ``repo_overrides`` are merged into MOCK_GITHUB_REPO_DATA.
+    回傳的是 mock service 本身，patch 由呼叫端自己做（例如設成 get_github_service 的 return_value）。
+    ``repo_overrides`` 會合併進 MOCK_GITHUB_REPO_DATA。
     """
     mock_service = AsyncMock()
     # 讀得到 Keyring（AsyncMock 的屬性預設是 truthy 的 mock）
@@ -68,10 +68,10 @@ def _mock_github_service(**repo_overrides):
 
 
 class TestReposEndpoints:
-    """Test cases for /api/repos endpoints."""
+    """/api/repos 端點的測試。"""
 
     def test_list_repos_empty(self, client):
-        """Test listing repos when database is empty."""
+        """資料庫是空的時列出 repo。"""
         response = client.get("/api/repos")
         assert response.status_code == 200
         data = response.json()
@@ -81,7 +81,7 @@ class TestReposEndpoints:
         assert data["data"]["total"] == 0
 
     def test_list_repos_with_data(self, client, mock_repo):
-        """Test listing repos returns existing repos."""
+        """列出 repo 時回傳既有的 repo。"""
         response = client.get("/api/repos")
         assert response.status_code == 200
         data = response.json()
@@ -90,7 +90,7 @@ class TestReposEndpoints:
         assert data["data"]["repos"][0]["full_name"] == "testowner/testrepo"
 
     def test_list_repos_pagination(self, client, mock_multiple_repos):
-        """Test listing repos with pagination parameters."""
+        """帶分頁參數列出 repo。"""
         response = client.get("/api/repos?page=1&per_page=2")
         assert response.status_code == 200
         data = response.json()
@@ -102,19 +102,19 @@ class TestReposEndpoints:
         assert data["data"]["total_pages"] == 2
 
     def test_list_repos_pagination_page_only_fails(self, client):
-        """Test that providing page without per_page raises 400."""
+        """只給 page、不給 per_page 時回 400。"""
         response = client.get("/api/repos?page=1")
         assert response.status_code == 400
         assert "Both" in response.json()["detail"]
 
     def test_list_repos_pagination_per_page_only_fails(self, client):
-        """Test that providing per_page without page raises 400."""
+        """只給 per_page、不給 page 時回 400。"""
         response = client.get("/api/repos?per_page=10")
         assert response.status_code == 400
         assert "Both" in response.json()["detail"]
 
     def test_add_repo_success(self, client):
-        """Test adding a new repo with owner+name via mocked GitHub."""
+        """用 owner+name 加入新的 repo（GitHub 是 mock）。"""
         with patch("routers.repos.get_github_service") as mock_gh:
             mock_gh.return_value = _mock_github_service()
 
@@ -131,7 +131,7 @@ class TestReposEndpoints:
         assert data["message"] == "Repository facebook/react added to watchlist"
 
     def test_add_repo_via_url(self, client):
-        """Test adding a new repo via GitHub URL."""
+        """用 GitHub URL 加入新的 repo。"""
         with patch("routers.repos.get_github_service") as mock_gh:
             mock_gh.return_value = _mock_github_service()
 
@@ -144,7 +144,7 @@ class TestReposEndpoints:
         assert data["data"]["full_name"] == "facebook/react"
 
     def test_add_repo_duplicate(self, client, mock_repo):
-        """Test adding a repo that already exists returns 400."""
+        """加入已經存在的 repo 回 400。"""
         response = client.post("/api/repos", json={
             "owner": "testowner",
             "name": "testrepo"
@@ -155,17 +155,17 @@ class TestReposEndpoints:
         assert response.json()["code"] == "ALREADY_TRACKED"
 
     def test_add_repo_invalid_format(self, client):
-        """Test adding repo with invalid format (only name, no owner)."""
+        """格式不對（只有 name、沒有 owner）時加入 repo 回 422。"""
         response = client.post("/api/repos", json={"name": "invalid"})
-        assert response.status_code == 422  # Pydantic model_validator requires both
+        assert response.status_code == 422  # 沒給 url 時，Pydantic model_validator 要求 owner 與 name 都要有
 
     def test_add_repo_missing_fields(self, client):
-        """Test adding repo with missing required fields."""
+        """缺必填欄位時加入 repo 回 422。"""
         response = client.post("/api/repos", json={})
-        assert response.status_code == 422  # Pydantic model_validator requires owner+name or url
+        assert response.status_code == 422  # Pydantic model_validator 要求 owner+name 或 url
 
     def test_get_repo_success(self, client, mock_repo):
-        """Test getting a single repo by ID."""
+        """用 ID 取得單一 repo。"""
         response = client.get(f"/api/repos/{mock_repo.id}")
         assert response.status_code == 200
         data = response.json()
@@ -192,12 +192,12 @@ class TestReposEndpoints:
         assert client.get(f"/api/repos/{mock_repo.id}").status_code == 404
 
     def test_delete_nonexistent_repo(self, client):
-        """Test deleting a repo that doesn't exist."""
+        """刪除不存在的 repo 回 404。"""
         response = client.delete("/api/repos/99999")
         assert response.status_code == 404
 
     def test_fetch_repo_success(self, client, mock_repo):
-        """Test manually fetching latest data for a repo."""
+        """手動抓取單一 repo 的最新資料。"""
         with patch("routers.repos.get_github_service") as mock_gh:
             # id 要跟 mock_repo 的 github_id 一樣：不一樣就是別人的 repo，會改用 id 再問
             mock_gh.return_value = _mock_github_service(
@@ -212,12 +212,12 @@ class TestReposEndpoints:
         assert "refreshed" in data["message"].lower()
 
     def test_fetch_nonexistent_repo(self, client):
-        """Test fetching data for a repo that doesn't exist."""
+        """抓取不存在的 repo 回 404。"""
         response = client.post("/api/repos/99999/fetch")
         assert response.status_code == 404
 
     def test_fetch_all_repos_success(self, client, mock_repo):
-        """Test batch refresh of all repos."""
+        """批次重新整理所有 repo。"""
         with patch("services.scheduler.fetch_repo_data", new_callable=AsyncMock) as mock_fetch:
             mock_fetch.return_value = _github_payload("testowner", "testrepo")
 
@@ -229,7 +229,7 @@ class TestReposEndpoints:
         assert "Refreshed 1" in data["message"]
 
     def test_fetch_all_repos_partial_failure(self, client, mock_multiple_repos):
-        """Test batch refresh with some repos failing (GitHubNotFoundError)."""
+        """批次重新整理時部分 repo 失敗（GitHubNotFoundError）。"""
         # 抓取是併發的，依名字決定哪個失敗，不依呼叫順序
         async def mock_fetch(owner, name, github_id=None):
             if name == "vue":
@@ -244,7 +244,7 @@ class TestReposEndpoints:
         assert "1 failed" in data["message"]
 
     def test_fetch_all_repos_api_error(self, client, mock_repo):
-        """Test batch refresh with GitHubAPIError."""
+        """批次重新整理時碰到 GitHubAPIError。"""
         with patch("services.scheduler.fetch_repo_data", new_callable=AsyncMock) as mock_fetch:
             mock_fetch.side_effect = GitHubAPIError("GitHub API forbidden (remaining: 12)", 403)
 
@@ -475,39 +475,39 @@ class TestStarsDelta1dOnTheWire:
 
 
 class TestInputValidation:
-    """Test input validation for repository endpoints."""
+    """repo 端點的輸入驗證。"""
 
     def test_owner_name_too_long(self, client):
-        """Test that overly long owner names are rejected."""
+        """owner 名稱過長時拒絕。"""
         response = client.post("/api/repos", json={
             "owner": "a" * 100,
             "name": "test"
         })
-        assert response.status_code == 422  # Pydantic validation error
+        assert response.status_code == 422  # Pydantic 驗證錯誤
 
     def test_repo_name_too_long(self, client):
-        """Test that overly long repo names are rejected."""
+        """repo 名稱過長時拒絕。"""
         response = client.post("/api/repos", json={
             "owner": "test",
             "name": "a" * 200
         })
-        assert response.status_code == 422  # Pydantic validation error
+        assert response.status_code == 422  # Pydantic 驗證錯誤
 
     def test_invalid_owner_format(self, client):
-        """Test that invalid owner format is rejected."""
+        """owner 格式不合法時拒絕。"""
         response = client.post("/api/repos", json={
-            "owner": "invalid--owner",  # consecutive hyphens are invalid
+            "owner": "invalid--owner",  # 不能有連續的連字號
             "name": "test"
         })
-        assert response.status_code == 422  # Pydantic validation error
+        assert response.status_code == 422  # Pydantic 驗證錯誤
 
     def test_invalid_repo_name_format(self, client):
-        """Test that invalid repo name format is rejected."""
+        """repo 名稱格式不合法時拒絕。"""
         response = client.post("/api/repos", json={
             "owner": "valid",
             "name": "invalid repo name with spaces"
         })
-        assert response.status_code == 422  # Pydantic validation error
+        assert response.status_code == 422  # Pydantic 驗證錯誤
 
 
 class TestSyncStatusRespectsLockExpiry:

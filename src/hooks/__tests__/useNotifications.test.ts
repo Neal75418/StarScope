@@ -5,10 +5,9 @@ import { DATA_RESET_EVENT } from "../../constants/events";
 import type { Dispatch, SetStateAction } from "react";
 import type { Notification } from "../useNotifications";
 
-// Capture setNotifications so we can inject notifications from outside
+// 留住 setNotifications，測試才能從外面塞通知進去
 let capturedSetNotifications: Dispatch<SetStateAction<Notification[]>> | null = null;
 
-// Mock all sub-hooks
 const idlePolling = {
   isLoading: false,
   loadFailed: false,
@@ -105,7 +104,6 @@ describe("useNotifications", () => {
   it("clears notifications on data-reset event", () => {
     const { result } = renderHook(() => useNotifications(), { wrapper: ToastProvider });
 
-    // Inject notifications via captured setter
     act(() => {
       capturedSetNotifications?.([
         {
@@ -120,7 +118,6 @@ describe("useNotifications", () => {
     });
     expect(result.current.notifications).toHaveLength(1);
 
-    // Dispatch reset event
     act(() => {
       window.dispatchEvent(new Event(DATA_RESET_EVENT));
     });

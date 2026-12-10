@@ -16,7 +16,7 @@ import {
   sendFeedFeedback,
 } from "../client";
 
-// Mock fetch globally（沿用 client.test.ts 的作法）
+// 全域 mock fetch（沿用 client.test.ts 的作法）
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
 

@@ -10,7 +10,7 @@ import type {
   RepoWithSignals,
 } from "../../api/types";
 
-// ==================== Mocks ====================
+// ==================== mock 設定 ====================
 
 const mockRefetch = vi.fn();
 type MockLoad = { ready: boolean; failed: boolean; inProgress: boolean; retry: () => void };
@@ -228,7 +228,7 @@ vi.mock("recharts", () => ({
   ResponsiveContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
-// ==================== Helpers ====================
+// ==================== 輔助函式 ====================
 
 function makeRepo(overrides: Partial<RepoWithSignals> = {}): RepoWithSignals {
   return {
@@ -282,7 +282,7 @@ function makeComparisonRepo(overrides: Partial<ComparisonRepoData> = {}): Compar
   };
 }
 
-// ==================== Tests ====================
+// ==================== 測試 ====================
 
 describe("Compare", () => {
   beforeEach(() => {
@@ -294,7 +294,6 @@ describe("Compare", () => {
     ];
     mockComparisonReturn = { data: undefined };
     useComparisonSpy.mockClear();
-    // Reset localStorage
     localStorage.removeItem("starscope-compare-repos");
   });
 
@@ -437,7 +436,7 @@ describe("Compare", () => {
     const chip = screen.getByText("facebook/react");
     await userEvent.click(chip);
 
-    // After clicking, the chip should be selected (has × icon)
+    // 點了之後 chip 變成已選（帶 × 圖示）
     expect(screen.getByText("×")).toBeInTheDocument();
   });
 
@@ -449,8 +448,6 @@ describe("Compare", () => {
     render(<Compare />);
     expect(screen.getByText("No data available for selected time range")).toBeInTheDocument();
   });
-
-  // ==================== Phase 2 Tests ====================
 
   it("shows metric toggle (Stars/Forks) when >= 2 repos selected", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
@@ -496,10 +493,6 @@ describe("Compare", () => {
     render(<Compare />);
     expect(screen.getByTestId("compare-download-btn")).toBeInTheDocument();
   });
-
-  // ==================== Phase 3 Tests ====================
-
-  // ==================== Phase 4 Tests ====================
 
   function renderWithComparison(selected: number[], signals: typeof mockSignalsLoad.value) {
     localStorage.setItem("starscope-compare-repos", JSON.stringify(selected));
@@ -599,22 +592,17 @@ describe("Compare", () => {
     expect(screen.getByText("Summary")).toBeInTheDocument();
   });
 
-  // ==================== Phase 5 Tests ====================
-
   it("consumes preselectedIds from NavigationContext on mount", () => {
     mockNavigationState = { preselectedIds: [2, 3] };
     render(<Compare />);
-    // consumeNavigationState should have been called
     expect(mockConsumeNavigationState).toHaveBeenCalled();
-    // The chips for repo 2 and 3 should be selected (shown with ×)
+    // repo 2、3 的 chip 是已選（帶 ×）
     const removeButtons = screen.getAllByText("×");
     expect(removeButtons.length).toBe(2);
   });
 
-  // ==================== Coverage Tests ====================
-
   it("caps localStorage repo ids to MAX_COMPARE_REPOS", () => {
-    // Pre-seed 7 ids — should be capped to 5
+    // 先放 7 個 id，要被截到 5 個
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2, 3, 4, 5, 6, 7]));
     mockRepos = Array.from({ length: 7 }, (_, i) =>
       makeRepo({ id: i + 1, full_name: `org/repo-${i + 1}` })
@@ -625,7 +613,7 @@ describe("Compare", () => {
   });
 
   it("caps preselectedIds from NavigationContext to MAX_COMPARE_REPOS", () => {
-    // Already have 3 in localStorage, navigation brings 4 more → merged should cap at 5
+    // localStorage 已有 3 個、導覽再帶 4 個進來 → 合併後截到 5 個
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2, 3]));
     mockNavigationState = { preselectedIds: [4, 5, 6, 7] };
     mockRepos = Array.from({ length: 7 }, (_, i) =>
@@ -643,30 +631,27 @@ describe("Compare", () => {
   });
 
   it("prunes all selectedIds when watchlist becomes empty", () => {
-    // Pre-seed compare selection, then set repos to empty
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
     mockRepos = [];
     render(<Compare />);
 
-    // All should be pruned — no × chips
+    // 全部被清掉：沒有帶 × 的 chip
     expect(screen.queryAllByText("×").length).toBe(0);
 
-    // localStorage should be updated to empty
     const raw = localStorage.getItem("starscope-compare-repos");
     expect(raw).not.toBeNull();
     expect(JSON.parse(raw as string)).toEqual([]);
   });
 
   it("prunes orphan selectedIds when repos change", () => {
-    // Pre-seed with repo IDs where 999 doesn't exist in mockRepos
+    // 先放的 id 裡，999 不在 mockRepos
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2, 999]));
     render(<Compare />);
 
-    // Only 1 and 2 exist in mockRepos, so 999 should be pruned
+    // 999 被清掉，只剩 1、2 兩個已選
     const selectedChips = screen.getAllByText("×");
     expect(selectedChips.length).toBe(2);
 
-    // localStorage should be updated
     const raw = localStorage.getItem("starscope-compare-repos");
     expect(raw).not.toBeNull();
     expect(JSON.parse(raw as string)).toEqual([1, 2]);
@@ -702,7 +687,6 @@ describe("Compare", () => {
     render(<Compare />);
     const issuesButton = screen.getByText("Issues");
     await userEvent.click(issuesButton);
-    // Verify the Issues button is now the active/pressed metric
     expect(issuesButton).toHaveAttribute("aria-pressed", "true");
   });
 });

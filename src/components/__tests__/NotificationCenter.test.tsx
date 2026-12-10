@@ -302,7 +302,7 @@ describe("NotificationCenter", () => {
     render(<NotificationCenter onNavigate={mockOnNavigate} />);
     await user.click(screen.getByText("Star spike"));
     expect(mockMarkAsRead).toHaveBeenCalled();
-    // onNavigate is not called since there's no target page
+    // 沒有 link 就沒有要去的頁面，不呼叫 onNavigate
     expect(mockOnNavigate).not.toHaveBeenCalled();
   });
 

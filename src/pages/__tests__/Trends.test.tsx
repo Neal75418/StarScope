@@ -353,7 +353,7 @@ describe("Trends", () => {
     renderTrends();
     const langSelect = screen.getByLabelText("Filter by language");
     expect(langSelect).toBeInTheDocument();
-    // JavaScript appears both as repo language badge and as select option
+    // JavaScript 同時是 repo 的語言 badge 與下拉選項
     expect(screen.getAllByText("JavaScript").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Python")).toBeInTheDocument();
   });
@@ -399,7 +399,6 @@ describe("Trends", () => {
   it("does not render language badge when language is null", () => {
     mockTrendsReturn.trends = [makeTrending({ language: null })];
     renderTrends();
-    // No .repo-language badge should be rendered in the table row
     const langBadges = document.querySelectorAll(".repo-language");
     expect(langBadges.length).toBe(0);
   });
@@ -420,9 +419,9 @@ describe("Trends", () => {
   it("renders all four sort tabs with correct labels", () => {
     mockTrendsReturn.trends = [makeTrending()];
     renderTrends();
-    // "Stars/Day" appears both in sort tab and column header, so use getAllByText
+    // "Stars/Day" 同時出現在排序分頁與欄位標題，所以用 getAllByText
     expect(screen.getAllByText("Stars/Day").length).toBeGreaterThanOrEqual(1);
-    // "7d Delta" and "30d Delta" appear in both sort tabs and column headers
+    // "7d Delta" 與 "30d Delta" 也同時出現在排序分頁與欄位標題
     expect(screen.getAllByText("7d Delta").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("30d Delta").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Acceleration")).toBeInTheDocument();
@@ -533,14 +532,13 @@ describe("Trends", () => {
     expect(mockSetViewMode).toHaveBeenCalledWith("grid");
   });
 
-  // Phase 3: Export + Selection + Batch
   it("renders export dropdown button", () => {
     mockTrendsReturn.trends = [makeTrending()];
     renderTrends();
     expect(screen.getByTestId("trends-export-btn")).toBeInTheDocument();
   });
 
-  // Phase 5: Breakout filter
+  // 突破篩選
   it("shows breakouts filter button when signals exist", () => {
     mockTrendsReturn.trends = [makeTrending()];
     mockUseTrendEarlySignals.mockReturnValue({
@@ -571,12 +569,10 @@ describe("Trends", () => {
       reposWithBreakouts: new Set([1]),
     });
     renderTrends();
-    // Both repos visible initially
     expect(screen.getByText("facebook/react")).toBeInTheDocument();
     expect(screen.getByText("vuejs/vue")).toBeInTheDocument();
-    // Click breakouts filter
     await user.click(screen.getByTestId("trends-breakouts-filter"));
-    // Only repo with breakout shown
+    // 只剩有突破的 repo
     expect(screen.getByText("facebook/react")).toBeInTheDocument();
     expect(screen.queryByText("vuejs/vue")).not.toBeInTheDocument();
   });
@@ -856,7 +852,7 @@ describe("Trends", () => {
     );
   });
 
-  // Phase 6: Auto-refresh
+  // 自動重新整理
   it("renders auto-refresh controls", () => {
     mockTrendsReturn.trends = [makeTrending()];
     renderTrends();
@@ -905,7 +901,7 @@ describe("Trends", () => {
     await user.selectOptions(screen.getByTestId("trends-refresh-select"), "300000");
     const lastUpdated = screen.getByTestId("trends-last-updated");
     expect(lastUpdated).toBeInTheDocument();
-    // Verify the text contains "Updated" followed by a time description (not just "Updated" alone)
+    // "Updated" 後面要接時間描述，不能只有 "Updated"
     expect(lastUpdated.textContent).toMatch(/Updated .+/);
   });
 });

@@ -72,7 +72,6 @@ describe("useImport", () => {
   });
 
   it("parseText clears previous parsedRepos and error", () => {
-    // First: parse valid text
     vi.mocked(parseRepositories).mockReturnValue([makeParsed("a/b")]);
     const { result } = renderHook(() => useImport());
 
@@ -81,7 +80,6 @@ describe("useImport", () => {
     });
     expect(result.current.parsedRepos).toHaveLength(1);
 
-    // Second: parse empty text → should clear old parsedRepos and set error
     vi.mocked(parseRepositories).mockReturnValue([]);
     act(() => {
       result.current.parseText("");
@@ -144,13 +142,11 @@ describe("useImport", () => {
 
     const { result } = renderHook(() => useImport());
 
-    // Parse some text to populate parsedRepos
     act(() => {
       result.current.parseText("a/b");
     });
     expect(result.current.parsedRepos).toHaveLength(1);
 
-    // Reset should clear everything
     act(() => {
       result.current.reset();
     });
@@ -165,13 +161,11 @@ describe("useImport", () => {
 
     const { result } = renderHook(() => useImport());
 
-    // Parse empty text → sets parseError
     act(() => {
       result.current.parseText("");
     });
     expect(result.current.parseError).not.toBeNull();
 
-    // Reset should clear it
     act(() => {
       result.current.reset();
     });

@@ -483,7 +483,7 @@ describe("useBackfillAction", () => {
 
     // 回填成功：重讀狀態失敗不算回填失敗
     expect(result.current.errorMessage).toBeNull();
-    // Success message should still be set
+    // 成功訊息照樣有
     expect(result.current.successMessage).toBe("Backfill complete! Created 5 data points.");
     // 圖表照樣重讀：回填本身成功了
     expect(client.getQueryState(queryKeys.starsChart.data(1, "30d"))?.isInvalidated).toBe(true);

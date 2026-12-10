@@ -1,10 +1,10 @@
 """
-Tests for health check endpoint.
+健康檢查端點的測試。
 """
 
 
 def test_health_check(client):
-    """Test that health check returns OK."""
+    """健康檢查回 OK。"""
     response = client.get("/api/health")
     assert response.status_code == 200
     data = response.json()
@@ -16,7 +16,7 @@ def test_health_check(client):
 
 
 def test_root_endpoint(client):
-    """Test that root endpoint returns message."""
+    """根端點回傳訊息。"""
     response = client.get("/")
     assert response.status_code == 200
     data = response.json()

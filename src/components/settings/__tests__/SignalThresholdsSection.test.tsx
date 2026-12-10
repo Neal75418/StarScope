@@ -121,8 +121,8 @@ describe("SignalThresholdsSection", () => {
       expect(screen.getByLabelText(/Rising Star/)).toBeInTheDocument();
     });
 
-    // Use fireEvent.change to bypass jsdom's type="number" sanitization
-    // (user.type rejects alphabetic chars on number inputs in jsdom)
+    // 用 fireEvent.change 直接觸發 change：jsdom 會把 number 欄位的 "abc" 清成空字串，草稿變成 ""，parseFloat 得到 NaN
+    // （jsdom 裡 user.type 在 number 欄位打不進英文字母，值不會變）
     const input = screen.getByLabelText(/Rising Star/);
     fireEvent.change(input, { target: { value: "abc" } });
 

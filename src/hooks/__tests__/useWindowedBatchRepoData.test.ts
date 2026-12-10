@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useWindowedBatchRepoData } from "../useWindowedBatchRepoData";
 import { nextRequestSeq } from "../../utils/requestSeq";
 
-// Mock API
 const mockBadgesResponse = {
   "1": {
     repo_id: 1,
@@ -76,12 +75,11 @@ describe("useWindowedBatchRepoData", () => {
       result.current.setVisibleRange({ start: 0, stop: 2 });
     });
 
-    // After setting range, the hook should still resolve and provide data
+    // 設了範圍之後照樣讀完、提供資料
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
     });
 
-    // Verify dataMap is populated for the visible IDs
     expect(result.current.dataMap[1]).toBeDefined();
     expect(result.current.dataMap[2]).toBeDefined();
   });
@@ -93,7 +91,7 @@ describe("useWindowedBatchRepoData", () => {
       expect(result.current.loading).toBe(false);
     });
 
-    // ID 999 not in mock response — dataMap only contains loaded entries
+    // mock 回應裡沒有 ID 999：dataMap 只放讀到的
     expect(result.current.dataMap[999]).toBeUndefined();
   });
 
@@ -131,10 +129,10 @@ describe("useWindowedBatchRepoData", () => {
     const callCountBadges = vi.mocked(getContextBadgesBatch).mock.calls.length;
     const callCountSignals = vi.mocked(getRepoSignalsBatch).mock.calls.length;
 
-    // Re-render with same IDs — should not trigger new fetch
+    // 同樣的 ID 再 rerender 一次，不會重新讀取
     rerender({ ids: [1, 2] });
 
-    // Flush microtasks to ensure no new calls are pending
+    // 把 microtask 跑完，確定沒有還在排隊的呼叫
     await act(async () => {});
 
     expect(vi.mocked(getContextBadgesBatch).mock.calls.length).toBe(callCountBadges);

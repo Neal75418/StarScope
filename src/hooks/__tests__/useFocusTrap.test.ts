@@ -44,7 +44,6 @@ function renderTrap(container: HTMLDivElement, isActive: boolean, autoFocus?: bo
 
 describe("useFocusTrap", () => {
   afterEach(() => {
-    // Clean up DOM by removing all children
     while (document.body.firstChild) {
       document.body.removeChild(document.body.firstChild);
     }

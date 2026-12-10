@@ -1,5 +1,5 @@
 """
-Tests for app_settings endpoints.
+app_settings 端點的測試。
 """
 
 import pytest
@@ -11,7 +11,7 @@ from utils.time import utc_now, utc_today
 
 
 class TestGetFetchInterval:
-    """Tests for GET /api/settings/fetch-interval."""
+    """GET /api/settings/fetch-interval 的測試。"""
 
     def test_returns_default_when_not_set(self, client):
         resp = client.get("/api/settings/fetch-interval")
@@ -35,7 +35,7 @@ class TestGetFetchInterval:
 
 
 class TestUpdateFetchInterval:
-    """Tests for PUT /api/settings/fetch-interval."""
+    """PUT /api/settings/fetch-interval 的測試。"""
 
     def test_updates_interval(self, client):
         resp = client.put("/api/settings/fetch-interval", json={"interval_minutes": 720})
@@ -58,7 +58,7 @@ class TestUpdateFetchInterval:
             assert resp.status_code == 200
 
     def test_scheduler_reschedule_failure_is_logged_not_raised(self, client):
-        """Scheduler failure should not cause endpoint to fail."""
+        """排程器重排失敗時，端點照樣成功。"""
         mock_scheduler = MagicMock()
         mock_scheduler.running = True
         mock_scheduler.reschedule_job.side_effect = Exception("scheduler error")
@@ -76,7 +76,7 @@ class TestUpdateFetchInterval:
 
 
 class TestGetSnapshotRetention:
-    """Tests for GET /api/settings/snapshot-retention."""
+    """GET /api/settings/snapshot-retention 的測試。"""
 
     def test_returns_default_when_not_set(self, client):
         resp = client.get("/api/settings/snapshot-retention")
@@ -92,7 +92,7 @@ class TestGetSnapshotRetention:
 
 
 class TestUpdateSnapshotRetention:
-    """Tests for PUT /api/settings/snapshot-retention."""
+    """PUT /api/settings/snapshot-retention 的測試。"""
 
     def test_updates_retention(self, client):
         resp = client.put("/api/settings/snapshot-retention", json={"retention_days": 180})
@@ -114,7 +114,7 @@ class TestUpdateSnapshotRetention:
 
 
 class TestGetSignalThresholds:
-    """Tests for GET /api/settings/signal-thresholds."""
+    """GET /api/settings/signal-thresholds 的測試。"""
 
     def test_returns_defaults_when_not_set(self, client):
         resp = client.get("/api/settings/signal-thresholds")
@@ -143,7 +143,7 @@ class TestGetSignalThresholds:
 
 
 class TestUpdateSignalThresholds:
-    """Tests for PUT /api/settings/signal-thresholds."""
+    """PUT /api/settings/signal-thresholds 的測試。"""
 
     def test_updates_all_thresholds(self, client):
         payload = {
@@ -211,7 +211,7 @@ class TestUpdateSignalThresholds:
 
 
 class TestClearCache:
-    """Tests for POST /api/settings/clear-cache."""
+    """POST /api/settings/clear-cache 的測試。"""
 
     def test_returns_ok(self, client):
         resp = client.post("/api/settings/clear-cache")
@@ -220,7 +220,7 @@ class TestClearCache:
 
 
 class TestResetAllData:
-    """Tests for POST /api/settings/reset-data."""
+    """POST /api/settings/reset-data 的測試。"""
 
     def test_resets_empty_db(self, client):
         resp = client.post("/api/settings/reset-data", json={"confirm": "RESET"})

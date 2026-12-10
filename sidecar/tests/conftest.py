@@ -1,5 +1,5 @@
 """
-Pytest fixtures for StarScope tests.
+StarScope 測試共用的 pytest fixture。
 """
 
 import atexit
@@ -45,7 +45,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import StaticPool
 
-# Add parent directory to path for imports
+# 保險用：pytest 匯入 tests 套件時已經把 sidecar/ 放進 sys.path（上面的 from constants import 就是靠它）
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from db.models import Base
@@ -182,13 +182,12 @@ def block_real_network() -> Generator[None, None, None]:
         httpx.AsyncHTTPTransport.handle_async_request = original_async  # type: ignore[method-assign]
 
 
-# Create in-memory SQLite database for tests
 SQLALCHEMY_TEST_DATABASE_URL = "sqlite:///:memory:"
 
 
 @pytest.fixture
 def test_engine():
-    """Create a test database engine."""
+    """建立測試用的資料庫 engine。"""
     engine = create_engine(
         SQLALCHEMY_TEST_DATABASE_URL,
         connect_args={"check_same_thread": False},
@@ -210,7 +209,7 @@ def test_engine():
 
 @pytest.fixture
 def test_db(test_engine) -> Generator[Session, None, None]:
-    """Create a test database session."""
+    """建立測試用的資料庫 session。"""
     testing_session_local = sessionmaker(
         autocommit=False, autoflush=False, expire_on_commit=False, bind=test_engine
     )
@@ -223,7 +222,7 @@ def test_db(test_engine) -> Generator[Session, None, None]:
 
 @pytest.fixture
 def test_session_local(test_engine):
-    """Create a session factory bound to the test engine."""
+    """建立綁在測試 engine 上的 session factory。"""
     return sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=test_engine)
 
 
@@ -274,9 +273,9 @@ def inert_lifespan() -> Generator[SimpleNamespace, None, None]:
 @pytest.fixture
 def client(test_db, test_session_local, inert_lifespan) -> Generator[TestClient, None, None]:
     """
-    Create a test client with database override.
-    Mocks the scheduler to prevent background tasks during tests.
-    Also patches SessionLocal to use the test database for services that bypass DI.
+    建立覆寫了資料庫依賴的測試 client。
+    lifespan 的排程器與啟動時那一輪收集由 inert_lifespan mock 掉，測試期間不跑背景工作。
+    SessionLocal 也 patch 成測試資料庫，給繞過 DI 的服務用。
     """
     # lifespan 在背景做的事由 inert_lifespan 擋下。SessionLocal 也 patch：settings.py 等繞過 DI 的服務才會用測試的資料庫
     with patch("main.init_db"), \
@@ -296,7 +295,7 @@ def client(test_db, test_session_local, inert_lifespan) -> Generator[TestClient,
 
 @pytest.fixture
 def mock_repo(test_db):
-    """Create a mock repository in the database."""
+    """在資料庫建一個假的 repo。"""
     from db.models import Repo
     from utils.time import utc_now
 
@@ -321,7 +320,7 @@ def mock_repo(test_db):
 
 @pytest.fixture
 def mock_repo_with_snapshots(test_db, mock_repo):
-    """Create a mock repository with historical snapshots."""
+    """建一個帶歷史快照的假 repo。"""
     from datetime import timedelta
     from db.models import RepoSnapshot
     from utils.time import utc_now
@@ -329,11 +328,11 @@ def mock_repo_with_snapshots(test_db, mock_repo):
     today = utc_now().date()
     snapshots = []
 
-    # Create 31 days of snapshots with growing stars (including today)
+    # 31 天的快照（含今天），星數逐日增加
     for i in range(30, -1, -1):
         snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
-            stars=1000 + (30 - i) * 50,  # Growing from 1000 to 2500
+            stars=1000 + (30 - i) * 50,  # 從 1000 增加到 2500
             forks=100 + (30 - i) * 5,
             watchers=50,
             open_issues=10,
@@ -349,7 +348,7 @@ def mock_repo_with_snapshots(test_db, mock_repo):
 
 @pytest.fixture
 def mock_repo_with_signals(test_db, mock_repo):
-    """Create a mock repository with calculated signals."""
+    """建一個帶已計算訊號的假 repo。"""
     from db.models import Signal
     from utils.time import utc_now
 
@@ -366,7 +365,7 @@ def mock_repo_with_signals(test_db, mock_repo):
 
 @pytest.fixture
 def mock_multiple_repos(test_db):
-    """Create multiple mock repositories for comparison tests."""
+    """建多個假 repo，給比較功能的測試用。"""
     from db.models import Repo
     from utils.time import utc_now
 
@@ -400,7 +399,7 @@ def mock_multiple_repos(test_db):
 
 @pytest.fixture
 def mock_category(test_db):
-    """Create a mock category."""
+    """建一個假的分類。"""
     from db.models import Category
     from utils.time import utc_now
 
@@ -416,7 +415,7 @@ def mock_category(test_db):
 
 @pytest.fixture
 def mock_early_signal(test_db, mock_repo):
-    """Create a mock early signal."""
+    """建一個假的早期訊號。"""
     from db.models import EarlySignal
     from utils.time import utc_now
 

@@ -35,10 +35,9 @@ describe("DiscoverySearchBar", () => {
     const user = userEvent.setup();
     render(<DiscoverySearchBar onSearch={mockOnSearch} />);
 
-    // Button should be disabled when input is empty
     expect(screen.getByRole("button")).toBeDisabled();
 
-    // Type whitespace only
+    // 只打空白也算空的
     await user.type(screen.getByRole("textbox"), "   ");
     expect(screen.getByRole("button")).toBeDisabled();
   });
@@ -77,7 +76,7 @@ describe("DiscoverySearchBar", () => {
     );
     expect(screen.getByRole("textbox")).toHaveValue("react");
 
-    // Parent resets keyword (e.g. via "Clear All")
+    // 上層把關鍵字清掉（例如按了 "Clear All"）
     rerender(<DiscoverySearchBar onSearch={mockOnSearch} initialQuery="" />);
     expect(screen.getByRole("textbox")).toHaveValue("");
   });
@@ -86,11 +85,10 @@ describe("DiscoverySearchBar", () => {
     const user = userEvent.setup();
     const { rerender } = render(<DiscoverySearchBar onSearch={mockOnSearch} initialQuery="old" />);
 
-    // Parent resets
+    // 上層把關鍵字清掉
     rerender(<DiscoverySearchBar onSearch={mockOnSearch} initialQuery="" />);
     expect(screen.getByRole("textbox")).toHaveValue("");
 
-    // User types new query
     await user.type(screen.getByRole("textbox"), "vue");
     await user.click(screen.getByRole("button"));
     expect(mockOnSearch).toHaveBeenCalledWith("vue");

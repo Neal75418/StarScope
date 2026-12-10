@@ -5,7 +5,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 
-// Mock dependencies
 vi.mock("../../utils/url", () => ({
   isSafeUrl: vi.fn(),
   safeOpenUrl: vi.fn(),

@@ -1,10 +1,10 @@
 /**
- * Unit tests for i18n utilities
+ * i18n 工具函式的單元測試。
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
-// Use the real module, not the global mock from setup.ts
+// 用真的模組，不用 setup.ts 的全域 mock
 vi.unmock("../index");
 
 import { getInitialLanguage, saveLanguage, interpolate, getTranslations } from "../index";

@@ -1,5 +1,5 @@
 """
-Tests for services/recommender.py - Repository recommendation service.
+services/recommender.py（repo 推薦服務）的測試。
 """
 
 import json
@@ -19,77 +19,77 @@ from services.recommender import (
     LANGUAGE_WEIGHT,
     STAR_MAGNITUDE_WEIGHT,
 )
-# Import module for accessing protected members in tests
+# 測試要直接存取模組裡底線開頭的成員
 from services import recommender as recommender_module
 
 
 class TestParseTopicsJson:
-    """Tests for _parse_topics_json function."""
+    """_parse_topics_json 函式的測試。"""
 
     def test_parses_valid_json_array(self):
-        """Test parses valid JSON array."""
+        """解析合法的 JSON 陣列。"""
         result = recommender_module._parse_topics_json('["python", "machine-learning", "AI"]')
 
         assert result == {"python", "machine-learning", "ai"}
 
     def test_returns_empty_set_for_none(self):
-        """Test returns empty set for None input."""
+        """輸入 None 時回傳空集合。"""
         result = recommender_module._parse_topics_json(None)
         assert result == set()
 
     def test_returns_empty_set_for_invalid_json(self):
-        """Test returns empty set for invalid JSON."""
+        """JSON 不合法時回傳空集合。"""
         result = recommender_module._parse_topics_json("not valid json")
         assert result == set()
 
     def test_lowercases_topics(self):
-        """Test topics are lowercased."""
+        """topic 一律轉成小寫。"""
         result = recommender_module._parse_topics_json('["Python", "RUST"]')
         assert "python" in result
         assert "rust" in result
 
 
 class TestJaccardSimilarity:
-    """Tests for _jaccard_similarity function."""
+    """_jaccard_similarity 函式的測試。"""
 
     def test_identical_sets(self):
-        """Test returns 1.0 for identical sets."""
+        """兩個集合相同時回傳 1.0。"""
         result = recommender_module._jaccard_similarity({"a", "b", "c"}, {"a", "b", "c"})
         assert result == pytest.approx(1.0)
 
     def test_disjoint_sets(self):
-        """Test returns 0.0 for disjoint sets."""
+        """兩個集合不相交時回傳 0.0。"""
         result = recommender_module._jaccard_similarity({"a", "b"}, {"c", "d"})
         assert result == pytest.approx(0.0)
 
     def test_partial_overlap(self):
-        """Test correct calculation for partial overlap."""
+        """部分重疊時算得正確。"""
         result = recommender_module._jaccard_similarity({"a", "b", "c"}, {"b", "c", "d"})
-        # Intersection: {b, c} = 2, Union: {a, b, c, d} = 4
+        # 交集 {b, c} 有 2 個，聯集 {a, b, c, d} 有 4 個
         assert result == pytest.approx(0.5)
 
     def test_empty_set_returns_zero(self):
-        """Test returns 0.0 when either set is empty."""
+        """任一集合是空的時回傳 0.0。"""
         assert recommender_module._jaccard_similarity(set(), {"a"}) == pytest.approx(0.0)
         assert recommender_module._jaccard_similarity({"a"}, set()) == pytest.approx(0.0)
         assert recommender_module._jaccard_similarity(set(), set()) == pytest.approx(0.0)
 
 
 class TestStarMagnitudeSimilarity:
-    """Tests for _star_magnitude_similarity function."""
+    """_star_magnitude_similarity 函式的測試。"""
 
     def test_same_stars(self):
-        """Test returns 1.0 for same star count."""
+        """星數相同時回傳 1.0。"""
         result = recommender_module._star_magnitude_similarity(1000, 1000)
         assert result == pytest.approx(1.0)
 
     def test_same_order_of_magnitude(self):
-        """Test high similarity for same order of magnitude."""
+        """星數在同一個數量級時相似度高。"""
         result = recommender_module._star_magnitude_similarity(1000, 5000)
         assert result > 0.5
 
     def test_different_orders_of_magnitude(self):
-        """Test low similarity for different orders of magnitude."""
+        """星數數量級不同時相似度低。"""
         result = recommender_module._star_magnitude_similarity(100, 100000)
         assert result < 0.1
 
@@ -117,24 +117,23 @@ class TestStarMagnitudeSimilarity:
                 assert 0.0 <= v <= 1.0, f"10^{exp} vs 10^{other} 得到 {v}"
 
     def test_returns_zero_for_none(self):
-        """Test returns 0.0 for None values."""
+        """值是 None 時回傳 0.0。"""
         assert recommender_module._star_magnitude_similarity(None, 1000) == pytest.approx(0.0)
         assert recommender_module._star_magnitude_similarity(1000, None) == pytest.approx(0.0)
 
     def test_returns_zero_for_zero_stars(self):
-        """Test returns 0.0 for zero stars."""
+        """星數為零時回傳 0.0。"""
         assert recommender_module._star_magnitude_similarity(0, 1000) == pytest.approx(0.0)
         assert recommender_module._star_magnitude_similarity(1000, 0) == pytest.approx(0.0)
 
 
 class TestBuildStarsMap:
-    """Tests for build_stars_map (shared query from queries.py)."""
+    """build_stars_map（queries.py 的共用查詢）的測試。"""
 
     def test_returns_latest_stars(self, test_db, mock_repo):
-        """Test returns stars from latest snapshot."""
+        """回傳最新一筆快照的星數。"""
         from services.queries import build_stars_map
 
-        # Clear and add new snapshots
         test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).delete()
 
         old_snapshot = RepoSnapshot(
@@ -154,7 +153,7 @@ class TestBuildStarsMap:
         assert result[mock_repo.id] == 1000
 
     def test_returns_empty_without_snapshot(self, test_db, mock_repo):
-        """Test returns empty dict when no snapshot exists."""
+        """沒有快照時回傳空 dict。"""
         from services.queries import build_stars_map
 
         test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).delete()
@@ -165,10 +164,10 @@ class TestBuildStarsMap:
 
 
 class TestRecommenderServiceCalculateSimilarity:
-    """Tests for RecommenderService.calculate_similarity."""
+    """RecommenderService.calculate_similarity 的測試。"""
 
     def test_calculates_weighted_score(self):
-        """Test calculates weighted similarity score."""
+        """算出加權後的相似度分數。"""
         repo1 = MagicMock()
         repo1.language = "Python"
 
@@ -187,7 +186,7 @@ class TestRecommenderServiceCalculateSimilarity:
         assert same_lang is True
 
     def test_different_language_reduces_score(self):
-        """Test different languages result in lower score."""
+        """語言不同時分數較低。"""
         repo1 = MagicMock()
         repo1.language = "Python"
 
@@ -202,21 +201,20 @@ class TestRecommenderServiceCalculateSimilarity:
         )
 
         assert same_lang is False
-        # Score should be lower than if languages matched
+        # 分數要比語言相同時低
         assert score < TOPIC_WEIGHT + LANGUAGE_WEIGHT
 
 
 class TestRecommenderServiceFindSimilarRepos:
-    """Tests for RecommenderService.find_similar_repos."""
+    """RecommenderService.find_similar_repos 的測試。"""
 
     def test_returns_empty_for_no_similar(self, test_db, mock_repo):
-        """Test returns empty list when no similar repos."""
+        """沒有相似 repo 時回傳空清單。"""
         result = RecommenderService.find_similar_repos(mock_repo.id, test_db)
         assert result == []
 
     def test_returns_similar_repos(self, test_db, mock_repo):
-        """Test returns similar repos from database."""
-        # Create another repo
+        """回傳資料庫裡的相似 repo。"""
         other_repo = Repo(
             full_name="test/similar-repo",
             owner="test",
@@ -228,7 +226,6 @@ class TestRecommenderServiceFindSimilarRepos:
         test_db.add(other_repo)
         test_db.commit()
 
-        # Create similarity record
         similar = SimilarRepo(
             repo_id=mock_repo.id,
             similar_repo_id=other_repo.id,
@@ -247,10 +244,10 @@ class TestRecommenderServiceFindSimilarRepos:
 
 
 class TestRecalculateAll:
-    """Tests for recalculate_all method."""
+    """recalculate_all 方法的測試。"""
 
     def test_processes_all_repos(self, test_db, mock_multiple_repos):
-        """Test processes all repos."""
+        """處理每個 repo。"""
         recommender = RecommenderService()
         result = recommender.recalculate_all(test_db)
 
@@ -295,7 +292,7 @@ class TestRecalculateAll:
 
 
 class TestGetRecommenderService:
-    """Tests for get_recommender_service function."""
+    """get_recommender_service 函式的測試。"""
 
     @pytest.fixture(autouse=True)
     def reset_singleton(self):
@@ -305,7 +302,7 @@ class TestGetRecommenderService:
         recommender_module._recommender = original
 
     def test_returns_singleton(self):
-        """Test returns the same instance."""
+        """每次都回傳同一個實例。"""
         r1 = get_recommender_service()
         r2 = get_recommender_service()
 
@@ -314,23 +311,23 @@ class TestGetRecommenderService:
 
 
 class TestConvenienceFunctions:
-    """Tests for module-level convenience functions."""
+    """模組層級便利函式的測試。"""
 
     def test_recalculate_all_similarities_function(self, test_db, mock_repo):
-        """Test recalculate_all_similarities processes all repos."""
+        """recalculate_all_similarities 會處理每個 repo。"""
         result = recalculate_all_similarities(test_db)
         assert result["total_repos"] == 1
         assert result["processed"] == 1
 
 
 class TestConstants:
-    """Tests for module constants."""
+    """模組常數的測試。"""
 
     def test_weights_sum_to_one(self):
-        """Test similarity weights sum to 1.0."""
+        """相似度的各項權重加總為 1.0。"""
         total = TOPIC_WEIGHT + LANGUAGE_WEIGHT + STAR_MAGNITUDE_WEIGHT
         assert total == pytest.approx(1.0)
 
     def test_min_threshold_reasonable(self):
-        """Test minimum threshold is reasonable."""
+        """最低相似度門檻落在合理範圍。"""
         assert 0 < MIN_SIMILARITY_THRESHOLD < 1

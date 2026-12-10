@@ -11,7 +11,6 @@ const en = translations.en;
 
 vi.mock("../../../utils/saveFile", () => ({ saveExport: vi.fn() }));
 
-// Mock API client
 // 只換網址，其他 export 保留真身
 vi.mock("../../../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../api/client")>()),
@@ -19,7 +18,6 @@ vi.mock("../../../api/client", async (importOriginal) => ({
   getExportWatchlistCsvUrl: () => "http://localhost:9966/api/repos/export?format=csv",
 }));
 
-// Mock i18n
 vi.mock("../../../i18n", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../i18n")>();
   const { translations } = await import("../../../i18n/translations");

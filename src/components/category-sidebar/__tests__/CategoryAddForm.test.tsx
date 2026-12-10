@@ -123,7 +123,7 @@ describe("CategoryAddForm", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeInTheDocument();
     });
-    // Form should not be stuck in the submitting state
+    // 失敗後表單不能卡在送出中
     expect(screen.getByRole("textbox")).toHaveProperty("readOnly", false);
     expect(screen.getByRole("textbox")).toHaveAttribute("aria-disabled", "false");
     expect(screen.getByRole("button", { name: /Add|新增/ })).toHaveAttribute(
@@ -156,7 +156,7 @@ describe("CategoryAddForm", () => {
     expect(submit).not.toBeDisabled();
     expect(screen.getByRole("button", { name: /Cancel|取消/ })).toBeDisabled();
 
-    // Resolve to clean up
+    // 收尾：讓送出完成
     resolveSubmit?.({ ok: true });
   });
 

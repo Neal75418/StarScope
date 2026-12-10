@@ -1,5 +1,5 @@
 """
-Tests for services/alerts.py - Alert checking service.
+services/alerts.py（警報檢查服務）的測試。
 """
 
 import pytest
@@ -12,72 +12,72 @@ from services.alerts import (
     get_unacknowledged_alerts,
     acknowledge_alert,
 )
-# Import internal functions for unit testing (testing implementation details)
+# 單元測試直接呼叫模組的內部函式（測的是實作細節）
 from services import alerts as alerts_module
 from utils.time import utc_now
 
 
 class TestEvaluateCondition:
-    """Tests for evaluate_condition function."""
+    """evaluate_condition 函式的測試。"""
 
     def test_greater_than_true(self):
-        """Test > operator returns True when condition is met."""
+        """> 運算子在條件成立時回傳 True。"""
         assert evaluate_condition(10.0, AlertOperator.GT, 5.0) is True
 
     def test_greater_than_false(self):
-        """Test > operator returns False when condition is not met."""
+        """> 運算子在條件不成立時回傳 False。"""
         assert evaluate_condition(5.0, AlertOperator.GT, 10.0) is False
 
     def test_greater_than_equal(self):
-        """Test > operator returns False when equal."""
+        """> 運算子在兩值相等時回傳 False。"""
         assert evaluate_condition(5.0, AlertOperator.GT, 5.0) is False
 
     def test_less_than_true(self):
-        """Test < operator returns True when condition is met."""
+        """< 運算子在條件成立時回傳 True。"""
         assert evaluate_condition(5.0, AlertOperator.LT, 10.0) is True
 
     def test_less_than_false(self):
-        """Test < operator returns False when condition is not met."""
+        """< 運算子在條件不成立時回傳 False。"""
         assert evaluate_condition(10.0, AlertOperator.LT, 5.0) is False
 
     def test_greater_than_or_equal_true(self):
-        """Test >= operator returns True when greater."""
+        """>= 運算子在大於時回傳 True。"""
         assert evaluate_condition(10.0, AlertOperator.GTE, 5.0) is True
 
     def test_greater_than_or_equal_equal(self):
-        """Test >= operator returns True when equal."""
+        """>= 運算子在相等時回傳 True。"""
         assert evaluate_condition(5.0, AlertOperator.GTE, 5.0) is True
 
     def test_greater_than_or_equal_false(self):
-        """Test >= operator returns False when less."""
+        """>= 運算子在小於時回傳 False。"""
         assert evaluate_condition(4.0, AlertOperator.GTE, 5.0) is False
 
     def test_less_than_or_equal_true(self):
-        """Test <= operator returns True when less."""
+        """<= 運算子在小於時回傳 True。"""
         assert evaluate_condition(5.0, AlertOperator.LTE, 10.0) is True
 
     def test_less_than_or_equal_equal(self):
-        """Test <= operator returns True when equal."""
+        """<= 運算子在相等時回傳 True。"""
         assert evaluate_condition(5.0, AlertOperator.LTE, 5.0) is True
 
     def test_equal_true(self):
-        """Test == operator returns True when equal."""
+        """== 運算子在相等時回傳 True。"""
         assert evaluate_condition(5.0, AlertOperator.EQ, 5.0) is True
 
     def test_equal_false(self):
-        """Test == operator returns False when not equal."""
+        """== 運算子在不相等時回傳 False。"""
         assert evaluate_condition(5.0, AlertOperator.EQ, 10.0) is False
 
     def test_unknown_operator(self):
-        """Test unknown operator returns False."""
+        """不認得的運算子回傳 False。"""
         assert evaluate_condition(5.0, "invalid", 5.0) is False
 
 
 class TestCreateTriggeredAlert:
-    """Tests for _create_triggered_alert function."""
+    """_create_triggered_alert 函式的測試。"""
 
     def test_creates_alert(self, test_db, mock_repo):
-        """Test that alert is created and persisted."""
+        """警報會被建立並寫進資料庫。"""
         rule = AlertRule(
             name="Test Rule",
             signal_type="velocity",
@@ -95,16 +95,15 @@ class TestCreateTriggeredAlert:
         assert triggered.repo_id == mock_repo.id
         assert triggered.signal_value == pytest.approx(15.0)
 
-        # Verify persisted
         from_db = test_db.query(TriggeredAlert).filter(TriggeredAlert.id == triggered.id).first()
         assert from_db is not None
 
 
 class TestGetReposForRule:
-    """Tests for _get_repos_for_rule_from_map function."""
+    """_get_repos_for_rule_from_map 函式的測試。"""
 
     def test_specific_repo(self, test_db, mock_repo):
-        """Test getting specific repo for rule."""
+        """規則指定了 repo 時只取那一個 repo。"""
         rule = AlertRule(
             name="Test Rule",
             signal_type="velocity",
@@ -123,7 +122,7 @@ class TestGetReposForRule:
         assert repos[0].id == mock_repo.id
 
     def test_all_repos(self, test_db, mock_multiple_repos):
-        """Test getting all repos for rule without repo_id."""
+        """規則沒有 repo_id 時取全部 repo。"""
         rule = AlertRule(
             name="Test Rule",
             signal_type="velocity",
@@ -166,15 +165,15 @@ class TestGetReposForRule:
 
 
 class TestCheckAllAlerts:
-    """Tests for check_all_alerts function."""
+    """check_all_alerts 函式的測試。"""
 
     def test_no_enabled_rules(self, test_db):
-        """Test returns empty list when no enabled rules."""
+        """沒有啟用中的規則時，triggered 是空清單。"""
         result = check_all_alerts(test_db)
         assert result.triggered == []
 
     def test_checks_all_rules(self, test_db, mock_repo):
-        """Test checks all enabled rules."""
+        """每條啟用中的規則都會檢查。"""
         rule1 = AlertRule(
             name="Rule 1",
             signal_type="velocity",
@@ -201,7 +200,7 @@ class TestCheckAllAlerts:
         test_db.commit()
 
         result = check_all_alerts(test_db)
-        # Both rules should trigger (10 > 5 and 10 < 100)
+        # 兩條規則都會觸發（10 > 5、10 < 100）
         assert len(result.triggered) == 2
 
     @staticmethod
@@ -533,19 +532,19 @@ class TestCheckAllAlerts:
 
 
 class TestGetUnacknowledgedAlerts:
-    """Tests for get_unacknowledged_alerts function."""
+    """get_unacknowledged_alerts 函式的測試。"""
 
     def test_returns_empty_when_no_alerts(self, test_db):
-        """Test returns empty list when no alerts exist."""
+        """沒有警報時回傳空清單。"""
         result = get_unacknowledged_alerts(test_db)
         assert result == []
 
 
 class TestAcknowledgeAlert:
-    """Tests for acknowledge_alert function."""
+    """acknowledge_alert 函式的測試。"""
 
     def test_nonexistent_alert(self, test_db):
-        """Test returns False for nonexistent alert."""
+        """警報不存在時回傳 False。"""
         result = acknowledge_alert(test_db, 99999)
         assert result is False
 

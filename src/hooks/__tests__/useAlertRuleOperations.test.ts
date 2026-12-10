@@ -549,7 +549,7 @@ describe("useAlertRuleOperations", () => {
       await result.current.handleToggle(1);
     });
 
-    // Optimistic update: setRules called with toggled enabled
+    // 樂觀更新：有呼叫 setRules；API 收到的是切換後的 enabled
     expect(setRules).toHaveBeenCalled();
     expect(mockUpdateAlertRule).toHaveBeenCalledWith(1, { enabled: false });
   });
@@ -563,7 +563,7 @@ describe("useAlertRuleOperations", () => {
       await result.current.handleToggle(1);
     });
 
-    // setRules called twice: optimistic + revert
+    // setRules 兩次：樂觀更新＋還原
     expect(setRules).toHaveBeenCalledTimes(2);
     // 只數呼叫次數守不住 revert 寫錯值——驗最終狀態真的還原為 enabled: true
     expect(rules.find((r) => r.id === 1)?.enabled).toBe(true);

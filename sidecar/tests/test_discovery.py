@@ -1,5 +1,5 @@
 """
-Tests for discovery (GitHub search) endpoints.
+探索（GitHub 搜尋）端點的測試。
 """
 
 import time
@@ -13,7 +13,7 @@ from services.github import GitHubRateLimitError, GitHubAPIError
 
 
 def _make_github_search_result(count=1, total_count=None) -> dict[str, Any]:
-    """Helper to create a mock GitHub search API response."""
+    """產生假的 GitHub search API 回應。"""
     items = []
     for i in range(count):
         items.append({
@@ -43,10 +43,10 @@ def _make_github_search_result(count=1, total_count=None) -> dict[str, Any]:
 
 
 class TestDiscoverySearch:
-    """Test cases for GET /api/discovery/search."""
+    """GET /api/discovery/search 的測試。"""
 
     def test_search_success(self, client):
-        """Test successful search returns repos."""
+        """搜尋成功時回傳 repo。"""
         mock_result = _make_github_search_result(count=2, total_count=2)
 
         mock_service = AsyncMock()
@@ -79,17 +79,17 @@ class TestDiscoverySearch:
         assert repo["archived"] is False
 
     def test_search_missing_query_returns_422(self, client):
-        """Test that missing query parameter returns 422."""
+        """沒帶 query 參數時回 422。"""
         response = client.get("/api/discovery/search")
         assert response.status_code == 422
 
     def test_search_empty_query_returns_422(self, client):
-        """Test that empty query parameter returns 422."""
+        """query 參數是空字串時回 422。"""
         response = client.get("/api/discovery/search?q=")
         assert response.status_code == 422
 
     def test_search_with_filters(self, client):
-        """Test search with language, min_stars, and topic filters."""
+        """帶 language、min_stars、topic 篩選搜尋。"""
         mock_result = _make_github_search_result(count=1, total_count=1)
 
         mock_service = AsyncMock()
@@ -105,7 +105,6 @@ class TestDiscoverySearch:
         assert response_data["success"] is True
         assert "data" in response_data
 
-        # Verify filters were passed to the service
         mock_service.search_repos.assert_called_once_with(
             query="web",
             language="Python",
@@ -121,7 +120,7 @@ class TestDiscoverySearch:
         )
 
     def test_search_pagination(self, client):
-        """Test search with pagination parameters."""
+        """帶分頁參數搜尋。"""
         mock_result = _make_github_search_result(count=5, total_count=100)
 
         mock_service = AsyncMock()
@@ -236,7 +235,7 @@ class TestDiscoverySearch:
         assert caught.value.status_code == 422
 
     def test_search_with_new_filters(self, client):
-        """Test search with license, max_stars, order, and hide_archived filters."""
+        """帶 license、max_stars、order、hide_archived 篩選搜尋。"""
         mock_result = _make_github_search_result(count=1, total_count=1)
 
         mock_service = AsyncMock()
@@ -267,9 +266,8 @@ class TestDiscoverySearch:
         )
 
     def test_search_repo_without_license(self, client):
-        """Test that repos with no license have null license fields."""
+        """沒有 license 的 repo，license 欄位是 null。"""
         mock_result = _make_github_search_result(count=1)
-        # Set license to None for this item
         mock_result["items"][0]["license"] = None
 
         mock_service = AsyncMock()
@@ -284,7 +282,7 @@ class TestDiscoverySearch:
         assert repo["license_name"] is None
 
     def test_search_archived_repo(self, client):
-        """Test that archived field is correctly mapped."""
+        """archived 欄位正確對應。"""
         mock_result = _make_github_search_result(count=1)
         mock_result["items"][0]["archived"] = True
 

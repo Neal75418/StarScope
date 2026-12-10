@@ -1,6 +1,6 @@
 """
-Tests for services/context_fetcher.py - Context signal fetching service.
-Simplified to only test HN signals after product simplification.
+services/context_fetcher.py（情境訊號抓取服務）的測試。
+情境訊號只從 Hacker News 抓，所以只測 HN 訊號。
 """
 
 import asyncio
@@ -11,12 +11,12 @@ import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
 from services.context_fetcher import fetch_all_context_signals
-# Import module for accessing protected members in tests
+# 測試要直接存取模組裡底線開頭的成員
 from services import context_fetcher as context_fetcher_module
 
 
 def create_mock_hn_story(object_id: str, title: str = "Test HN Story") -> MagicMock:
-    """Create a mock HN story for testing."""
+    """建一個測試用的 mock HN 故事。"""
     story = MagicMock()
     story.object_id = object_id
     story.title = title
@@ -29,17 +29,17 @@ def create_mock_hn_story(object_id: str, title: str = "Test HN Story") -> MagicM
 
 
 class TestGetExistingSignalMap:
-    """Tests for _get_existing_signal_map function."""
+    """_get_existing_signal_map 函式的測試。"""
 
     def test_empty_external_ids(self, test_db, mock_repo):
-        """Test with empty external_ids returns empty dict."""
+        """external_ids 是空的時回傳空 dict。"""
         result = context_fetcher_module._get_existing_signal_map(
             mock_repo.id, "hacker_news", [], test_db
         )
         assert result == {}
 
     def test_no_existing_signals(self, test_db, mock_repo):
-        """Test with no existing signals returns empty dict."""
+        """沒有既有訊號時回傳空 dict。"""
         result = context_fetcher_module._get_existing_signal_map(
             mock_repo.id, "hacker_news", ["abc123"], test_db
         )
@@ -47,17 +47,17 @@ class TestGetExistingSignalMap:
 
 
 class TestStoreHnSignals:
-    """Tests for _store_hn_signals function."""
+    """_store_hn_signals 函式的測試。"""
 
     def test_stores_new_signals(self, test_db, mock_repo):
-        """Test storing new HN signals."""
+        """寫入新的 HN 訊號。"""
         from db.models import ContextSignal
 
         stories = [create_mock_hn_story("hn1"), create_mock_hn_story("hn2")]
         count = context_fetcher_module._store_hn_signals(mock_repo.id, stories, test_db)  # type: ignore[arg-type]
 
         assert count == 2
-        # Verify records were added to the session (flush to materialize)
+        # 紀錄加進了 session（先 flush 才查得到）
         test_db.flush()
         stored = test_db.query(ContextSignal).filter(
             ContextSignal.repo_id == mock_repo.id
@@ -67,17 +67,17 @@ class TestStoreHnSignals:
         assert stored_ids == {"hn1", "hn2"}
 
     def test_empty_stories(self, test_db, mock_repo):
-        """Test with empty stories list."""
+        """故事清單是空的時寫入 0 筆。"""
         count = context_fetcher_module._store_hn_signals(mock_repo.id, [], test_db)
         assert count == 0
 
 
 class TestFetchAllContextSignals:
-    """Tests for fetch_all_context_signals function."""
+    """fetch_all_context_signals 函式的測試。"""
 
     @pytest.mark.asyncio
     async def test_processes_all_repos(self, test_db, mock_multiple_repos):
-        """Test processing all repos in watchlist."""
+        """處理追蹤清單裡的每個 repo。"""
         with patch(
             'services.context_fetcher.fetch_hn_mentions', new_callable=AsyncMock
         ) as mock_hn:

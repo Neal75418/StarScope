@@ -1,5 +1,5 @@
 """
-Tests for services/anomaly_detector.py - Anomaly detection service.
+services/anomaly_detector.py（異常偵測服務）的測試。
 """
 
 import dataclasses
@@ -103,7 +103,7 @@ def _with(db, **changes) -> DetectionThresholds:
 
 
 class TestDetectRisingStar:
-    """Tests for detect_rising_star method."""
+    """detect_rising_star 方法的測試。"""
 
     def test_returns_none_when_no_snapshot(self, test_db, mock_repo):
         """沒有快照時回 None。"""
@@ -197,7 +197,7 @@ class TestDetectRisingStar:
 
 
 class TestDetectSuddenSpike:
-    """Tests for detect_sudden_spike method."""
+    """detect_sudden_spike 方法的測試。"""
 
     def test_returns_none_with_insufficient_snapshots(self, test_db, mock_repo):
         """不到 3 筆快照 → None（2 筆只有 1 個 delta，無法與歷史平均比較）。"""
@@ -267,7 +267,7 @@ class TestDetectSuddenSpike:
 
 
 class TestDetectBreakout:
-    """Tests for detect_breakout method."""
+    """detect_breakout 方法的測試。"""
 
     def test_returns_none_without_signals(self, test_db, mock_repo):
         """沒有差值訊號時回 None。"""
@@ -398,7 +398,7 @@ class TestDetectViralHN:
 
 
 class TestDetectAllForRepo:
-    """Tests for detect_all_for_repo method."""
+    """detect_all_for_repo 方法的測試。"""
 
     def test_returns_empty_list_when_no_signals(self, test_db, mock_repo):
         """沒有任何異常時回空清單。"""
@@ -502,10 +502,10 @@ class TestDetectAllForRepo:
 
 
 class TestRunDetection:
-    """Tests for run_detection method and convenience function."""
+    """run_detection 方法與同名便利函式的測試。"""
 
     def test_scans_all_repos(self, test_db, mock_multiple_repos):
-        """Test scans all repos in database."""
+        """掃過資料庫裡的每個 repo。"""
         detector = AnomalyDetector()
         result = detector.run_detection(test_db)
 
@@ -514,7 +514,7 @@ class TestRunDetection:
         assert "by_type" in result
 
     def test_convenience_function(self, test_db, mock_repo):
-        """Test run_detection convenience function."""
+        """模組層級的 run_detection 便利函式。"""
         result = run_detection(test_db)
 
         assert "repos_scanned" in result
@@ -754,17 +754,17 @@ class TestDetectAllBatchPath:
 
 
 class TestConstants:
-    """Tests for module constants — 驗證行為不變式而非具體值。"""
+    """模組常數的測試：驗證行為不變式而非具體值。"""
 
     def test_rising_star_thresholds_are_reasonable(self):
-        """Test rising star thresholds maintain logical invariants."""
-        assert RISING_STAR_MIN_VELOCITY > 0  # velocity threshold must be positive
-        assert RISING_STAR_MAX_STARS > 0  # star count ceiling must be positive
+        """rising star 的門檻符合邏輯上的不變式。"""
+        assert RISING_STAR_MIN_VELOCITY > 0
+        assert RISING_STAR_MAX_STARS > 0
 
     def test_spike_thresholds_are_reasonable(self):
-        """Test spike thresholds maintain logical invariants."""
-        assert SUDDEN_SPIKE_MULTIPLIER > 1  # must be a multiplier above 1x
-        assert SUDDEN_SPIKE_MIN_ABSOLUTE > 0  # must require positive absolute growth
+        """sudden spike 的門檻符合邏輯上的不變式。"""
+        assert SUDDEN_SPIKE_MULTIPLIER > 1
+        assert SUDDEN_SPIKE_MIN_ABSOLUTE > 0
 
 
 class TestViralHnUsesPublishTimeNotFetchTime:

@@ -1,5 +1,4 @@
 """
-Tests for export endpoints.
 測試匯出端點功能，包含 JSON 和 CSV 格式。
 """
 
@@ -17,10 +16,10 @@ from utils.time import utc_now, utc_today
 
 
 class TestExportWatchlistJson:
-    """Test cases for /api/export/watchlist.json endpoint."""
+    """/api/export/watchlist.json 端點的測試。"""
 
     def test_export_watchlist_json_empty(self, client):
-        """Test exporting empty watchlist as JSON."""
+        """追蹤清單是空的時匯出 JSON。"""
         response = client.get("/api/export/watchlist.json")
         assert response.status_code == 200
         assert response.headers["content-type"] == "application/json"
@@ -36,7 +35,7 @@ class TestExportWatchlistJson:
     def test_export_watchlist_json_with_single_repo(
         self, client, test_db, mock_repo
     ):
-        """Test exporting watchlist with one repo (no snapshots, no signals)."""
+        """追蹤清單只有一個 repo（沒有快照、沒有訊號）時匯出。"""
         response = client.get("/api/export/watchlist.json")
         assert response.status_code == 200
 
@@ -66,7 +65,7 @@ class TestExportWatchlistJson:
     def test_export_watchlist_json_with_snapshots(
         self, client, test_db, mock_repo
     ):
-        """Test exporting repo with snapshot data."""
+        """匯出有快照資料的 repo。"""
         # 創建 snapshot
         snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
@@ -93,7 +92,7 @@ class TestExportWatchlistJson:
     def test_export_watchlist_json_with_signals(
         self, client, test_db, mock_repo
     ):
-        """Test exporting repo with signal data."""
+        """匯出有訊號資料的 repo。"""
         # 創建 signal
         signal = Signal(
             repo_id=mock_repo.id,
@@ -137,7 +136,7 @@ class TestExportWatchlistJson:
     def test_export_watchlist_json_with_complete_data(
         self, client, test_db, mock_repo
     ):
-        """Test exporting repo with both snapshots and signals."""
+        """匯出同時有快照與訊號的 repo。"""
         # 創建 snapshot
         snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
@@ -184,7 +183,7 @@ class TestExportWatchlistJson:
         assert repo["trend"] == 0.92
 
     def test_export_watchlist_json_multiple_repos(self, client, test_db):
-        """Test exporting multiple repos with batch query optimization."""
+        """匯出多個 repo，每個 repo 的快照與訊號都對得上（只驗資料，沒有量查詢次數）。"""
         from utils.time import utc_now
 
         # 創建 3 個 repos
@@ -241,7 +240,7 @@ class TestExportWatchlistJson:
             assert repo_data["velocity"] == 50.0 * (i + 1)
 
     def test_export_watchlist_json_filename_format(self, client):
-        """Test JSON export has correct filename format."""
+        """JSON 匯出的檔名格式正確。"""
         response = client.get("/api/export/watchlist.json")
         assert response.status_code == 200
 
@@ -255,7 +254,7 @@ class TestExportWatchlistJson:
     def test_export_watchlist_json_uses_latest_snapshot(
         self, client, test_db, mock_repo
     ):
-        """Test export uses latest snapshot when multiple exist."""
+        """有多筆快照時，匯出用最新的那筆。"""
         # 創建舊 snapshot
         old_snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
@@ -293,10 +292,10 @@ class TestExportWatchlistJson:
 
 
 class TestExportWatchlistCsv:
-    """Test cases for /api/export/watchlist.csv endpoint."""
+    """/api/export/watchlist.csv 端點的測試。"""
 
     def test_export_watchlist_csv_empty(self, client):
-        """Test exporting empty watchlist as CSV."""
+        """追蹤清單是空的時匯出 CSV。"""
         response = client.get("/api/export/watchlist.csv")
         assert response.status_code == 200
         assert response.headers["content-type"] == "text/csv; charset=utf-8"
@@ -310,7 +309,7 @@ class TestExportWatchlistCsv:
         assert len(rows) == 0
 
     def test_export_watchlist_csv_column_headers(self, client, test_db, mock_repo):
-        """Test CSV export has correct column headers."""
+        """CSV 匯出的欄位標題正確。"""
         response = client.get("/api/export/watchlist.csv")
         assert response.status_code == 200
 
@@ -337,7 +336,7 @@ class TestExportWatchlistCsv:
         assert reader.fieldnames == expected_columns
 
     def test_export_watchlist_csv_with_data(self, client, test_db, mock_repo):
-        """Test CSV export contains correct data."""
+        """CSV 匯出的資料正確。"""
         # 創建完整資料
         snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
@@ -392,7 +391,7 @@ class TestExportWatchlistCsv:
         assert row["trend"] == "0.88"
 
     def test_export_watchlist_csv_filename_format(self, client):
-        """Test CSV export has correct filename format."""
+        """CSV 匯出的檔名格式正確。"""
         response = client.get("/api/export/watchlist.csv")
         assert response.status_code == 200
 
@@ -406,7 +405,7 @@ class TestExportWatchlistCsv:
     def test_export_watchlist_csv_handles_none_values(
         self, client, test_db, mock_repo
     ):
-        """Test CSV export handles None values correctly."""
+        """CSV 匯出正確處理 None 值。"""
         # mock_repo 沒有 snapshot 和 signal，應該有空值
         response = client.get("/api/export/watchlist.csv")
         assert response.status_code == 200
@@ -424,7 +423,7 @@ class TestExportWatchlistCsv:
         assert row["velocity"] == ""
 
     def test_export_watchlist_csv_multiple_repos(self, client, test_db):
-        """Test CSV export with multiple repos."""
+        """多個 repo 的 CSV 匯出。"""
         from utils.time import utc_now
 
         # 創建 2 個 repos
@@ -474,7 +473,7 @@ class TestExportMultiRepoCorrectness:
     """多 repo 匯出的結果正確性（不驗查詢次數——批次化只由結果間接保證）。"""
 
     def test_batch_snapshot_loading(self, client, test_db):
-        """Test snapshots are loaded in batch, not one-by-one."""
+        """多個 repo 的快照都匯出正確（只驗資料，沒有量查詢次數，驗不出是不是批次載入）。"""
         from utils.time import utc_now
 
         # 創建 5 個 repos
@@ -519,7 +518,7 @@ class TestExportMultiRepoCorrectness:
             assert by_owner[f"org{i}"]["stars"] == 100 * (i + 1)
 
     def test_batch_signal_loading(self, client, test_db):
-        """Test signals are loaded in batch, not one-by-one."""
+        """多個 repo、每個多筆訊號都匯出正確（只驗資料，沒有量查詢次數，驗不出是不是批次載入）。"""
         from utils.time import utc_now
 
         # 創建 3 個 repos

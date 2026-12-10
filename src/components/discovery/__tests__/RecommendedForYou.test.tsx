@@ -64,7 +64,6 @@ vi.mock("../../../hooks/useDismissedRecs", () => ({
   }),
 }));
 
-// Mock CSS modules
 vi.mock("../Discovery.module.css", () => ({
   default: new Proxy({}, { get: (_, name) => String(name) }),
 }));

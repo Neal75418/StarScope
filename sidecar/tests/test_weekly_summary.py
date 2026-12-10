@@ -1,5 +1,5 @@
 """
-Tests for weekly summary endpoint and service.
+週摘要端點與服務的測試。
 """
 
 from datetime import timedelta
@@ -10,10 +10,10 @@ from utils.time import utc_now, utc_today
 
 
 class TestWeeklySummaryEndpoint:
-    """Test cases for GET /api/summary/weekly."""
+    """GET /api/summary/weekly 的測試。"""
 
     def test_empty_watchlist(self, client):
-        """Test weekly summary with no repos."""
+        """沒有 repo 時的週摘要。"""
         response = client.get("/api/summary/weekly")
         assert response.status_code == 200
         data = response.json()["data"]
@@ -26,18 +26,17 @@ class TestWeeklySummaryEndpoint:
         assert data["hn_mentions"] == []
 
     def test_with_repo_and_snapshots(self, client, mock_repo, test_db):
-        """Test weekly summary correctly calculates star deltas."""
+        """週摘要算對星數差值。"""
         today = utc_today()
         now = utc_now()
 
-        # Old snapshot (8 days ago) — just outside the window
+        # 8 天前的舊快照，剛好在窗口外
         old_snap = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=today - timedelta(days=8),
             fetched_at=now - timedelta(days=8),
             stars=1000, forks=50, watchers=10, open_issues=5,
         )
-        # Latest snapshot (today)
         new_snap = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=today,
@@ -88,7 +87,7 @@ class TestWeeklySummaryEndpoint:
         assert data["total_new_stars"] == 300, "應為 100+200 的加總，不是平均 150"
 
     def test_top_losers(self, client, mock_repo, test_db):
-        """Test that repos with negative delta appear in top_losers."""
+        """差值為負的 repo 出現在 top_losers。"""
         today = utc_today()
         now = utc_now()
 
@@ -115,7 +114,7 @@ class TestWeeklySummaryEndpoint:
         assert data["top_gainers"] == []
 
     def test_alerts_triggered_count(self, client, mock_repo, test_db):
-        """Test counting alerts triggered this week."""
+        """計算本週觸發的警報數。"""
         now = utc_now()
 
         rule = AlertRule(
@@ -127,14 +126,14 @@ class TestWeeklySummaryEndpoint:
         test_db.add(rule)
         test_db.flush()
 
-        # Recent alert (within 7 days)
+        # 7 天內的警報
         recent_alert = TriggeredAlert(
             rule_id=rule.id,
             repo_id=mock_repo.id,
             signal_value=50.0,
             triggered_at=now - timedelta(days=1),
         )
-        # Old alert (outside 7 days)
+        # 7 天外的舊警報
         old_alert = TriggeredAlert(
             rule_id=rule.id,
             repo_id=mock_repo.id,
@@ -149,7 +148,7 @@ class TestWeeklySummaryEndpoint:
         assert data["alerts_triggered"] == 1
 
     def test_early_signals_by_type(self, client, mock_repo, test_db):
-        """Test early signals grouped by type."""
+        """早期訊號依類型分組。"""
         now = utc_now()
 
         signals = [
@@ -165,7 +164,7 @@ class TestWeeklySummaryEndpoint:
                 repo_id=mock_repo.id, signal_type="sudden_spike", severity="high",
                 description="Spike", detected_at=now - timedelta(days=1),
             ),
-            # Old signal — should NOT be counted
+            # 舊訊號不算進去
             EarlySignal(
                 repo_id=mock_repo.id, signal_type="breakout", severity="low",
                 description="Old", detected_at=now - timedelta(days=10),
@@ -182,7 +181,7 @@ class TestWeeklySummaryEndpoint:
         assert "breakout" not in data["early_signals_by_type"]
 
     def test_hn_mentions(self, client, mock_repo, test_db):
-        """Test HN mentions in weekly summary.
+        """週摘要裡的 HN 提及。
 
         只設 fetched_at 就期待故事出現，等於把 bug 寫成規格：
         「本週」看的必須是故事何時發表，不是我們何時抓到它。
@@ -247,7 +246,7 @@ class TestWeeklySummaryEndpoint:
         )
 
     def test_accelerating_decelerating(self, client, mock_repo, test_db):
-        """Test accelerating/decelerating repo counts."""
+        """加速與減速的 repo 數。"""
         from db.models import Signal
 
         signals = [
@@ -262,12 +261,11 @@ class TestWeeklySummaryEndpoint:
         assert data["decelerating"] == 0
 
     def test_period_dates(self, client):
-        """Test that period_start and period_end are valid ISO dates."""
+        """period_start 與 period_end 是合法的 ISO 日期。"""
         response = client.get("/api/summary/weekly")
         data = response.json()["data"]
         assert "period_start" in data
         assert "period_end" in data
-        # Should be parseable ISO date strings
         from datetime import date
         date.fromisoformat(data["period_start"])
         date.fromisoformat(data["period_end"])

@@ -108,7 +108,7 @@ describe("RepoSelector", () => {
         t={mockT as never}
       />
     );
-    // The selected chip has a × span
+    // 已選的 chip 裡有 × 的 span
     const chip = screen.getByText("facebook/react");
     expect(chip.closest("button")?.querySelector(".compare-chip-x")).toBeInTheDocument();
   });
@@ -146,7 +146,7 @@ describe("RepoSelector", () => {
         t={mockT as never}
       />
     );
-    // The 6th chip (not selected) should be disabled
+    // 第 6 個（沒選的）chip 要停用
     const preactChip = screen.getByText("preactjs/preact");
     expect(preactChip.closest("button")).toBeDisabled();
   });

@@ -59,7 +59,6 @@ describe("DiffSummaryPanel", () => {
     ];
     render(<DiffSummaryPanel repos={repos} />);
     const cards = screen.getAllByTestId("diff-summary-card");
-    // First card = Leader
     expect(cards[0]).toHaveTextContent("Leader");
     expect(cards[0]).toHaveTextContent("facebook/react");
   });
@@ -71,7 +70,6 @@ describe("DiffSummaryPanel", () => {
     ];
     render(<DiffSummaryPanel repos={repos} />);
     const cards = screen.getAllByTestId("diff-summary-card");
-    // Second card = Fastest Growing
     expect(cards[1]).toHaveTextContent("Fastest Growing");
     expect(cards[1]).toHaveTextContent("vuejs/vue");
   });
@@ -83,7 +81,6 @@ describe("DiffSummaryPanel", () => {
     ];
     render(<DiffSummaryPanel repos={repos} />);
     const cards = screen.getAllByTestId("diff-summary-card");
-    // Third card = Most Gained
     expect(cards[2]).toHaveTextContent("Most Gained (7d)");
     expect(cards[2]).toHaveTextContent("vuejs/vue");
   });

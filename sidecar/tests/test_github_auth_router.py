@@ -1,5 +1,5 @@
 """
-Tests for GitHub auth router endpoints.
+GitHub 驗證 router 端點的測試。
 """
 
 import asyncio
@@ -33,10 +33,10 @@ class MockConnectionStatus:
 
 
 class TestDeviceFlow:
-    """Test cases for /api/github-auth/device-code endpoint."""
+    """/api/github-auth/device-code 端點的測試。"""
 
     def test_initiate_device_flow_success(self, client):
-        """Test successful device flow initiation."""
+        """成功啟動 device flow。"""
         with patch("routers.github_auth.get_github_auth_service") as mock_get:
             mock_service = AsyncMock()
             mock_service.initiate_device_flow.return_value = MockDeviceCodeResponse()
@@ -116,10 +116,10 @@ class TestDeviceFlow:
 
 
 class TestPollAuthorization:
-    """Test cases for /api/github-auth/poll endpoint."""
+    """/api/github-auth/poll 端點的測試。"""
 
     def test_poll_pending(self, client):
-        """Test polling when authorization is pending."""
+        """授權還在等待中時輪詢。"""
         with patch("routers.github_auth.get_github_auth_service") as mock_get:
             mock_service = AsyncMock()
             mock_service.poll_for_token.return_value = {"status": "pending"}
@@ -135,7 +135,7 @@ class TestPollAuthorization:
         assert data["data"]["username"] is None
 
     def test_poll_success(self, client):
-        """Test polling when authorization succeeds."""
+        """授權成功時輪詢。"""
         with patch("routers.github_auth.get_github_auth_service") as mock_get:
             mock_service = AsyncMock()
             mock_service.poll_for_token.return_value = {
@@ -154,7 +154,7 @@ class TestPollAuthorization:
         assert data["data"]["username"] == "testuser"
 
     def test_poll_expired(self, client):
-        """Test polling when device code has expired."""
+        """device code 過期時輪詢。"""
         with patch("routers.github_auth.get_github_auth_service") as mock_get:
             mock_service = AsyncMock()
             mock_service.poll_for_token.return_value = {
@@ -173,7 +173,7 @@ class TestPollAuthorization:
         assert data["data"]["error"] == "The device code has expired"
 
     def test_poll_slow_down(self, client):
-        """Test polling when server requests slow down."""
+        """伺服器要求放慢（slow_down）時輪詢。"""
         with patch("routers.github_auth.get_github_auth_service") as mock_get:
             mock_service = AsyncMock()
             mock_service.poll_for_token.return_value = {
@@ -194,10 +194,10 @@ class TestPollAuthorization:
 
 
 class TestConnectionStatus:
-    """Test cases for /api/github-auth/status endpoint."""
+    """/api/github-auth/status 端點的測試。"""
 
     def test_get_status_connected(self, client):
-        """Test getting connection status when connected."""
+        """已連線時取得連線狀態。"""
         with patch("routers.github_auth.get_github_auth_service") as mock_get:
             mock_service = AsyncMock()
             mock_service.get_connection_status.return_value = MockConnectionStatus()
@@ -224,7 +224,7 @@ class TestConnectionStatus:
         assert response.json()["code"] == "TOKEN_UNREADABLE"
 
     def test_get_status_disconnected(self, client):
-        """Test getting connection status when disconnected."""
+        """未連線時取得連線狀態。"""
         with patch("routers.github_auth.get_github_auth_service") as mock_get:
             mock_service = AsyncMock()
             mock_service.get_connection_status.return_value = MockConnectionStatus(
@@ -281,14 +281,13 @@ class TestConnectionStatusWhenGitHubCannotConfirm:
 
 
 class TestDisconnect:
-    """Test cases for /api/github-auth/disconnect endpoint."""
+    """/api/github-auth/disconnect 端點的測試。"""
 
     def test_disconnect_when_connected(self, client):
-        """Test disconnecting when currently connected.
+        """目前已連線時中斷連結。
 
-        Note: service.disconnect() is sync (not async), so we use
-        MagicMock for that method while keeping AsyncMock for the service
-        (other methods like poll_for_token are async).
+        service.disconnect() 是同步的（不是 async），所以這個方法用 MagicMock，
+        service 本身仍用 AsyncMock（poll_for_token 等其他方法是 async）。
         """
         with patch("routers.github_auth.get_github_auth_service") as mock_get:
             mock_service = AsyncMock()
@@ -303,7 +302,7 @@ class TestDisconnect:
         assert "Successfully disconnected" in data["data"]["message"]
 
     def test_disconnect_when_not_connected(self, client):
-        """Test disconnecting when not connected."""
+        """未連線時中斷連結。"""
         with patch("routers.github_auth.get_github_auth_service") as mock_get:
             mock_service = AsyncMock()
             mock_service.disconnect = MagicMock(return_value=False)

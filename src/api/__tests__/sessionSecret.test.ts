@@ -4,7 +4,6 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// Mock Tauri invoke
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
 }));
@@ -54,11 +53,10 @@ describe("sessionSecret", () => {
 
     const { getSessionSecret } = await import("../sessionSecret");
 
-    // First call fails
     const s1 = await getSessionSecret();
     expect(s1).toBeNull();
 
-    // Second call succeeds (null is not cached)
+    // 失敗的結果不快取：第二次會再 invoke，拿到值
     const s2 = await getSessionSecret();
     expect(s2).toBe("delayed-secret");
     expect(invoke).toHaveBeenCalledTimes(2);

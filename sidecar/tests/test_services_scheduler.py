@@ -1,5 +1,5 @@
 """
-Tests for services/scheduler.py - Background scheduler service.
+services/scheduler.py（背景排程服務）的測試。
 """
 
 import uuid
@@ -33,10 +33,10 @@ from services.scheduler import (
 
 
 def _mock_db_ctx(db):
-    """Create a context manager factory that yields the given db session.
+    """建一個 context manager factory，yield 傳進來的 db session。
 
-    Returns the factory (not an instance) so each call produces a fresh,
-    reusable context manager.  Use with ``patch(..., new=_mock_db_ctx(db))``.
+    回傳 factory（不是實例）：每次呼叫都產生一個新的 context manager，
+    所以被測程式要開幾次都可以。用法：``patch(..., new=_mock_db_ctx(db))``。
     """
     @contextmanager
     def _ctx():
@@ -61,10 +61,10 @@ def clean_health():
 
 
 class TestGetScheduler:
-    """Tests for get_scheduler function."""
+    """get_scheduler 函式的測試。"""
 
     def test_returns_singleton(self):
-        """Test that scheduler is a singleton."""
+        """排程器是 singleton。"""
         import services.scheduler as scheduler_module
 
         # 存還原全域 singleton，且 jobstore 指向 in-memory 避免碰真實 DB 檔
@@ -97,7 +97,7 @@ def _isolate_failure_counts():
 
 
 class TestFetchAllReposJob:
-    """Tests for fetch_all_repos_job function."""
+    """fetch_all_repos_job 函式的測試。"""
 
     @pytest.mark.asyncio
     async def test_empty_watchlist(self, test_db, clean_health):
@@ -115,7 +115,7 @@ class TestFetchAllReposJob:
 
     @pytest.mark.asyncio
     async def test_fetches_repos(self, test_db, mock_repo, clean_health):
-        """Test fetches repos from watchlist."""
+        """抓取追蹤清單裡的 repo。"""
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.fetch_repo_data', new_callable=AsyncMock) as mock_fetch, \
              patch('services.scheduler.update_repo_from_github') as mock_update:
@@ -134,7 +134,6 @@ class TestFetchAllReposJob:
             # 帶 github_id：名稱查到別人或查不到時才能用 id 再問（名稱會過期，id 不會）
             mock_fetch.assert_called_once_with(mock_repo.owner, mock_repo.name, github_id=mock_repo.github_id)
             mock_update.assert_called_once()
-            # Verify update was called with the correct repo, github data, and db session
             call_args = mock_update.call_args
             assert call_args[0][0] == mock_repo
             assert call_args[0][1] == mock_fetch.return_value
@@ -246,7 +245,8 @@ class TestFetchAllReposJob:
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.fetch_repo_data', new_callable=AsyncMock) as mock_fetch:
 
-            mock_fetch.return_value = None  # Simulate fetch failure
+            # 真的 fetch_repo_data 失敗時是拋例外、不回 None；這裡回 None，走的是排程器把空資料記成失敗的那條分支
+            mock_fetch.return_value = None
 
             await fetch_all_repos_job()
 
@@ -258,7 +258,7 @@ class TestFetchAllReposJob:
 
     @pytest.mark.asyncio
     async def test_handles_github_exception(self, test_db, mock_repo, clean_health):
-        """Test handles GitHub API exceptions gracefully (per-repo)."""
+        """GitHub API 例外在單一 repo 這層接住，job 不會拋出。"""
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.fetch_repo_data', new_callable=AsyncMock) as mock_fetch:
 
@@ -272,7 +272,7 @@ class TestFetchAllReposJob:
 
     @pytest.mark.asyncio
     async def test_handles_unexpected_exception(self, test_db, mock_repo, clean_health):
-        """Test handles unexpected exceptions gracefully (per-repo)."""
+        """非預期的例外也在單一 repo 這層接住，job 不會拋出。"""
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.fetch_repo_data', new_callable=AsyncMock) as mock_fetch:
 
@@ -449,10 +449,10 @@ class TestFetchRoundFailureHandling:
 
 
 class TestCheckAlertsJob:
-    """Tests for check_alerts_job function."""
+    """check_alerts_job 函式的測試。"""
 
     def test_checks_alerts(self, test_db):
-        """Test calls check_all_alerts with a valid DB session."""
+        """用有效的 DB session 呼叫 check_all_alerts。"""
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.check_all_alerts') as mock_check:
 
@@ -460,23 +460,20 @@ class TestCheckAlertsJob:
             check_alerts_job()
 
             mock_check.assert_called_once()
-            # Verify a DB session was passed as the first argument
             call_args = mock_check.call_args
             assert call_args[0][0] is test_db
 
     def test_handles_triggered_alerts(self, test_db):
-        """Test processes non-empty triggered alerts without raising."""
+        """有觸發的警報時照樣處理完，不拋例外。"""
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.check_all_alerts') as mock_check:
 
             mock_check.return_value = AlertCheckResult(
                 triggered=[MagicMock(), MagicMock()], failed_rule_ids=[]
             )
-            # Should complete without raising even with triggered alerts
             check_alerts_job()
 
             mock_check.assert_called_once()
-            # Verify the session arg was passed
             call_args = mock_check.call_args
             assert call_args[0][0] is test_db
 
@@ -554,11 +551,11 @@ class TestCheckAlertsJob:
 
 
 class TestFetchContextSignalsJob:
-    """Tests for fetch_context_signals_job function."""
+    """fetch_context_signals_job 函式的測試。"""
 
     @pytest.mark.asyncio
     async def test_fetches_context_signals(self, test_db):
-        """Test fetches context signals."""
+        """抓取情境訊號。"""
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.fetch_all_context_signals', new_callable=AsyncMock) as mock_fetch:
 
@@ -575,7 +572,7 @@ class TestFetchContextSignalsJob:
 
     @pytest.mark.asyncio
     async def test_handles_exception(self, test_db, caplog):
-        """Test handles exception gracefully."""
+        """例外被接住，不會拋出。"""
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.fetch_all_context_signals', new_callable=AsyncMock) as mock_fetch:
 
@@ -773,18 +770,17 @@ class TestReleaseFetchSkipsWhenFetchedRecently:
 
 
 class TestTrackRepoFailure:
-    """Tests for _track_repo_failure function.（計數隔離由模組級 autouse fixture 保證）"""
+    """_track_repo_failure 函式的測試（計數隔離由模組級 autouse fixture 保證）。"""
 
     def test_increments_count(self):
-        """Test failure count increments."""
+        """失敗次數會累加。"""
         import services.scheduler as scheduler_module
         _track_repo_failure(1, "owner/repo", "API error")
         assert scheduler_module._repo_failure_counts[1] == 1
 
     def test_warns_at_threshold(self):
-        """Test logs warning at exactly FAILURE_ALERT_THRESHOLD."""
+        """剛好達到 FAILURE_ALERT_THRESHOLD 時記 warning。"""
         import services.scheduler as scheduler_module
-        # Reach threshold - 1
         scheduler_module._repo_failure_counts[1] = FAILURE_ALERT_THRESHOLD - 1
 
         with patch('services.scheduler.logger') as mock_logger:
@@ -793,7 +789,7 @@ class TestTrackRepoFailure:
             assert "連續失敗" in mock_logger.warning.call_args[0][0]
 
     def test_warns_at_multiples_of_threshold(self):
-        """Test logs warning at multiples of threshold (e.g., 10, 15)."""
+        """達到門檻的倍數（例如 10、15）時記 warning。"""
         import services.scheduler as scheduler_module
         scheduler_module._repo_failure_counts[1] = FAILURE_ALERT_THRESHOLD * 2 - 1
 
@@ -803,13 +799,13 @@ class TestTrackRepoFailure:
             assert "持續失敗" in mock_logger.warning.call_args[0][0]
 
     def test_no_warn_below_threshold(self):
-        """Test no warning below threshold."""
+        """未達門檻時不記 warning。"""
         with patch('services.scheduler.logger') as mock_logger:
             _track_repo_failure(1, "owner/repo", "API error")
             mock_logger.warning.assert_not_called()
 
     def test_truncates_long_reason(self):
-        """Test reason is truncated to 200 chars in log."""
+        """log 裡的原因截到 200 字元。"""
         import services.scheduler as scheduler_module
         scheduler_module._repo_failure_counts[1] = FAILURE_ALERT_THRESHOLD - 1
 
@@ -817,28 +813,27 @@ class TestTrackRepoFailure:
         with patch('services.scheduler.logger') as mock_logger:
             _track_repo_failure(1, "owner/repo", long_reason)
             logged_msg = mock_logger.warning.call_args[0][0]
-            # Reason in log should be truncated to 200 chars
             assert "x" * 200 in logged_msg
             assert "x" * 201 not in logged_msg
 
 
 class TestCleanupOldSnapshots:
-    """Tests for cleanup_old_snapshots function."""
+    """cleanup_old_snapshots 函式的測試。"""
 
     def test_cleanup_no_old_snapshots(self, test_db):
-        """Test cleanup when no snapshots exceed retention period."""
+        """沒有快照超過保留期限時一筆都不刪。"""
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
             deleted = cleanup_old_snapshots(retention_days=90)
             assert deleted == 0
 
     def test_cleanup_with_old_snapshots(self, test_db, mock_repo):
-        """Test cleanup removes old snapshots but keeps latest per repo."""
+        """清理會刪掉舊快照，但每個 repo 留下最新一筆。"""
         from db.models import RepoSnapshot
         from datetime import datetime, timedelta, timezone
 
         now = datetime.now(timezone.utc)
 
-        # Create old snapshot (> 90 days)
+        # 超過保留期限（90 天）的舊快照
         old_snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=(now - timedelta(days=100)).date(),
@@ -850,7 +845,7 @@ class TestCleanupOldSnapshots:
         )
         test_db.add(old_snapshot)
 
-        # Create recent snapshot (should NOT be deleted, it's the latest)
+        # 最新一筆快照不能被刪
         recent_snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=now.date(),
@@ -867,12 +862,12 @@ class TestCleanupOldSnapshots:
             deleted = cleanup_old_snapshots(retention_days=90)
             assert deleted == 1
 
-        # Verify the recent snapshot survived, not the old one
+        # 留下的是新快照，不是舊的
         remaining = test_db.query(RepoSnapshot).filter(
             RepoSnapshot.repo_id == mock_repo.id
         ).all()
         assert len(remaining) == 1
-        assert remaining[0].stars == 200  # recent snapshot
+        assert remaining[0].stars == 200
 
     @staticmethod
     def _old_and_new_snapshot(db, repo):
@@ -1110,10 +1105,10 @@ class TestBothCleanupPathsReadTheSameRetention:
 
 
 class TestBackupJob:
-    """Tests for backup_job function."""
+    """backup_job 函式的測試。"""
 
     def test_skips_memory_database(self):
-        """Test skips backup for :memory: database."""
+        """資料庫是 :memory: 時跳過備份。"""
         with patch('services.scheduler.DATABASE_URL', 'sqlite:///:memory:'), \
              patch('services.scheduler.backup_database') as mock_backup:
             backup_job()
@@ -1121,7 +1116,7 @@ class TestBackupJob:
             mock_backup.assert_not_called()
 
     def test_skips_test_environment(self):
-        """Test skips backup when ENV=test."""
+        """ENV=test 時跳過備份。"""
         with patch('services.scheduler.DATABASE_URL', 'sqlite:///test.db'), \
              patch.dict('os.environ', {'ENV': 'test'}), \
              patch('services.scheduler.backup_database') as mock_backup:
@@ -1130,7 +1125,7 @@ class TestBackupJob:
             mock_backup.assert_not_called()
 
     def test_backup_success(self):
-        """Test successful backup."""
+        """備份成功。"""
         with patch('services.scheduler.DATABASE_URL', 'sqlite:///app.db'), \
              patch.dict('os.environ', {}, clear=True), \
              patch('services.scheduler.backup_database') as mock_backup:
@@ -1141,7 +1136,7 @@ class TestBackupJob:
             mock_backup.assert_called_once_with("app.db", retention_days=7)
 
     def test_backup_returns_none(self):
-        """Test handles backup failure (returns None)."""
+        """處理備份失敗（回傳 None）。"""
         with patch('services.scheduler.DATABASE_URL', 'sqlite:///app.db'), \
              patch.dict('os.environ', {}, clear=True), \
              patch('services.scheduler.backup_database') as mock_backup:
@@ -1152,7 +1147,7 @@ class TestBackupJob:
             mock_backup.assert_called_once()
 
     def test_backup_os_error(self):
-        """Test handles OSError during backup."""
+        """處理備份時的 OSError。"""
         with patch('services.scheduler.DATABASE_URL', 'sqlite:///app.db'), \
              patch.dict('os.environ', {}, clear=True), \
              patch('services.scheduler.backup_database') as mock_backup:
@@ -1164,10 +1159,10 @@ class TestBackupJob:
 
 
 class TestCheckAlertsJobErrors:
-    """Tests for check_alerts_job edge cases."""
+    """check_alerts_job 邊界情況的測試。"""
 
     def test_handles_sqlalchemy_error(self, test_db, clean_health, caplog):
-        """Test handles SQLAlchemyError during alert check."""
+        """處理警報檢查時的 SQLAlchemyError。"""
         from sqlalchemy.exc import SQLAlchemyError
 
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
@@ -1257,11 +1252,11 @@ class TestBackgroundJobsReportWhatTheyMissed:
 
 
 class TestFetchContextSignalsJobCleanup:
-    """Tests for fetch_context_signals_job cleanup path."""
+    """fetch_context_signals_job 清理路徑的測試。"""
 
     @pytest.mark.asyncio
     async def test_runs_cleanup_after_fetch(self, test_db):
-        """Test runs cleanup_old_context_signals after successful fetch."""
+        """抓取成功後執行 cleanup_old_context_signals。"""
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.fetch_all_context_signals', new_callable=AsyncMock) as mock_fetch, \
              patch('services.context_fetcher.cleanup_old_context_signals') as mock_cleanup:
@@ -1276,7 +1271,7 @@ class TestFetchContextSignalsJobCleanup:
 
     @pytest.mark.asyncio
     async def test_handles_sqlalchemy_error(self, test_db, caplog):
-        """Test handles SQLAlchemyError during context signal fetch."""
+        """處理抓取情境訊號時的 SQLAlchemyError。"""
         from sqlalchemy.exc import SQLAlchemyError
 
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
@@ -1295,7 +1290,7 @@ class TestFeedJob:
 
     @pytest.mark.asyncio
     async def test_generate_feed_job_invokes_pipeline(self, test_db):
-        """Test generate_feed_job invokes the feed generation pipeline."""
+        """generate_feed_job 會呼叫 feed 產生流程。"""
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.get_github_service'), \
              patch('services.scheduler.generate_feed',
@@ -1343,7 +1338,7 @@ class TestFeedJob:
         assert not any(r.levelname == "CRITICAL" for r in caplog.records)
 
     def test_feed_job_registered(self):
-        """Test _register_feed_job registers a "daily_feed" cron job."""
+        """_register_feed_job 註冊名為 "daily_feed" 的 cron job。"""
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
         from services.scheduler import _register_feed_job
         scheduler = AsyncIOScheduler()

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-// Helper to override import.meta.env.DEV for production tests
+// 改寫 import.meta.env.DEV，測正式環境的行為時用
 function setDevMode(value: boolean) {
   (import.meta.env as Record<string, unknown>).DEV = value;
 }

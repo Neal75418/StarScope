@@ -1,5 +1,5 @@
 """
-Tests for alerts endpoints.
+警報端點的測試。
 """
 
 from datetime import datetime, timedelta, timezone
@@ -12,7 +12,7 @@ from utils.time import utc_now
 
 
 def _create_rule(test_db, mock_repo=None, **overrides):
-    """Helper to create an AlertRule in the database."""
+    """在資料庫建一條 AlertRule。"""
     defaults = {
         "name": "Test Rule",
         "description": "A test alert rule",
@@ -31,7 +31,7 @@ def _create_rule(test_db, mock_repo=None, **overrides):
 
 
 def _create_triggered_alert(test_db, rule, repo):
-    """Helper to create a TriggeredAlert in the database."""
+    """在資料庫建一筆 TriggeredAlert。"""
     alert = TriggeredAlert(
         rule_id=rule.id,
         repo_id=repo.id,
@@ -46,10 +46,10 @@ def _create_triggered_alert(test_db, rule, repo):
 
 
 class TestSignalTypes:
-    """Test cases for GET /api/alerts/signal-types."""
+    """GET /api/alerts/signal-types 的測試。"""
 
     def test_list_signal_types(self, client):
-        """Endpoint must list exactly the types create/update accepts (ValidSignalType)."""
+        """端點列出的類型要跟建立／更新規則接受的（ValidSignalType）完全一致。"""
         from typing import get_args
 
         from routers.alerts import ValidSignalType
@@ -65,14 +65,13 @@ class TestSignalTypes:
         type_values = {item["type"] for item in data}
         assert type_values == set(get_args(ValidSignalType))
 
-        # Verify each item has required fields
         for item in data:
             assert "type" in item
             assert "name" in item
             assert "description" in item
 
     def test_signal_types_all_creatable(self, client):
-        """Every advertised signal type must be accepted by rule creation (anti-422 guard)."""
+        """列出的每個訊號類型，建立規則時都要接受（防 422）。"""
         response = client.get("/api/alerts/signal-types")
         for item in response.json()["data"]:
             create = client.post("/api/alerts/rules", json={
@@ -85,10 +84,10 @@ class TestSignalTypes:
 
 
 class TestAlertRules:
-    """Test cases for /api/alerts/rules endpoints."""
+    """/api/alerts/rules 端點的測試。"""
 
     def test_list_rules_empty(self, client):
-        """Test listing rules when none exist."""
+        """沒有規則時列出空清單。"""
         response = client.get("/api/alerts/rules")
         assert response.status_code == 200
         resp = response.json()
@@ -96,7 +95,7 @@ class TestAlertRules:
         assert resp["data"] == []
 
     def test_create_rule(self, client, mock_repo):
-        """Test creating a new alert rule."""
+        """建立一條新的警報規則。"""
         payload = {
             "name": "Star Spike Alert",
             "description": "Alert when stars delta exceeds threshold",
@@ -122,7 +121,7 @@ class TestAlertRules:
         assert "created_at" in data
 
     def test_create_rule_invalid_signal_type(self, client):
-        """Test creating a rule with invalid signal type returns 422."""
+        """訊號類型不合法時，建立規則回 422。"""
         payload = {
             "name": "Bad Rule",
             "signal_type": "invalid_type",
@@ -133,7 +132,7 @@ class TestAlertRules:
         assert response.status_code == 422
 
     def test_create_rule_invalid_operator(self, client):
-        """Test creating a rule with invalid operator returns 422."""
+        """operator 不合法時，建立規則回 422。"""
         payload = {
             "name": "Bad Rule",
             "signal_type": "velocity",
@@ -144,7 +143,7 @@ class TestAlertRules:
         assert response.status_code == 422
 
     def test_get_rule(self, client, test_db, mock_repo):
-        """Test getting a specific rule by ID."""
+        """用 ID 取得指定的規則。"""
         rule = _create_rule(test_db, mock_repo)
         response = client.get(f"/api/alerts/rules/{rule.id}")
         assert response.status_code == 200
@@ -156,13 +155,13 @@ class TestAlertRules:
         assert data["signal_type"] == rule.signal_type
 
     def test_get_rule_not_found(self, client):
-        """Test getting a nonexistent rule returns 404."""
+        """取得不存在的規則回 404。"""
         response = client.get("/api/alerts/rules/99999")
         assert response.status_code == 404
         assert response.json()["code"] == "ALERT_RULE_NOT_FOUND"
 
     def test_update_rule(self, client, test_db, mock_repo):
-        """Test updating an existing rule."""
+        """更新既有的規則。"""
         rule = _create_rule(test_db, mock_repo)
         update_payload = {
             "name": "Updated Rule Name",
@@ -177,7 +176,7 @@ class TestAlertRules:
         assert data["name"] == "Updated Rule Name"
         assert data["threshold"] == pytest.approx(200.0)
         assert data["enabled"] is False
-        # Other fields should remain unchanged
+        # 沒送的欄位維持原值
         assert data["signal_type"] == rule.signal_type
         assert data["operator"] == rule.operator
 
@@ -210,7 +209,7 @@ class TestAlertRules:
         assert data["repo_id"] == mock_repo.id
 
     def test_update_rule_not_found(self, client):
-        """Test updating a nonexistent rule returns 404."""
+        """更新不存在的規則回 404。"""
         response = client.patch("/api/alerts/rules/99999", json={"name": "X"})
         assert response.status_code == 404
         assert response.json()["code"] == "ALERT_RULE_NOT_FOUND"
@@ -253,7 +252,7 @@ class TestAlertRules:
         assert response.json()["code"] == "ALERT_RULE_NOT_FOUND"
 
     def test_delete_rule(self, client, test_db, mock_repo):
-        """Test deleting a rule."""
+        """刪除規則。"""
         rule = _create_rule(test_db, mock_repo)
         response = client.delete(f"/api/alerts/rules/{rule.id}")
         assert response.status_code == 200
@@ -263,22 +262,21 @@ class TestAlertRules:
         assert data["status"] == "deleted"
         assert data["id"] == rule.id
 
-        # Verify rule is actually deleted
         response = client.get(f"/api/alerts/rules/{rule.id}")
         assert response.status_code == 404
 
     def test_delete_rule_not_found(self, client):
-        """Test deleting a nonexistent rule returns 404."""
+        """刪除不存在的規則回 404。"""
         response = client.delete("/api/alerts/rules/99999")
         assert response.status_code == 404
         assert response.json()["code"] == "ALERT_RULE_NOT_FOUND"
 
 
 class TestTriggeredAlerts:
-    """Test cases for /api/alerts/triggered endpoints."""
+    """/api/alerts/triggered 端點的測試。"""
 
     def test_list_triggered_empty(self, client):
-        """Test listing triggered alerts when none exist."""
+        """沒有已觸發的警報時列出空清單。"""
         response = client.get("/api/alerts/triggered")
         assert response.status_code == 200
         resp = response.json()
@@ -286,7 +284,7 @@ class TestTriggeredAlerts:
         assert resp["data"] == []
 
     def test_list_triggered_with_alerts(self, client, test_db, mock_repo):
-        """Test listing triggered alerts."""
+        """列出已觸發的警報。"""
         rule = _create_rule(test_db, mock_repo)
         alert = _create_triggered_alert(test_db, rule, mock_repo)
 
@@ -304,7 +302,7 @@ class TestTriggeredAlerts:
         assert data[0]["acknowledged"] is False
 
     def test_acknowledge_single_alert(self, client, test_db, mock_repo):
-        """Test acknowledging a single triggered alert."""
+        """確認單一則已觸發的警報。"""
         rule = _create_rule(test_db, mock_repo)
         alert = _create_triggered_alert(test_db, rule, mock_repo)
 
@@ -317,7 +315,7 @@ class TestTriggeredAlerts:
         assert data["id"] == alert.id
 
     def test_acknowledge_alert_not_found(self, client):
-        """Test acknowledging a nonexistent alert returns 404."""
+        """確認不存在的警報回 404。"""
         response = client.post("/api/alerts/triggered/99999/acknowledge")
         assert response.status_code == 404
         assert response.json()["code"] == "TRIGGERED_ALERT_NOT_FOUND"
@@ -465,7 +463,7 @@ class TestTriggeredAlerts:
 
 
 class TestAlertCheck:
-    """Test cases for POST /api/alerts/check."""
+    """POST /api/alerts/check 的測試。"""
 
     def test_check_alerts_reports_rules_it_could_not_check(self, client, test_db, mock_repo, monkeypatch):
         """某條規則讀寫失敗時照樣回 200，但要帶出沒檢查完的規則數：畫面才不會說成檢查完成。"""
@@ -561,7 +559,7 @@ class TestAlertCheck:
         ]
 
     def test_check_alerts_no_rules(self, client):
-        """Test manual alert check with no rules returns empty."""
+        """沒有規則時手動檢查警報，回傳空結果。"""
         response = client.post("/api/alerts/check")
         assert response.status_code == 200
         resp = response.json()
@@ -573,9 +571,9 @@ class TestAlertCheck:
         assert data["failed_rule_count"] == 0
 
     def test_check_alerts_with_matching_rule(self, client, test_db, mock_repo):
-        """Test manual alert check that triggers matching rules."""
+        """手動檢查警報，符合條件的規則會觸發。"""
         from db.models import Signal
-        # Create a signal that meets the rule condition
+        # 這個訊號值符合下面那條規則的條件
         signal = Signal(
             repo_id=mock_repo.id,
             signal_type=SignalType.STARS_DELTA_7D,

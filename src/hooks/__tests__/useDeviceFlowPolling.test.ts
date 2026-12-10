@@ -71,7 +71,7 @@ describe("useDeviceFlowPolling", () => {
       result.current.startPolling("test-code", 10, 300);
     });
 
-    // Advance past initial delay (3000ms)
+    // 推進過初始延遲（3000ms）
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
@@ -149,7 +149,7 @@ describe("useDeviceFlowPolling", () => {
     const { result } = renderPolling();
 
     act(() => {
-      result.current.startPolling("test-code", 10, 5); // 5 seconds expiry
+      result.current.startPolling("test-code", 10, 5); // 5 秒後過期
     });
 
     await act(async () => {
@@ -168,7 +168,7 @@ describe("useDeviceFlowPolling", () => {
       result.current.startPolling("test-code", 10, 300);
     });
 
-    // Advance past initial delay so it fires
+    // 推進過初始延遲，讓第一次輪詢送出
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
@@ -179,13 +179,13 @@ describe("useDeviceFlowPolling", () => {
 
     const callsAfterStop = mockPollAuth.mock.calls.length;
 
-    // Advancing should not trigger more polls (interval cleared)
+    // 再推進也不會多輪詢（輪詢的計時器已清掉）
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30000);
     });
 
     expect(mockPollAuth.mock.calls.length).toBe(callsAfterStop);
-    // onExpired should not fire (expiry timeout cleared)
+    // onExpired 不觸發；過期在 300 秒後，這裡推進不到，過期計時器有沒有清掉由同檔其他測試守
     expect(onExpired).not.toHaveBeenCalled();
   });
 
@@ -198,7 +198,7 @@ describe("useDeviceFlowPolling", () => {
 
     unmount();
 
-    // Should not throw or leak timers
+    // 不丟錯；卸載後不再輪詢
     mockPollAuth.mockClear();
     act(() => {
       vi.advanceTimersByTime(30000);
@@ -211,25 +211,25 @@ describe("useDeviceFlowPolling", () => {
 
     const { result } = renderPolling();
 
-    // Pass interval smaller than minimum (10 seconds)
+    // 傳入比下限（10 秒）小的間隔
     act(() => {
       result.current.startPolling("test-code", 3, 300);
     });
 
-    // Fire initial delay (3000ms) to trigger first poll
+    // 推進初始延遲（3000ms），送出第一次輪詢
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
     const callsAfterFirst = mockPollAuth.mock.calls.length;
     expect(callsAfterFirst).toBeGreaterThan(0);
 
-    // Advance 3s more — should NOT fire (interval clamped to 10s, not 3s)
+    // 再推進 3 秒：不會送出（間隔被拉到 10 秒，不是 3 秒）
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
     expect(mockPollAuth.mock.calls.length).toBe(callsAfterFirst);
 
-    // Advance 7s more (total 10s since first poll) — SHOULD fire
+    // 再推進 7 秒（距第一次共 10 秒）：要送出
     await act(async () => {
       await vi.advanceTimersByTimeAsync(7000);
     });
@@ -239,7 +239,7 @@ describe("useDeviceFlowPolling", () => {
   });
 
   it("does not overlap polls when pollAuthorization is slow", async () => {
-    // pollAuthorization takes 15s to resolve — longer than the 10s interval
+    // 第一次 pollAuthorization 要等手動 resolve 才回來：過了一個 10 秒的間隔還沒回來
     let resolveFirst: (value: { status: "pending" }) => void = () => undefined;
     mockPollAuth.mockImplementationOnce(
       () =>
@@ -254,26 +254,26 @@ describe("useDeviceFlowPolling", () => {
       result.current.startPolling("test-code", 10, 300);
     });
 
-    // Fire the initial delay (3s) — starts first poll
+    // 推進初始延遲（3 秒），送出第一次輪詢
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
     expect(mockPollAuth).toHaveBeenCalledTimes(1);
 
-    // Advance past the interval (10s) — with setInterval, this would fire a second poll
-    // With recursive setTimeout, no new poll should start until the first resolves
+    // 推進超過一個間隔（10 秒）：用 setInterval 的話這裡會送出第二次輪詢
+    // recursive setTimeout 要等第一次回來才會開始下一次
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10000);
     });
-    expect(mockPollAuth).toHaveBeenCalledTimes(1); // Still 1 — no overlap
+    expect(mockPollAuth).toHaveBeenCalledTimes(1); // 仍是 1：沒有重疊
 
-    // Resolve the first poll — should schedule next poll after interval
+    // 第一次回來後，過一個間隔才排下一次
     mockPollAuth.mockResolvedValue({ status: "pending" } as never);
     await act(async () => {
       resolveFirst({ status: "pending" });
     });
 
-    // Advance past the next interval — now second poll should fire
+    // 再推進一個間隔，第二次輪詢這時才送出
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10000);
     });
@@ -326,23 +326,23 @@ describe("useDeviceFlowPolling", () => {
       result.current.startPolling("test-code", 10, 300);
     });
 
-    // Fire initial delay — starts poll request
+    // 推進初始延遲，送出輪詢請求
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
     expect(mockPollAuth).toHaveBeenCalledTimes(1);
 
-    // Cancel (stopPolling) while poll is in-flight
+    // 輪詢還在途中時取消（stopPolling）
     act(() => {
       result.current.stopPolling();
     });
 
-    // Resolve the in-flight request — should be discarded
+    // 在途的請求這時才回來，結果要丟掉
     await act(async () => {
       resolvePoll({ status: "success", username: "stale-user" });
     });
 
-    // onSuccess should NOT have been called — result was stale
+    // 結果已經過時，不呼叫 onSuccess
     expect(onSuccess).not.toHaveBeenCalled();
   });
 

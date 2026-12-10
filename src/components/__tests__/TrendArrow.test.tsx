@@ -1,5 +1,5 @@
 /**
- * Unit tests for TrendArrow component
+ * TrendArrow 元件的單元測試。
  */
 
 import { describe, it, expect } from "vitest";

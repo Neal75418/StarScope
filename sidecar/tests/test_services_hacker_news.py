@@ -1,5 +1,5 @@
 """
-Tests for services/hacker_news.py - Hacker News API service.
+services/hacker_news.py（Hacker News API 服務）的測試。
 """
 
 import pytest
@@ -16,7 +16,7 @@ from services.hacker_news import (
     close_hn_service,
     fetch_hn_mentions,
 )
-# Import module for accessing protected members in tests
+# 測試要直接存取模組裡底線開頭的成員
 from services import hacker_news as hn_module
 
 
@@ -39,10 +39,10 @@ def _hits(*hits: dict):
 
 
 class TestParseCreatedAt:
-    """Tests for _parse_created_at function."""
+    """_parse_created_at 函式的測試。"""
 
     def test_parses_valid_timestamp(self):
-        """Test parses valid ISO timestamp."""
+        """解析合法的 ISO 時間戳。"""
         result = hn_module._parse_created_at("2024-01-15T12:30:00Z")
         assert result is not None
         assert result.year == 2024
@@ -50,7 +50,7 @@ class TestParseCreatedAt:
         assert result.day == 15
 
     def test_parses_with_timezone(self):
-        """Test parses timestamp with timezone."""
+        """解析帶時區的時間戳。"""
         result = hn_module._parse_created_at("2024-01-15T12:30:00+00:00")
         assert result is not None
         assert result.tzinfo is not None
@@ -66,10 +66,10 @@ class TestParseCreatedAt:
 
 
 class TestParseHnHit:
-    """Tests for _parse_hn_hit function."""
+    """_parse_hn_hit 函式的測試。"""
 
     def test_parses_valid_hit(self):
-        """Test parses valid HN hit."""
+        """解析合法的 HN hit。"""
         hit = {
             "objectID": "12345",
             "title": "Test Story",
@@ -92,7 +92,7 @@ class TestParseHnHit:
         assert result.author == "testuser"
 
     def test_skips_duplicate_ids(self):
-        """Test skips already seen IDs."""
+        """跳過已經看過的 ID。"""
         hit = {"objectID": "12345", "title": "Test"}
         seen_ids: set[str] = {"12345"}
 
@@ -101,7 +101,7 @@ class TestParseHnHit:
         assert result is None
 
     def test_skips_missing_id(self):
-        """Test skips hits without objectID."""
+        """沒有 objectID 的 hit 會被跳過。"""
         hit = {"title": "Test"}
         seen_ids: set[str] = set()
 
@@ -110,7 +110,7 @@ class TestParseHnHit:
         assert result is None
 
     def test_generates_hn_url_when_missing(self):
-        """Test generates HN URL when url is missing."""
+        """沒有 url 時產生 HN 的網址。"""
         hit = {"objectID": "12345", "title": "Test", "url": None,
                "created_at": "2024-01-15T12:00:00Z"}
         seen_ids: set[str] = set()
@@ -121,7 +121,7 @@ class TestParseHnHit:
         assert result.url == "https://news.ycombinator.com/item?id=12345"
 
     def test_handles_missing_fields(self):
-        """Test handles missing optional fields."""
+        """缺少選填欄位時照樣解析，填入預設值。"""
         hit = {"objectID": "12345", "created_at": "2024-01-15T12:00:00Z"}
         seen_ids: set[str] = set()
 
@@ -141,11 +141,11 @@ class TestParseHnHit:
 
 
 class TestExecuteHnQuery:
-    """Tests for _execute_hn_query function."""
+    """_execute_hn_query 函式的測試。"""
 
     @pytest.mark.asyncio
     async def test_successful_query(self):
-        """Test successful HN query execution."""
+        """HN 查詢成功執行。"""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
@@ -165,7 +165,7 @@ class TestExecuteHnQuery:
 
     @pytest.mark.asyncio
     async def test_handles_rate_limit(self):
-        """Test handles 429 rate limit response."""
+        """處理 429 限流回應。"""
         mock_response = MagicMock()
         mock_response.status_code = 429
 
@@ -179,7 +179,7 @@ class TestExecuteHnQuery:
 
     @pytest.mark.asyncio
     async def test_handles_timeout(self):
-        """Test handles timeout exception."""
+        """處理逾時例外。"""
         mock_client = AsyncMock()
         mock_client.get.side_effect = httpx.TimeoutException("Timeout")
 
@@ -190,7 +190,7 @@ class TestExecuteHnQuery:
 
     @pytest.mark.asyncio
     async def test_handles_request_error(self):
-        """Test handles network request error."""
+        """處理網路請求錯誤。"""
         mock_client = AsyncMock()
         mock_client.get.side_effect = httpx.RequestError("Network error")
 
@@ -218,13 +218,13 @@ class TestExecuteHnQuery:
 
 
 class TestHackerNewsService:
-    """Tests for HackerNewsService class."""
+    """HackerNewsService 類別的測試。"""
 
     # 名字都用有識別度的 ripgrep：像 "repo" 這種四個字元的通用字，關聯判定會要求
     # 故事同時提到 owner（規則見 test_hn_relevance.py），那不是這一組要測的東西。
     @pytest.mark.asyncio
     async def test_search_repo_success(self):
-        """Test successful repo search with relevant title."""
+        """搜尋 repo 成功，標題相關的故事會留下。"""
         service = _service_answering(_hits(
             {"objectID": "1", "title": "Introducing ripgrep: a new tool", "points": 100, "created_at": "2024-01-15T12:00:00Z"}
         ))
@@ -237,7 +237,7 @@ class TestHackerNewsService:
 
     @pytest.mark.asyncio
     async def test_search_repo_filters_irrelevant(self):
-        """Test irrelevant results are filtered out by relevance check."""
+        """相關性檢查會濾掉不相關的結果。"""
         service = _service_answering(_hits(
             {"objectID": "1", "title": "About myrepo project", "points": 100, "created_at": "2024-01-15T12:00:00Z"},
             {"objectID": "2", "title": "Unrelated article about cats", "points": 50, "created_at": "2024-01-15T12:00:00Z"},
@@ -251,7 +251,7 @@ class TestHackerNewsService:
 
     @pytest.mark.asyncio
     async def test_search_repo_sorts_by_points(self):
-        """Test results are sorted by points descending."""
+        """結果依 points 由高到低排序。"""
         service = _service_answering(_hits(
             {"objectID": "1", "title": "Low score ripgrep mention", "points": 10, "created_at": "2024-01-15T12:00:00Z"},
             {"objectID": "2", "title": "High score ripgrep mention", "points": 100, "created_at": "2024-01-15T12:00:00Z"},
@@ -260,13 +260,12 @@ class TestHackerNewsService:
 
         result = await service.search_repo("ripgrep", "burntsushi")
 
-        # Should be sorted by points descending
         assert result[0].points >= result[1].points >= result[2].points
         await service.aclose()
 
     @pytest.mark.asyncio
     async def test_search_repo_raises_on_all_failures(self):
-        """Test raises error when all queries fail."""
+        """所有查詢都失敗時拋錯。"""
         def _always_times_out(_request: httpx.Request) -> httpx.Response:
             raise httpx.TimeoutException("Timeout")
 
@@ -278,7 +277,7 @@ class TestHackerNewsService:
 
 
 class TestGetHnService:
-    """Tests for get_hn_service function."""
+    """get_hn_service 函式的測試。"""
 
     @pytest.fixture(autouse=True)
     def reset_singleton(self):
@@ -288,7 +287,7 @@ class TestGetHnService:
         hn_module._default_service = original
 
     def test_returns_singleton(self):
-        """Test returns the same instance."""
+        """每次都回傳同一個實例。"""
         s1 = get_hn_service()
         s2 = get_hn_service()
 
@@ -346,11 +345,11 @@ class TestSharedClient:
 
 
 class TestFetchHnMentions:
-    """Tests for fetch_hn_mentions function."""
+    """fetch_hn_mentions 函式的測試。"""
 
     @pytest.mark.asyncio
     async def test_returns_stories_on_success(self):
-        """Test returns stories on successful fetch."""
+        """抓取成功時回傳故事。"""
         mock_stories = [HNStory("1", "Test", "url", 100, 50, "author", datetime.now(timezone.utc))]
 
         with patch.object(HackerNewsService, 'search_repo', new_callable=AsyncMock) as mock_search:
@@ -362,7 +361,7 @@ class TestFetchHnMentions:
 
     @pytest.mark.asyncio
     async def test_returns_none_on_api_error(self):
-        """Test returns None when API error occurs."""
+        """發生 API 錯誤時回傳 None。"""
         with patch.object(HackerNewsService, 'search_repo', new_callable=AsyncMock) as mock_search:
             mock_search.side_effect = HackerNewsAPIError("API Error")
 
@@ -372,7 +371,7 @@ class TestFetchHnMentions:
 
     @pytest.mark.asyncio
     async def test_returns_none_on_unexpected_error(self):
-        """Test returns None on unexpected error (e.g. data parsing)."""
+        """發生非預期錯誤（例如資料解析失敗）時回傳 None。"""
         with patch.object(HackerNewsService, 'search_repo', new_callable=AsyncMock) as mock_search:
             mock_search.side_effect = ValueError("Unexpected data format")
 
@@ -382,9 +381,9 @@ class TestFetchHnMentions:
 
 
 class TestHackerNewsAPIError:
-    """Tests for HackerNewsAPIError class."""
+    """HackerNewsAPIError 類別的測試。"""
 
     def test_error_defaults_status_code_to_none(self):
-        """Test that status_code defaults to None when not provided."""
+        """沒給 status_code 時預設是 None。"""
         error = HackerNewsAPIError("Test error")
         assert error.status_code is None

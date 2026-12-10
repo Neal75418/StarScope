@@ -1,5 +1,5 @@
 """
-Tests for services/github_auth.py - GitHub Device Flow authentication service.
+services/github_auth.py（GitHub Device Flow 驗證服務）的測試。
 """
 
 import logging
@@ -30,10 +30,10 @@ def forget_rate_limit():
 
 
 class TestGitHubAuthServiceInit:
-    """Tests for GitHubAuthService initialization."""
+    """GitHubAuthService 初始化的測試。"""
 
     def test_reads_client_id_from_env(self):
-        """Test reads client ID from environment."""
+        """從環境變數讀 client ID。"""
         with patch.dict(os.environ, {"GITHUB_CLIENT_ID": "test-client-id"}):
             service = GitHubAuthService()
             assert service.client_id == "test-client-id"
@@ -70,11 +70,11 @@ class TestGitHubAuthServiceInit:
 
 
 class TestInitiateDeviceFlow:
-    """Tests for initiate_device_flow method."""
+    """initiate_device_flow 方法的測試。"""
 
     @pytest.mark.asyncio
     async def test_successful_initiation(self):
-        """Test successful device flow initiation."""
+        """成功發起 device flow。"""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
@@ -176,11 +176,11 @@ class TestInitiateDeviceFlow:
 
 
 class TestPollForToken:
-    """Tests for poll_for_token method."""
+    """poll_for_token 方法的測試。"""
 
     @pytest.mark.asyncio
     async def test_returns_pending_on_authorization_pending(self):
-        """Test returns pending status when authorization pending."""
+        """使用者還沒授權（authorization_pending）時回傳 pending。"""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {"error": "authorization_pending"}
@@ -198,7 +198,7 @@ class TestPollForToken:
 
     @pytest.mark.asyncio
     async def test_returns_slow_down(self):
-        """Test returns slow_down flag when rate limited."""
+        """GitHub 要求放慢輪詢（slow_down）時回傳 slow_down 旗標。"""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {"error": "slow_down", "interval": 10}
@@ -218,7 +218,7 @@ class TestPollForToken:
 
     @pytest.mark.asyncio
     async def test_returns_expired(self):
-        """Test returns expired status when device code expired."""
+        """device code 過期時回傳 expired。"""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {"error": "expired_token"}
@@ -236,7 +236,7 @@ class TestPollForToken:
 
     @pytest.mark.asyncio
     async def test_returns_error_on_access_denied(self):
-        """Test returns error when user denies access."""
+        """使用者拒絕授權時回傳 error。"""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {"error": "access_denied"}
@@ -279,7 +279,7 @@ class TestPollForToken:
 
     @pytest.mark.asyncio
     async def test_success_saves_token(self, forget_rate_limit):
-        """Test successful authentication saves token."""
+        """驗證成功時存下 token。"""
         mock_token_response = MagicMock()
         mock_token_response.status_code = 200
         mock_token_response.json.return_value = {"access_token": "ghp_token123"}
@@ -345,11 +345,11 @@ class TestPollForToken:
 
 
 class TestGetUsername:
-    """Tests for _get_username static method."""
+    """_get_username 靜態方法的測試。"""
 
     @pytest.mark.asyncio
     async def test_returns_username_on_success(self):
-        """Test returns username on successful request."""
+        """請求成功時回傳使用者名稱。"""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {"login": "testuser"}
@@ -365,7 +365,7 @@ class TestGetUsername:
 
     @pytest.mark.asyncio
     async def test_returns_none_on_failure(self):
-        """Test returns None on failed request."""
+        """請求失敗時回傳 None。"""
         mock_response = MagicMock()
         mock_response.status_code = 401
 
@@ -380,7 +380,7 @@ class TestGetUsername:
 
 
 class TestGetConnectionStatus:
-    """Tests for get_connection_status static method."""
+    """get_connection_status 靜態方法的測試。"""
 
     @pytest.fixture(autouse=True)
     def _no_real_credentials(self, monkeypatch):
@@ -395,7 +395,7 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_returns_disconnected_without_token(self):
-        """Test returns disconnected when no token stored.
+        """沒有存著的 token 時回傳未連線。
 
         必須連 resolve_github_token 一起 patch：只 patch get_setting 的話，
         解析鏈會回退去讀開發者真實的 Keyring / GITHUB_TOKEN 環境變數。
@@ -409,7 +409,7 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_returns_connected_with_valid_token(self):
-        """Test returns connected with valid token."""
+        """token 有效時回傳已連線。"""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
@@ -561,7 +561,7 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_handles_401_invalid_token(self, forget_rate_limit):
-        """Test handles 401 (invalid token) and cleans up."""
+        """遇到 401（token 無效）時清掉存著的連線資料。"""
         mock_response = MagicMock()
         mock_response.status_code = 401
 
@@ -737,10 +737,10 @@ class TestGetConnectionStatus:
 
 
 class TestDisconnect:
-    """Tests for disconnect static method."""
+    """disconnect 靜態方法的測試。"""
 
     def test_removes_credentials(self, forget_rate_limit):
-        """Test removes stored credentials."""
+        """刪掉存著的憑證。"""
         with patch('services.github_auth.delete_setting') as mock_delete, \
              patch('services.github_auth.refresh_github_token'):
             mock_delete.return_value = True
@@ -755,7 +755,7 @@ class TestDisconnect:
             forget_rate_limit.assert_called_once_with()
 
     def test_returns_false_when_no_credentials(self, forget_rate_limit):
-        """Test returns False when no credentials existed."""
+        """本來就沒有憑證時回傳 False。"""
         with patch('services.github_auth.delete_setting', return_value=False) as mock_delete, \
              patch('services.github_auth.refresh_github_token'):
 
@@ -896,7 +896,7 @@ class TestTheKeyringCopyDeletedButNotTheDatabaseOne:
 
 
 class TestGetGitHubAuthService:
-    """Tests for get_github_auth_service function."""
+    """get_github_auth_service 函式的測試。"""
 
     @pytest.fixture(autouse=True)
     def reset_singleton(self):
@@ -907,7 +907,7 @@ class TestGetGitHubAuthService:
         auth_module._auth_service = original
 
     def test_returns_singleton(self):
-        """Test returns the same instance."""
+        """每次都回傳同一個實例。"""
         s1 = get_github_auth_service()
         s2 = get_github_auth_service()
 

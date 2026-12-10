@@ -1,5 +1,5 @@
 /**
- * Unit tests for CategoryEditModal component
+ * CategoryEditModal 元件的單元測試。
  */
 
 import { describe, it, expect, vi } from "vitest";

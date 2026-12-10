@@ -4,7 +4,7 @@ import { renderHook, act } from "@testing-library/react";
 const mockGetInitialLanguage = vi.fn();
 const mockSaveLanguage = vi.fn();
 
-// Override the global i18n mock for this test file
+// 這個檔蓋掉全域的 i18n mock
 vi.mock("../../i18n", async () => {
   const { translations } = await import("../../i18n/translations");
   return {

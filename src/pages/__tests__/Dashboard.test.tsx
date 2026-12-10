@@ -697,7 +697,6 @@ describe("Dashboard", () => {
     mockDashboard.earlySignals = [signal];
     render(<Dashboard />);
     expect(screen.getByText("Signal Spotlight")).toBeInTheDocument();
-    // "3" appears in both velocity chart and signal spotlight, use getAllByText
     expect(screen.getAllByText("3").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Rising Star")).toBeInTheDocument();
     // 結構化參數齊全（velocity 100、stars 200000）→ 依語系渲染模板，

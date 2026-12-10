@@ -1,5 +1,5 @@
 /**
- * Unit tests for StarsChart component
+ * StarsChart 元件的單元測試。
  */
 
 import { createElement } from "react";
@@ -13,7 +13,6 @@ import * as apiClient from "../../api/client";
 import { createTestQueryClient, queryKeys } from "../../lib/react-query";
 import { translations } from "../../i18n/translations";
 
-// Mock API client
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
   return {
@@ -24,7 +23,6 @@ vi.mock("../../api/client", async (importOriginal) => {
   };
 });
 
-// Mock format utils
 vi.mock("../../utils/format", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../utils/format")>();
   return {
@@ -77,7 +75,7 @@ describe("StarsChart", () => {
 
   it("shows loading state initially", () => {
     vi.mocked(apiClient.getStarsChart).mockImplementation(
-      () => new Promise(() => {}) // Never resolves
+      () => new Promise(() => {}) // 永不 resolve，停在載入中
     );
 
     renderWithClient(<StarsChart repoId={1} />);
@@ -103,7 +101,6 @@ describe("StarsChart", () => {
     });
     expect(screen.queryByText(translations.en.chart.refreshFailed)).not.toBeInTheDocument();
 
-    // Chart controls should be visible
     expect(screen.getByRole("button", { name: "7d" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "30d" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "90d" })).toBeInTheDocument();
@@ -358,12 +355,11 @@ describe("StarsChart", () => {
 
     renderWithClient(<StarsChart repoId={1} />);
 
-    // Wait for initial load
+    // 等第一次載入完成
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "30d" })).toBeInTheDocument();
     });
 
-    // Click on 7d button
     const sevenDayButton = screen.getByRole("button", { name: "7d" });
     await user.click(sevenDayButton);
 
@@ -371,7 +367,6 @@ describe("StarsChart", () => {
       expect(apiClient.getStarsChart).toHaveBeenCalledWith(1, "7d", expect.any(AbortSignal));
     });
 
-    // Click on 90d button
     const ninetyDayButton = screen.getByRole("button", { name: "90d" });
     await user.click(ninetyDayButton);
 
@@ -436,14 +431,13 @@ describe("StarsChart", () => {
       expect(apiClient.getStarsChart).toHaveBeenCalledWith(1, "30d", expect.any(AbortSignal));
     });
 
-    // Change repo ID
     rerender(<StarsChart repoId={2} />);
 
     await waitFor(() => {
       expect(apiClient.getStarsChart).toHaveBeenCalledWith(2, "30d", expect.any(AbortSignal));
     });
 
-    // Should have been called twice (once for each repo)
+    // 兩個 repo 各讀一次
     expect(apiClient.getStarsChart).toHaveBeenCalledTimes(2);
   });
 });

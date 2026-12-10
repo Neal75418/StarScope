@@ -5,7 +5,7 @@ import { useIntersectionObserver } from "../useIntersectionObserver";
 
 type IntersectionCallback = (entries: Partial<IntersectionObserverEntry>[]) => void;
 
-/** Test harness that attaches sentinelRef to a real DOM element. */
+/** 把 sentinelRef 掛到真的 DOM 元素上的測試 harness。 */
 function TestHarness({
   onIntersect,
   enabled = true,
@@ -91,7 +91,7 @@ describe("useIntersectionObserver", () => {
   });
 
   it("reports isSupported false when IntersectionObserver is unavailable", () => {
-    // @ts-expect-error intentionally setting to undefined for testing
+    // @ts-expect-error 測試故意設成 undefined
     globalThis.IntersectionObserver = undefined;
 
     const onIntersect = vi.fn();

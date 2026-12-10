@@ -596,7 +596,7 @@ describe("BatchActionBar", () => {
     const user = userEvent.setup();
     const props = {
       ...defaultProps,
-      onBatchRemove: vi.fn().mockReturnValue(new Promise(() => {})), // never resolves
+      onBatchRemove: vi.fn().mockReturnValue(new Promise(() => {})), // 永不 resolve，移除一直在途中
     };
     render(<BatchActionBar {...props} />);
 
@@ -604,7 +604,7 @@ describe("BatchActionBar", () => {
     const confirmBtn = screen.getByRole("button", { name: "Confirm" });
     await user.click(confirmBtn);
 
-    // Dialog should still be visible (not dismissed prematurely)
+    // 確認框還在，沒有提早關掉
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 

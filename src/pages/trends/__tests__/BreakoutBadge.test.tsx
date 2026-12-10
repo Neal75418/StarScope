@@ -85,11 +85,11 @@ describe("BreakoutBadge", () => {
 
     render(<BreakoutBadge signals={signals} />);
 
-    // First 2 unique types shown
+    // 只顯示前 2 種不重複的類型
     expect(screen.getByText("Breakout")).toBeInTheDocument();
     expect(screen.getByText("Spike")).toBeInTheDocument();
 
-    // "+2 more" for the remaining 2 types
+    // 其餘 2 種顯示成 "+2 more"
     expect(screen.getByText("+2 more")).toBeInTheDocument();
   });
 
@@ -102,7 +102,7 @@ describe("BreakoutBadge", () => {
 
     render(<BreakoutBadge signals={signals} />);
 
-    // Only one "Breakout" badge even though there are 3 signals
+    // 有 3 個訊號，"Breakout" badge 只出現一個
     const badges = screen.getAllByText("Breakout");
     expect(badges).toHaveLength(1);
     expect(screen.queryByText(/\+\d+ more/)).not.toBeInTheDocument();
@@ -162,7 +162,7 @@ describe("BreakoutBadge", () => {
   });
 
   it("shows all signal type labels correctly", () => {
-    // Test each type one at a time
+    // 每種類型各自 render 一次
     const types: Array<{ type: EarlySignal["signal_type"]; label: string }> = [
       { type: "breakout", label: "Breakout" },
       { type: "sudden_spike", label: "Spike" },

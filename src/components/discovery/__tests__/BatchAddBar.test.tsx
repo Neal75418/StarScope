@@ -700,7 +700,7 @@ describe("BatchAddBar", () => {
   });
 
   it("marks the button unavailable and shows progress while adding", async () => {
-    mockBatchAddRepos.mockReturnValue(new Promise(() => {})); // never resolves
+    mockBatchAddRepos.mockReturnValue(new Promise(() => {})); // 永不 resolve，一直停在加入中
     const user = userEvent.setup();
     renderBar();
 

@@ -126,7 +126,7 @@ describe("useSelectionMode", () => {
 
     expect(result.current.selectedCount).toBe(3);
 
-    // Simulate dataset change — only IDs 1 and 3 are still visible
+    // 模擬資料變動：只剩 ID 1、3 還看得到
     act(() => {
       result.current.reconcile(new Set([1, 3]));
     });
@@ -152,7 +152,7 @@ describe("useSelectionMode", () => {
       result.current.reconcile(new Set([1, 2, 3]));
     });
 
-    // Should be referentially identical (no unnecessary re-render)
+    // 要是同一個參考，免得多一次重新渲染
     expect(result.current.selectedIds).toBe(prevIds);
   });
 

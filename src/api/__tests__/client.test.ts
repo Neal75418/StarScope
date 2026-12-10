@@ -68,7 +68,6 @@ import {
   STAR_WRITE_INTERVAL_MS,
 } from "../../constants/api";
 
-// Mock fetch globally
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
@@ -277,7 +276,7 @@ describe("API Client", () => {
         },
       });
 
-      // Falls back to "Unknown error" when JSON parse fails
+      // body 解析不了 JSON 時，detail 退回 "Unknown error"
       await expect(generateFeed()).rejects.toMatchObject({
         status: 500,
         detail: expect.stringContaining("Unknown error"),
@@ -379,7 +378,7 @@ describe("API Client", () => {
 
     it("handles non-Error thrown by fetch", async () => {
       expect.assertions(3);
-      // Must mock all retry attempts since network errors (status 0) trigger retries
+      // 網路錯誤（status 0）會觸發重試，每一次嘗試都要 mock
       mockFetch.mockRejectedValue("string error");
 
       try {
@@ -429,7 +428,7 @@ describe("API Client", () => {
     });
   });
 
-  // Category API tests
+  // 分類 API
   describe("getCategoryTree", () => {
     it("returns category tree", async () => {
       const mockResponse = { tree: [], total: 0 };
@@ -482,7 +481,7 @@ describe("API Client", () => {
     });
   });
 
-  // Early Signal API tests
+  // 早期訊號 API
   describe("listEarlySignals", () => {
     it("returns early signals", async () => {
       const mockResponse = { signals: [], total: 0 };
@@ -503,7 +502,6 @@ describe("API Client", () => {
 
       await listEarlySignals();
       const calledUrl = mockFetch.mock.calls[0][0] as string;
-      // Should end with /early-signals/ (no query string)
       expect(calledUrl).toMatch(/\/early-signals\/$/);
     });
   });
@@ -521,7 +519,7 @@ describe("API Client", () => {
     });
   });
 
-  // Early signal additional tests
+  // 早期訊號的其他 API
   describe("getRepoSignals", () => {
     it("returns signals for repo", async () => {
       const mockResponse = { signals: [], total: 0 };
@@ -593,7 +591,6 @@ describe("API Client", () => {
     });
   });
 
-  // Export URL tests
   describe("Export URL functions", () => {
     it("getExportWatchlistJsonUrl returns correct URL", () => {
       const url = getExportWatchlistJsonUrl();
@@ -639,7 +636,6 @@ describe("API Client", () => {
     });
   });
 
-  // GitHub Auth tests
   describe("GitHub Auth API", () => {
     it("initiateDeviceFlow starts auth flow", async () => {
       const mockResponse = {
@@ -697,7 +693,6 @@ describe("API Client", () => {
     });
   });
 
-  // listEarlySignals with options
   describe("listEarlySignals with options", () => {
     it("passes all options to query string", async () => {
       mockFetch.mockResolvedValueOnce({
@@ -820,7 +815,7 @@ describe("API Client", () => {
 
       const controller = new AbortController();
       await searchRepos("test", {}, 1, controller.signal);
-      // Signal is wrapped by apiCall's timeout controller, so we just verify fetch was called
+      // fetch 收到的是逾時用的 controller 的 signal，不是傳進去的這個：只確認 fetch 有被呼叫
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 

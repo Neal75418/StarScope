@@ -1,5 +1,5 @@
 /**
- * Unit tests for format utilities
+ * format 工具函式的單元測試。
  */
 
 import { describe, it, expect } from "vitest";

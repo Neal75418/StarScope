@@ -1,5 +1,5 @@
 /**
- * Regression tests for AlertRuleForm component.
+ * AlertRuleForm 元件的回歸測試。
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";

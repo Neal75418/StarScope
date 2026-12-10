@@ -1,4 +1,4 @@
-"""Tests for services/backup.py — BackupService & backup_database."""
+"""services/backup.py（BackupService 與 backup_database）的測試。"""
 
 import sqlite3
 import time
@@ -167,13 +167,12 @@ class TestCreateBackup:
         """備份應為時間點快照，後續寫入不應影響備份內容。"""
         result = service.create_backup()
 
-        # Write a new row to the source DB after backup
         conn_src = sqlite3.connect(str(temp_db))
         conn_src.execute("INSERT INTO test VALUES (2, 'world')")
         conn_src.commit()
         conn_src.close()
 
-        # Backup should NOT contain the new row
+        # 備份裡不能有那一列新資料
         conn_bak = sqlite3.connect(str(result))
         rows = conn_bak.execute("SELECT id, value FROM test").fetchall()
         conn_bak.close()

@@ -110,7 +110,7 @@ describe("DropdownMenu", () => {
     renderMenu();
     await userEvent.click(screen.getByTestId("trigger"));
     await userEvent.keyboard("{ArrowDown}"); // CSV
-    await userEvent.keyboard("{ArrowDown}"); // wrap → JSON
+    await userEvent.keyboard("{ArrowDown}"); // 繞回第一個 → JSON
     expect(screen.getByText("JSON")).toHaveFocus();
   });
 

@@ -1,5 +1,5 @@
 """
-Tests for services/settings.py - Application settings service.
+services/settings.py（應用程式設定服務）的測試。
 """
 
 import pytest
@@ -12,10 +12,10 @@ from db.models import AppSetting, AppSettingKey
 
 
 class TestGetSetting:
-    """Tests for get_setting function."""
+    """get_setting 函式的測試。"""
 
     def test_returns_value_when_exists(self, test_db):
-        """Test returns setting value when it exists."""
+        """設定存在時回傳它的值。"""
         setting = AppSetting(key="test_key", value="test_value")
         test_db.add(setting)
         test_db.commit()
@@ -24,12 +24,12 @@ class TestGetSetting:
         assert result == "test_value"
 
     def test_returns_none_when_not_exists(self, test_db):
-        """Test returns None when setting doesn't exist."""
+        """設定不存在時回傳 None。"""
         result = get_setting("nonexistent_key", test_db)
         assert result is None
 
     def test_creates_session_when_none_provided(self):
-        """Test creates new session when db is None."""
+        """db 是 None 時自己開新的 session。"""
         with patch('services.settings.SessionLocal') as mock_session:
             mock_db = MagicMock()
             mock_db.query.return_value.filter.return_value.first.return_value = None
@@ -42,7 +42,7 @@ class TestGetSetting:
             assert result is None
 
     def test_closes_session_on_exception(self):
-        """Test session is closed even when exception occurs."""
+        """發生例外時 session 照樣關閉。"""
         with patch('services.settings.SessionLocal') as mock_session:
             mock_db = MagicMock()
             mock_db.query.side_effect = Exception("DB Error")
@@ -55,10 +55,10 @@ class TestGetSetting:
 
 
 class TestSetSetting:
-    """Tests for set_setting function."""
+    """set_setting 函式的測試。"""
 
     def test_creates_new_setting(self, test_db):
-        """Test creates new setting when doesn't exist."""
+        """設定不存在時新建一筆。"""
         set_setting("new_key", "new_value", test_db)
 
         result = test_db.query(AppSetting).filter(AppSetting.key == "new_key").first()
@@ -66,7 +66,7 @@ class TestSetSetting:
         assert result.value == "new_value"
 
     def test_updates_existing_setting(self, test_db):
-        """Test updates existing setting."""
+        """更新既有的設定。"""
         setting = AppSetting(key="existing_key", value="old_value")
         test_db.add(setting)
         test_db.commit()
@@ -78,7 +78,7 @@ class TestSetSetting:
         assert result.value == "new_value"
 
     def test_creates_session_when_none_provided(self):
-        """Test creates new session when db is None."""
+        """db 是 None 時自己開新的 session。"""
         with patch('services.settings.SessionLocal') as mock_session:
             mock_db = MagicMock()
             mock_db.query.return_value.filter.return_value.first.return_value = None
@@ -92,7 +92,7 @@ class TestSetSetting:
             mock_db.close.assert_called_once()
 
     def test_rollback_on_exception(self):
-        """Test rollback is called on exception."""
+        """發生例外時呼叫 rollback。"""
         with patch('services.settings.SessionLocal') as mock_session:
             mock_db = MagicMock()
             mock_db.query.return_value.filter.return_value.first.return_value = None
@@ -107,10 +107,10 @@ class TestSetSetting:
 
 
 class TestDeleteSetting:
-    """Tests for delete_setting function."""
+    """delete_setting 函式的測試。"""
 
     def test_deletes_existing_setting(self, test_db):
-        """Test deletes setting when it exists."""
+        """設定存在時會被刪掉。"""
         setting = AppSetting(key="to_delete", value="value")
         test_db.add(setting)
         test_db.commit()
@@ -122,12 +122,12 @@ class TestDeleteSetting:
         assert deleted is None
 
     def test_returns_false_when_not_exists(self, test_db):
-        """Test returns False when setting doesn't exist."""
+        """設定不存在時回傳 False。"""
         result = delete_setting("nonexistent_key", test_db)
         assert result is False
 
     def test_creates_session_when_none_provided(self):
-        """Test creates new session when db is None."""
+        """db 是 None 時自己開新的 session。"""
         with patch('services.settings.SessionLocal') as mock_session:
             mock_db = MagicMock()
             mock_setting = MagicMock()
@@ -143,7 +143,7 @@ class TestDeleteSetting:
             assert result is True
 
     def test_rollback_on_exception(self):
-        """Test rollback is called on exception."""
+        """發生例外時呼叫 rollback。"""
         with patch('services.settings.SessionLocal') as mock_session:
             mock_db = MagicMock()
             mock_setting = MagicMock()
@@ -185,10 +185,10 @@ class TestDeleteSettingsInTransaction:
 
 
 class TestGetSettingToken:
-    """Tests for get_setting with GITHUB_TOKEN (keyring integration)."""
+    """get_setting 讀 GITHUB_TOKEN 的測試（keyring 整合）。"""
 
     def test_token_from_keyring(self):
-        """Test reads GITHUB_TOKEN from keyring first."""
+        """GITHUB_TOKEN 先從 keyring 讀。"""
         with patch('services.settings.keyring') as mock_keyring:
             mock_keyring.get_password.return_value = "ghp_keyring_token"
 
@@ -282,7 +282,7 @@ class TestGetSettingToken:
                 resolve_github_token()
 
     def test_token_migration_from_db_to_keyring(self, test_db):
-        """Test migrates token from DB to keyring when found in DB but not keyring."""
+        """token 在 DB 裡、keyring 裡沒有時，從 DB 遷移到 keyring。"""
         setting = AppSetting(key="github_token", value="ghp_migrate_me")
         test_db.add(setting)
         test_db.commit()
@@ -296,14 +296,13 @@ class TestGetSettingToken:
                 "starscope", "github_token", "ghp_migrate_me"
             )
             assert result == "ghp_migrate_me"
-            # Verify DB record was deleted
             db_record = test_db.query(AppSetting).filter(
                 AppSetting.key == "github_token"
             ).first()
             assert db_record is None
 
     def test_token_migration_verification_failure(self, test_db):
-        """Test migration fails when keyring stored value doesn't match."""
+        """keyring 裡存進去的值對不上時遷移失敗。"""
         setting = AppSetting(key="github_token", value="ghp_original")
         test_db.add(setting)
         test_db.commit()
@@ -316,10 +315,10 @@ class TestGetSettingToken:
 
 
 class TestSetSettingToken:
-    """Tests for set_setting with GITHUB_TOKEN (keyring integration)."""
+    """set_setting 寫 GITHUB_TOKEN 的測試（keyring 整合）。"""
 
     def test_set_token_stores_in_keyring(self, test_db):
-        """Test stores GITHUB_TOKEN in keyring, not DB."""
+        """GITHUB_TOKEN 存進 keyring，不存進 DB。"""
         keyring_store: dict[tuple[str, str], str] = {}
 
         def fake_set(service: str, key: str, val: str) -> None:
@@ -337,14 +336,13 @@ class TestSetSettingToken:
             mock_keyring.set_password.assert_called_once_with(
                 "starscope", "github_token", "ghp_new_token"
             )
-            # Verify NOT stored in DB
             db_record = test_db.query(AppSetting).filter(
                 AppSetting.key == "github_token"
             ).first()
             assert db_record is None
 
     def test_set_token_keyring_verification_failure(self):
-        """Test raises when keyring stored value doesn't match."""
+        """keyring 裡存進去的值對不上時拋錯。"""
         with patch('services.settings.keyring') as mock_keyring:
             mock_keyring.get_password.return_value = "wrong_value"
 
@@ -352,7 +350,7 @@ class TestSetSettingToken:
                 set_setting("github_token", "ghp_correct")
 
     def test_set_token_keyring_error(self):
-        """Test raises when keyring fails."""
+        """keyring 出錯時拋錯。"""
         from keyring.errors import KeyringError
 
         with patch('services.settings.keyring') as mock_keyring:
@@ -363,10 +361,10 @@ class TestSetSettingToken:
 
 
 class TestDeleteSettingToken:
-    """Tests for delete_setting with GITHUB_TOKEN (keyring integration)."""
+    """delete_setting 刪 GITHUB_TOKEN 的測試（keyring 整合）。"""
 
     def test_delete_token_from_keyring(self, test_db):
-        """Test deletes GITHUB_TOKEN from both keyring and DB."""
+        """刪 GITHUB_TOKEN 時會呼叫 keyring 刪除，並回 True。"""
         setting = AppSetting(key="github_token", value="old")
         test_db.add(setting)
         test_db.commit()

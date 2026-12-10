@@ -58,7 +58,7 @@ function createWrapper() {
     createElement(QueryClientProvider, { client }, children);
 }
 
-/** Render hook and wait for initial loading to complete. */
+/** render hook，等第一次載入完成。 */
 async function renderAndWaitForLoad(
   mockResponse = defaultResponse,
   options?: Parameters<typeof useTrends>[0]
@@ -71,7 +71,7 @@ async function renderAndWaitForLoad(
   return utils;
 }
 
-/** Render hook with a rejected mock and wait for loading to complete. */
+/** mock 回 reject 後 render hook，等載入結束。 */
 async function renderAndWaitForError(error: Error) {
   mockGetTrends.mockRejectedValue(error);
   const utils = renderHook(() => useTrends(), { wrapper: createWrapper() });
@@ -81,7 +81,7 @@ async function renderAndWaitForError(error: Error) {
   return utils;
 }
 
-/** Clear previous mock calls and set a new resolved response for the next fetch. */
+/** 清掉之前的 mock 呼叫紀錄，並設定下一次讀取要 resolve 的回應。 */
 function resetMockResponse(response = defaultResponse) {
   mockGetTrends.mockClear();
   mockGetTrends.mockResolvedValue(response);
@@ -97,7 +97,6 @@ describe("useTrends", () => {
 
     const { result } = renderHook(() => useTrends(), { wrapper: createWrapper() });
 
-    // Should start loading
     expect(result.current.load).toMatchObject({ ready: false, failed: false, inProgress: true });
 
     await waitFor(() => {
@@ -198,7 +197,7 @@ describe("useTrends", () => {
       empty_sorts: [],
     });
 
-    // Should be deduplicated and sorted
+    // 去重並排序
     expect(result.current.availableLanguages).toEqual(["JavaScript", "TypeScript"]);
   });
 

@@ -119,7 +119,7 @@ describe("useCategoryOperations", () => {
       success = await result.current.removeFromCategory(1, 42);
     });
 
-    // Should not throw even without callbacks
+    // 沒傳 callback 也不會丟錯
     expect(success).toBe(true);
   });
 });

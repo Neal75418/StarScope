@@ -1,5 +1,5 @@
 /**
- * Regression tests for DataManagementSection component.
+ * DataManagementSection 元件的回歸測試。
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -88,18 +88,18 @@ describe("DataManagementSection", () => {
     vi.mocked(apiClient.resetAllData).mockRejectedValue(new Error("Server error"));
     const { onToast } = renderSection();
 
-    // Open the reset confirm dialog (trigger button in the section)
+    // 按區塊裡的按鈕打開重置確認框
     const section = screen.getByTestId("data-management-section");
     await user.click(within(section).getByRole("button", { name: /Reset All|重置所有/ }));
 
-    // Confirm dialog should be visible — find confirm button inside the alertdialog
+    // 確認框出現後，在 alertdialog 裡找確認按鈕
     const dialog = await waitFor(() => screen.getByRole("alertdialog"));
-    const confirmBtn = within(dialog).getByRole("button", { name: /Reset All Data|重置所有資料/ }); // second button is confirm
+    const confirmBtn = within(dialog).getByRole("button", { name: /Reset All Data|重置所有資料/ });
 
-    // Click confirm — reset fails
+    // 按確認，重置失敗
     await user.click(confirmBtn);
 
-    // Dialog should remain open for retry
+    // 確認框留著，讓人可以重試
     await waitFor(() => {
       expect(onToast).toHaveBeenCalledWith(expect.any(String), "error");
     });
@@ -135,11 +135,11 @@ describe("DataManagementSection", () => {
       deleted_repos: 5,
     });
 
-    // Pre-seed data-derived keys
+    // 先放幾個資料衍生型的 key
     localStorage.setItem(STORAGE_KEYS.COMPARE_REPOS, JSON.stringify([1, 2]));
     localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS_READ, JSON.stringify(["a"]));
     localStorage.setItem(STORAGE_KEYS.DISMISSED_RECS, JSON.stringify(["b"]));
-    // Pre-seed a user preference key (should be preserved)
+    // 再放一個使用者偏好的 key（要保留）
     localStorage.setItem(STORAGE_KEYS.THEME, "dark");
 
     renderSection();
@@ -154,11 +154,11 @@ describe("DataManagementSection", () => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });
 
-    // Data-derived keys should be cleared
+    // 資料衍生型的 key 清掉了
     expect(localStorage.getItem(STORAGE_KEYS.COMPARE_REPOS)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS_READ)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.DISMISSED_RECS)).toBeNull();
-    // User preference should be preserved
+    // 使用者偏好還在
     expect(localStorage.getItem(STORAGE_KEYS.THEME)).toBe("dark");
   });
 

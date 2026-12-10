@@ -1,5 +1,5 @@
 """
-Tests for services/analyzer.py - Signal calculation engine.
+services/analyzer.py（訊號計算引擎）的測試。
 """
 
 import pytest
@@ -28,38 +28,38 @@ def _preloaded(db, repo_id: int) -> dict[date, RepoSnapshot]:
 
 
 class TestCalculateTrend:
-    """Tests for calculate_trend function."""
+    """calculate_trend 函式的測試。"""
 
     def test_trend_upward_positive_velocity(self):
-        """Test upward trend with positive velocity."""
+        """velocity 為正且高於上升門檻時趨勢向上。"""
         assert calculate_trend(5.0, 0.1) == 1
 
     def test_trend_upward_positive_velocity_no_acceleration(self):
-        """Test upward trend with positive velocity and no acceleration data."""
+        """velocity 為正且高於上升門檻、沒有 acceleration 資料時趨勢也向上。"""
         assert calculate_trend(1.0, None) == 1
 
     def test_trend_downward_negative_velocity(self):
-        """Test downward trend with negative velocity."""
+        """velocity 為負且低於下降門檻時趨勢向下。"""
         assert calculate_trend(-1.0, 0.0) == -1
 
     def test_trend_downward_strong_negative_acceleration(self):
-        """Test downward trend with strong negative acceleration."""
+        """acceleration 強烈為負時趨勢向下。"""
         assert calculate_trend(0.3, -0.5) == -1
 
     def test_trend_stable_low_velocity(self):
-        """Test stable trend with low velocity."""
+        """velocity 偏低時趨勢持平。"""
         assert calculate_trend(0.2, 0.0) == 0
 
     def test_trend_stable_zero_velocity(self):
-        """Test stable trend with zero velocity."""
+        """velocity 為零時趨勢持平。"""
         assert calculate_trend(0.0, 0.0) == 0
 
     def test_trend_none_velocity(self):
-        """Test stable when velocity is None."""
+        """velocity 是 None 時趨勢持平。"""
         assert calculate_trend(None, 0.5) == 0
 
     def test_trend_upward_strong_velocity_weak_negative_acceleration(self):
-        """Test upward trend even with slightly negative acceleration."""
+        """acceleration 略為負時趨勢仍向上。"""
         assert calculate_trend(2.0, -0.05) == 1
 
     def test_high_velocity_with_collapsed_growth_is_downward(self):
@@ -76,7 +76,7 @@ class TestCalculateTrend:
 
 
 class TestCalculateDelta:
-    """Tests for calculate_delta function."""
+    """calculate_delta 函式的測試。"""
 
     def test_calculate_delta_with_snapshots(self, test_db, mock_repo_with_snapshots):
         """有完整 31 天快照時，7 天差值是今天減 7 天前的星數。"""
@@ -93,7 +93,7 @@ class TestCalculateDelta:
 
 
 class TestCalculateVelocity:
-    """Tests for calculate_velocity function."""
+    """calculate_velocity 函式的測試。"""
 
     def test_calculate_velocity_with_data(self, test_db, mock_repo_with_snapshots):
         """7 天速率是 7 天差值除以實際跨距。"""
@@ -109,7 +109,7 @@ class TestCalculateVelocity:
 
 
 class TestCalculateAcceleration:
-    """Tests for calculate_acceleration function."""
+    """calculate_acceleration 函式的測試。"""
 
     def test_calculate_acceleration_with_data(self, test_db, mock_repo_with_snapshots):
         """等速成長時加速度是 0。"""
@@ -210,41 +210,38 @@ class TestAccelerationDirectionAndMagnitude:
 
 
 class TestCalculateSignals:
-    """Tests for calculate_signals function."""
+    """calculate_signals 函式的測試。"""
 
     def test_calculate_signals_stores_to_db(self, test_db, mock_repo_with_snapshots):
-        """Test that signals are stored in database."""
+        """算出的訊號會寫進資料庫。"""
         from db.models import Signal
 
         repo, _ = mock_repo_with_snapshots
         signals = calculate_signals(repo.id, test_db)
 
-        # Check signals were returned
         assert isinstance(signals, dict)
 
-        # Check signals were stored in DB (one per SignalType)
+        # 訊號寫進了資料庫（算得出來的每種 SignalType 各一筆）
         db_signals = test_db.query(Signal).filter(Signal.repo_id == repo.id).all()
         assert len(db_signals) >= 1
         signal_types = {s.signal_type for s in db_signals}
-        # Core signal types must always be present
+        # 核心訊號種類一定要有
         assert "velocity" in signal_types
         assert "stars_delta_7d" in signal_types
 
     def test_calculate_signals_upsert(self, test_db, mock_repo_with_snapshots):
-        """Test that signals are upserted (not duplicated)."""
+        """訊號是 upsert，不會重複寫入。"""
         from db.models import Signal
 
         repo, _ = mock_repo_with_snapshots
 
-        # Calculate signals twice
         calculate_signals(repo.id, test_db)
         calculate_signals(repo.id, test_db)
 
-        # Should have no duplicate signal types after two calculations
         db_signals = test_db.query(Signal).filter(Signal.repo_id == repo.id).all()
         signal_types = [s.signal_type for s in db_signals]
         assert len(signal_types) >= 1, "Expected at least one signal to be stored"
-        assert len(signal_types) == len(set(signal_types))  # No duplicates
+        assert len(signal_types) == len(set(signal_types))
 
 
 class TestBacktrackScalesWithWindow:

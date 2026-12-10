@@ -367,7 +367,6 @@ describe("ChartDownloadButton", () => {
     await userEvent.click(screen.getByTestId("compare-download-btn"));
 
     await waitFor(() => expect(mockToBlob).toHaveBeenCalled());
-    // Only the SVG blob URL should be created, not a PNG blob URL
     // SVG 走 data: URL，不建 blob；toBlob 給 null 時要回報錯誤、不去存檔
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Download failed"));

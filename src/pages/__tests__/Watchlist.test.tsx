@@ -93,7 +93,7 @@ vi.mock("../../contexts/WatchlistContext", () => ({
   useWatchlistActions: () => mockActions,
 }));
 
-// noinspection JSUnusedGlobalSymbols — mock exports consumed by Watchlist component
+// noinspection JSUnusedGlobalSymbols — Watchlist 元件會用到這些 mock 的 export
 // 只換掉 hook，findEmptySortKeys 保留真實實作——換成 stub 的話
 // 「哪些排序鍵該停用」在這個檔裡就永遠是假的，測不出接線有沒有斷
 vi.mock("../../hooks/selectors/useWatchlistSelectors", async (importOriginal) => ({

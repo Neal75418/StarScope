@@ -1,5 +1,5 @@
 /**
- * Unit tests for CategorySidebar component
+ * CategorySidebar 元件的單元測試。
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -13,7 +13,6 @@ import { API_ERROR_MESSAGES } from "../../constants/api";
 import { interpolate } from "../../i18n";
 import { translations } from "../../i18n/translations";
 
-// Mock API client (getCategory is still called internally for edit)
 // 分類操作失敗的 toast 走 WatchlistContext；這裡沒有 provider
 const mockShowToast = vi.fn();
 const mockInvalidateRepos = vi.fn();
@@ -21,6 +20,7 @@ vi.mock("../../contexts/WatchlistContext", () => ({
   useWatchlistActions: () => ({ showToast: mockShowToast, invalidateRepos: mockInvalidateRepos }),
 }));
 
+// 按編輯時元件會自己呼叫 getCategory 讀最新的分類
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
   return {
@@ -239,7 +239,7 @@ describe("CategorySidebar", () => {
       />
     );
 
-    // Frontend: 5, Backend: 2
+    // Frontend 有 5 個 repo、Backend 有 2 個
     expect(screen.getByText("5")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
   });
@@ -255,7 +255,6 @@ describe("CategorySidebar", () => {
       />
     );
 
-    // React should not be visible initially
     expect(screen.queryByText("React")).not.toBeInTheDocument();
 
     const expandButton = screen.getByLabelText("Expand");
@@ -767,19 +766,19 @@ describe("CategorySidebar", () => {
       />
     );
 
-    // Click edit on Frontend (id=1), then immediately on Backend (id=3)
+    // 先按 Frontend（id=1）的編輯，緊接著按 Backend（id=3）的
     const editButtons = screen.getAllByTitle("Edit category");
-    await user.click(editButtons[0]); // Frontend - slow
-    await user.click(editButtons[editButtons.length - 1]); // Backend - fast
+    await user.click(editButtons[0]); // Frontend：慢的那個
+    await user.click(editButtons[editButtons.length - 1]); // Backend：快的那個
 
-    // Backend's fast response should populate the edit modal's name input
+    // 快的 Backend 回應填進編輯框的名稱欄
     const nameInput = await waitFor(() => {
       const input = screen.getByLabelText(/Name|名稱/) as HTMLInputElement;
       expect(input.value).toBe("Backend-fresh");
       return input;
     });
 
-    // Now resolve the slow Frontend request - it should be discarded.
+    // 這時才讓慢的 Frontend 請求回來：它要被丟掉。
     // 用 act 包住並 flush microtask：用 waitFor 的話，它會在 stale promise 的
     // .then 落地「之前」同步先跑一次斷言就通過——stale-guard 拔掉也綠。
     await act(async () => {

@@ -1,5 +1,5 @@
 """
-Tests for personalized recommendation endpoint.
+個人化推薦端點的測試。
 """
 
 import json
@@ -9,7 +9,7 @@ from utils.time import utc_now
 
 
 def _create_repo(db, owner, name, language="Python", topics=None):
-    """Helper to create a repo in the database."""
+    """在資料庫建一個 repo。"""
     now = utc_now()
     repo = Repo(
         owner=owner,
@@ -29,7 +29,7 @@ def _create_repo(db, owner, name, language="Python", topics=None):
 
 
 def _create_similarity(db, repo_id, similar_repo_id, score, shared_topics=None, same_lang=False):
-    """Helper to create a SimilarRepo entry."""
+    """建一筆 SimilarRepo。"""
     entry = SimilarRepo(
         repo_id=repo_id,
         similar_repo_id=similar_repo_id,
@@ -44,7 +44,7 @@ def _create_similarity(db, repo_id, similar_repo_id, score, shared_topics=None, 
 
 
 def _create_signal(db, repo_id, signal_type, value):
-    """Helper to create a Signal entry."""
+    """建一筆 Signal。"""
     signal = Signal(
         repo_id=repo_id,
         signal_type=signal_type,
@@ -57,7 +57,7 @@ def _create_signal(db, repo_id, signal_type, value):
 
 
 def _create_snapshot(db, repo_id, stars):
-    """Helper to create a RepoSnapshot."""
+    """建一筆 RepoSnapshot。"""
     snapshot = RepoSnapshot(
         repo_id=repo_id,
         stars=stars,
@@ -73,10 +73,10 @@ def _create_snapshot(db, repo_id, stars):
 
 
 class TestPersonalizedRecommendations:
-    """Test cases for GET /api/recommendations/personalized."""
+    """GET /api/recommendations/personalized 的測試。"""
 
     def test_empty_watchlist(self, client):
-        """When there are no repos at all, return empty recommendations."""
+        """完全沒有 repo 時，回傳空的推薦。"""
         response = client.get("/api/recommendations/personalized")
         assert response.status_code == 200
         data = response.json()["data"]
@@ -85,7 +85,7 @@ class TestPersonalizedRecommendations:
         assert data["based_on_repos"] == 0
 
     def test_no_similarities(self, client, mock_repo):
-        """When watchlist has repos but no similarity data, return empty."""
+        """追蹤清單有 repo 但沒有相似度資料時，回傳空的推薦。"""
         response = client.get("/api/recommendations/personalized")
         assert response.status_code == 200
         data = response.json()["data"]
@@ -94,7 +94,7 @@ class TestPersonalizedRecommendations:
         assert data["based_on_repos"] == 1
 
     def test_basic_recommendation(self, client, test_db):
-        """Repo with similarity entry should appear as recommendation."""
+        """有相似度資料的 repo 會出現在推薦裡。"""
         repo_a = _create_repo(
             test_db, "facebook", "react", "JavaScript", '["ui", "frontend"]'
         )
@@ -122,7 +122,7 @@ class TestPersonalizedRecommendations:
         assert rec["same_language"] is True
 
     def test_velocity_boost_ordering(self, client, test_db):
-        """Repos with higher velocity should rank higher via boost."""
+        """velocity 越高的 repo，靠加成排得越前面。"""
         main_repo = _create_repo(test_db, "owner", "main-repo")
         slow_repo = _create_repo(test_db, "ext", "slow-repo")
         fast_repo = _create_repo(test_db, "ext", "fast-repo")
@@ -130,7 +130,7 @@ class TestPersonalizedRecommendations:
         _create_similarity(test_db, main_repo.id, slow_repo.id, 0.6)
         _create_similarity(test_db, main_repo.id, fast_repo.id, 0.6)
 
-        # fast-repo has high velocity, slow-repo has none
+        # fast-repo 的 velocity 高，slow-repo 沒有 velocity
         _create_signal(test_db, fast_repo.id, "velocity", 15.0)
 
         response = client.get("/api/recommendations/personalized")
@@ -138,12 +138,12 @@ class TestPersonalizedRecommendations:
         data = response.json()["data"]
         assert data["total"] == 2
 
-        # fast-repo should be first due to velocity boost
+        # 有 velocity 加成，fast-repo 排第一
         assert data["recommendations"][0]["full_name"] == "ext/fast-repo"
         assert data["recommendations"][1]["full_name"] == "ext/slow-repo"
 
     def test_limit_parameter(self, client, test_db):
-        """Limit parameter controls max returned recommendations."""
+        """limit 參數控制最多回傳幾筆推薦。"""
         main_repo = _create_repo(test_db, "owner", "main")
         for i in range(5):
             target = _create_repo(test_db, "ext", f"repo-{i}")
@@ -155,12 +155,12 @@ class TestPersonalizedRecommendations:
         assert data["total"] == 3
 
     def test_dedup_across_sources(self, client, test_db):
-        """Same target repo similar to multiple sources should appear once with best score."""
+        """同一個目標 repo 跟多個來源相似時只出現一次，取最高分。"""
         repo_a = _create_repo(test_db, "owner", "repo-a", "JavaScript")
         repo_b = _create_repo(test_db, "owner", "repo-b", "JavaScript")
         target = _create_repo(test_db, "ext", "common-similar", "JavaScript")
 
-        # Similar to both, but with different scores
+        # 跟兩個來源都相似，分數不同
         _create_similarity(test_db, repo_a.id, target.id, 0.7)
         _create_similarity(test_db, repo_b.id, target.id, 0.9)
 
@@ -168,15 +168,15 @@ class TestPersonalizedRecommendations:
         assert response.status_code == 200
         data = response.json()["data"]
 
-        # target should appear once with the higher adjusted score
+        # target 只出現一次，取 adjusted_score 較高的那筆
         target_recs = [r for r in data["recommendations"] if r["repo_id"] == target.id]
         assert len(target_recs) == 1
         rec = target_recs[0]
-        assert rec["similarity_score"] == 0.9  # higher score wins
+        assert rec["similarity_score"] == 0.9  # 分數高的勝出
         assert rec["source_repo_name"] == "owner/repo-b"
 
     def test_includes_stars_and_signals(self, client, test_db):
-        """Recommendation should include stars, velocity, trend data."""
+        """推薦要帶星數、velocity、trend 資料。"""
         source = _create_repo(test_db, "owner", "tracked")
         target = _create_repo(test_db, "ext", "popular")
 
@@ -193,7 +193,7 @@ class TestPersonalizedRecommendations:
         assert rec["trend"] == 1
 
     def test_structured_same_language(self, client, test_db):
-        """same_language field should be true when applicable."""
+        """語言相同時 same_language 為 true。"""
         source = _create_repo(test_db, "owner", "py-proj", "Python")
         target = _create_repo(test_db, "ext", "py-lib", "Python")
 
@@ -209,7 +209,7 @@ class TestPersonalizedRecommendations:
         assert target_recs[0]["same_language"] is True
 
     def test_velocity_boost_tiers(self, client, test_db):
-        """Test that different velocity tiers produce correct ordering."""
+        """不同 velocity 級距排出正確的順序。"""
         source = _create_repo(test_db, "owner", "main")
 
         ext_none = _create_repo(test_db, "ext", "no-velocity")
@@ -220,7 +220,7 @@ class TestPersonalizedRecommendations:
         for target in [ext_none, ext_low, ext_mid, ext_high]:
             _create_similarity(test_db, source.id, target.id, 0.5)
 
-        # velocity: none, 3 (boost 0.05), 7 (boost 0.15), 12 (boost 0.3)
+        # velocity：無、3（加成 0.05）、7（加成 0.15）、12（加成 0.3）
         _create_signal(test_db, ext_low.id, "velocity", 3.0)
         _create_signal(test_db, ext_mid.id, "velocity", 7.0)
         _create_signal(test_db, ext_high.id, "velocity", 12.0)
@@ -228,7 +228,7 @@ class TestPersonalizedRecommendations:
         response = client.get("/api/recommendations/personalized")
         assert response.status_code == 200
         recs = response.json()["data"]["recommendations"]
-        # Filter to just our target repos (exclude 'main' if it appears)
+        # 只看這幾個目標 repo（'main' 若出現在推薦裡就排除）
         target_ids = {ext_none.id, ext_low.id, ext_mid.id, ext_high.id}
         filtered = [r for r in recs if r["repo_id"] in target_ids]
         names = [r["full_name"] for r in filtered]
@@ -238,7 +238,7 @@ class TestPersonalizedRecommendations:
         assert names[3] == "ext/no-velocity"
 
     def test_response_format(self, client, test_db):
-        """Verify the response follows the ApiResponse wrapper format."""
+        """回應符合 ApiResponse 的包裝格式。"""
         source = _create_repo(test_db, "owner", "src")
         target = _create_repo(test_db, "ext", "tgt")
         _create_similarity(test_db, source.id, target.id, 0.5)
@@ -254,7 +254,7 @@ class TestPersonalizedRecommendations:
         assert "based_on_repos" in data
 
     def test_negative_velocity_no_boost(self, client, test_db):
-        """Repos with negative velocity should get no boost."""
+        """velocity 為負的 repo 沒有加成。"""
         source = _create_repo(test_db, "owner", "src")
         target_neg = _create_repo(test_db, "ext", "declining")
         target_pos = _create_repo(test_db, "ext", "growing")
@@ -277,10 +277,10 @@ class TestPersonalizedRecommendations:
 
 
 class TestRecommendationEndpoints:
-    """Tests for non-personalized /api/recommendations endpoints."""
+    """非個人化的 /api/recommendations 端點的測試。"""
 
     def test_recalculate_all_similarities(self, client):
-        """Test recalculating all similarities returns correct values for empty watchlist."""
+        """追蹤清單是空的時，重算所有相似度回傳正確的值。"""
         response = client.post("/api/recommendations/recalculate")
         assert response.status_code == 200
         response_data = response.json()

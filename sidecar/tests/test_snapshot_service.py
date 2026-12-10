@@ -1,4 +1,4 @@
-"""Tests for services/snapshot.py — create_or_update_snapshot & update_repo_from_github."""
+"""services/snapshot.py 的測試：create_or_update_snapshot 與 update_repo_from_github。"""
 
 from datetime import timedelta
 from unittest.mock import MagicMock
@@ -37,7 +37,7 @@ def _today_snapshot(db, repo_id) -> RepoSnapshot:
 
 
 class TestCreateOrUpdateSnapshot:
-    """Tests for create_or_update_snapshot."""
+    """create_or_update_snapshot 的測試。"""
 
     def test_creates_new_snapshot(self, test_db, mock_repo):
         """首次呼叫應建立新快照。"""
@@ -97,7 +97,7 @@ class TestCreateOrUpdateSnapshot:
 
 
 class TestUpdateRepoFromGithub:
-    """Tests for update_repo_from_github。
+    """update_repo_from_github 的測試。
 
     calculate_signals 用 monkeypatch 換掉，不用 @patch decorator：decorator 注入的參數
     會跟 pytest fixture 混在同一個簽名裡，PyCharm 數不清哪些是 @patch 的。

@@ -79,7 +79,7 @@ describe("useAppTheme", () => {
     rerender();
     const second = result.current;
 
-    // Same object reference when theme hasn't changed
+    // theme 沒變時是同一個函式參考
     expect(first.setTheme).toBe(second.setTheme);
     expect(first.toggleTheme).toBe(second.toggleTheme);
   });

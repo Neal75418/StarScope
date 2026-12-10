@@ -36,14 +36,14 @@ describe("useCategoryReorder", () => {
     const { result } = renderHook(() => useCategoryReorder(tree, mockOnTreeChange));
 
     act(() => {
-      result.current.reorder(3, 1); // Move C before A
+      result.current.reorder(3, 1); // 把 C 移到 A 前面
     });
     await waitFor(() => {
       expect(mockOnTreeChange).toHaveBeenCalled();
     });
 
-    // After moving C before A: [C, A, B]
-    // All three should get updated sort_order
+    // 移完是 [C, A, B]
+    // 三個的 sort_order 都要更新
     expect(client.updateCategory).toHaveBeenCalledTimes(3);
   });
 
@@ -66,30 +66,28 @@ describe("useCategoryReorder", () => {
   });
 
   it("ignores overlapping reorder calls while one is in flight", async () => {
-    // Make updateCategory return a promise that never resolves (to keep isReordering true)
+    // updateCategory 永不 resolve，讓 isReordering 一直是 true
     vi.mocked(client.updateCategory).mockImplementation(() => new Promise(() => {}));
 
     const tree = [makeNode(1, "A", 0), makeNode(2, "B", 1), makeNode(3, "C", 2)];
 
     const { result } = renderHook(() => useCategoryReorder(tree, mockOnTreeChange));
 
-    // First reorder — starts in-flight
+    // 第一次排序：送出後一直在途中
     act(() => {
       result.current.reorder(2, 1);
     });
 
     expect(result.current.isReordering).toBe(true);
 
-    // Record how many updateCategory calls the first reorder made
     const firstBatchCalls = vi.mocked(client.updateCategory).mock.calls.length;
     expect(firstBatchCalls).toBeGreaterThan(0);
 
-    // Second reorder while first is in-flight — should be ignored
+    // 第一次還在途中時的第二次排序要被忽略
     act(() => {
       result.current.reorder(3, 1);
     });
 
-    // No additional updateCategory calls should have been made
     expect(client.updateCategory).toHaveBeenCalledTimes(firstBatchCalls);
   });
 
