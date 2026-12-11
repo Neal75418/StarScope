@@ -7,6 +7,12 @@ import type { ChangeEvent } from "react";
 import { useI18n } from "../../i18n";
 import type { ImportResult as ImportResultData } from "../../utils/importHelpers";
 import { useImport, ParsedRepo } from "../../hooks/useImport";
+import { focusRescueRef } from "../../lib/focusRescue";
+
+// 匯入完沒有失敗的時候「開始匯入」拿掉、換成結果：落到結果摘要，報讀念出匯入了幾個
+const startImportRescueRef = focusRescueRef({ to: ["@import-result"] });
+// 清掉這一批（取消、繼續匯入）之後按鈕不在了：回到文字框，接著貼下一批
+const resetRescueRef = focusRescueRef({ to: ["@import-text"] });
 
 function StatusIcon({ status }: { status: ParsedRepo["status"] }) {
   const { t } = useI18n();
@@ -84,7 +90,13 @@ function ImportResult({ result }: { result: ImportResultData }) {
   const { t } = useI18n();
 
   return (
-    <div className="import-result" role="status" aria-live="polite">
+    <div
+      className="import-result"
+      role="status"
+      aria-live="polite"
+      tabIndex={-1}
+      data-focus-name="import-result"
+    >
       <div className="import-result-title">{t.settings.import.complete}</div>
       <div className="import-result-stats">
         <div className="import-stat success">
@@ -193,6 +205,7 @@ export function ImportSection() {
             disabled={isImporting}
             rows={5}
             aria-label={t.settings.import.pasteText}
+            data-focus-name="import-text"
           />
           <button
             className="btn btn-secondary"
@@ -227,10 +240,16 @@ export function ImportSection() {
               onClick={() => void startImport()}
               aria-disabled={isImporting}
               aria-busy={isImporting}
+              ref={startImportRescueRef}
             >
               {isImporting ? t.settings.import.importing : t.settings.import.startImport}
             </button>
-            <button className="btn" onClick={handleReset} disabled={isImporting}>
+            <button
+              className="btn"
+              onClick={handleReset}
+              disabled={isImporting}
+              ref={resetRescueRef}
+            >
               {t.common.cancel}
             </button>
           </div>
@@ -239,7 +258,7 @@ export function ImportSection() {
         {/* 全部成功後重設 */}
         {result && result.failed === 0 && (
           <div className="import-actions">
-            <button className="btn btn-primary" onClick={handleReset}>
+            <button className="btn btn-primary" onClick={handleReset} ref={resetRescueRef}>
               {t.settings.import.importMore}
             </button>
           </div>

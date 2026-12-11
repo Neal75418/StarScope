@@ -16,6 +16,7 @@ import {
   ConnectionAwaitingAuth,
   ConnectionConnected,
   ErrorBanner,
+  cardRescueRef,
 } from "./github-connection";
 
 export function GitHubConnection() {
@@ -93,7 +94,11 @@ export function GitHubConnection() {
           {/* 一直被拒絕（例如帳號被 GitHub 限制）時重試沒有用，要改連其他帳號得先斷開：斷開只刪本機的 token、不用連 GitHub。
               GitHub 連不上時不給：重新連結一樣要 GitHub；資料引擎沒回應時也不給：斷開也要它 */}
           {forbidden && !sidecarDown && (
-            <div className="github-status" data-testid="github-status-forbidden-way-out">
+            <div
+              className="github-status"
+              data-testid="github-status-forbidden-way-out"
+              ref={cardRescueRef}
+            >
               <div className="status-content">
                 <div className="status-hint">{t.githubConnection.forbiddenWayOut}</div>
               </div>
@@ -130,9 +135,11 @@ export function GitHubConnection() {
   };
 
   return (
-    <div className="github-connection">
+    <div className="github-connection" data-focus-region>
       <div className="section-header">
-        <h3>{t.githubConnection.title}</h3>
+        <h3 tabIndex={-1} data-focus-landing>
+          {t.githubConnection.title}
+        </h3>
       </div>
 
       {banner && <ErrorBanner error={banner.message} tone={banner.tone} onDismiss={clearBanner} />}

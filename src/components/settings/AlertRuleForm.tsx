@@ -12,6 +12,7 @@ import type {
 } from "../../api/client";
 import { useI18n } from "../../i18n";
 import { useAlertRuleFormValidation } from "../../hooks/useAlertRuleFormValidation";
+import { useFocusRescue } from "../../hooks/useFocusRescue";
 import { getSignalTypeLabel as getSignalTypeLabelUtil } from "../../utils/signalTypeHelpers";
 
 interface AlertRuleFormProps {
@@ -21,6 +22,8 @@ interface AlertRuleFormProps {
   repos: RepoWithSignals[];
   isSubmitting: boolean;
   isEditMode?: boolean;
+  /** 編輯中的規則：表單關掉（存好或取消）時焦點回到那一列的「編輯」 */
+  editingRuleId?: number;
   onSubmit: (rule: AlertRuleCreate) => Promise<boolean>;
   onCancel: () => void;
 }
@@ -41,10 +44,15 @@ export function AlertRuleForm({
   repos,
   isSubmitting,
   isEditMode = false,
+  editingRuleId,
   onSubmit,
   onCancel,
 }: AlertRuleFormProps) {
   const { t } = useI18n();
+  // 表單關掉時焦點若在裡面，回到打開它的按鈕；那一列已經不在（編輯中被別的操作弄不見）就落到警報區塊的標題
+  const rescueRef = useFocusRescue<HTMLFormElement>({
+    to: [editingRuleId === undefined ? "@alert-create" : `@alert-edit-${editingRuleId}`, "region"],
+  });
   const [rule, setRule] = useState<AlertRuleCreate>(initialData);
   const [thresholdInput, setThresholdInput] = useState(String(initialData.threshold));
   const [applyToAll, setApplyToAll] = useState(initialData.repo_id === undefined);
@@ -84,7 +92,17 @@ export function AlertRuleForm({
   };
 
   return (
-    <form className="alert-rule-form" onSubmit={handleSubmit}>
+    // 可以給焦點：按「建立警報」之後落在表單本身。有名稱才是 form landmark，報讀念得出是哪一個表單
+    <form
+      className="alert-rule-form"
+      onSubmit={handleSubmit}
+      ref={rescueRef}
+      tabIndex={-1}
+      aria-label={
+        isEditMode ? t.settings.alerts.form.editLabel : t.settings.alerts.form.createLabel
+      }
+      data-focus-name="alert-form"
+    >
       <div className="form-row">
         <div className="form-group">
           <label htmlFor="alert-rule-name">{t.settings.alerts.form.name}</label>

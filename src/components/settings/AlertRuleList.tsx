@@ -87,6 +87,7 @@ const AlertRuleCard = memo(function AlertRuleCard({
           onClick={() => onEdit(rule)}
           aria-label={`${t.common.edit} ${rule.name}`}
           aria-describedby={isEditing ? editingBadgeId : undefined}
+          data-focus-name={`alert-edit-${rule.id}`}
         >
           {t.common.edit}
         </button>

@@ -26,6 +26,12 @@ import { DiagnosticsSection } from "../components/settings/DiagnosticsSection";
 import { useAlertRules } from "../hooks/useAlertRules";
 import { useOSNotification } from "../hooks/useOSNotification";
 import { useI18n } from "../i18n";
+import { focusRescueRef } from "../lib/focusRescue";
+
+// 按下之後換成表單：落到表單本身（報讀念出表單名稱），不落到第一個欄位（在欄位裡按 Enter 會送出）
+const createRuleRescueRef = focusRescueRef({ to: ["@alert-form"] });
+// 按鈕只在允許之後拿掉，那時一定換成「已啟用」；拒絕時按鈕與焦點都留著
+const osNotificationRescueRef = focusRescueRef({ to: ["@os-notification-status"] });
 
 export function Settings() {
   const { t } = useI18n();
@@ -198,7 +204,12 @@ export function Settings() {
                     >
                       {t.settings.alerts.checkNow}
                     </button>
-                    <button className="btn btn-primary" onClick={() => setShowAddAlert(true)}>
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => setShowAddAlert(true)}
+                      ref={createRuleRescueRef}
+                      data-focus-name="alert-create"
+                    >
                       {t.settings.alerts.create}
                     </button>
                   </>
@@ -220,13 +231,18 @@ export function Settings() {
                     {t.settings.osNotification.checking}
                   </span>
                 ) : osNotification.isGranted ? (
-                  <span className="os-notification-status enabled">
+                  <span
+                    className="os-notification-status enabled"
+                    tabIndex={-1}
+                    data-focus-name="os-notification-status"
+                  >
                     <span aria-hidden="true">✓</span> {t.settings.osNotification.enabled}
                   </span>
                 ) : (
                   <button
                     className="btn btn-sm"
                     onClick={() => void osNotification.requestNotificationPermission()}
+                    ref={osNotificationRescueRef}
                   >
                     {t.settings.osNotification.enable}
                   </button>
@@ -260,6 +276,7 @@ export function Settings() {
                 repos={alerts.repos}
                 isSubmitting={alerts.isSubmitting}
                 isEditMode={isAlertEditMode}
+                editingRuleId={alerts.editingRule?.id}
                 onSubmit={handleAlertFormSubmit}
                 onCancel={handleCancelAlertForm}
               />

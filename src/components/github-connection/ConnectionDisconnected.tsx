@@ -3,6 +3,7 @@
  */
 
 import { useI18n } from "../../i18n";
+import { cardRescueRef } from "./cardRescue";
 
 interface ConnectionDisconnectedProps {
   onConnect: () => void;
@@ -12,7 +13,7 @@ export function ConnectionDisconnected({ onConnect }: ConnectionDisconnectedProp
   const { t } = useI18n();
 
   return (
-    <div className="github-status disconnected">
+    <div className="github-status disconnected" ref={cardRescueRef}>
       <div className="status-icon" aria-hidden="true">
         <span className="icon-disconnected">!</span>
       </div>

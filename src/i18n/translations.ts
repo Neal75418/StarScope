@@ -700,6 +700,8 @@ export const translations = {
           selectedRepos: "Selected Repositories",
           enabled: "Enabled",
           invalidThreshold: "Invalid threshold value",
+          createLabel: "New alert rule",
+          editLabel: "Edit alert rule",
         },
         conditions: {
           stars_delta_7d: "7-Day Star Delta",
@@ -2095,6 +2097,8 @@ export const translations = {
           selectedRepos: "選定儲存庫",
           enabled: "啟用",
           invalidThreshold: "無效的閾值",
+          createLabel: "新增警報規則",
+          editLabel: "編輯警報規則",
         },
         conditions: {
           stars_delta_7d: "7 天星星變化",

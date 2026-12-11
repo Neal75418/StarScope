@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback } from "react";
 import { GitHubConnectionStatus } from "../../api/client";
 import { useI18n, interpolate } from "../../i18n";
 import { useVisibleInterval } from "../../hooks/useSmartInterval";
+import { cardRescueRef } from "./cardRescue";
 
 interface ConnectionConnectedProps {
   status: GitHubConnectionStatus;
@@ -67,7 +68,7 @@ export function ConnectionConnected({ status, onDisconnect, onRefresh }: Connect
   }, [onRefresh, isRefreshing]);
 
   return (
-    <div className="github-status connected">
+    <div className="github-status connected" ref={cardRescueRef}>
       <div className="status-icon" aria-hidden="true">
         <span className="icon-connected">✓</span>
       </div>

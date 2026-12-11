@@ -10,6 +10,10 @@ import { useStarSync } from "../../hooks/useStarSync";
 import { formatRelativeTime } from "../../utils/format";
 import { describeWriteFailure, failureTone } from "../../utils/writeFailure";
 import { LoadError } from "../LoadError";
+import { focusRescueRef } from "../../lib/focusRescue";
+
+// 待處理的都處理完（或背景同步重算過）時整塊拿掉：落到這一區的標題。不落到「立即同步」：接著按 Enter 會再同步一次
+const pendingRescueRef = focusRescueRef({ to: ["region"] });
 
 export function StarSyncSection() {
   const { t } = useI18n();
@@ -53,10 +57,12 @@ export function StarSyncSection() {
       : null;
 
   return (
-    <div className="settings-section" data-testid="star-sync-section">
+    <div className="settings-section" data-testid="star-sync-section" data-focus-region>
       <div className="settings-section-header">
         <div>
-          <h2>{copy.title}</h2>
+          <h2 tabIndex={-1} data-focus-landing>
+            {copy.title}
+          </h2>
           <p className="settings-description">{copy.description}</p>
         </div>
         <div className="settings-section-actions">
@@ -124,7 +130,7 @@ export function StarSyncSection() {
       {/* 同步進行中按鈕停用：同步拿到 starred 之後清單先被處理完的話，這輪同步會把剛加星的封存
           （後端用同一把鎖擋，背景收集器的同步就靠那個；這裡讓手動同步時不用撞上 409） */}
       {pending.length > 0 && (
-        <div className="settings-subsection" data-testid="star-sync-pending">
+        <div className="settings-subsection" data-testid="star-sync-pending" ref={pendingRescueRef}>
           <h3>{copy.pendingTitle}</h3>
           <p className="settings-description">{copy.pendingHint}</p>
           <ul className="settings-plain-list">

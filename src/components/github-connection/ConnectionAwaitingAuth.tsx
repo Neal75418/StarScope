@@ -4,6 +4,7 @@
 
 import { DeviceCodeResponse } from "../../api/client";
 import { useI18n } from "../../i18n";
+import { cardRescueRef } from "./cardRescue";
 
 interface ConnectionAwaitingAuthProps {
   deviceCode: DeviceCodeResponse;
@@ -25,7 +26,7 @@ export function ConnectionAwaitingAuth({
   const { t } = useI18n();
 
   return (
-    <div className="github-status awaiting">
+    <div className="github-status awaiting" ref={cardRescueRef}>
       <div className="device-code-section">
         <div className="device-code-label">{t.githubConnection.enterCode}</div>
         <div className="device-code-box">

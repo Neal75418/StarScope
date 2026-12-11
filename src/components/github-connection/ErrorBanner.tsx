@@ -3,6 +3,7 @@
  */
 
 import { useI18n } from "../../i18n";
+import { cardRescueRef } from "./cardRescue";
 
 interface ErrorBannerProps {
   error: string;
@@ -18,6 +19,7 @@ export function ErrorBanner({ error, tone = "error", onDismiss }: ErrorBannerPro
     <div
       className={tone === "warning" ? "github-error warning" : "github-error"}
       role={tone === "warning" ? "status" : "alert"}
+      ref={cardRescueRef}
     >
       {error}
       <button onClick={onDismiss} className="dismiss-btn">
