@@ -7,6 +7,11 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { useI18n } from "../i18n";
+import { focusRescueRef } from "../lib/focusRescue";
+
+// 重試成功時這一行被換成內容（或就此消失），焦點若在重試鈕或說明上會掉到 body：落到原位置附近可以 Tab 到的元素。
+// 先找後面的，同一個容器裡後面沒有（例如換上的只有圖表）才找前面的，不跳到下一張卡片或畫面外；都沒有才落到區塊的標題
+const rescueRef = focusRescueRef({ to: ["near", "region"] });
 
 interface LoadErrorProps {
   message: string;
@@ -50,7 +55,7 @@ export function LoadError({
   }, [canRetry, isRetrying]);
 
   return (
-    <div className={className} data-testid={testId}>
+    <div className={className} data-testid={testId} ref={rescueRef}>
       {/* 一律可以給焦點：焦點移到說明之後同一個實例又能重試時，拿掉的話焦點會掉到 body */}
       <span role="alert" ref={messageRef} tabIndex={-1}>
         {message}

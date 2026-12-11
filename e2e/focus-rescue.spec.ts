@@ -1,11 +1,13 @@
 /**
  * 焦點救援與還焦點在真的瀏覽器裡的行為：jsdom 量不到的 Tab 順序、按住不放的按鍵、:focus-visible 外框。
- * 只讀不寫（探索頁的搜尋攔下來回固定資料），不需要進 DB_MUTATING_SPECS。
+ * 只讀不寫，不需要進 DB_MUTATING_SPECS：讀取用 route 攔下來回固定資料或照常讀；會寫入的請求都攔下來、不送到 sidecar
+ * （要驗按了幾次的另外計數）。
  * 一律用鍵盤操作：螢幕鎖定時 WebKit 收不到滑鼠事件。
  */
 
-import { test, expect, type Page } from "@playwright/test";
-import { holdKey, tabKey } from "./keyboard";
+import { test, expect, type Page, type Route } from "@playwright/test";
+import { SIDECAR } from "./helpers";
+import { holdKey, holdKeyUntil, tabKey } from "./keyboard";
 
 /** 用鍵盤按導覽列的按鈕換頁 */
 async function openPage(page: Page, navTestId: string) {
@@ -22,6 +24,142 @@ function describeActive(page: Page) {
     if (!el || el === document.body) return "body";
     return el.getAttribute("data-testid") ?? el.outerHTML.slice(0, 160);
   });
+}
+
+/**
+ * 一支讀取的回應分三種：fail() 之後回 400（4xx 不重送，失敗馬上出現）、hold() 之後攔住等 release()、其餘回 succeed。
+ * 測試結束前一定要 dispose()：攔著不回的請求在 WebKit 關頁時會被送到後端
+ */
+async function controlRead(
+  page: Page,
+  url: string | ((url: URL) => boolean),
+  succeed: (route: Route) => Promise<void>
+) {
+  let mode: "pass" | "fail" | "hold" = "pass";
+  const held: Route[] = [];
+  await page.route(url, (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    if (mode === "fail") return route.fulfill({ status: 400, json: { detail: "Bad request" } });
+    if (mode === "hold") {
+      held.push(route);
+      return;
+    }
+    return succeed(route);
+  });
+  return {
+    fail: () => void (mode = "fail"),
+    pass: () => void (mode = "pass"),
+    hold: () => void (mode = "hold"),
+    /** 攔到了就放行（之後直接回成功），還沒攔到就立刻回來：按住按鍵的迴圈每一輪都會呼叫 */
+    release: async () => {
+      if (held.length === 0) return;
+      mode = "pass";
+      for (const route of held.splice(0)) await succeed(route);
+    },
+    dispose: async () => {
+      for (const route of held.splice(0)) await route.abort();
+    },
+  };
+}
+
+/** 現在拿著焦點的是不是 selector 找到的第一個元素：只查一次就回來，按住按鍵的迴圈裡用 */
+function focusIsOn(page: Page, selector: string) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    return el !== null && el === document.activeElement;
+  }, selector);
+}
+
+const searchRepo = (id: number) => ({
+  id,
+  full_name: `octo/probe-${id}`,
+  owner: "octo",
+  name: `probe-${id}`,
+  description: "Sample repository",
+  language: "TypeScript",
+  stars: 1000 + id,
+  forks: 10,
+  url: `https://github.com/octo/probe-${id}`,
+  topics: [],
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-08-01T00:00:00Z",
+  owner_avatar_url: null,
+  open_issues_count: 1,
+  license_spdx: "MIT",
+  license_name: "MIT License",
+});
+
+const searchPage = (ids: number[], page: number, total: number) => ({
+  json: {
+    success: true,
+    data: {
+      repos: ids.map(searchRepo),
+      total_count: total,
+      page,
+      per_page: 30,
+      has_more: page * 2 < total,
+    },
+    message: null,
+  },
+});
+
+const watchlistRepos = [1, 2, 3].map((id) => ({
+  id,
+  owner: "octo",
+  name: `repo-${id}`,
+  full_name: `octo/repo-${id}`,
+  url: `https://github.com/octo/repo-${id}`,
+  description: "Sample repository",
+  language: "TypeScript",
+  added_at: "2026-11-01T00:00:00Z",
+  updated_at: "2026-11-10T00:00:00Z",
+  stars: 1200 + id,
+  forks: 30,
+  stars_delta_1d: 3,
+  stars_delta_7d: 20,
+  stars_delta_30d: 80,
+  velocity: 2.5,
+  acceleration: 0.1,
+  trend: 1,
+  forks_delta_7d: 1,
+  forks_delta_30d: 2,
+  issues_delta_7d: 0,
+  issues_delta_30d: 1,
+  last_fetched: "2026-11-14T00:00:00Z",
+  category_ids: [],
+}));
+
+const categoryTree = ["Frontend", "Backend", "Tools"].map((name, index) => ({
+  id: index + 1,
+  name,
+  description: null,
+  icon: null,
+  color: null,
+  sort_order: index,
+  repo_count: 0,
+  children: [],
+}));
+
+/** 追蹤清單與分類都用假資料（不寫進共用的 DB）；分類的讀取由回傳值控制 */
+async function mockWatchlist(page: Page) {
+  await page.route(`${SIDECAR}/api/repos`, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({
+          json: { success: true, data: { repos: watchlistRepos, total: watchlistRepos.length } },
+        })
+      : route.abort()
+  );
+  // 追蹤清單不是空的，儀表板會把摘要標成看過（推進共用 DB 的游標）：照送來的游標回，不送到 sidecar
+  await page.route(`${SIDECAR}/api/digest/seen`, (route) =>
+    route.fulfill({
+      json: { success: true, data: route.request().postDataJSON().cursor, message: null },
+    })
+  );
+  return controlRead(page, `${SIDECAR}/api/categories/tree`, (route) =>
+    route.fulfill({
+      json: { success: true, data: { tree: categoryTree, total: categoryTree.length } },
+    })
+  );
 }
 
 test.describe("Focus rescue", () => {
@@ -110,5 +248,296 @@ test.describe("Focus rescue", () => {
       return `${style.outlineStyle} ${style.outlineWidth}`;
     });
     expect(outline).toBe("solid 2px");
+  });
+});
+
+test.describe("Focus after a retry works", () => {
+  test("holding Enter on retry until the diagnostics come back does not press the button focus lands on", async ({
+    page,
+  }) => {
+    // 重試成功後焦點落到同一區塊裡接下來的控制項（匯出日誌）；按住的 Enter 之後的重複不能把它按下去
+    const diagnostics = await controlRead(page, `${SIDECAR}/api/settings/diagnostics`, (route) =>
+      route.continue()
+    );
+    let exports = 0;
+    await page.route(`${SIDECAR}/api/settings/logs*`, (route) => {
+      exports += 1;
+      return route.fulfill({ json: { success: true, data: { logs: "" }, message: null } });
+    });
+    try {
+      diagnostics.fail();
+      await openPage(page, "nav-settings");
+      const retry = page
+        .getByTestId("diagnostics-load-error")
+        .getByRole("button", { name: /^(Retry|重試)$/ });
+      await expect(retry).toBeVisible({ timeout: 15000 });
+      await retry.focus();
+
+      diagnostics.hold();
+      const { reached, maxGap } = await holdKeyUntil(page, "Enter", {
+        between: diagnostics.release,
+        reached: () => focusIsOn(page, "#diagnostics > button.btn-outline"),
+      });
+
+      const note = `（相鄰兩次 keyboard.down 最長間隔 ${maxGap} ms）`;
+      expect(reached, `按住期間焦點到了匯出日誌${note}`).toBe(true);
+      expect(exports, `匯出日誌沒有被按下去${note}`).toBe(0);
+      await expect(page.getByRole("button", { name: /^(Export Logs|匯出日誌)$/ })).toBeFocused();
+    } finally {
+      await diagnostics.dispose();
+    }
+  });
+
+  test("holding Enter on retry in the add-to-category menu until the categories come back adds nothing", async ({
+    page,
+  }) => {
+    // 分類讀到之後選單打開、焦點到第一個分類；按住的 Enter 之後的重複不能把選取的 repo 加進去
+    const tree = await mockWatchlist(page);
+    let adds = 0;
+    await page.route(
+      (url) => /^\/api\/categories\/\d+\/repos\/\d+$/.test(url.pathname),
+      (route) => {
+        adds += 1;
+        return route.fulfill({ json: { success: true, data: { status: "ok", message: "" } } });
+      }
+    );
+    try {
+      tree.fail();
+      await openPage(page, "nav-watchlist");
+      for (const testId of ["enter-selection-btn", "select-all-btn", "batch-add-to-category"]) {
+        const control = page.getByTestId(testId);
+        await expect(control).toBeVisible({ timeout: 10000 });
+        await control.focus();
+        await page.keyboard.press("Enter");
+      }
+      const retry = page
+        .getByTestId("batch-category-picker")
+        .getByRole("button", { name: /^(Retry|重試)$/ });
+      await expect(retry).toBeVisible({ timeout: 10000 });
+      await retry.focus();
+
+      tree.hold();
+      const { reached, maxGap } = await holdKeyUntil(page, "Enter", {
+        between: tree.release,
+        reached: () => focusIsOn(page, '[data-testid="batch-category-picker"] [role="menuitem"]'),
+      });
+
+      const note = `（相鄰兩次 keyboard.down 最長間隔 ${maxGap} ms）`;
+      expect(reached, `按住期間焦點到了第一個分類${note}`).toBe(true);
+      expect(adds, `沒有加入任何分類${note}`).toBe(0);
+      await expect(page.getByRole("menuitem", { name: "Frontend" })).toBeFocused();
+    } finally {
+      await tree.dispose();
+    }
+  });
+
+  /** 頁面裡記下的時間（都是頁面的事件時間）：匯出日誌拿到焦點、每一下 keydown，以及匯出日誌被按了幾次 */
+  interface RetryProbe {
+    landedAt: number | null;
+    downs: { t: number; onExport: boolean }[];
+    clicks: number;
+  }
+
+  /**
+   * 設定頁的診斷區塊讀不到，在重試鈕上按一下 Enter（這次讀到）；等焦點落到匯出日誌，過 afterLanding 毫秒再按一下。
+   * 從焦點落下起算、不從第一下起算：重試的回應有快有慢，從第一下起算的話，慢的時候第二下會在焦點落下之前就送到
+   * 重試鈕，或離落下不到 500ms，量到的不是要量的情況。時間都在頁面裡記（事件的 timeStamp），斷言前先確認前提，
+   * 不成立時訊息照實說
+   */
+  async function pressAgainAfterLanding(page: Page, afterLanding: number) {
+    const diagnostics = await controlRead(page, `${SIDECAR}/api/settings/diagnostics`, (route) =>
+      route.continue()
+    );
+    let exports = 0;
+    await page.route(`${SIDECAR}/api/settings/logs*`, (route) => {
+      exports += 1;
+      return route.fulfill({ json: { success: true, data: { logs: "" }, message: null } });
+    });
+    try {
+      diagnostics.fail();
+      await openPage(page, "nav-settings");
+      const retry = page
+        .getByTestId("diagnostics-load-error")
+        .getByRole("button", { name: /^(Retry|重試)$/ });
+      await expect(retry).toBeVisible({ timeout: 15000 });
+      await retry.focus();
+      await page.evaluate(() => {
+        const isExport = (t: EventTarget | null) =>
+          t instanceof Element && t.matches("#diagnostics > button.btn-outline");
+        const probe: RetryProbe = { landedAt: null, downs: [], clicks: 0 };
+        (window as unknown as { retryProbe: RetryProbe }).retryProbe = probe;
+        document.addEventListener(
+          "focusin",
+          (e) => {
+            if (probe.landedAt === null && isExport(e.target)) probe.landedAt = e.timeStamp;
+          },
+          true
+        );
+        document.addEventListener(
+          "keydown",
+          (e) => probe.downs.push({ t: e.timeStamp, onExport: isExport(e.target) }),
+          true
+        );
+        // Enter 按下按鈕時，click 跟著 keydown 同步發生：按完就數得到，不用等匯出的請求
+        document.addEventListener(
+          "click",
+          (e) => {
+            if (isExport(e.target)) probe.clicks += 1;
+          },
+          true
+        );
+      });
+      const readProbe = () =>
+        page.evaluate(() => (window as unknown as { retryProbe: RetryProbe }).retryProbe);
+
+      diagnostics.pass();
+      await page.keyboard.press("Enter");
+      await expect
+        .poll(async () => (await readProbe()).landedAt !== null, {
+          message: "前提：重試讀到之後焦點落到匯出日誌",
+          intervals: [20],
+          timeout: 10000,
+        })
+        .toBe(true);
+      await page.waitForTimeout(afterLanding);
+      await page.keyboard.press("Enter");
+
+      const probe = await readProbe();
+      const [first, second] = probe.downs;
+      const landedAt = probe.landedAt ?? NaN;
+      const sinceLanding = Math.round((second?.t ?? NaN) - landedAt);
+      const note =
+        `（第一下 ${Math.round(first?.t ?? NaN)}、焦點落下 ${Math.round(landedAt)}、` +
+        `第二下 ${Math.round(second?.t ?? NaN)} ms，第二下離落下 ${sinceLanding} ms）`;
+      expect(second?.onExport, `前提：第二下送到匯出日誌${note}`).toBe(true);
+      return { clicks: probe.clicks, sinceLanding, note, exports: () => exports };
+    } finally {
+      await diagnostics.dispose();
+    }
+  }
+
+  test("pressing Enter again right after a retry moved focus does not press the button focus landed on", async ({
+    page,
+  }) => {
+    // 讀本機資料的重試 10–30ms 就成功，焦點在使用者看清楚之前就落到匯出日誌：連按兩下的第二下不能按到它
+    const { clicks, sinceLanding, note, exports } = await pressAgainAfterLanding(page, 80);
+
+    expect(sinceLanding, `前提：第二下在焦點落下後 500ms 內${note}`).toBeLessThan(500);
+    expect(clicks, `匯出日誌沒有被按下去${note}`).toBe(0);
+    expect(exports(), `（輔助）沒有送出匯出的請求${note}`).toBe(0);
+  });
+
+  test("pressing Enter again a while after a retry moved focus presses the button focus landed on", async ({
+    page,
+  }) => {
+    const { clicks, sinceLanding, note, exports } = await pressAgainAfterLanding(page, 700);
+
+    expect(sinceLanding, `前提：第二下在焦點落下 500ms 之後${note}`).toBeGreaterThan(500);
+    expect(clicks, `匯出日誌被按下去一次${note}`).toBe(1);
+    await expect.poll(exports, { message: `（輔助）送出匯出的請求${note}` }).toBe(1);
+  });
+
+  test("a search that works on retry puts focus on the results' first control", async ({
+    page,
+    browserName,
+  }) => {
+    const search = await controlRead(page, `**/api/discovery/search*`, (route) =>
+      route.fulfill(searchPage([1, 2], 1, 2))
+    );
+    try {
+      search.fail();
+      await openPage(page, "nav-discovery");
+      const input = page.getByTestId("discovery-search-input");
+      await expect(input).toBeVisible({ timeout: 10000 });
+      await input.fill("e2e-probe-retry");
+      await input.press("Enter");
+      const retry = page.getByTestId("discovery-search-failed").getByRole("button");
+      await expect(retry).toBeVisible({ timeout: 15000 });
+
+      search.pass();
+      await retry.focus();
+      await page.keyboard.press("Enter");
+
+      await expect(page.getByRole("button", { name: /^(List view|列表檢視)$/ })).toBeFocused();
+      await page.keyboard.press(tabKey(browserName));
+      await expect(page.getByRole("button", { name: /^(Grid view|格狀檢視)$/ })).toBeFocused();
+    } finally {
+      await search.dispose();
+    }
+  });
+
+  test("categories that update on retry put focus on the list below the notice", async ({
+    page,
+    browserName,
+  }) => {
+    // 讀到過之後重讀失敗：說明在分類上面，成功後說明消失、分類留著
+    const tree = await mockWatchlist(page);
+    try {
+      await openPage(page, "nav-watchlist");
+      const all = page.getByRole("button", { name: /^(All Repositories|全部儲存庫)$/ });
+      await expect(all).toBeVisible({ timeout: 10000 });
+
+      // 換頁再回來會重讀分類（refetchOnMount: "always"）
+      tree.fail();
+      await page.getByTestId("nav-dashboard").focus();
+      await page.keyboard.press("Enter");
+      await expect(all).toHaveCount(0);
+      await page.getByTestId("nav-watchlist").focus();
+      await page.keyboard.press("Enter");
+      const retry = page
+        .locator(".category-sidebar")
+        .getByRole("button", { name: /^(Retry|重試)$/ });
+      await expect(retry).toBeVisible({ timeout: 10000 });
+
+      tree.pass();
+      await retry.focus();
+      await page.keyboard.press("Enter");
+
+      await expect(all).toBeFocused();
+      await page.keyboard.press(tabKey(browserName));
+      await expect(
+        page.locator('.category-list [aria-roledescription="sortable"]').first()
+      ).toBeFocused();
+    } finally {
+      await tree.dispose();
+    }
+  });
+
+  test("loading more that works on retry puts focus on the first new result", async ({
+    page,
+    browserName,
+  }) => {
+    // 下一頁接在清單最後，說明與重試鈕跟著消失：焦點落在新的第一筆（接在舊的最後一筆下面），不是新的最後一筆
+    await page.route(`**/api/discovery/search*`, (route) =>
+      route.fulfill(searchPage([1, 2], 1, 4))
+    );
+    const nextPage = await controlRead(
+      page,
+      (url) => url.pathname === "/api/discovery/search" && url.searchParams.get("page") === "2",
+      (route) => route.fulfill(searchPage([3, 4], 2, 4))
+    );
+    try {
+      nextPage.fail();
+      await openPage(page, "nav-discovery");
+      const input = page.getByTestId("discovery-search-input");
+      await expect(input).toBeVisible({ timeout: 10000 });
+      await input.fill("e2e-probe-load-more");
+      await input.press("Enter");
+      // 捲到清單最後，自動載入下一頁
+      await page.getByTestId("discovery-result-2").getByRole("button").focus();
+      const retry = page.getByTestId("discovery-load-more-failed").getByRole("button");
+      await expect(retry).toBeVisible({ timeout: 15000 });
+
+      nextPage.pass();
+      await retry.focus();
+      await page.keyboard.press("Enter");
+
+      const firstNew = page.getByTestId("discovery-result-3");
+      await expect(firstNew.getByRole("link")).toBeFocused();
+      await page.keyboard.press(tabKey(browserName));
+      await expect(firstNew.getByRole("button")).toBeFocused();
+    } finally {
+      await nextPage.dispose();
+    }
   });
 });

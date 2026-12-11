@@ -1,6 +1,7 @@
 /**
  * 擋掉 Enter／Space 按住不放時的自動重複。按住時作業系統一直送 keydown，焦點移到另一個可觸發的元素上
  * （選單打開後的第一項、陷阱還回去的按鈕）就會被一路按下去。
+ * 焦點救援剛把焦點放上去的元素，短時間內在它上面的 Enter／Space 也當成重複（見 protectRescueLanding）。
  *
  * 「是不是重複」由這裡自己判斷：同一個鍵還沒放開、而且距上一個 keydown 不超過 HELD_WINDOW_MS，或平台標了 repeat
  * （也受同一個時限）。不只看平台的 repeat：舊版 WebKitGTK 永遠是 false；新版由 WebKit 自己推斷、只有放開會清，
@@ -34,8 +35,16 @@ const SPACE_ACTIVATES =
  */
 const HELD_WINDOW_MS = 2500;
 
+/**
+ * 焦點救援放好焦點之後，落點上的 Enter／Space 當成重複的時間。讀本機資料的重試 10–30ms 就成功，焦點在使用者
+ * 看清楚之前就到了落點，連按兩下的第二下（隔 80–250ms）會按到它；有意再按一下要先看到焦點在哪，比這個慢
+ */
+const LANDING_GUARD_MS = 500;
+
 /** 上一個 keydown：每個 keydown 都換掉（按住時每一下都更新時間），收到同一個鍵的 keyup 時標成放開 */
 let last: { key: string; time: number; released: boolean } | null = null;
+/** 焦點救援最近一次放好焦點的元素與時間。只記一個：焦點只會在最新的落點上 */
+let landing: { el: EventTarget; time: number } | null = null;
 /** 判過的 keydown。判斷會改 last：同一個事件判第二次，會把第一次剛記下的自己當成上一下 */
 const judged = new WeakMap<Event, boolean>();
 
@@ -45,9 +54,29 @@ function judge(e: KeyboardEvent): boolean {
   // 輸入法的 keydown 記成 "Process"、不照 e.key 記：Safari 結束組字那一下的 key 是 "Enter"，
   // 它的 keyup 被輸入法吞掉時，選字之後馬上按 Enter 送出會被當成重複。timeStamp 是事件發生的時間，主執行緒卡住也不變
   last = { key: ime ? "Process" : e.key, time: e.timeStamp, released: false };
+  if (!ime && onFreshLanding(e)) return true;
   if (ime || prev === null || e.timeStamp - prev.time > HELD_WINDOW_MS) return false;
   // 按住 Enter 時按下 Shift，記著的那一下換成 Shift：之後的 Enter 只剩平台標的 repeat 認得出來
   return (prev.key === e.key && !prev.released) || e.repeat;
+}
+
+/**
+ * 剛被焦點救援放上焦點的元素上的 Enter／Space。比的是按鍵發生的時間：救援之前按下、救援之後才處理的那一下也算
+ * （時間差是負的），那一下要按的是原來的元素。
+ * 處理當下離救援超過 HELD_WINDOW_MS 就一定不算：輸入事件的時間由平台換算，舊版 WebKitGTK 不保證跟 performance
+ * 同一個時鐘（照搬作業系統的事件時間，還可能被夾成 0），這時每一下都像在救援之前，只比事件的時間的話落點永遠按不下去。
+ * 處理當下的時間跟救援的時間都取新事件的 timeStamp，同一個來源。上限借用按住的時限：晚到的那一下只要在救援之後
+ * 2.5 秒內處理到就照樣擋得到；代價是時鐘對不上的平台上，落點在救援之後 2.5 秒內不吃 Enter／Space，而時鐘一致的
+ * 平台上，救援之後主執行緒卡住超過 2.5 秒才處理到的那一下不擋
+ */
+function onFreshLanding(e: KeyboardEvent): boolean {
+  return (
+    landing !== null &&
+    e.target === landing.el &&
+    (e.key === "Enter" || e.key === " ") &&
+    e.timeStamp - landing.time <= LANDING_GUARD_MS &&
+    new Event("judge").timeStamp - landing.time <= HELD_WINDOW_MS
+  );
 }
 
 function heldOf(e: KeyboardEvent): boolean {
@@ -105,7 +134,18 @@ export function installRepeatKeyGuard(doc: Document = document): void {
   });
 }
 
+/**
+ * 焦點救援把焦點放到 el 上之後呼叫：之後 LANDING_GUARD_MS 內 el 上的 Enter／Space 當成重複（擋法跟按住一樣，
+ * isHeldRepeat 也回 true）。Tab 與其他鍵不受影響。
+ * 時間取一個新事件的 timeStamp（瀏覽器是 performance 的時間軸，jsdom 是 Date.now()）。多數平台上跟 keydown 的
+ * timeStamp 同一個時鐘，但輸入事件的時間由平台換算、不保證，所以另外用處理當下的時間設上限（見 onFreshLanding）
+ */
+export function protectRescueLanding(el: EventTarget): void {
+  landing = { el, time: new Event("focusrescue").timeStamp };
+}
+
 /** src/test/setup.ts 的 afterEach 用：fireEvent 只送 keydown，上一條測試留下的那一下不能帶到下一條 */
 export function resetRepeatKeyGuardForTests(): void {
   last = null;
+  landing = null;
 }

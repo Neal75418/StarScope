@@ -7,10 +7,12 @@
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { userEvent } from "@testing-library/user-event";
-import { installRepeatKeyGuard, isHeldRepeat } from "../repeatKeyGuard";
+import { installRepeatKeyGuard, isHeldRepeat, protectRescueLanding } from "../repeatKeyGuard";
 
 /** 寫死、不從模組匯入：時限改了，這裡的前後兩條要有一條紅 */
 const HELD_WINDOW_MS = 2500;
+/** 同上：焦點救援的落點不吃 Enter／Space 的時間 */
+const LANDING_GUARD_MS = 500;
 
 const ENTER = { key: "Enter", code: "Enter" };
 const SPACE = { key: " ", code: "Space" };
@@ -479,6 +481,163 @@ describe("asking whether a keydown is a repeat", () => {
     down(button, ENTER);
 
     expect(seen).toEqual([false, true]);
+  });
+});
+
+describe("right after the focus rescue put focus on an element", () => {
+  // 重試讀本機資料 10–30ms 就成功：連按兩下 Enter 的第二下會按到焦點剛移過去的地方
+
+  /** 在重試鈕上按一下 Enter 再放開，焦點救援把焦點放到 #land，之後過了 ms 毫秒 */
+  function pressRetryThenLand(ms: number) {
+    vi.useFakeTimers();
+    down(byId("retry"), ENTER);
+    up(byId("retry"), ENTER);
+    byId("land").focus();
+    protectRescueLanding(byId("land"));
+    vi.advanceTimersByTime(ms);
+  }
+
+  it("an Enter on it within the time limit is blocked like a repeat", () => {
+    mount('<button id="retry">Retry</button><button id="land">Export</button>');
+    pressRetryThenLand(LANDING_GUARD_MS);
+
+    const e = down(byId("land"), ENTER);
+
+    expect(isHeldRepeat(e)).toBe(true);
+    expect(e.defaultPrevented).toBe(true);
+  });
+
+  it("an Enter on it longer than the time limit after is a press", () => {
+    mount('<button id="retry">Retry</button><button id="land">Export</button>');
+    pressRetryThenLand(LANDING_GUARD_MS + 1);
+
+    const e = down(byId("land"), ENTER);
+
+    expect(isHeldRepeat(e)).toBe(false);
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("an Enter pressed before the rescue but handled after it is blocked", () => {
+    // 主執行緒忙的時候，救援之前按下的那一下可能在焦點移過去之後才送到落點：那一下要按的是重試鈕
+    mount('<button id="retry">Retry</button><button id="land">Export</button>');
+    vi.useFakeTimers();
+    down(byId("retry"), ENTER);
+    up(byId("retry"), ENTER);
+    const pressedBefore = new KeyboardEvent("keydown", {
+      ...ENTER,
+      bubbles: true,
+      cancelable: true,
+    });
+    vi.advanceTimersByTime(LANDING_GUARD_MS * 2);
+    byId("land").focus();
+    protectRescueLanding(byId("land"));
+
+    byId("land").dispatchEvent(pressedBefore);
+
+    expect(isHeldRepeat(pressedBefore)).toBe(true);
+    expect(pressedBefore.defaultPrevented).toBe(true);
+  });
+
+  // 輸入事件的時間由平台換算，不一定跟 performance 同一個時鐘：舊版 WebKitGTK 照搬作業系統的事件時間，還可能被夾成 0，
+  // 這時每一下看起來都在救援之前。下面兩條用「救援前 60 秒建立的 keydown」模擬這種平台
+  it("an Enter that looks long before the rescue is blocked until the hold time limit after the rescue", () => {
+    // 接受的代價：這種平台上落點這段時間不吃 Enter／Space
+    mount('<button id="retry">Retry</button><button id="land">Export</button>');
+    vi.useFakeTimers();
+    const skewed = new KeyboardEvent("keydown", { ...ENTER, bubbles: true, cancelable: true });
+    vi.advanceTimersByTime(60_000);
+    byId("land").focus();
+    protectRescueLanding(byId("land"));
+    vi.advanceTimersByTime(HELD_WINDOW_MS);
+
+    byId("land").dispatchEvent(skewed);
+
+    expect(isHeldRepeat(skewed)).toBe(true);
+  });
+
+  it("an Enter that looks long before the rescue is a press once the hold time limit has passed since the rescue", () => {
+    // 只比事件的時間的話，落點上的 Enter／Space 永遠按不下去：另外用處理當下的時間設上限
+    mount('<button id="retry">Retry</button><button id="land">Export</button>');
+    vi.useFakeTimers();
+    const skewed = new KeyboardEvent("keydown", { ...ENTER, bubbles: true, cancelable: true });
+    vi.advanceTimersByTime(60_000);
+    byId("land").focus();
+    protectRescueLanding(byId("land"));
+    vi.advanceTimersByTime(HELD_WINDOW_MS + 1);
+
+    byId("land").dispatchEvent(skewed);
+
+    expect(isHeldRepeat(skewed)).toBe(false);
+    expect(skewed.defaultPrevented).toBe(false);
+  });
+
+  it("holding Enter on it without the repeat flag stays blocked after the time limit", () => {
+    // 被落點擋掉的那一下也記成上一下，過了時限之後的重複由按住的規則接手（舊版 WebKitGTK 的重複不帶 repeat）
+    mount('<button id="retry">Retry</button><button id="land">Export</button>');
+    pressRetryThenLand(100);
+
+    const held = [isHeldRepeat(down(byId("land"), ENTER))];
+    // 重複前延遲：這時已經過了落點的時限
+    vi.advanceTimersByTime(500);
+    for (let i = 0; i < 5; i++) {
+      held.push(isHeldRepeat(down(byId("land"), ENTER)));
+      vi.advanceTimersByTime(33);
+    }
+
+    expect(held).toEqual([true, true, true, true, true, true]);
+  });
+
+  it("an Enter on another element is a press", () => {
+    mount(
+      '<button id="retry">Retry</button><button id="land">Export</button><button id="other">Other</button>'
+    );
+    pressRetryThenLand(0);
+
+    const e = down(byId("other"), ENTER);
+
+    expect(isHeldRepeat(e)).toBe(false);
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("Tab on it is not a repeat", () => {
+    // 剛落下就按 Tab 往下走是正常的連打
+    mount('<button id="retry">Retry</button><button id="land">Export</button>');
+    pressRetryThenLand(0);
+
+    const e = down(byId("land"), { key: "Tab", code: "Tab" });
+
+    expect(isHeldRepeat(e)).toBe(false);
+  });
+
+  it("a Space on a button is blocked", () => {
+    mount('<button id="retry">Retry</button><button id="land">Export</button>');
+    pressRetryThenLand(0);
+
+    const e = down(byId("land"), SPACE);
+
+    expect(isHeldRepeat(e)).toBe(true);
+    expect(e.defaultPrevented).toBe(true);
+  });
+
+  it("a Space in a text field still types a space", () => {
+    // 跟按住一樣：文字欄位裡的 Space 是打空白
+    mount('<button id="retry">Retry</button><input id="land">');
+    pressRetryThenLand(0);
+
+    const e = down(byId("land"), SPACE);
+
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("an Enter the input method is handling on it is left to the input method", () => {
+    // 組字中的 Enter 是選字
+    mount('<button id="retry">Retry</button><input id="land">');
+    pressRetryThenLand(0);
+
+    const e = down(byId("land"), { ...ENTER, isComposing: true });
+
+    expect(isHeldRepeat(e)).toBe(false);
+    expect(e.defaultPrevented).toBe(false);
   });
 });
 

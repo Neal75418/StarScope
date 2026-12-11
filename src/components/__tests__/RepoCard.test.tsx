@@ -15,6 +15,12 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("../../hooks/useRepoCardData", () => ({
   useRepoCardData: () => ({ badges: [], badgesLoading: false, activeSignalCount: 0 }),
 }));
+vi.mock("../../api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/client")>()),
+  // 展開的星數圖表讀不到：顯示說明與重試
+  getStarsChart: vi.fn().mockRejectedValue(new Error("boom")),
+  getBackfillStatus: vi.fn().mockResolvedValue({ can_backfill: false }),
+}));
 
 const repo: RepoWithSignals = {
   id: 1,
@@ -211,7 +217,15 @@ describe("RepoCard selection", () => {
 });
 
 /** 卡片在一個有標題落點的區塊裡（同 Watchlist 的清單與空狀態標題），shown 為 false 時卡片被拿掉 */
-function InList({ shown, listedIds }: { shown: boolean; listedIds?: ReadonlySet<number> }) {
+function InList({
+  shown,
+  listedIds,
+  chartExpanded,
+}: {
+  shown: boolean;
+  listedIds?: ReadonlySet<number>;
+  chartExpanded?: boolean;
+}) {
   const [client] = useState(createTestQueryClient);
   const displayedIdsRef = listedIds ? { current: listedIds } : undefined;
   return (
@@ -225,6 +239,7 @@ function InList({ shown, listedIds }: { shown: boolean; listedIds?: ReadonlySet<
             repo={repo}
             handlers={{ onFetch: noop, onRemove: noop }}
             displayedIdsRef={displayedIdsRef}
+            chartExpanded={chartExpanded}
           />
         )}
       </div>
@@ -255,6 +270,17 @@ describe("RepoCard focus when the card goes away", () => {
 
   it("leaves focus alone when its repo is still listed (scrolled out of a virtual list)", async () => {
     await removeCardWithFocusOnRemove(new Set([repo.id]));
+
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("leaves focus alone when it is scrolled out with focus on its chart's Retry", async () => {
+    // 圖表讀不到時的那一行自己也會救焦點：卡片說不救，它也不能把焦點移到別的卡片或區塊標題
+    const listedIds = new Set([repo.id]);
+    const view = render(<InList shown listedIds={listedIds} chartExpanded />);
+    (await screen.findByRole("button", { name: "Retry" })).focus();
+    view.rerender(<InList shown={false} listedIds={listedIds} chartExpanded />);
+    await act(async () => {});
 
     expect(document.activeElement).toBe(document.body);
   });

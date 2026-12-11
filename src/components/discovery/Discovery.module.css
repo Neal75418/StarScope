@@ -633,6 +633,13 @@
   margin-top: 1.5rem;
 }
 
+/* 載入更多失敗的說明放在結果清單裡：格狀檢視時佔滿一整列。清單的 gap 1rem 加上這裡的 0.5rem，
+   跟最後一筆的距離與清單外的「載入更多」、sentinel 一樣是 1.5rem */
+.resultsList > .loadMoreWrapper {
+  grid-column: 1 / -1;
+  margin-top: 0.5rem;
+}
+
 .loadMoreButton {
   padding: 0.75rem 2rem;
   background: var(--bg-default);

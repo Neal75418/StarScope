@@ -3,9 +3,10 @@
  * WebKit 的下一次 Tab 還會從被移除元素的前一個兄弟（通常是前一列）開始。
  * 標記元素在 ref cleanup 時（元素還在文件裡）記下原位置與鄰列，等同一輪 commit 結束後的 microtask 看最終的 DOM，
  * 焦點真的掉了才依序嘗試落點。對話框陷阱還焦點的目標被移除時，也由這裡依同樣的規則接手。
+ * 放好焦點之後的一小段時間，落點上的 Enter／Space 由擋重複當成重複（protectRescueLanding）。
  *
  * 標記：
- * - `data-focus-region`：區塊。限定鄰列與 next／prev 的範圍；區塊裡自己的 `data-focus-landing` 是 region 落點
+ * - `data-focus-region`：區塊。限定鄰列與 next／prev／near 的範圍；區塊裡自己的 `data-focus-landing` 是 region 落點
  * - `data-focus-landing`（值為 `page` 的是頁首標題）：落點，要加 `tabIndex={-1}`
  * - `data-focus-row="群組"`：清單的一列。只找同群組的鄰列
  * - `data-focus-key`：列裡的控制項。落到鄰列時找同一個 key 的控制項
@@ -14,6 +15,7 @@
  * 純 DOM，不依賴 React。
  */
 import { logger } from "../utils/logger";
+import { protectRescueLanding } from "./repeatKeyGuard";
 
 export type FocusTarget =
   /** 相鄰列（先下一列、再上一列）：同 key 的控制項；列本身是 tabindex=-1 時落在列上 */
@@ -22,6 +24,11 @@ export type FocusTarget =
   | "next"
   /** 原位置之前最後一個可 Tab 的元素，不出區塊 */
   | "prev"
+  /**
+   * 離原位置最近的可 Tab 元素：從原位置所在的容器一層一層往外，每一層先找原位置之後的、再找之前的（由近到遠），
+   * 不出區塊。最外層等於 next 再 prev
+   */
+  | "near"
   /** 由內往外第一個還在的區塊自己的落點 */
   | "region"
   /** 頁首標題 */
@@ -47,6 +54,8 @@ interface Level {
 }
 
 interface Plan {
+  /** 標記的元素 */
+  el: HTMLElement;
   /** 元素的祖先數：同一輪有多份計畫（巢狀的標記元素一起卸載）時，內層先試 */
   depth: number;
   /** 焦點所在控制項的 data-focus-key */
@@ -124,6 +133,7 @@ function capture(el: HTMLElement, focused: Element, options: FocusRescueOptions)
     chain.push({ parent: n.parentNode, prevSibs });
   }
   return {
+    el,
     depth: chain.length,
     // 外層剛好帶 key 的不算：那不是這一列的控制項
     key: keyEl && el.contains(keyEl) ? keyEl.getAttribute("data-focus-key") : null,
@@ -161,9 +171,12 @@ function flush() {
   const live = plans.filter((p) =>
     p.chain.some((l) => l.parent !== document.body && l.parent.isConnected)
   );
+  // 外層說不救（例如虛擬清單捲出畫面、資料還在）時，跟著一起卸載的內層也不救：內層先試，不擋的話會照它自己的規則移走焦點。
+  // contains 也算自己：說不救的那份本身也略過
+  const vetoed = live.filter((p) => !shouldRun(p));
   let attempted = false;
   for (const plan of live) {
-    if (!shouldRun(plan)) continue;
+    if (vetoed.some((v) => v.el.contains(plan.el))) continue;
     attempted = true;
     if (execute(plan)) return;
   }
@@ -172,7 +185,12 @@ function flush() {
 
 function execute(plan: Plan): boolean {
   for (const target of plan.to) {
-    for (const candidate of candidates(target, plan)) if (tryFocus(candidate)) return true;
+    for (const candidate of candidates(target, plan)) {
+      if (!tryFocus(candidate)) continue;
+      // 落點常常可以觸發，焦點又可能在使用者看清楚之前就到了：連按兩下的第二下不能按到它
+      protectRescueLanding(candidate);
+      return true;
+    }
   }
   return false;
 }
@@ -208,6 +226,10 @@ function isAfter(node: Node, { parent, anchor }: Position): boolean {
   return following(parent, node);
 }
 
+/** next／prev／near 的範圍：由內往外第一個還在的區塊，沒有就整頁 */
+const boundOf = (plan: Plan): HTMLElement =>
+  plan.regions.find((r) => r.isConnected) ?? document.body;
+
 const tabbablesIn = (root: ParentNode) =>
   Array.from(root.querySelectorAll(TABBABLE)).filter((c) => c.getAttribute("tabindex") !== "-1");
 
@@ -234,9 +256,28 @@ function* candidates(target: FocusTarget, plan: Plan): Generator<Element> {
     case "prev": {
       const pos = position(plan);
       if (!pos) return;
-      const bound = plan.regions.find((r) => r.isConnected) ?? document.body;
-      const list = tabbablesIn(bound).filter((c) => isAfter(c, pos) === (target === "next"));
+      const list = tabbablesIn(boundOf(plan)).filter(
+        (c) => isAfter(c, pos) === (target === "next")
+      );
       yield* target === "next" ? list : list.reverse();
+      return;
+    }
+    case "near": {
+      const pos = position(plan);
+      if (!pos) return;
+      // 只在區塊裡找：走出區塊之後的每一層都沒有還沒給過的
+      const all = tabbablesIn(boundOf(plan));
+      // 一層一層往外：換上的內容沒有可 Tab 的元素時（圖表不當落點），同一個容器裡前面的控制項比容器外的近；
+      // 直接在整個區塊裡找下一個的話會跳到下一張卡片，可能在畫面外。內層試過的不再試：落不了的還是落不了
+      let searched: Node | null = null;
+      for (let level: Node | null = pos.parent; level; level = level.parentNode) {
+        const container: Node = level;
+        const inner: Node | null = searched;
+        const here = all.filter((c) => container.contains(c) && !inner?.contains(c));
+        yield* here.filter((c) => isAfter(c, pos));
+        yield* here.filter((c) => !isAfter(c, pos)).reverse();
+        searched = level;
+      }
       return;
     }
     case "region":

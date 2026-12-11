@@ -199,19 +199,22 @@ export const DiscoveryResults = memo(function DiscoveryResults({
             compact={viewMode === "grid"}
           />
         ))}
+        {/* 載入更多失敗：已載入的留著，說明並給重試（「載入更多」不能直接消失，那樣看起來像已經列完）。
+            放在清單裡、緊接最後一筆：重試成功時新的結果插在它原本的位置，焦點救援往後找就落在新的第一筆，
+            那裡接在畫面上舊結果的下面，不必捲動，報讀軟體也不會跳過整頁新內容 */}
+        {status.nextPageFailed && (
+          <div className={styles.loadMoreWrapper}>
+            <LoadError
+              testId="discovery-load-more-failed"
+              message={status.failureMessage ?? ""}
+              onRetry={status.canRetry ? status.retryNextPage : undefined}
+              isRetrying={status.nextPageInProgress}
+            />
+          </div>
+        )}
       </div>
 
-      {/* 載入更多失敗：已載入的留著，說明並給重試（「載入更多」不能直接消失，那樣看起來像已經列完） */}
-      {status.nextPageFailed ? (
-        <div className={styles.loadMoreWrapper}>
-          <LoadError
-            testId="discovery-load-more-failed"
-            message={status.failureMessage ?? ""}
-            onRetry={status.canRetry ? status.retryNextPage : undefined}
-            isRetrying={status.nextPageInProgress}
-          />
-        </div>
-      ) : (
+      {!status.nextPageFailed &&
         hasMore &&
         (isIntersectionSupported ? (
           <div ref={sentinelRef} className={styles.infiniteScrollSentinel}>
@@ -228,8 +231,7 @@ export const DiscoveryResults = memo(function DiscoveryResults({
               {loading ? t.discovery.searching : t.discovery.loadMore}
             </button>
           </div>
-        ))
-      )}
+        ))}
     </div>
   );
 });

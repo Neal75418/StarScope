@@ -1,21 +1,30 @@
 /**
  * DiscoveryResults：搜尋結果裡哪些已經在追蹤清單，以及搜尋失敗時怎麼說。
  */
-import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { DiscoveryResults } from "../DiscoveryResults";
 import type { DiscoveryRepo } from "../../../api/client";
 import type { SearchStatus } from "../../../hooks/useDiscoverySearch";
 import type { WatchlistSignal } from "../DiscoveryResults";
 
-// 自動捲動的 sentinel：jsdom 沒有 IntersectionObserver 會改走按鈕，這裡直接看它被要求開著還是關著
-const intersection = vi.hoisted(() => ({ enabled: undefined as boolean | undefined }));
+// 自動捲動的 sentinel：jsdom 沒有 IntersectionObserver 會改走按鈕，這裡直接看它被要求開著還是關著；
+// 要看 sentinel 本身的測試把 supported 打開
+const intersection = vi.hoisted(() => ({
+  enabled: undefined as boolean | undefined,
+  supported: false,
+}));
 vi.mock("../../../hooks/useIntersectionObserver", () => ({
   useIntersectionObserver: ({ enabled }: { enabled: boolean }) => {
     intersection.enabled = enabled;
-    return { sentinelRef: { current: null }, isSupported: false };
+    return { sentinelRef: { current: null }, isSupported: intersection.supported };
   },
 }));
+
+afterEach(() => {
+  intersection.supported = false;
+});
 
 const READ: SearchStatus = {
   load: { ready: true, failed: false, inProgress: false, retry: vi.fn() },
@@ -150,6 +159,13 @@ describe("DiscoveryResults", () => {
     expect(button).toHaveAttribute("aria-disabled", "false");
     fireEvent.click(button);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no Load More once there is nothing more to load", () => {
+    renderResults({ watchlistFullNames: new Set(), hasMore: false });
+
+    expect(screen.getByTestId("discovery-result-77")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load More" })).toBeNull();
   });
 
   it("names the trend arrow of a tracked result by its direction", () => {
@@ -350,4 +366,61 @@ describe("DiscoveryResults", () => {
       })
     ).toHaveAttribute("aria-disabled", "true");
   });
+
+  it.each([
+    ["there is another page after it", true],
+    ["it was the last page", false],
+  ])(
+    "moves keyboard focus to the first new result when loading more works after a retry and %s",
+    async (_, hasMoreAfter) => {
+      // 按載入更多時人在清單底部：新的第一筆接在舊的最後一筆下面，落在那裡不必捲動，報讀軟體也不會跳過整頁新內容。
+      // 還有下一頁時重試鈕換成自動捲動的 sentinel（不能聚焦）；結果後面的東西（選取模式下的批次加入列）不是落點
+      intersection.supported = true;
+      const added = [78, 79].map((id): DiscoveryRepo => ({
+        ...REPO,
+        id,
+        full_name: `a/next-${id}`,
+        name: `next-${id}`,
+      }));
+      const ui = (failed: boolean) => (
+        <main data-focus-region>
+          <DiscoveryResults
+            repos={failed ? [REPO] : [REPO, ...added]}
+            totalCount={3}
+            hasMore={failed || hasMoreAfter}
+            loading={false}
+            status={
+              failed
+                ? {
+                    ...READ,
+                    load: { ...READ.load, failed: true },
+                    nextPageFailed: true,
+                    failureMessage: "Couldn't load more results. Try again.",
+                  }
+                : READ
+            }
+            watchlistFullNames={new Set()}
+            onAddToWatchlist={vi.fn()}
+            onLoadMore={vi.fn()}
+            addingRepoIds={new Set()}
+            hasSearched
+          />
+          <button type="button">Add selected</button>
+        </main>
+      );
+      const user = userEvent.setup();
+      const view = render(ui(true));
+      within(screen.getByTestId("discovery-load-more-failed"))
+        .getByRole("button", { name: "Retry" })
+        .focus();
+
+      view.rerender(ui(false));
+      await act(async () => {});
+
+      const firstNew = within(screen.getByTestId("discovery-result-78"));
+      expect(firstNew.getByRole("link", { name: /a\/next-78/ })).toHaveFocus();
+      await user.tab();
+      expect(firstNew.getByRole("button", { name: "+ Watchlist" })).toHaveFocus();
+    }
+  );
 });

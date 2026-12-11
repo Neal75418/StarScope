@@ -18,6 +18,7 @@ import {
   type FocusRescueOptions,
 } from "../focusRescue";
 import { logger } from "../../utils/logger";
+import { isHeldRepeat } from "../repeatKeyGuard";
 
 function mount(html: string) {
   document.body.innerHTML = html.replace(/>\s+</g, "><").trim();
@@ -449,6 +450,146 @@ describe("next / prev", () => {
   });
 });
 
+describe("near", () => {
+  it("takes what comes after it in the same container first", async () => {
+    mount(`
+      <section data-focus-region>
+        <div id="box">
+          <button id="before">Before</button>
+          <div id="el"><button id="inside">Retry</button></div>
+          <button id="after">After</button>
+        </div>
+        <button id="outer-after">Outer after</button>
+      </section>`);
+    byId("inside").focus();
+
+    removeWithRescue("el", { to: ["near"] });
+    await settle();
+
+    expect(byId("after")).toHaveFocus();
+  });
+
+  it("takes the nearest element before it in the same container when nothing there comes after", async () => {
+    // 例如換上的內容沒有控制項：同一張卡片前面的控制項，比下一張卡片近
+    mount(`
+      <section data-focus-region>
+        <div id="box">
+          <button id="far">Far</button>
+          <button id="nearest">Nearest</button>
+          <div id="el"><button id="inside">Retry</button></div>
+          <p>Chart</p>
+        </div>
+        <button id="outer-after">Outer after</button>
+      </section>`);
+    byId("inside").focus();
+
+    removeWithRescue("el", { to: ["near"] });
+    await settle();
+
+    expect(byId("nearest")).toHaveFocus();
+  });
+
+  it("moves out a level only when the container has nothing to take focus", async () => {
+    mount(`
+      <section data-focus-region>
+        <div id="card">
+          <button id="card-before">Card before</button>
+          <div id="box"><span>Text</span><div id="el"><button id="inside">Retry</button></div></div>
+          <button id="card-after">Card after</button>
+        </div>
+        <button id="outer-after">Outer after</button>
+      </section>`);
+    byId("inside").focus();
+
+    removeWithRescue("el", { to: ["near"] });
+    await settle();
+
+    expect(byId("card-after")).toHaveFocus();
+  });
+
+  it("does not try the inner container's elements again on the way out", async () => {
+    // 內層試過、落不了的元素，往外一層時不再試一次
+    mount(`
+      <section data-focus-region>
+        <button id="target">Target</button>
+        <div id="box">
+          <div id="el"><button id="inside">Retry</button></div>
+          <button id="stuck" disabled>Stuck</button>
+        </div>
+      </section>`);
+    byId("inside").focus();
+    const stuck = vi.spyOn(byId("stuck"), "focus");
+
+    removeWithRescue("el", { to: ["near"] });
+    await settle();
+
+    expect(byId("target")).toHaveFocus();
+    expect(stuck).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not leave the region", async () => {
+    mount(`
+      <section data-focus-region>
+        <h2 id="heading" tabindex="-1" data-focus-landing>Section</h2>
+        <div><div id="el"><button id="inside">Retry</button></div></div>
+      </section>
+      <button id="outside">Outside</button>`);
+    byId("inside").focus();
+
+    removeWithRescue("el", { to: ["near", "region"] });
+    await settle();
+
+    expect(byId("heading")).toHaveFocus();
+  });
+
+  it.each([
+    [
+      "something after it",
+      `<button id="b1">One</button>
+       <div><div><div id="el"><button id="inside">Retry</button></div></div></div>
+       <button id="b2">Two</button>`,
+      "b2",
+    ],
+    [
+      "nothing after it",
+      `<button id="b1">One</button>
+       <button id="b2">Two</button>
+       <div><div><div id="el"><button id="inside">Retry</button></div></div></div>`,
+      "b2",
+    ],
+  ])("lands where next then prev would when only the region has %s", async (_, html, expected) => {
+    const landing = async (to: FocusRescueOptions["to"]) => {
+      mount(`<section data-focus-region>${html}</section>`);
+      byId("inside").focus();
+      removeWithRescue("el", { to });
+      await settle();
+      return document.activeElement?.id;
+    };
+
+    expect(await landing(["near"])).toBe(expected);
+    expect(await landing(["next", "prev"])).toBe(expected);
+  });
+
+  it("skips charts and elements that cannot be tabbed to", async () => {
+    mount(`
+      <section data-focus-region>
+        <div id="box">
+          <button id="before">Before</button>
+          <div id="el"><button id="inside">Retry</button></div>
+          <svg tabindex="0" id="chart"></svg>
+          <span id="status" tabindex="-1">Status</span>
+        </div>
+        <button id="outer-after">Outer after</button>
+      </section>`);
+    byId("inside").focus();
+
+    removeWithRescue("el", { to: ["near"] });
+    await settle();
+
+    expect(byId("before")).toHaveFocus();
+  });
+});
+
 describe("region", () => {
   it("uses the innermost region that is still there", async () => {
     mount(`
@@ -730,6 +871,37 @@ describe("nested elements removed together", () => {
 
     expect(byId("outer-landing")).toHaveFocus();
   });
+
+  it("leaves focus alone when the outer one says not to rescue", async () => {
+    // 例如虛擬清單把卡片捲出畫面、資料還在：卡片裡一起卸載的東西也不救
+    const warn = vi.spyOn(logger, "warn");
+    mount(`
+      <span id="inner-landing" tabindex="-1" data-focus-name="inner">Inner</span>
+      <div><div id="outer"><div id="inner"><button id="inside">Retry</button></div></div></div>`);
+    byId("inside").focus();
+
+    focusRescueRef({ when: () => false })(byId("outer"))?.();
+    focusRescueRef({ to: ["@inner"] })(byId("inner"))?.();
+    byId("outer").remove();
+    await settle();
+
+    expect(document.body).toHaveFocus();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("still uses the outer one when only the inner one says not to rescue", async () => {
+    mount(`
+      <span id="outer-landing" tabindex="-1" data-focus-name="outer">Outer</span>
+      <div><div id="outer"><div id="inner"><button id="inside">Remove</button></div></div></div>`);
+    byId("inside").focus();
+
+    focusRescueRef({ to: ["@outer"] })(byId("outer"))?.();
+    focusRescueRef({ when: () => false })(byId("inner"))?.();
+    byId("outer").remove();
+    await settle();
+
+    expect(byId("outer-landing")).toHaveFocus();
+  });
 });
 
 describe("dialogs", () => {
@@ -836,6 +1008,57 @@ it("does not scroll the landing into view", async () => {
   await settle();
 
   expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+});
+
+describe("the landing right after a rescue", () => {
+  // 落點常常可以觸發，焦點又可能在使用者看清楚之前就到了：連按兩下的第二下不能按到它（擋法見 repeatKeyGuard）
+  const pressEnter = (el: HTMLElement) => {
+    const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    el.dispatchEvent(e);
+    return e;
+  };
+
+  it("does not take an Enter right away", async () => {
+    mount(ROWS);
+    byId("d1").focus();
+
+    removeWithRescue("r1");
+    await settle();
+    const e = pressEnter(byId("d2"));
+
+    expect(byId("d2")).toHaveFocus();
+    expect(isHeldRepeat(e)).toBe(true);
+    expect(e.defaultPrevented).toBe(true);
+  });
+
+  it("does not take an Enter right away when a closing dialog could not give focus back", () => {
+    mount(ROWS);
+    const dialog = document.createElement("div");
+    document.body.append(dialog);
+    registerReturnTarget(byId("d1"));
+    const d1 = byId("d1");
+    detachFocusRescue(byId("r1"), {});
+    byId("r1").remove();
+    dialog.remove();
+
+    expect(runReturnPlan(d1)).toBe(true);
+    const e = pressEnter(byId("d2"));
+
+    expect(byId("d2")).toHaveFocus();
+    expect(e.defaultPrevented).toBe(true);
+  });
+
+  it("leaves an Enter alone when a closing dialog gave focus back itself", () => {
+    // 對話框平常的還焦點不經救援：還回去的是使用者剛按的那顆鈕，不是突然換到的地方
+    mount(ROWS);
+    registerReturnTarget(byId("d1"));
+    byId("d1").focus();
+
+    expect(runReturnPlan(byId("d1"))).toBe(false);
+    const e = pressEnter(byId("d1"));
+
+    expect(e.defaultPrevented).toBe(false);
+  });
 });
 
 describe("return targets (dialogs closing)", () => {

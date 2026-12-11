@@ -440,4 +440,38 @@ describe("StarsChart", () => {
     // 兩個 repo 各讀一次
     expect(apiClient.getStarsChart).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps focus in the chart when a retry brings the chart back and nothing after it can take focus", async () => {
+    // 星數超過回填上限時回填區塊不顯示：卡片裡重試那一行之後沒有控制項（jsdom 不畫圖表；圖表的 svg 不當落點
+    // 由 focusRescue 的測試守）。焦點不能跳到下一張卡片（可能在畫面外、念的是不相干的東西），同一張卡片前面就有時間範圍鈕
+    vi.mocked(apiClient.getStarsChart)
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce(mockChartData);
+    const user = userEvent.setup();
+    renderWithClient(
+      <div data-focus-region>
+        <div>
+          <StarsChart repoId={1} />
+        </div>
+        <div>
+          <button type="button">Next card</button>
+        </div>
+      </div>
+    );
+    await screen.findByText(translations.en.chart.loadFailed);
+    await waitFor(() => expect(apiClient.getBackfillStatus).toHaveBeenCalled());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByText(translations.en.starHistory.checking)).not.toBeInTheDocument();
+    screen.getByRole("button", { name: translations.en.common.retry }).focus();
+
+    await user.keyboard("{Enter}");
+
+    await waitFor(() =>
+      expect(screen.queryByText(translations.en.chart.loadFailed)).not.toBeInTheDocument()
+    );
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "All" })).toHaveFocus();
+  });
 });

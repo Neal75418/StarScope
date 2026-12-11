@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import { LoadError } from "../LoadError";
 
 function renderLoadError(props: Partial<React.ComponentProps<typeof LoadError>> = {}) {
@@ -271,6 +271,171 @@ describe("LoadError", () => {
       const { rerenderWith } = renderLoadError();
 
       rerenderWith({ onRetry: undefined });
+
+      expect(document.body).toHaveFocus();
+    });
+  });
+
+  describe("when it goes away while it has focus (the retry worked)", () => {
+    // 被移除的元素拿著焦點時焦點會掉到 body：鍵盤與螢幕閱讀器的使用者失去位置。
+    // 救援在 commit 之後的 microtask 才移，斷言前先等一拍
+    const flush = () => act(async () => {});
+
+    it("moves focus to the content that took its place", async () => {
+      // 區塊有標題可落時也一樣：內容比標題近
+      const ui = (failed: boolean) => (
+        <main data-focus-region>
+          <section data-focus-region>
+            <h2 tabIndex={-1} data-focus-landing>
+              Releases
+            </h2>
+            {failed ? (
+              <LoadError
+                message="Couldn't load the releases."
+                isRetrying={false}
+                onRetry={vi.fn()}
+              />
+            ) : (
+              <a href="#release">v1.0.0</a>
+            )}
+          </section>
+          <button type="button">Next section</button>
+        </main>
+      );
+      const view = render(ui(true));
+      screen.getByRole("button", { name: "Retry" }).focus();
+
+      view.rerender(ui(false));
+      await flush();
+
+      expect(screen.getByRole("link", { name: "v1.0.0" })).toHaveFocus();
+    });
+
+    it("moves focus to the content below once the notice goes away", async () => {
+      const ui = (failed: boolean) => (
+        <main data-focus-region>
+          <section>
+            {failed && (
+              <LoadError
+                message="Couldn't update the rules."
+                isRetrying={false}
+                onRetry={vi.fn()}
+              />
+            )}
+            <ul>
+              <li>
+                <button type="button">Edit rule</button>
+              </li>
+            </ul>
+          </section>
+          <button type="button">Next section</button>
+        </main>
+      );
+      const view = render(ui(true));
+      screen.getByRole("button", { name: "Retry" }).focus();
+
+      view.rerender(ui(false));
+      await flush();
+
+      expect(screen.getByRole("button", { name: "Edit rule" })).toHaveFocus();
+    });
+
+    it("moves focus the same way when it was on the message", async () => {
+      // 重試鈕消失之後焦點移到了說明上：說明連同元件一起被換掉時也一樣
+      const ui = (failed: boolean) => (
+        <main data-focus-region>
+          <section>
+            {failed ? (
+              <LoadError message="Couldn't load the releases." isRetrying={false} />
+            ) : (
+              <a href="#release">v1.0.0</a>
+            )}
+          </section>
+        </main>
+      );
+      const view = render(ui(true));
+      screen.getByRole("alert").focus();
+
+      view.rerender(ui(false));
+      await flush();
+
+      expect(screen.getByRole("link", { name: "v1.0.0" })).toHaveFocus();
+    });
+
+    it("stays in the same card when nothing after it in the card can take focus", async () => {
+      // 換上的圖表不當落點：焦點不跳到下一張卡片（可能在畫面外），落到同一張卡片前面的控制項
+      const ui = (failed: boolean) => (
+        <main data-focus-region>
+          <div>
+            <button type="button">7d</button>
+            {failed ? (
+              <LoadError message="Couldn't load the chart." isRetrying={false} onRetry={vi.fn()} />
+            ) : (
+              <div>Chart</div>
+            )}
+          </div>
+          <div>
+            <button type="button">Next card</button>
+          </div>
+        </main>
+      );
+      const view = render(ui(true));
+      screen.getByRole("button", { name: "Retry" }).focus();
+
+      view.rerender(ui(false));
+      await flush();
+
+      expect(screen.getByRole("button", { name: "7d" })).toHaveFocus();
+    });
+
+    it("falls back to the section's heading when nothing in the section can take focus", async () => {
+      const ui = (failed: boolean) => (
+        <main data-focus-region>
+          <section data-focus-region>
+            <h2 tabIndex={-1} data-focus-landing>
+              Archived
+            </h2>
+            {failed ? (
+              <LoadError message="Couldn't load the list." isRetrying={false} onRetry={vi.fn()} />
+            ) : (
+              <p>Nothing archived.</p>
+            )}
+          </section>
+          <button type="button">Next section</button>
+        </main>
+      );
+      const view = render(ui(true));
+      screen.getByRole("button", { name: "Retry" }).focus();
+
+      view.rerender(ui(false));
+      await flush();
+
+      expect(screen.getByRole("heading", { name: "Archived" })).toHaveFocus();
+    });
+
+    it("does not take focus when the retry was pressed without taking focus", async () => {
+      // webkit 用滑鼠按重試：焦點本來就在 body，不是使用者正在用鍵盤待的地方
+      const ui = (failed: boolean) => (
+        <main data-focus-region>
+          <section>
+            {failed ? (
+              <LoadError
+                message="Couldn't load the releases."
+                isRetrying={false}
+                onRetry={vi.fn()}
+              />
+            ) : (
+              <a href="#release">v1.0.0</a>
+            )}
+          </section>
+        </main>
+      );
+      const view = render(ui(true));
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(document.body).toHaveFocus();
+
+      view.rerender(ui(false));
+      await flush();
 
       expect(document.body).toHaveFocus();
     });
