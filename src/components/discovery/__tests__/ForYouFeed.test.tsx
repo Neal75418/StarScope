@@ -3,12 +3,14 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { ForYouFeed } from "../ForYouFeed";
 import { ToastProvider } from "../../Toast";
 import * as client from "../../../api/client";
 import { ApiError } from "../../../api/types";
+import type { FeedItem } from "../../../api/types";
 import { API_ERROR_MESSAGES } from "../../../constants/api";
 
 vi.mock("../../../api/client");
@@ -515,5 +517,53 @@ describe("ForYouFeed 點開記錄", () => {
     fireEvent.click(await screen.findByText("a/one"));
 
     await waitFor(() => expect(safeOpenUrl).toHaveBeenCalledWith("https://github.com/a/one"));
+  });
+});
+
+describe("ForYouFeed focus after a card is marked not interested", () => {
+  const SECOND = { ...ITEM, id: 2, github_id: 20, full_name: "a/two", name: "two" };
+  /** 伺服器上的今日 feed：標成不感興趣的那一張，重讀回來就不顯示 */
+  let items: FeedItem[];
+
+  beforeEach(() => {
+    vi.mocked(client.getFeed).mockImplementation(async () => ({
+      feed_date: "2026-08-01",
+      has_interests: true,
+      generated: false,
+      items,
+    }));
+    vi.mocked(client.sendFeedFeedback).mockImplementation(async (itemId, action) => {
+      items = items.map((item) => (item.id === itemId ? { ...item, feedback: action } : item));
+      const updated = items.find((item) => item.id === itemId);
+      if (!updated) throw new Error(`feed 上沒有 ${itemId}`);
+      return updated;
+    });
+  });
+
+  async function dismissWithKeyboard(id: number) {
+    const user = userEvent.setup();
+    renderWithClient(
+      <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
+    );
+    (await screen.findByTestId(`feed-dismiss-${id}`)).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByTestId(`feed-item-${id}`)).toBeNull());
+  }
+
+  it("moves to the next card itself", async () => {
+    // 不落在名稱連結：Enter 會開外部網址
+    items = [ITEM, SECOND];
+
+    await dismissWithKeyboard(1);
+
+    await waitFor(() => expect(screen.getByRole("article", { name: "a/two" })).toHaveFocus());
+  });
+
+  it("moves to the section heading after every card is marked not interested", async () => {
+    items = [ITEM];
+
+    await dismissWithKeyboard(1);
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "For You" })).toHaveFocus());
   });
 });

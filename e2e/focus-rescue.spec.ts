@@ -5,7 +5,7 @@
  * 一律用鍵盤操作：螢幕鎖定時 WebKit 收不到滑鼠事件。
  */
 
-import { test, expect, type Page, type Route } from "@playwright/test";
+import { test, expect, type Locator, type Page, type Route } from "@playwright/test";
 import { SIDECAR } from "./helpers";
 import { holdKey, holdKeyUntil, tabKey } from "./keyboard";
 
@@ -190,10 +190,11 @@ test.describe("Focus rescue", () => {
     expect(await describeActive(page)).toBe(afterTrigger);
   });
 
-  test("holding Enter on a filter tag's remove button removes only that filter", async ({
+  test("holding Enter on a filter tag's remove button removes only that filter and moves to the next tag", async ({
     page,
+    browserName,
   }) => {
-    // 標籤被移除後焦點不論落在哪，按住的 Enter 之後的重複都不能再移除別的標籤
+    // 標籤被移除後焦點落到下一個標籤本身：按住的 Enter 之後的重複落在它上面，不會再移除別的標籤
     await page.route("**/api/discovery/search*", (route) =>
       route.fulfill({
         status: 200,
@@ -222,6 +223,12 @@ test.describe("Focus rescue", () => {
     });
     const removeButtons = page.getByRole("button", { name: /^(Remove .+ filter|移除.+篩選)$/ });
     await expect(removeButtons).toHaveCount(3);
+    // 第二個標籤：拿掉第一個之後位置會變，用它的名稱來源認
+    const nextLabelId = await removeButtons
+      .nth(1)
+      .locator("xpath=..")
+      .getAttribute("aria-labelledby");
+    const nextTag = page.locator(`[aria-labelledby="${nextLabelId}"]`);
 
     await removeButtons.first().focus();
     const maxGap = await holdKey(page, "Enter", 5);
@@ -230,6 +237,12 @@ test.describe("Focus rescue", () => {
       removeButtons,
       `只少一個標籤（相鄰兩次 keyboard.down 最長間隔 ${maxGap} ms）`
     ).toHaveCount(2);
+    await expect(nextTag, `相鄰兩次 keyboard.down 最長間隔 ${maxGap} ms`).toBeFocused();
+    await expect(nextTag).toHaveRole("group");
+    await expect(nextTag).toHaveAccessibleName(/\S/);
+    // 從標籤本身往下走，下一個是它自己的 ×
+    await page.keyboard.press(tabKey(browserName));
+    await expect(nextTag.getByRole("button")).toBeFocused();
   });
 
   test("the page title shows a focus ring when focus is moved there after using the keyboard", async ({
@@ -248,6 +261,135 @@ test.describe("Focus rescue", () => {
       return `${style.outlineStyle} ${style.outlineWidth}`;
     });
     expect(outline).toBe("solid 2px");
+  });
+});
+
+/** 會寫入的請求一律攔下、不送到 sidecar；讀取交給之後登記的 route，沒有的照常讀 */
+async function blockWrites(page: Page) {
+  await page.route(`${SIDECAR}/api/**`, (route) =>
+    route.request().method() === "GET" ? route.fallback() : route.abort()
+  );
+}
+
+const triggeredAlert = (id: number) => ({
+  id,
+  rule_id: 7,
+  rule_name: `Rule ${id}`,
+  repo_id: 1,
+  repo_name: "octo/repo-1",
+  signal_type: "velocity",
+  signal_value: 31,
+  threshold: 30,
+  operator: ">",
+  triggered_at: `2026-12-0${id}T00:00:00+00:00`,
+  acknowledged: false,
+  acknowledged_at: null,
+});
+
+/**
+ * 像焦點救援那樣用程式把焦點移過去（不捲動），再看外框畫出來了沒有、被哪些祖先裁掉。
+ * 先捲到畫面中間：貼著捲動區邊緣時外框會被捲動區裁掉，那是捲動的位置，不是要量的。
+ * 裁切只看 overflow 不是 visible 的那一軸，外框的範圍是寬＋offset，跟祖先的 padding box 比（clientLeft、clientTop 起算，
+ * clientWidth、clientHeight 不含捲軸）：overflow 從那裡開始裁
+ */
+async function focusAndMeasureRing(target: Locator) {
+  await target.evaluate((el) => {
+    el.scrollIntoView({ block: "center" });
+    (el as HTMLElement).focus({ preventScroll: true });
+  });
+  return target.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const extent = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    const box = el.getBoundingClientRect();
+    const clipped: string[] = [];
+    for (let a = el.parentElement; a; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      const clipsX = s.overflowX !== "visible";
+      const clipsY = s.overflowY !== "visible";
+      if (!clipsX && !clipsY) continue;
+      const outer = a.getBoundingClientRect();
+      const left = outer.left + a.clientLeft;
+      const top = outer.top + a.clientTop;
+      const edges = [
+        clipsX && box.left - extent < left - 0.5 && "left",
+        clipsX && box.right + extent > left + a.clientWidth + 0.5 && "right",
+        clipsY && box.top - extent < top - 0.5 && "top",
+        clipsY && box.bottom + extent > top + a.clientHeight + 0.5 && "bottom",
+      ].filter(Boolean);
+      if (edges.length > 0)
+        clipped.push(`${a.tagName.toLowerCase()}.${a.className}: ${edges.join(" ")}`);
+    }
+    return {
+      focusVisible: el === document.activeElement && el.matches(":focus-visible"),
+      drawn: style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0,
+      clipped,
+    };
+  });
+}
+
+async function expectWholeRing(rows: Locator, count: number) {
+  await expect(rows).toHaveCount(count, { timeout: 10000 });
+  for (const [index, row] of (await rows.all()).entries()) {
+    const ring = await focusAndMeasureRing(row);
+    expect(ring.focusVisible, `第 ${index + 1} 列拿到焦點、:focus-visible 成立`).toBe(true);
+    expect(ring.drawn, `第 ${index + 1} 列畫了外框`).toBe(true);
+    expect(ring.clipped, `第 ${index + 1} 列的外框沒有被裁掉`).toEqual([]);
+  }
+}
+
+test.describe("Focus ring on list rows inside clipping containers", () => {
+  // 列貼著會捲動或裁切的容器，外框畫在框外會被裁掉：救援落到的列、用 Tab 走到的選取模式卡片，用鍵盤的人都要看得到整圈外框
+  test.beforeEach(async ({ page }) => blockWrites(page));
+
+  test("notification rows show their whole focus ring inside the scrolling list", async ({
+    page,
+  }) => {
+    await page.route(
+      (url) => url.pathname === "/api/alerts/triggered",
+      (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({
+              json: { success: true, data: [triggeredAlert(1), triggeredAlert(2)], message: null },
+            })
+          : route.fallback()
+    );
+    await openPage(page, "nav-dashboard");
+    await page.locator(".notification-trigger").focus();
+    await page.keyboard.press("Enter");
+
+    // 第一則的上緣、最後一則的下緣貼著清單的邊
+    await expectWholeRing(page.locator('[data-focus-row="notification"]'), 2);
+  });
+
+  test("watchlist cards show their whole focus ring inside the virtual list rows", async ({
+    page,
+  }) => {
+    const tree = await mockWatchlist(page);
+    try {
+      await openPage(page, "nav-watchlist");
+
+      await expectWholeRing(page.locator('.repo-card[tabindex="-1"]'), watchlistRepos.length);
+    } finally {
+      await tree.dispose();
+    }
+  });
+
+  test("watchlist cards in selection mode show their whole focus ring inside the virtual list rows", async ({
+    page,
+  }) => {
+    // 選取模式的卡片本身可以 Tab 到（切換選取），外框是瀏覽器原生的那一種
+    const tree = await mockWatchlist(page);
+    try {
+      await openPage(page, "nav-watchlist");
+      const enter = page.getByTestId("enter-selection-btn");
+      await expect(enter).toBeVisible({ timeout: 10000 });
+      await enter.focus();
+      await page.keyboard.press("Enter");
+
+      await expectWholeRing(page.locator('.repo-card[tabindex="0"]'), watchlistRepos.length);
+    } finally {
+      await tree.dispose();
+    }
   });
 });
 

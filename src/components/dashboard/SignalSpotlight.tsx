@@ -2,18 +2,23 @@
  * Dashboard 的早期信號聚光燈 Widget，顯示活躍的異常偵測訊號摘要。
  */
 
-import { memo, useMemo } from "react";
+import { memo, useId, useMemo } from "react";
 import { useI18n, interpolate } from "../../i18n";
 import type { EarlySignal, SignalSummary } from "../../api/client";
 import { formatCompactRelativeTime } from "../../utils/format";
 import { formatSignalDescription } from "../../utils/signalCopy";
 import { getSignalTypeConfig } from "../../constants/signalTypes";
+import { focusRescueRef } from "../../lib/focusRescue";
 
 const SEVERITY_CLASS: Record<string, string> = {
   high: "severity-high",
   medium: "severity-medium",
   low: "severity-low",
 };
+
+// 按了確認、重讀回來那一則消失：落到下一則（沒有就上一則）本身；都確認完了落到區塊標題。
+// 有訊號與沒有訊號兩個分支的根元素與標題在同一個位置、同一個型別，React 沿用同一個節點，兩邊都要掛標記
+const signalItemRef = focusRescueRef();
 
 // Signal Spotlight — 早期訊號焦點
 export const SignalSpotlight = memo(function SignalSpotlight({
@@ -27,6 +32,7 @@ export const SignalSpotlight = memo(function SignalSpotlight({
   onAcknowledge: (id: number, detectedAt: string) => void;
 }) {
   const { t } = useI18n();
+  const idPrefix = useId();
 
   const signalTypeLabels = useMemo<Record<string, string>>(
     () => ({
@@ -53,9 +59,15 @@ export const SignalSpotlight = memo(function SignalSpotlight({
   if (summary.total_active === 0) {
     const warmingUp = summary.snapshot_days_covered < 30;
     return (
-      <div className="dashboard-section signal-spotlight" data-testid="signal-spotlight-empty">
+      <div
+        className="dashboard-section signal-spotlight"
+        data-testid="signal-spotlight-empty"
+        data-focus-region
+      >
         <div className="signal-spotlight-header">
-          <h3>{t.dashboard.signals.title}</h3>
+          <h3 tabIndex={-1} data-focus-landing>
+            {t.dashboard.signals.title}
+          </h3>
         </div>
         <p className="signal-spotlight-empty-text">
           {summary.detection_ran
@@ -79,9 +91,11 @@ export const SignalSpotlight = memo(function SignalSpotlight({
   }
 
   return (
-    <div className="dashboard-section signal-spotlight">
+    <div className="dashboard-section signal-spotlight" data-focus-region>
       <div className="signal-spotlight-header">
-        <h3>{t.dashboard.signals.title}</h3>
+        <h3 tabIndex={-1} data-focus-landing>
+          {t.dashboard.signals.title}
+        </h3>
         <span className="signal-spotlight-count">{summary.total_active}</span>
       </div>
 
@@ -107,19 +121,32 @@ export const SignalSpotlight = memo(function SignalSpotlight({
           {signals.map((signal) => {
             const config = getSignalTypeConfig(signal.signal_type);
             const severityClass = SEVERITY_CLASS[signal.severity] || "";
+            // 落點：div 要有 role 才能有名稱。同一個 repo 的兩則訊號只念 repo 分不出來，連描述一起念
             return (
-              <div key={signal.id} className={`signal-item ${config.className}`}>
+              <div
+                key={signal.id}
+                className={`signal-item ${config.className}`}
+                ref={signalItemRef}
+                data-focus-row="signal"
+                role="group"
+                tabIndex={-1}
+                aria-labelledby={`${idPrefix}-repo-${signal.id} ${idPrefix}-desc-${signal.id}`}
+              >
                 <span className="signal-item-icon" aria-hidden="true">
                   {config.icon}
                 </span>
                 <div className="signal-item-content">
                   <div className="signal-item-header">
-                    <span className="signal-item-repo">{signal.repo_name}</span>
+                    <span className="signal-item-repo" id={`${idPrefix}-repo-${signal.id}`}>
+                      {signal.repo_name}
+                    </span>
                     <span className={`signal-severity-badge ${severityClass}`}>
                       {signal.severity}
                     </span>
                   </div>
-                  <div className="signal-item-desc">{formatSignalDescription(signal, t)}</div>
+                  <div className="signal-item-desc" id={`${idPrefix}-desc-${signal.id}`}>
+                    {formatSignalDescription(signal, t)}
+                  </div>
                 </div>
                 <div className="signal-item-actions">
                   <span className="signal-item-time">

@@ -1,11 +1,12 @@
 /**
  * Feed 興趣清單設定區塊：興趣 CRUD 與黑名單管理。
  */
-import { useState } from "react";
+import { useId, useState } from "react";
 import { interpolate, useI18n } from "../../i18n";
 import { useInterests } from "../../hooks/useInterests";
 import { useInFlight } from "../../hooks/useInFlight";
 import { isHeldRepeat } from "../../lib/repeatKeyGuard";
+import { focusRescueRef } from "../../lib/focusRescue";
 import type { InterestKind } from "../../api/types";
 import { LoadError } from "../LoadError";
 import { Skeleton } from "../Skeleton";
@@ -28,6 +29,10 @@ function hasStatus(err: unknown, status: number): boolean {
 function isExcludeTermRejected(err: unknown): boolean {
   return err instanceof ApiError && err.status === 422 && err.code === ERROR_CODES.VALIDATION_ERROR;
 }
+
+// 移除之後那一列消失：落到下一列（沒有就上一列）本身，不落在它的移除鈕（Enter 會再移除一個）；
+// 清單空了落到所在區塊的標題
+const termItemRef = focusRescueRef();
 
 /** 後端接受的長度上限（InterestCreate／ExcludeTermCreate 的 max_length） */
 const TERM_MAX_LENGTH = 100;
@@ -57,6 +62,7 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
   const [excludeTerm, setExcludeTerm] = useState("");
   // 送出中再按不重送：重送的那次會碰上第一次剛做完的，跟「已加入」「已移除」一起說已經在、已經不在
   const { run, isBusy } = useInFlight();
+  const termIdPrefix = useId();
 
   const copy = t.settings.interests;
   const weightLabel = (value: number) =>
@@ -141,8 +147,10 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
   };
 
   return (
-    <section className="settings-section" data-testid="interests-section">
-      <h2>{t.settings.interests.title}</h2>
+    <section className="settings-section" data-testid="interests-section" data-focus-region>
+      <h2 tabIndex={-1} data-focus-landing>
+        {t.settings.interests.title}
+      </h2>
       <p className="settings-description">{t.settings.interests.subtitle}</p>
 
       {stillLoading ? (
@@ -223,10 +231,22 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
           ) : (
             <div className="interest-list">
               {interests.map((i) => (
-                <div key={i.id} className="interest-item">
+                // 落點：div 要有 role 才能有名稱。同一個詞可以用不同類型各加一次，名稱只念詞的話兩列一樣，
+                // 連類型與權重一起念
+                <div
+                  key={i.id}
+                  className="interest-item"
+                  ref={termItemRef}
+                  data-focus-row="interest"
+                  role="group"
+                  tabIndex={-1}
+                  aria-labelledby={`${termIdPrefix}-interest-${i.id} ${termIdPrefix}-interest-meta-${i.id}`}
+                >
                   <div className="interest-item-info">
-                    <span className="interest-term">{i.term}</span>
-                    <span className="interest-meta">
+                    <span className="interest-term" id={`${termIdPrefix}-interest-${i.id}`}>
+                      {i.term}
+                    </span>
+                    <span className="interest-meta" id={`${termIdPrefix}-interest-meta-${i.id}`}>
                       {i.kind} · {weightLabel(i.weight)}
                     </span>
                   </div>
@@ -261,8 +281,11 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
             }}
           />
 
-          <div className="interest-exclusions">
-            <h3>{t.settings.interests.exclusionsTitle}</h3>
+          {/* 區塊裡的區塊：排除詞清單空了落到這裡的標題，不是整個設定區塊的 */}
+          <div className="interest-exclusions" data-focus-region>
+            <h3 tabIndex={-1} data-focus-landing>
+              {t.settings.interests.exclusionsTitle}
+            </h3>
             <p className="settings-description">{t.settings.interests.exclusionsSubtitle}</p>
 
             <div className="interest-form-row">
@@ -306,9 +329,19 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
             {exclusions.length > 0 && (
               <div className="interest-list">
                 {exclusions.map((e) => (
-                  <div key={e.id} className="interest-item">
+                  <div
+                    key={e.id}
+                    className="interest-item"
+                    ref={termItemRef}
+                    data-focus-row="exclusion"
+                    role="group"
+                    tabIndex={-1}
+                    aria-labelledby={`${termIdPrefix}-exclusion-${e.id}`}
+                  >
                     <div className="interest-item-info">
-                      <span className="interest-term">{e.term}</span>
+                      <span className="interest-term" id={`${termIdPrefix}-exclusion-${e.id}`}>
+                        {e.term}
+                      </span>
                     </div>
                     <button
                       className="btn btn-sm btn-danger"

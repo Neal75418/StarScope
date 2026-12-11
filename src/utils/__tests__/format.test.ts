@@ -7,6 +7,7 @@ import {
   deltaClass,
   formatAcceleration,
   formatChartDate,
+  formatDateTimeToMinute,
   formatDayCount,
   formatDelta,
   formatNumber,
@@ -238,5 +239,35 @@ describe("formatAcceleration", () => {
 
   it("null 顯示破折號，與其他 formatter 一致", () => {
     expect(formatAcceleration(null)).toBe("—");
+  });
+});
+
+describe("formatDateTimeToMinute", () => {
+  // 字串跟著執行環境的時區變，只比同不同。時區的偏移都是 15 分鐘的倍數：同一小時裡差一分鐘的兩個時間，
+  // 在任何時區都還是同一小時、不同分鐘；其餘各組只差那一個欄位
+  const apart = [
+    ["a minute", "2026-12-06T09:01:00+00:00"],
+    ["an hour", "2026-12-06T10:00:00+00:00"],
+    ["a day", "2026-12-07T09:00:00+00:00"],
+    ["a month", "2026-11-06T09:00:00+00:00"],
+    ["a year", "2025-12-06T09:00:00+00:00"],
+  ] as const;
+  it.each(["en", "zh-TW"].flatMap((locale) => apart.map(([gap, other]) => [gap, locale, other])))(
+    "tells apart two times %s apart (%s)",
+    (_gap, locale, other) => {
+      expect(formatDateTimeToMinute("2026-12-06T09:00:00+00:00", locale)).not.toBe(
+        formatDateTimeToMinute(other, locale)
+      );
+    }
+  );
+
+  it.each(["en", "zh-TW"])("does not tell apart seconds within a minute (%s)", (locale) => {
+    expect(formatDateTimeToMinute("2026-12-06T09:00:00+00:00", locale)).toBe(
+      formatDateTimeToMinute("2026-12-06T09:00:30+00:00", locale)
+    );
+  });
+
+  it("is empty when the time cannot be read", () => {
+    expect(formatDateTimeToMinute("not a time", "en")).toBe("");
   });
 });

@@ -466,10 +466,21 @@ describe("Watchlist focus after a card disappears", () => {
       act(reread);
     }
 
-    it("moves to the page title while other cards remain", async () => {
-      // 這顆按鈕不經確認框，鄰卡的同一顆是可以按的：不落過去，退到頁首
+    it("moves to the next card itself while other cards remain", async () => {
+      // 這顆按鈕不經確認框，鄰卡的同一顆是可以按的：不落過去（再按一次 Enter 就移出那一張），落到卡片本身
       const user = userEvent.setup();
       renderWatchlist([A, B, C], { selectedCategoryId: 5 });
+
+      await removeFromCategory(user, "o/alpha");
+
+      await waitFor(() => expect(screen.getByRole("group", { name: "o/beta" })).toHaveFocus());
+      expect(cardOf("o/beta")).toHaveFocus();
+    });
+
+    it("moves to the page title in selection mode, where the card itself toggles selection", async () => {
+      const user = userEvent.setup();
+      renderWatchlist([A, B, C], { selectedCategoryId: 5 });
+      await user.click(screen.getByTestId("enter-selection-btn"));
 
       await removeFromCategory(user, "o/alpha");
 

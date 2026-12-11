@@ -7,8 +7,10 @@
  *
  * 這裡守的是那個區分。
  */
+import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { SignalSpotlight } from "../SignalSpotlight";
 import type { EarlySignal, SignalSummary } from "../../../api/types";
 import { translations } from "../../../i18n/translations";
@@ -184,5 +186,107 @@ describe("SignalSpotlight 的圖示", () => {
     const icons = screen.getAllByText("⚡");
     expect(icons).toHaveLength(2);
     for (const icon of icons) expect(icon).toHaveAttribute("aria-hidden", "true");
+  });
+});
+
+describe("SignalSpotlight 按了確認之後的鍵盤焦點", () => {
+  const base: EarlySignal = {
+    id: 1,
+    repo_id: 1,
+    repo_name: "a/one",
+    signal_type: "sudden_spike",
+    severity: "low",
+    description: "d",
+    velocity_value: 120,
+    star_count: 500,
+    percentile_rank: null,
+    baseline_value: 10,
+    context_title: null,
+    detected_at: "2026-12-01T00:00:00+00:00",
+    expires_at: null,
+    acknowledged: false,
+    acknowledged_at: null,
+  };
+  const spike = base;
+  const risingStar: EarlySignal = {
+    ...base,
+    id: 2,
+    signal_type: "rising_star",
+    velocity_value: 30,
+  };
+  const other: EarlySignal = { ...base, id: 3, repo_id: 2, repo_name: "b/two" };
+
+  /** 儀表板的替身：按了確認，重讀回來那一則就不在清單上。staleTotal：摘要還沒重讀回來，仍說有幾則 */
+  function Board({ initial, staleTotal }: { initial: EarlySignal[]; staleTotal?: number }) {
+    const [signals, setSignals] = useState(initial);
+    return (
+      <SignalSpotlight
+        signals={signals}
+        summary={summary({ total_active: staleTotal ?? signals.length })}
+        onAcknowledge={(id) => {
+          void Promise.resolve().then(() => setSignals((list) => list.filter((s) => s.id !== id)));
+        }}
+      />
+    );
+  }
+
+  /** 用鍵盤按確認：聚焦那一則的確認鈕、按 Enter，等那一則消失 */
+  async function acknowledgeWithKeyboard(row: HTMLElement) {
+    const user = userEvent.setup();
+    const button = row.querySelector(".signal-ack-btn");
+    if (!(button instanceof HTMLElement)) throw new Error("找不到確認鈕");
+    button.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(row).not.toBeInTheDocument());
+  }
+
+  it("落到下一則本身，不落到它的確認鈕（再按一次 Enter 就確認掉那一則）", async () => {
+    render(<Board initial={[spike, other]} />);
+
+    await acknowledgeWithKeyboard(screen.getByRole("group", { name: /a\/one/ }));
+
+    await waitFor(() => expect(screen.getByRole("group", { name: /b\/two/ })).toHaveFocus());
+  });
+
+  it("都確認完之後落到區塊標題", async () => {
+    render(<Board initial={[spike]} />);
+
+    await acknowledgeWithKeyboard(screen.getByRole("group", { name: /a\/one/ }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: translations.en.dashboard.signals.title })
+      ).toHaveFocus()
+    );
+  });
+
+  it("清單上的都確認完了、摘要還沒跟上（仍說有訊號）時也落到區塊標題", async () => {
+    render(<Board initial={[spike]} staleTotal={1} />);
+
+    await acknowledgeWithKeyboard(screen.getByRole("group", { name: /a\/one/ }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: translations.en.dashboard.signals.title })
+      ).toHaveFocus()
+    );
+    expect(screen.queryByTestId("signal-spotlight-empty")).toBeNull();
+  });
+
+  it("同一個 repo 的兩則不同類型訊號，念出來的名稱分得出來", () => {
+    render(<Board initial={[spike, risingStar]} />);
+
+    const names: string[] = [];
+    screen.getAllByRole("group", {
+      name: (name) => {
+        names.push(name);
+        return true;
+      },
+    });
+
+    expect(names).toHaveLength(2);
+    expect(names[0]).toContain("a/one");
+    expect(names[1]).toContain("a/one");
+    expect(names[0]).not.toBe(names[1]);
   });
 });

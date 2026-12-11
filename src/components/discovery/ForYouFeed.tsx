@@ -113,10 +113,13 @@ export function ForYouFeed({
   const visible = items.filter((item) => item.feedback !== "dismissed");
 
   return (
-    <div className={styles.recSection} data-testid="for-you-feed">
+    // 每一則都按了不感興趣時，焦點落到這一區的標題
+    <div className={styles.recSection} data-testid="for-you-feed" data-focus-region>
       <div className={styles.recSectionHeader}>
         <div>
-          <h3>{copy.title}</h3>
+          <h3 tabIndex={-1} data-focus-landing>
+            {copy.title}
+          </h3>
           <p className={styles.recSubtitle}>
             {copy.subtitle}
             {feedDate && <span data-testid="feed-date"> · {feedDate}</span>}

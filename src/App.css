@@ -3545,6 +3545,18 @@ a:focus-visible {
   outline: none;
 }
 
+/* 外框畫在框內：通知清單會捲動、追蹤清單虛擬列表的每一列是 overflow:hidden，畫在框外會被裁掉
+   （通知是左右兩邊、第一則的上緣與最後一則的下緣，卡片是左右兩邊與上緣） */
+.notification-item[tabindex="-1"]:focus-visible,
+.repo-card[tabindex="-1"]:focus-visible {
+  outline-offset: -2px;
+}
+
+/* 選取模式的卡片用瀏覽器原生的焦點外框，一樣會被裁；WebKit 畫的是 3px 寬，往內縮 3px 才整圈都在框內 */
+.repo-card[tabindex="0"]:focus-visible {
+  outline-offset: -3px;
+}
+
 /* Reduced Motion Preference */
 @media (prefers-reduced-motion: reduce) {
   *,

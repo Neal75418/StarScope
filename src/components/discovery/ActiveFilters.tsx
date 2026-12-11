@@ -2,9 +2,15 @@
  * 顯示目前啟用的篩選條件，含移除按鈕。
  */
 
+import { useId } from "react";
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
+import { focusRescueRef } from "../../lib/focusRescue";
 import styles from "./Discovery.module.css";
+
+// 拿掉一個條件之後那個標籤消失：落到下一個（沒有就上一個）標籤本身，不落在別的 ×（Enter 會再拿掉一個）；
+// 沒有別的標籤時落到頁首
+const tagRef = focusRescueRef({ to: ["row", "page"] });
 
 function FilterTag({
   label,
@@ -16,9 +22,18 @@ function FilterTag({
   filterType: string;
 }) {
   const { t } = useI18n();
+  const labelId = useId();
   return (
-    <span className={styles.activeFilterTag}>
-      {label}
+    // 落點：span 要有 role 才能有名稱，名稱是標籤上的條件
+    <span
+      className={styles.activeFilterTag}
+      ref={tagRef}
+      data-focus-row="filter"
+      role="group"
+      tabIndex={-1}
+      aria-labelledby={labelId}
+    >
+      <span id={labelId}>{label}</span>
       <button
         className={styles.removeFilterBtn}
         onClick={onRemove}

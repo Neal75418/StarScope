@@ -3,7 +3,7 @@
  * 支援 View More / Show Less、Dismiss、Add to Watchlist。
  */
 
-import { memo, useState, useCallback, useMemo } from "react";
+import { memo, useState, useCallback, useId, useMemo } from "react";
 import type { MouseEvent } from "react";
 import { interpolate, useI18n } from "../../i18n";
 import { usePersonalizedRecs } from "../../hooks/usePersonalizedRecs";
@@ -15,12 +15,16 @@ import { LoadError } from "../LoadError";
 import { formatNumber, formatDelta, normalizeRepoName } from "../../utils/format";
 import { safeOpenUrl } from "../../utils/url";
 import { TrendSymbol } from "../TrendSymbol";
+import { focusRescueRef } from "../../lib/focusRescue";
 import type { PersonalizedRecommendation } from "../../api/types";
 import styles from "./Discovery.module.css";
 
 const INITIAL_DISPLAY_COUNT = 6;
 // 多 fetch 一些推薦，以便 dismiss 後仍有足夠項目可顯示
 const FETCH_LIMIT = 20;
+
+// 按了不感興趣、那一張消失：落到下一張（沒有就上一張）卡片本身。最後一張也拿掉時整區不畫，沒有區塊標題可退，落到頁首
+const recCardRef = focusRescueRef({ to: ["row", "page"] });
 
 function buildReason(rec: PersonalizedRecommendation, t: ReturnType<typeof useI18n>["t"]): string {
   const r = t.discovery.recommendations;
@@ -62,6 +66,8 @@ const RecCard = memo(function RecCard({
   );
 
   const addUnavailable = Boolean(isInWatchlist || isAdding);
+  // 同一個 repo 可能也出現在同一頁的 For You 裡：id 加上這張卡片自己的前綴
+  const nameId = `${useId()}-${rec.repo_id}`;
 
   const handleAddToWatchlist = useCallback(
     (e: MouseEvent) => {
@@ -73,7 +79,15 @@ const RecCard = memo(function RecCard({
   );
 
   return (
-    <div className={styles.recCard}>
+    // 落點：div 要有 role 才能有名稱，名稱是專案名
+    <div
+      className={styles.recCard}
+      ref={recCardRef}
+      data-focus-row="recommendation"
+      role="group"
+      tabIndex={-1}
+      aria-labelledby={nameId}
+    >
       <button
         className={styles.recDismissBtn}
         onClick={handleDismiss}
@@ -84,6 +98,7 @@ const RecCard = memo(function RecCard({
       </button>
       <div className={styles.recCardHeader}>
         <a
+          id={nameId}
           href={rec.url}
           target="_blank"
           rel="noopener noreferrer"

@@ -45,9 +45,17 @@ export function NotificationDropdown({
   const showFooter = !isEmpty;
 
   return (
-    <div className="notification-dropdown" role="region" aria-label={t.notifications.title}>
+    // 清除最後一則通知、或重試讀到空的清單時，焦點留在下拉裡、落在標題：鈴鐺上按 Enter 會收起下拉
+    <div
+      className="notification-dropdown"
+      role="region"
+      aria-label={t.notifications.title}
+      data-focus-region
+    >
       <div className="notification-header">
-        <span className="notification-header-title">{t.notifications.title}</span>
+        <span className="notification-header-title" tabIndex={-1} data-focus-landing>
+          {t.notifications.title}
+        </span>
         {unreadCount > 0 && (
           <button
             className="notification-mark-all"

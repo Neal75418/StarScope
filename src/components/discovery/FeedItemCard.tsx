@@ -7,7 +7,7 @@
  * - 理由行：只放「命中了哪些興趣詞」。星數/年齡不再重複出現在這裡——
  *   同一個數字在卡片上出現兩次是雜訊，不是強調
  */
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useI18n } from "../../i18n";
 import type { FeedItem } from "../../api/types";
 import { StarIcon, ForkIcon, LinkExternalIcon } from "../Icons";
@@ -15,7 +15,11 @@ import { safeOpenUrl } from "../../utils/url";
 import { markFeedItemOpened } from "../../api/client";
 import { formatNumber, formatRelativeTime, formatDayCount } from "../../utils/format";
 import { getLanguageColor } from "../../constants/languageColors";
+import { focusRescueRef } from "../../lib/focusRescue";
 import styles from "./Discovery.module.css";
+
+// 按了不感興趣、重讀回來那一張消失：落到下一張（沒有就上一張）卡片本身，不落在名稱連結（會開外部網址）
+const feedItemRef = focusRescueRef();
 
 interface FeedItemCardProps {
   item: FeedItem;
@@ -48,11 +52,21 @@ export function FeedItemCard({
   // 所以連點由 onClick 開頭擋
   const [starring, setStarring] = useState(false);
   const reason = t.discovery.forYou.reason;
+  // 同一個 repo 可能也出現在同一頁的推薦裡：id 加上這張卡片自己的前綴
+  const nameId = `${useId()}-${item.id}`;
 
   return (
-    <article className={styles.resultCard} data-testid={`feed-item-${item.id}`}>
+    <article
+      className={styles.resultCard}
+      data-testid={`feed-item-${item.id}`}
+      ref={feedItemRef}
+      data-focus-row="feed"
+      tabIndex={-1}
+      aria-labelledby={nameId}
+    >
       <div className={styles.cardHeader}>
         <a
+          id={nameId}
           href={item.url}
           className={styles.repoName}
           onClick={(e) => {

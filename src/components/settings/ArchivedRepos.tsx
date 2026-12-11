@@ -5,7 +5,7 @@
  * 警示規則一起 cascade 掉。所以只有後者要二次確認，而且文案必須點名警示規則：
  * 快照與訊號使用者猜得到會一起消失，自己設定的警示規則猜不到。
  */
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "../../i18n";
 import { deleteArchivedRepo, getArchivedRepos, restarRepo } from "../../api/client";
@@ -46,6 +46,7 @@ export function ArchivedRepos() {
   const [pendingDelete, setPendingDelete] = useState<{ id: number; name: string } | null>(null);
   const restarKey = useInstanceMutationKey(RESTAR_KEY);
   const purgeKey = useInstanceMutationKey(PURGE_KEY);
+  const nameIdPrefix = useId();
 
   const query = useQuery({
     queryKey: queryKeys.repos.archived(),
@@ -200,13 +201,20 @@ export function ArchivedRepos() {
       ) : (
         <div className="archived-list">
           {repos.map((repo) => (
+            // 重新追蹤不經確認框：那一列離開清單後落到下一列本身，Enter／空白鍵在列上不會觸發任何東西。
+            // 列要有 role 才能有名稱（div 不能命名），名稱是專案名，報讀才念得出落在哪一列
             <div
               key={repo.id}
               className="archived-item"
               ref={archivedItemRef}
               data-focus-row="archived"
+              role="group"
+              tabIndex={-1}
+              aria-labelledby={`${nameIdPrefix}-${repo.id}`}
             >
-              <span className="archived-item-name">{repo.full_name}</span>
+              <span className="archived-item-name" id={`${nameIdPrefix}-${repo.id}`}>
+                {repo.full_name}
+              </span>
               <div className="archived-item-actions">
                 {/* 重新追蹤中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body */}
                 <button

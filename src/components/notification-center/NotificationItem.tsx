@@ -6,9 +6,21 @@ import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent
 import { XIcon } from "../Icons";
 import { useI18n } from "../../i18n";
 import type { Notification } from "../../hooks/useNotifications";
-import { MS_PER_MINUTE, MS_PER_HOUR, MS_PER_DAY } from "../../utils/format";
+import { MS_PER_MINUTE, MS_PER_HOUR, MS_PER_DAY, formatDateTimeToMinute } from "../../utils/format";
 import type { Page } from "../../types/navigation";
 import { isHeldRepeat } from "../../lib/repeatKeyGuard";
+import { detachFocusRescue } from "../../lib/focusRescue";
+
+// 清除之後那一則消失：落到下一則（沒有就上一則）本身，不落在本體（Enter 會導頁）；清單空了落到下拉的標題。
+// 從通知導頁時整個下拉跟著收起來，沒有地方可落：不救，不然每次都記一筆找不到落點
+function notificationItemRef(el: HTMLDivElement | null) {
+  if (!el) return undefined;
+  return () => {
+    // 這時那一則還在文件裡，找得到所在的下拉；要不要救等這一輪 commit 做完才看，那時再看下拉還在不在
+    const dropdown = el.closest("[data-focus-region]");
+    detachFocusRescue(el, { when: () => dropdown?.isConnected === true });
+  };
+}
 
 function shouldMarkAsRead(notification: Notification) {
   return !notification.read;
@@ -69,7 +81,7 @@ export const NotificationItem = memo(function NotificationItem({
   onClear: (id: string) => void;
   onNavigate: (page: Page) => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
 
   const handleClick = () => {
     if (shouldMarkAsRead(notification)) {
@@ -105,7 +117,16 @@ export const NotificationItem = memo(function NotificationItem({
   const timeAgo = formatTimeAgo(notification.timestamp, t);
 
   return (
-    <div className={`notification-item ${notification.read ? "read" : "unread"}`}>
+    // 落點：div 要有 role 才能有名稱。同一條規則、同一個 repo、值沒變的兩則，標題與內文一字不差（兩則最近隔 55 分鐘），
+    // 只有觸發時間分得出來；畫面上的「N 小時前」兩則可能一樣，另外念精確到分鐘的時間
+    <div
+      className={`notification-item ${notification.read ? "read" : "unread"}`}
+      ref={notificationItemRef}
+      data-focus-row="notification"
+      role="group"
+      tabIndex={-1}
+      aria-labelledby={`notif-title-${notification.id} notif-msg-${notification.id} notif-at-${notification.id}`}
+    >
       <div
         className="notification-body"
         onClick={handleClick}
@@ -128,6 +149,10 @@ export const NotificationItem = memo(function NotificationItem({
           <div className="notification-time" id={`notif-time-${notification.id}`}>
             {timeAgo}
           </div>
+          {/* 只給外層的列當名稱用；本體的名稱與說明不指到它，聚焦本體時念的內容不變 */}
+          <span className="sr-only" id={`notif-at-${notification.id}`}>
+            {formatDateTimeToMinute(notification.timestamp, language)}
+          </span>
         </div>
       </div>
       <button

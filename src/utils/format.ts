@@ -187,6 +187,22 @@ export function formatCalendarDate(dateStr: string, locale?: string): string {
   return date.toLocaleDateString(locale, { timeZone: "UTC" });
 }
 
+/**
+ * 精確到分鐘的本地日期時間（通知的觸發時間，給報讀用）。timestamp 要帶時區：沒帶的話會被當成本地時間。
+ * 解析失敗回空字串：念的名稱少這一段，不念出「Invalid Date」
+ */
+export function formatDateTimeToMinute(timestamp: string, locale?: string): string {
+  const date = new Date(timestamp);
+  if (isNaN(date.getTime())) return "";
+  return date.toLocaleString(locale, {
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 /** 本地日期的 YYYY-MM-DD（給使用者看的「今天」，例如檔名）；toISOString() 給的是 UTC 日期 */
 export function localDateStamp(date: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");

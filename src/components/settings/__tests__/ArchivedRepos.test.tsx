@@ -1006,8 +1006,8 @@ describe("ArchivedRepos: keyboard focus after a row leaves the archive", () => {
     );
   });
 
-  it("moves to the section heading after a repo is tracked again", async () => {
-    // 重新追蹤不經確認框；那一列還不是落點，退到區塊標題（不落到下一列可以按的按鈕上）
+  it("moves to the next row itself after a repo is tracked again", async () => {
+    // 重新追蹤不經確認框：不落到下一列可以按的按鈕上（再按一次 Enter 就重新追蹤那一列），落到列本身
     const user = userEvent.setup();
     renderWithClient(<ArchivedRepos />);
     (await screen.findByTestId("archived-restar-7")).focus();
@@ -1015,8 +1015,17 @@ describe("ArchivedRepos: keyboard focus after a row leaves the archive", () => {
     await user.keyboard("{Enter}");
 
     await waitFor(() => expect(screen.queryByTestId("archived-restar-7")).toBeNull());
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: archivedCopy.title })).toHaveFocus()
-    );
+    await waitFor(() => expect(screen.getByRole("group", { name: "a/two" })).toHaveFocus());
+  });
+
+  it("moves to the previous row itself when the last row is tracked again", async () => {
+    const user = userEvent.setup();
+    renderWithClient(<ArchivedRepos />);
+    (await screen.findByTestId("archived-restar-8")).focus();
+
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(screen.queryByTestId("archived-restar-8")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("group", { name: "a/one" })).toHaveFocus());
   });
 });
