@@ -18,6 +18,7 @@ const mockT = {
 
 describe("BackfillControls", () => {
   const defaultProps = {
+    repoId: 1,
     handleBackfill: vi.fn(),
     loadStatus: vi.fn(),
     backfilling: false,

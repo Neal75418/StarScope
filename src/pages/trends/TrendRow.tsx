@@ -40,6 +40,9 @@ export const TrendRow = memo(function TrendRow({
       onClick={handleRowClick}
       data-testid={`trend-row-${repo.id}`}
       aria-expanded={isExpanded}
+      // 展開列收起來時的落點。只有滑鼠 onClick、Enter 不會切換展開，當落點不會被按到；名稱來自列的內容
+      tabIndex={-1}
+      data-focus-name={`trend-row-${repo.id}`}
     >
       <td className="rank-col">
         <span className="trend-expand-icon" aria-hidden="true">

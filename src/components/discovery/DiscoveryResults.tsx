@@ -137,7 +137,13 @@ export const DiscoveryResults = memo(function DiscoveryResults({
     <div className={styles.results}>
       {refreshFailed}
       <div className={styles.resultsHeader}>
-        <span className={styles.resultsCount} role="status" aria-live="polite">
+        <span
+          className={styles.resultsCount}
+          role="status"
+          aria-live="polite"
+          tabIndex={-1}
+          data-focus-name="discovery-results-count"
+        >
           {t.discovery.results.replace("{count}", totalCount.toLocaleString())}
         </span>
         <div className={styles.resultsHeaderActions}>

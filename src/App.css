@@ -3545,10 +3545,12 @@ a:focus-visible {
   outline: none;
 }
 
-/* 外框畫在框內：通知清單會捲動、追蹤清單虛擬列表的每一列是 overflow:hidden，畫在框外會被裁掉
-   （通知是左右兩邊、第一則的上緣與最後一則的下緣，卡片是左右兩邊與上緣） */
+/* 外框畫在框內：通知清單會捲動、追蹤清單虛擬列表的每一列是 overflow:hidden、趨勢表格的外層可以左右捲動，
+   畫在框外會被裁掉（通知是左右兩邊、第一則的上緣與最後一則的下緣，卡片是左右兩邊與上緣，
+   趨勢的列是左右兩邊與最後一列的下緣） */
 .notification-item[tabindex="-1"]:focus-visible,
-.repo-card[tabindex="-1"]:focus-visible {
+.repo-card[tabindex="-1"]:focus-visible,
+.trends-table tbody tr[tabindex="-1"]:focus-visible {
   outline-offset: -2px;
 }
 

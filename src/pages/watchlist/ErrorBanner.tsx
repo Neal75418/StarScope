@@ -5,6 +5,11 @@
 import { useEffect } from "react";
 import { useI18n } from "../../i18n";
 import type { WatchlistNotice } from "../../contexts/watchlistReducer";
+import { focusRescueRef } from "../../lib/focusRescue";
+
+// 按 × 關掉、或逾時的寫入稍後確認做完而自己清掉時，焦點若在 × 上就落到頁首。不落到清單裡的按鈕：
+// 那是某一張卡的動作（移除、抓取），接著按 Enter 會做下去
+const bannerRescueRef = focusRescueRef({ to: ["page"] });
 
 interface ErrorBannerProps {
   /** 逾時（不確定有沒有做完）是 warning：不用紅色的 alert */
@@ -17,6 +22,7 @@ export function ErrorBanner({ notice, onClear }: ErrorBannerProps) {
   const warning = notice.tone === "warning";
   return (
     <div
+      ref={bannerRescueRef}
       className={warning ? "error-banner warning" : "error-banner"}
       role={warning ? "status" : "alert"}
     >

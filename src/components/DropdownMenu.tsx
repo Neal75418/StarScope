@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { useClickOutside } from "../hooks/useClickOutside";
 import { useEscapeKey } from "../hooks/useEscapeKey";
 import { useMenuNavigation } from "../hooks/useMenuNavigation";
+import { detachFocusRescue } from "../lib/focusRescue";
 
 interface DropdownMenuProps {
   label: string;
@@ -56,6 +57,19 @@ export function DropdownMenu({
   useEscapeKey(close, open);
 
   const handleMenuKeyDown = useMenuNavigation(menuRef, open && !disabled);
+  // 選單本體同時要給 useMenuNavigation 用（menuRef）與掛救援。引用要穩定：換引用的話每次 render 都會先跑舊的 cleanup
+  // 再重掛一次
+  const menuBodyRef = useCallback((el: HTMLDivElement | null) => {
+    menuRef.current = el;
+    if (!el) return undefined;
+    return () => {
+      menuRef.current = null;
+      // 開著時被呼叫端停用而收起（例如趨勢頁的結果被篩成 0 筆），焦點若在選項上：觸發鈕在同一次 render 被停用、
+      // 不能聚焦，它前面的是檢視切換之類可以按的按鈕，落到頁首。只在觸發鈕停用時救：在外面按下滑鼠而收起時，
+      // 救援會跑在瀏覽器照按到的地方移焦點之前，頁首會先拿到一下焦點
+      detachFocusRescue(el, { to: ["page"], when: () => buttonRef.current?.disabled === true });
+    };
+  }, []);
 
   return (
     <div className="export-dropdown" ref={containerRef}>
@@ -75,7 +89,7 @@ export function DropdownMenu({
           選單仍留在畫面上且可點，等於繞過了 disabled 的意圖 */}
       {open && !disabled && (
         <div
-          ref={menuRef}
+          ref={menuBodyRef}
           className={`export-dropdown-menu${menuClassName ? ` ${menuClassName}` : ""}`}
           role="menu"
           data-testid={menuTestId}

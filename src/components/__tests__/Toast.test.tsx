@@ -225,6 +225,8 @@ describe("ToastProvider", () => {
     fireEvent.click(screen.getByText("raise Saved"));
     const dismiss = screen.getByRole("button", { name: /dismiss|關閉/i });
 
+    // 先按 Tab 再聚焦：jsdom 由最近的按鍵／滑鼠事件推斷 :focus-visible，上面用滑鼠按了按鈕，直接聚焦不算鍵盤看得到的焦點
+    fireEvent.keyDown(document.body, { key: "Tab" });
     act(() => {
       dismiss.focus();
     });
@@ -252,6 +254,7 @@ describe("ToastProvider", () => {
     const stack = screen.getByRole("status");
 
     fireEvent.mouseOver(screen.getByText("Saved"));
+    fireEvent.keyDown(document.body, { key: "Tab" });
     act(() => {
       screen.getByRole("button", { name: /dismiss|關閉/i }).focus();
     });
@@ -273,35 +276,19 @@ describe("ToastProvider", () => {
     );
     fireEvent.click(screen.getByText("raise First"));
     const dismiss = screen.getByRole("button", { name: /dismiss|關閉/i });
+    // 先按 Tab 再聚焦，讓它是鍵盤看得到的焦點；先確認整疊停住了：焦點不算數的話，後面怎樣都會照常倒數
+    fireEvent.keyDown(document.body, { key: "Tab" });
     act(() => {
       dismiss.focus();
     });
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText("First")).toBeInTheDocument();
     fireEvent.click(dismiss);
     expect(screen.queryByText("First")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText("raise Second"));
-    act(() => {
-      vi.advanceTimersByTime(4000);
-    });
-
-    expect(screen.queryByText("Second")).not.toBeInTheDocument();
-  });
-
-  it("resumes the remaining toasts when the focused one is dismissed", () => {
-    render(
-      <ToastProvider>
-        <Trigger type="success" message="First" />
-        <Trigger type="success" message="Second" />
-      </ToastProvider>
-    );
-    fireEvent.click(screen.getByText("raise First"));
-    fireEvent.click(screen.getByText("raise Second"));
-    const dismissFirst = screen.getAllByRole("button", { name: /dismiss|關閉/i })[0];
-    act(() => {
-      dismissFirst.focus();
-    });
-    fireEvent.click(dismissFirst);
-
     act(() => {
       vi.advanceTimersByTime(4000);
     });

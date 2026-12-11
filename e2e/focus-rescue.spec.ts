@@ -2,7 +2,7 @@
  * 焦點救援與還焦點在真的瀏覽器裡的行為：jsdom 量不到的 Tab 順序、按住不放的按鍵、:focus-visible 外框。
  * 只讀不寫，不需要進 DB_MUTATING_SPECS：讀取用 route 攔下來回固定資料或照常讀；會寫入的請求都攔下來、不送到 sidecar
  * （要驗按了幾次的另外計數）。
- * 一律用鍵盤操作：螢幕鎖定時 WebKit 收不到滑鼠事件。
+ * 除了只在 chromium 跑的滑鼠情境，一律用鍵盤操作：螢幕鎖定時 WebKit 收不到滑鼠事件。
  */
 
 import { test, expect, type Locator, type Page, type Route } from "@playwright/test";
@@ -128,6 +128,27 @@ const watchlistRepos = [1, 2, 3].map((id) => ({
   last_fetched: "2026-11-14T00:00:00Z",
   category_ids: [],
 }));
+
+const trendingRepo = (id: number) => ({
+  id,
+  owner: "octo",
+  name: `probe-${id}`,
+  full_name: `octo/probe-${id}`,
+  url: `https://github.com/octo/probe-${id}`,
+  description: "Sample repository",
+  language: "TypeScript",
+  stars: 1000 + id,
+  stars_delta_7d: 5,
+  stars_delta_30d: 20,
+  velocity: 1.5,
+  acceleration: 0.1,
+  trend: 1,
+  forks_delta_7d: 1,
+  forks_delta_30d: 2,
+  issues_delta_7d: 0,
+  issues_delta_30d: 1,
+  rank: id,
+});
 
 const categoryTree = ["Frontend", "Backend", "Tools"].map((name, index) => ({
   id: index + 1,
@@ -390,6 +411,27 @@ test.describe("Focus ring on list rows inside clipping containers", () => {
     } finally {
       await tree.dispose();
     }
+  });
+
+  test("trend rows show their whole focus ring inside the horizontally scrolling table", async ({
+    page,
+  }) => {
+    // 關掉展開的列時焦點落回那一列；表格外層可以左右捲動，最後一列的下緣也貼著它
+    const repos = [1, 2, 3].map(trendingRepo);
+    await page.route(
+      (url) => url.pathname === "/api/trends/",
+      (route) =>
+        route.fulfill({
+          json: {
+            success: true,
+            data: { repos, total: repos.length, sort_by: "velocity", empty_sorts: [] },
+            message: null,
+          },
+        })
+    );
+    await openPage(page, "nav-trends");
+
+    await expectWholeRing(page.locator('.trends-table tr[tabindex="-1"]'), repos.length);
   });
 });
 
@@ -732,5 +774,135 @@ test.describe("Focus after a settings card is replaced", () => {
     await expect(heading).toBeFocused();
     await page.keyboard.press(tabKey(browserName));
     await expect(connect).toBeFocused();
+  });
+});
+
+test.describe("Focus after the watchlist toolbar switches modes", () => {
+  test.beforeEach(async ({ page }) => blockWrites(page));
+
+  test("entering and leaving selection mode with the keyboard keeps focus in the toolbar", async ({
+    page,
+    browserName,
+  }) => {
+    // 按下的按鈕會換成另一組控制項：進入時落到「已選 0 項」（從那裡按 Tab 接著走到「取消」），離開時落回「多選」
+    const tree = await mockWatchlist(page);
+    try {
+      await openPage(page, "nav-watchlist");
+      const enter = page.getByTestId("enter-selection-btn");
+      await expect(enter).toBeVisible({ timeout: 10000 });
+
+      await enter.focus();
+      await page.keyboard.press("Enter");
+
+      await expect(page.locator(".selection-count")).toBeFocused();
+      const cancel = page.getByTestId("cancel-selection-btn");
+      await page.keyboard.press(tabKey(browserName));
+      await expect(cancel).toBeFocused();
+
+      await page.keyboard.press("Enter");
+
+      await expect(enter).toBeFocused();
+    } finally {
+      await tree.dispose();
+    }
+  });
+});
+
+test.describe("Toasts after one of them is dismissed", () => {
+  test.beforeEach(async ({ page }) => blockWrites(page));
+
+  /** 趨勢頁匯出：CSV 回 400 → 錯誤提示（10 秒）在前，JSON 成功 → 成功提示（4 秒）在後 */
+  async function raiseErrorThenSuccess(page: Page) {
+    const repos = [1, 2, 3].map(trendingRepo);
+    await page.route(
+      (url) => url.pathname === "/api/trends/",
+      (route) =>
+        route.fulfill({
+          json: {
+            success: true,
+            data: { repos, total: repos.length, sort_by: "velocity", empty_sorts: [] },
+            message: null,
+          },
+        })
+    );
+    await page.route(
+      (url) => url.pathname === "/api/export/trends.csv",
+      (route) => route.fulfill({ status: 400, json: { detail: "Bad request" } })
+    );
+    await page.route(
+      (url) => url.pathname === "/api/export/trends.json",
+      (route) => route.fulfill({ json: { repos: [] } })
+    );
+    await openPage(page, "nav-trends");
+    const trigger = page.getByTestId("trends-export-btn");
+    await expect(trigger).toBeEnabled({ timeout: 15000 });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".toast-error")).toHaveCount(1, { timeout: 15000 });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".toast-success")).toHaveCount(1, { timeout: 15000 });
+  }
+
+  test("closing a toast with the keyboard puts focus on the next one, which waits while focus is there", async ({
+    page,
+  }) => {
+    // 鍵盤看得到的焦點停在提示上時整疊不倒數：成功提示的 4 秒過了還在
+    await raiseErrorThenSuccess(page);
+    const success = page.locator(".toast-success");
+
+    await page.locator(".toast-error .toast-dismiss").focus();
+    await page.keyboard.press("Enter");
+
+    await expect(page.locator(".toast-error")).toHaveCount(0);
+    await expect(success).toBeFocused();
+    await page.waitForTimeout(4500);
+    await expect(success).toHaveCount(1);
+    await expect(success).toBeFocused();
+  });
+
+  test("closing a toast with the mouse leaves the rest counting down", async ({
+    page,
+    browserName,
+  }) => {
+    // 滑鼠按 × 之後救援把焦點移到鄰則，但那不是鍵盤看得到的焦點：滑鼠移開之後成功提示照樣到時間消失。
+    // 螢幕鎖定時 WebKit 收不到滑鼠事件，只在 chromium 跑
+    test.skip(browserName !== "chromium", "WebKit 的滑鼠結果在螢幕鎖定時不可信");
+    await raiseErrorThenSuccess(page);
+    const success = page.locator(".toast-success");
+
+    await page.locator(".toast-error .toast-dismiss").click();
+    await page.mouse.move(5, 5);
+
+    await expect(page.locator(".toast-error")).toHaveCount(0);
+    await expect(success).toBeFocused();
+    await expect(success).toHaveCount(0, { timeout: 8000 });
+  });
+
+  test("a key press after closing a toast with the mouse holds the rest once focus shows", async ({
+    page,
+    browserName,
+  }) => {
+    // 滑鼠按 × 之後焦點在鄰則上、看不到；按了方向鍵之後瀏覽器畫出外框，成功提示的 4 秒過了還在。
+    // 螢幕鎖定時 WebKit 收不到滑鼠事件，只在 chromium 跑
+    test.skip(browserName !== "chromium", "WebKit 的滑鼠結果在螢幕鎖定時不可信");
+    await raiseErrorThenSuccess(page);
+    const success = page.locator(".toast-success");
+
+    await page.locator(".toast-error .toast-dismiss").click();
+    await page.mouse.move(5, 5);
+    await expect(page.locator(".toast-error")).toHaveCount(0);
+    await expect(success).toBeFocused();
+
+    await page.keyboard.press("ArrowDown");
+    expect(await success.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+    await page.waitForTimeout(4500);
+    await expect(success).toHaveCount(1);
+    await expect(success).toBeFocused();
   });
 });

@@ -83,6 +83,7 @@ export function StarHistoryBackfill({ repoId, currentStars }: StarHistoryBackfil
 
       {status && (
         <BackfillStatusBadge
+          repoId={repoId}
           status={status}
           lastUpdated={lastUpdated}
           lastUpdatedText={lastUpdatedText}
@@ -92,6 +93,7 @@ export function StarHistoryBackfill({ repoId, currentStars }: StarHistoryBackfil
       )}
 
       <BackfillControls
+        repoId={repoId}
         handleBackfill={handleBackfill}
         loadStatus={loadStatus}
         backfilling={backfilling}

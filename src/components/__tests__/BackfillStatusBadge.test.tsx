@@ -14,6 +14,7 @@ describe("BackfillStatusBadge", () => {
   it("shows eligible message when has_backfilled_data is false", () => {
     render(
       <BackfillStatusBadge
+        repoId={1}
         status={{ has_backfilled_data: false, can_backfill: true }}
         lastUpdated={null}
         lastUpdatedText=""
@@ -28,6 +29,7 @@ describe("BackfillStatusBadge", () => {
   it("shows backfilled message when has_backfilled_data is true", () => {
     render(
       <BackfillStatusBadge
+        repoId={1}
         status={{ has_backfilled_data: true, backfilled_days: 30, can_backfill: false }}
         lastUpdated={null}
         lastUpdatedText=""
@@ -43,6 +45,7 @@ describe("BackfillStatusBadge", () => {
     const lastUpdated = new Date("2024-01-15T12:00:00Z");
     render(
       <BackfillStatusBadge
+        repoId={1}
         status={{ has_backfilled_data: false, can_backfill: true }}
         lastUpdated={lastUpdated}
         lastUpdatedText="5m ago"
@@ -57,6 +60,7 @@ describe("BackfillStatusBadge", () => {
   it("does not show last updated when null", () => {
     const { container } = render(
       <BackfillStatusBadge
+        repoId={1}
         status={{ has_backfilled_data: false, can_backfill: true }}
         lastUpdated={null}
         lastUpdatedText=""
@@ -71,6 +75,7 @@ describe("BackfillStatusBadge", () => {
     const lastUpdated = new Date("2024-01-15T12:00:00Z");
     render(
       <BackfillStatusBadge
+        repoId={1}
         status={{ has_backfilled_data: false, can_backfill: true }}
         lastUpdated={lastUpdated}
         lastUpdatedText="5m ago"
@@ -88,6 +93,7 @@ describe("BackfillStatusBadge", () => {
   it("handles undefined backfilled_days gracefully", () => {
     render(
       <BackfillStatusBadge
+        repoId={1}
         status={{ has_backfilled_data: true, can_backfill: false }}
         lastUpdated={null}
         lastUpdatedText=""

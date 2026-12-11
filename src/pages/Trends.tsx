@@ -23,6 +23,10 @@ import { TrendsExportDropdown } from "./trends/TrendsExportDropdown";
 import { useToast } from "../components/Toast";
 import { LoadError } from "../components/LoadError";
 import { useTrendEarlySignals } from "../hooks/useTrendEarlySignals";
+import { focusRescueRef } from "../lib/focusRescue";
+
+// 關掉「僅顯示突破」時這份排行已經沒有突破，按鈕跟著拿掉：落到頁首
+const breakoutFilterRescueRef = focusRescueRef({ to: ["page"] });
 
 const SORT_KEYS: SortOption[] = [
   "velocity",
@@ -337,6 +341,7 @@ export function Trends() {
           {/* 開著篩選時一直留著：換了清單之後那批訊號讀不到的話，突破清單是空的，鈕跟著消失就關不掉、表格停在空的 */}
           {(reposWithBreakouts.size > 0 || showBreakoutsOnly) && (
             <button
+              ref={breakoutFilterRescueRef}
               className={`btn btn-sm${showBreakoutsOnly ? " btn-primary" : ""}`}
               onClick={() => setShowBreakoutsOnly((prev) => !prev)}
               data-testid="trends-breakouts-filter"

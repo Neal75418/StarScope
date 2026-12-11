@@ -1,5 +1,5 @@
 /**
- * 分類被刪掉（或編輯時發現它已經不在）、那一列從樹上消失之後，鍵盤焦點落到哪裡。
+ * 分類被刪掉（或編輯時發現它已經不在）、那一列從樹上消失之後，以及新增分類的表單關掉之後，鍵盤焦點落到哪裡。
  * 樹由 prop 傳入：重讀回來的樹用 rerender 換上，跟正式環境「確認框先關、重讀回來列才消失」的順序一樣。
  */
 import { Profiler, useState } from "react";
@@ -10,6 +10,7 @@ import { CategorySidebar, type CategoryTreeData } from "../CategorySidebar";
 import type { CategoryTreeNode } from "../../api/client";
 import * as apiClient from "../../api/client";
 import { ApiError } from "../../api/types";
+import { API_ERROR_MESSAGES } from "../../constants/api";
 
 const mockShowToast = vi.fn();
 const mockInvalidateRepos = vi.fn();
@@ -289,5 +290,60 @@ describe("CategorySidebar focus after a category disappears", () => {
         expect(screen.getByRole("heading", { name: "Categories" })).toHaveFocus()
       );
     });
+  });
+});
+
+describe("CategorySidebar focus after the add-category form closes", () => {
+  /** 用鍵盤打開新增表單、打好名稱；焦點留在輸入框 */
+  async function openFormAndType(user: ReturnType<typeof userEvent.setup>, name: string) {
+    screen.getByRole("button", { name: "Add category" }).focus();
+    await user.keyboard("{Enter}");
+    const input = await screen.findByPlaceholderText("Category name");
+    expect(input).toHaveFocus();
+    await user.keyboard(name);
+    return input;
+  }
+
+  it("moves to the add button after the category is created", async () => {
+    // 不落到分類樹裡：「全部」與分類節點按 Enter 會選取
+    const user = userEvent.setup();
+    renderSidebar([FRONTEND]);
+    const input = await openFormAndType(user, "Backend");
+
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(input).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add category" })).toHaveFocus());
+  });
+
+  it("moves to the add button after Cancel is pressed", async () => {
+    const user = userEvent.setup();
+    renderSidebar([FRONTEND]);
+    const input = await openFormAndType(user, "Backend");
+    screen.getByRole("button", { name: "Cancel" }).focus();
+
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(input).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add category" })).toHaveFocus());
+  });
+
+  it("moves to the add button when the form closes itself once the timed-out category shows up", async () => {
+    // 逾時之後重讀的樹裡出現了同名的新分類＝建好了：表單自己關掉，焦點還在輸入框裡
+    const user = userEvent.setup();
+    const { reread } = renderSidebar([FRONTEND], {
+      handleCreateCategory: vi
+        .fn()
+        .mockResolvedValue({ ok: false, error: new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT) }),
+    });
+    const input = await openFormAndType(user, "Backend");
+    await user.keyboard("{Enter}");
+    await screen.findByText(/Backend/, { selector: ".category-add-error.warning" });
+    expect(input).toHaveFocus();
+
+    reread([FRONTEND, node(7, "Backend")]);
+
+    await waitFor(() => expect(input).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add category" })).toHaveFocus());
   });
 });

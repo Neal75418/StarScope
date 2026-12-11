@@ -8,6 +8,7 @@ import { TrendArrow } from "../../components/TrendArrow";
 import { formatNumber, formatDelta, formatVelocity, deltaClass } from "../../utils/format";
 import { useI18n } from "../../i18n";
 import { useNavigation } from "../../contexts/NavigationContext";
+import { useFocusRescue } from "../../hooks/useFocusRescue";
 import type { TrendingRepo } from "../../api/client";
 
 // 跟趨勢表格的表頭（Trends.tsx）一樣多欄：多寫的話整張表會多出一欄
@@ -24,9 +25,12 @@ export const TrendExpandedRow = memo(function TrendExpandedRow({
 }: TrendExpandedRowProps) {
   const { t } = useI18n();
   const { navigateTo } = useNavigation();
+  // 收起來（按 ×）時落到這一列本身。不落到列裡的連結：按 Enter 會開外部網址。
+  // 焦點在星數圖表的「重試」上、整列一起不見時（背景重讀之後不在排行上了）由圖表裡的救援先試，落到最近的控制項（通常是鄰列的連結）
+  const rowRef = useFocusRescue<HTMLTableRowElement>({ to: [`@trend-row-${repo.id}`, "page"] });
 
   return (
-    <tr className="trend-expanded-row" data-testid={`trend-expanded-${repo.id}`}>
+    <tr ref={rowRef} className="trend-expanded-row" data-testid={`trend-expanded-${repo.id}`}>
       <td colSpan={TREND_TABLE_COLUMNS}>
         <div className="trend-expanded-panel">
           <div className="trend-expanded-header">

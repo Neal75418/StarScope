@@ -7,6 +7,10 @@ import type { Notification } from "../../hooks/useNotifications";
 import { NotificationItem } from "./NotificationItem";
 import { LoadError } from "../LoadError";
 import type { Page } from "../../types/navigation";
+import { focusRescueRef } from "../../lib/focusRescue";
+
+// 全部已讀之後按鈕拿掉：落到下拉的標題。不落到第一則通知：按 Enter 會導頁
+const markAllRescueRef = focusRescueRef({ to: ["region"] });
 
 interface NotificationDropdownProps {
   notifications: Notification[];
@@ -58,6 +62,7 @@ export function NotificationDropdown({
         </span>
         {unreadCount > 0 && (
           <button
+            ref={markAllRescueRef}
             className="notification-mark-all"
             onClick={onMarkAllAsRead}
             aria-label={t.notifications.markAllRead}

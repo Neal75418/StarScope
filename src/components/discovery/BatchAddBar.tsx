@@ -19,6 +19,12 @@ import {
 } from "../../utils/writeFailure";
 import { useToast } from "../Toast";
 import styles from "./Discovery.module.css";
+import { focusRescueRef } from "../../lib/focusRescue";
+
+// 沒有沒加入的（都加入了或本來就在追蹤清單）時離開選取模式、這一列拿掉：落到結果數。批次加入不改搜尋條件，
+// 結果數那時還在、內容不變。不落到「選取」：按住 Enter 會再進入選取模式。
+// 背景重讀回來沒有結果時，要加入的只算結果裡還有的選取，一個都不剩這一列也拿掉，那時結果數換成沒有結果的說明：落到頁首
+const batchAddRescueRef = focusRescueRef({ to: ["@discovery-results-count", "page"] });
 
 /** 一種原因的說法。沒有專門說法的說「再按一次」；限流停下時說稍後再試（馬上再按會再撞上限流） */
 function failureCause(code: BatchFailureCode, t: TranslationKeys, afterLimit: boolean): string {
@@ -195,7 +201,7 @@ export const BatchAddBar = memo(function BatchAddBar({ selectedRepos, onDone }: 
   if (selectedCount === 0) return null;
 
   return (
-    <div className={styles.batchAddBar}>
+    <div className={styles.batchAddBar} ref={batchAddRescueRef}>
       <span className={styles.batchAddCount}>
         {t.discovery.batchAdd.selected.replace("{count}", String(selectedCount))}
       </span>

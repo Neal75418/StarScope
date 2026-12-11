@@ -29,6 +29,7 @@ export function CategorySidebarHeader({
         title={t.categories.addCategory}
         aria-label={t.categories.addCategory}
         aria-expanded={showAddForm}
+        data-focus-name="category-add-toggle"
       >
         {showAddForm ? "−" : "+"}
       </button>

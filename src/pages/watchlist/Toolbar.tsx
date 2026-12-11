@@ -9,6 +9,12 @@ import type { WatchlistSortKey, SortDirection } from "../../hooks/useWatchlistSo
 import type { ViewMode } from "../../hooks/useViewMode";
 import { GridIcon, ListIcon } from "../../components/Icons";
 import { ExportDropdown } from "./ExportDropdown";
+import { focusRescueRef } from "../../lib/focusRescue";
+
+// 「多選」換成選取控制列：落到「已選 0 項」，報讀念出來就知道進了選取模式。不落到「全選」：按住 Enter 時會被按到
+const enterSelectionRescueRef = focusRescueRef({ to: ["@selection-count"] });
+// 「取消」之後控制列換回「多選」：落到它
+const exitSelectionRescueRef = focusRescueRef({ to: ["@selection-enter"] });
 
 interface ToolbarProps {
   onAddRepo: () => void;
@@ -174,6 +180,7 @@ export function Toolbar({
               {interpolate(t.watchlist.batch.selected, { count: selectedCount ?? 0 })}
             </span>
             <button
+              ref={exitSelectionRescueRef}
               className="btn btn-sm"
               onClick={onExitSelectionMode}
               data-testid="cancel-selection-btn"
@@ -183,6 +190,7 @@ export function Toolbar({
           </div>
         ) : (
           <button
+            ref={enterSelectionRescueRef}
             className="btn btn-sm"
             onClick={onEnterSelectionMode}
             data-testid="enter-selection-btn"

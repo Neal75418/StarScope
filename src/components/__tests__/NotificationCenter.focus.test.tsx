@@ -1,5 +1,5 @@
 /**
- * 通知中心清除一則通知之後，鍵盤焦點落到哪裡；落到的那一則念出來的名稱分得出兩則一模一樣的警報；
+ * 通知中心清除一則通知、或全部標為已讀之後，鍵盤焦點落到哪裡；落到的那一則念出來的名稱分得出兩則一模一樣的警報；
  * 從通知導頁、下拉收起來時不救。
  * 通知中心、useNotifications 與輪詢查詢用真的，API 與系統通知換成假的；假後端記得哪些清除過。
  */
@@ -183,5 +183,25 @@ describe("NotificationCenter focus after a notification is cleared", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe("NotificationCenter focus after marking everything as read", () => {
+  it("moves to the dropdown title once the button goes away", async () => {
+    // 不落到第一則通知：Enter 會導頁
+    const user = userEvent.setup();
+    renderCenter();
+    const dropdown = await openDropdown(user);
+    const markAll = within(dropdown).getByRole("button", { name: "Mark all as read" });
+    markAll.focus();
+
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(markAll).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        within(dropdown).getByText("Notifications", { selector: ".notification-header-title" })
+      ).toHaveFocus()
+    );
   });
 });

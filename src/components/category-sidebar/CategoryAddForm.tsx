@@ -9,6 +9,11 @@ import type { CategoryTreeNode } from "../../api/types";
 import type { CategoryWriteResult } from "../../hooks/useCategoryTree";
 import { describeWriteFailure, failureTone, isRequestTimeout } from "../../utils/writeFailure";
 import type { FailureNotice } from "../../utils/writeFailure";
+import { focusRescueRef } from "../../lib/focusRescue";
+
+// 表單關掉（建立成功、取消、稍後查到已建立而自己關）時落到標題列的「新增分類」，接著可以再開一次。
+// 「新增分類」只在建立送出中停用，表單不會在送出中關掉：成功要等送出結束、「取消」送出中停用、再送出時先清掉「稍後查到」的等待
+const addFormRescueRef = focusRescueRef({ to: ["@category-add-toggle"] });
 
 interface CategoryAddFormProps {
   onSubmit: (name: string) => Promise<CategoryWriteResult>;
@@ -105,7 +110,7 @@ export function CategoryAddForm({ onSubmit, onCancel, tree }: CategoryAddFormPro
   const warning = failure?.tone === "warning";
 
   return (
-    <form className="category-add-form" onSubmit={handleSubmit}>
+    <form className="category-add-form" onSubmit={handleSubmit} ref={addFormRescueRef}>
       {/* 送出中輸入框用 readOnly＋aria-disabled、送出鈕用 aria-disabled，不用 disabled：按 Enter 或送出鈕之後焦點在它們上面，
           停用的話焦點會掉到 body；送出中再送由 handleSubmit 擋。只標 aria-disabled 擋不住打字 */}
       <input

@@ -5,6 +5,8 @@
 import type { TranslationKeys, Language } from "../i18n";
 
 interface BackfillStatusBadgeProps {
+  /** 具名落點帶 repo id：同一頁可能有好幾個回填區塊，重試鈕不落到別塊的狀態 */
+  repoId: number;
   status: {
     has_backfilled_data: boolean;
     backfilled_days?: number;
@@ -17,6 +19,7 @@ interface BackfillStatusBadgeProps {
 }
 
 export function BackfillStatusBadge({
+  repoId,
   status,
   lastUpdated,
   lastUpdatedText,
@@ -24,7 +27,7 @@ export function BackfillStatusBadge({
   language,
 }: BackfillStatusBadgeProps) {
   return (
-    <div className="backfill-info">
+    <div className="backfill-info" tabIndex={-1} data-focus-name={`backfill-status-${repoId}`}>
       {status.has_backfilled_data ? (
         <span className="backfill-status has-data">
           {t.starHistory.alreadyBackfilled.replace("{days}", String(status.backfilled_days ?? 0))}

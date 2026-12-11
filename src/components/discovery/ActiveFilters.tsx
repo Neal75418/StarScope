@@ -11,6 +11,8 @@ import styles from "./Discovery.module.css";
 // 拿掉一個條件之後那個標籤消失：落到下一個（沒有就上一個）標籤本身，不落在別的 ×（Enter 會再拿掉一個）；
 // 沒有別的標籤時落到頁首
 const tagRef = focusRescueRef({ to: ["row", "page"] });
+// 「清除全部」之後條件列與搜尋結果都換成推薦，結果數也不在了：落到頁首
+const activeFiltersRef = focusRescueRef({ to: ["page"] });
 
 function FilterTag({
   label,
@@ -112,7 +114,7 @@ export function ActiveFilters({
   const maxStarLabel = !minStars && maxStars ? starsTag(`≤ ${maxStars.toLocaleString()}`) : null;
 
   return (
-    <div className={styles.activeFilters}>
+    <div className={styles.activeFilters} ref={activeFiltersRef}>
       <span className={styles.activeFiltersLabel}>{t.discovery.currentFilters}</span>
       <div className={styles.activeFilterTags}>
         {keyword && (
