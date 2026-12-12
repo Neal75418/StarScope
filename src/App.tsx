@@ -3,7 +3,7 @@
  * 應用程式主入口，含主題與 i18n 支援。
  */
 
-import { useState, useCallback, lazy, Suspense, useMemo } from "react";
+import { useState, useCallback, useLayoutEffect, lazy, Suspense, useMemo } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AppHeader } from "./components/AppHeader";
@@ -50,6 +50,8 @@ function PageLoader({ text }: { text?: string }) {
 
 // 重試成功時整個說明換成頁面：焦點若在「立即重試」上，等新頁的標題掛上時接手（中間會先經過載入畫面）
 const toPageTitle = focusRescueRef({ to: ["page"] });
+// 原因比「沒有回應」晚到時說明留著、只有「立即重試」不見：焦點若在它上面，落到說明的標題
+const toUnavailableTitle = focusRescueRef({ to: ["@sidecar-unavailable-title"] });
 
 /**
  * 資料引擎用不了時取代頁面的說明：頁面這時會以為沒有資料（查詢暫停），或在 port 被別人佔著時
@@ -73,13 +75,15 @@ function SidecarUnavailable({ block }: { block: SidecarBlock | null }) {
     <div className="page" data-testid="sidecar-unavailable" ref={toPageTitle}>
       {/* 不設 role="alert"：StatusBanner 同時宣讀同一件事，兩個 alert 會念兩次 */}
       <div className="error-container">
-        <h2>{title}</h2>
+        <h2 tabIndex={-1} data-focus-name="sidecar-unavailable-title">
+          {title}
+        </h2>
         <p className="hint">{hint}</p>
         {block?.kind === "exited" && block.code !== null && (
           <p className="hint">{interpolate(copy.stopped.code, { code: String(block.code) })}</p>
         )}
         {block === null && (
-          <button onClick={probeSidecarNow} className="btn btn-primary">
+          <button ref={toUnavailableTitle} onClick={probeSidecarNow} className="btn btn-primary">
             {copy.retry}
           </button>
         )}
@@ -133,6 +137,17 @@ export function App() {
   // Rust 回報的原因（port 被佔用、沒能啟動、已結束）：探測不會好，頁面也不能掛
   const sidecarBlock = useSidecarBlock();
 
+  // 換到不同的頁時回到頂端：捲動的是整個文件，不管的話新頁會停在舊頁捲到的地方。
+  // 用 layout effect：跟換頁同一次更新、畫出來之前就捲好；新頁還在載入時，載入中的畫面也已經在頂端
+  useLayoutEffect(() => {
+    // instant：不管頁面有沒有設 scroll-behavior 都一步到位
+    const toTop = () => window.scrollTo({ top: 0, behavior: "instant" });
+    toTop();
+    // 換頁時平滑捲動還沒停的話（設定頁左側選單），Chromium 會在這之後才補上最後一格的位移：下一格再捲一次
+    const frame = requestAnimationFrame(toTop);
+    return () => cancelAnimationFrame(frame);
+  }, [currentPage]);
+
   const handlePageChange = useCallback((page: Page) => {
     // 焦點在頁面裡的控制項上時，換頁之後落到新頁的標題（舊頁連同那個控制項一起不在了）。焦點在 body 時不要：
     // WebKit 用滑鼠點按鈕不給焦點，接手的話滑鼠點完標題可能冒出外框
@@ -184,7 +199,7 @@ export function App() {
                     <StatusBanner />
                     {/* 焦點救援最外層的區塊：區塊落點是當頁的 PageTitle */}
                     <main className="app-main" id="main-content" data-focus-region>
-                      <ErrorBoundary>
+                      <ErrorBoundary resetKey={currentPage}>
                         <Suspense fallback={<PageLoader text={t.common.loading} />}>
                           {sidecarBlock !== null ? (
                             <SidecarUnavailable block={sidecarBlock} />

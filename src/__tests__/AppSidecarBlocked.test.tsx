@@ -7,6 +7,7 @@ import { render, screen, act, cleanup } from "@testing-library/react";
 import { App } from "../App";
 import { queryClient } from "../lib/react-query";
 import { TAURI_EVENTS } from "../constants/events";
+import { logger } from "../utils/logger";
 
 type RustStatus =
   | { kind: "starting" | "running" | "external" | "spawn_failed" }
@@ -142,6 +143,28 @@ describe("App when Rust reports why the sidecar is unavailable", () => {
     expect(screen.getByTestId("sidecar-unavailable")).toHaveTextContent(
       /Another program is using port 8008/
     );
+  });
+
+  it("moves focus from Retry now to the title when the real reason takes the button away", async () => {
+    // 引擎卡了很久才自己結束。說明的根元素留著、只拿掉按鈕：根元素上的救援不會動
+    const warn = vi.spyOn(logger, "warn");
+    render(<App />);
+    await advance(46_000);
+    const card = screen.getByTestId("sidecar-unavailable");
+    const retry = screen.getByRole("button", { name: /Retry now/i });
+    retry.focus();
+    expect(retry).toHaveFocus();
+
+    act(() => emitStatus({ kind: "exited", code: 1 }));
+    await advance(100);
+
+    expect(screen.getByTestId("sidecar-unavailable")).toBe(card);
+    expect(retry).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /The data engine has stopped/ })).toHaveFocus();
+    expect(
+      warn.mock.calls.filter(([message]) => String(message).includes("[focusRescue]"))
+    ).toEqual([]);
+    warn.mockRestore();
   });
 
   it("leaves out the exit code line when the engine exited without one", async () => {

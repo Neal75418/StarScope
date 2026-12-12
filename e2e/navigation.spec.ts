@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { nextFrame } from "./helpers";
 
 test.describe("App Navigation", () => {
   test.beforeEach(async ({ page }) => {
@@ -119,6 +120,7 @@ test.describe("Settings side menu", () => {
 
   test("stays below the app header while the page is scrolled", async ({ page }) => {
     const scrolled = 1000;
+    await nextFrame(page);
     await expect
       .poll(() =>
         page.evaluate((top) => {

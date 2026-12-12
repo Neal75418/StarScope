@@ -12,7 +12,7 @@
  * 3. 清理放在 finally（斷言失敗也不能把資料留給同一輪的其他 spec）
  */
 
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 /**
  * e2e 專屬的 sidecar（見 playwright.config 的 webServer）。
@@ -80,4 +80,12 @@ export async function removeCategoryByName(request: APIRequestContext, name: str
   for (const cat of body.data.tree) {
     if (cat.name === name) await request.delete(`${SIDECAR}/api/categories/${cat.id}`);
   }
+}
+
+/**
+ * 等下一格畫面過去。換頁之後要自己捲之前先等：App 在新頁第一次畫出來的那一格會再捲回頂端一次，
+ * 機器忙的時候測試可能搶在那之前捲，捲到的位置就被蓋掉
+ */
+export async function nextFrame(page: Page) {
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 }

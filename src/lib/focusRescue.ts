@@ -8,7 +8,7 @@
  *
  * 標記：
  * - `data-focus-region`：區塊。限定鄰列與 next／prev／near 的範圍；區塊裡自己的 `data-focus-landing` 是 region 落點
- * - `data-focus-landing`（值為 `page` 的是頁首標題）：落點，要加 `tabIndex={-1}`
+ * - `data-focus-landing`（值為 `page` 的是頁首標題；app 發生錯誤的畫面是它自己的標題）：落點，要加 `tabIndex={-1}`
  * - `data-focus-row="群組"`：清單的一列。只找同群組的鄰列
  * - `data-focus-key`：列裡的控制項。落到鄰列時找同一個 key 的控制項
  * - `data-focus-name`：被 `@名稱` 指名的落點

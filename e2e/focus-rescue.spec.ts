@@ -6,7 +6,7 @@
  */
 
 import { test, expect, type Locator, type Page, type Route } from "@playwright/test";
-import { SIDECAR } from "./helpers";
+import { nextFrame, SIDECAR } from "./helpers";
 import { holdKey, holdKeyUntil, tabKey } from "./keyboard";
 
 /** 用鍵盤按導覽列的按鈕換頁 */
@@ -361,6 +361,7 @@ function pageEntered(page: Page) {
 
 /** 往下捲到 y。一定要捲得到：頁面不夠長的話後面的檢查沒有意義 */
 async function scrollDownTo(page: Page, y: number) {
+  await nextFrame(page);
   await expect
     .poll(() =>
       page.evaluate((top) => {
@@ -1053,7 +1054,7 @@ test.describe("Focus after a control on the page goes to another page", () => {
     test(`the title scrolls into view when the page before was scrolled down ${scrolled}px`, async ({
       page,
     }) => {
-      // 換頁不重設捲動：換到造訪過的長頁時停在原本捲到的位置，標題拿到焦點也可能看不到
+      // 標題拿到焦點時要看得到：換到造訪過的長頁，沒有捲回去的話會停在舊頁捲到的位置
       await routeOneAlert(page);
       await routeLongWatchlist(page);
       await openPage(page, "nav-watchlist");

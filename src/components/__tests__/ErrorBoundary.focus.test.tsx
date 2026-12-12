@@ -1,8 +1,9 @@
 /**
- * 按「重試」從錯誤畫面恢復時，整個錯誤畫面換成頁面：焦點若在按鈕上，落到頁面的標題。
+ * 按「重試」之後焦點在哪。恢復時整個錯誤畫面換成頁面：焦點若在按鈕上，落到頁面的標題。
+ * 又失敗時 React 把錯誤畫面拆掉重建，按下去的按鈕不在了：落到新的錯誤畫面的標題。
  * 兩個錯誤畫面都要走：平常的那個（照語言設定）與拿不到語言設定時的備用（這裡固定英文）。
  */
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ErrorBoundary } from "../ErrorBoundary";
@@ -16,6 +17,15 @@ vi.mock("../../i18n", async (importOriginal) => await importOriginal());
 let broken = true;
 function Page({ children }: { children: ReactNode }) {
   if (broken) throw new Error("boom");
+  return <>{children}</>;
+}
+
+/** 先正常畫出 children，之後（例如清單量到高度、讀到資料才畫的那一塊）才出錯 */
+let breakNow = () => {};
+function BreaksAfterShown({ children }: { children: ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  breakNow = () => setFailed(true);
+  if (failed) throw new Error("boom later");
   return <>{children}</>;
 }
 
@@ -104,6 +114,99 @@ describe("ErrorBoundary focus after Try Again", () => {
       await act(async () => resolve());
 
       expect(screen.getByTestId("page-title")).toHaveFocus();
+    }
+  );
+
+  it.each(FALLBACKS)(
+    "puts focus on the title of %s every time Try Again fails, then on the page title",
+    async (_name, label, wrap) => {
+      const warn = vi.spyOn(logger, "warn");
+      renderBroken(wrap, <PageTitle>Dashboard</PageTitle>);
+
+      for (let i = 0; i < 3; i++) {
+        const retry = screen.getByRole("button", { name: label });
+        retry.focus();
+        fireEvent.click(retry);
+        await act(async () => {});
+
+        // 錯誤畫面是重建的：按下去的按鈕真的不在了
+        expect(retry).not.toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
+      }
+      expect(warn).not.toHaveBeenCalled();
+
+      const retry = screen.getByRole("button", { name: label });
+      retry.focus();
+      broken = false;
+      fireEvent.click(retry);
+      await act(async () => {});
+
+      expect(screen.getByTestId("page-title")).toHaveFocus();
+    }
+  );
+
+  it.each(FALLBACKS)(
+    "puts focus on the title of %s when the page shows up first and then breaks again",
+    async (_name, label, wrap) => {
+      // 重試之後頁面先掛上、標題接走焦點，之後才出錯：不見的是拿著焦點的頁面標題
+      const warn = vi.spyOn(logger, "warn");
+      renderBroken(
+        wrap,
+        <BreaksAfterShown>
+          <PageTitle>Dashboard</PageTitle>
+        </BreaksAfterShown>
+      );
+      broken = false;
+
+      for (let i = 0; i < 2; i++) {
+        const retry = screen.getByRole("button", { name: label });
+        retry.focus();
+        fireEvent.click(retry);
+        await act(async () => {});
+        expect(screen.getByTestId("page-title")).toHaveFocus();
+        await act(async () => breakNow());
+
+        expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
+      }
+      expect(warn).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(FALLBACKS)(
+    "puts focus on the title of %s when the page breaks again before its title shows",
+    async (_name, label, wrap) => {
+      // 還在載入的頁面沒有標題：焦點先在 body 上等，等到的是錯誤畫面的標題
+      renderBroken(
+        wrap,
+        <BreaksAfterShown>
+          <p>Loading repositories</p>
+        </BreaksAfterShown>
+      );
+      const retry = screen.getByRole("button", { name: label });
+      retry.focus();
+      broken = false;
+      fireEvent.click(retry);
+      await act(async () => {});
+      expect(screen.getByText("Loading repositories")).toBeInTheDocument();
+      expect(document.body).toHaveFocus();
+
+      await act(async () => breakNow());
+
+      expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
+    }
+  );
+
+  it.each(FALLBACKS)(
+    "leaves focus alone when Try Again fails on %s and focus was on nothing",
+    async (_name, label, wrap) => {
+      // macOS 的 WebKit 滑鼠點按鈕不給焦點：移過去的話標題可能冒出外框
+      renderBroken(wrap, <PageTitle>Dashboard</PageTitle>);
+
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      await act(async () => {});
+
+      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+      expect(document.body).toHaveFocus();
     }
   );
 });

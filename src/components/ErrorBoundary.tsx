@@ -8,13 +8,18 @@ import type { TranslationKeys } from "../i18n";
 import { I18nContext, getInitialLanguage } from "../i18n";
 import { logger } from "../utils/logger";
 import { focusRescueRef } from "../lib/focusRescue";
+import { pageTitleRef } from "./PageTitle";
 
-// 按「重試」恢復時錯誤畫面整個換成頁面：焦點若在按鈕上，落到頁面的標題（頁面還在載入時等它掛上）
+// 按「重試」恢復時錯誤畫面整個換成頁面：焦點若在按鈕上，落到頁面的標題（頁面還在載入時等它掛上）。
+// 又失敗時錯誤畫面是重建的、按下去的按鈕不在了，落到新的錯誤畫面的標題：它佔著整頁的位置，標記跟 PageTitle 一樣，
+// 頁面先掛上、標題接走焦點之後才出錯的，焦點也落得到它
 const toPageTitle = focusRescueRef({ to: ["page"] });
 
 interface Props {
   children: ReactNode;
   fallback?: ReactNode;
+  /** 值換了就收掉錯誤畫面、重新畫 children（App 傳目前的頁面）。不用 key 代替：沒出錯時換頁也會整塊重掛 */
+  resetKey?: string | null;
 }
 
 interface State {
@@ -35,7 +40,9 @@ function ErrorFallbackUI({
   return (
     <div className="error-boundary" ref={toPageTitle}>
       <div className="error-boundary-content">
-        <h2>{t.errorBoundary.title}</h2>
+        <h2 ref={pageTitleRef} tabIndex={-1} data-focus-landing="page">
+          {t.errorBoundary.title}
+        </h2>
         <p className="error-message">{t.errorBoundary.message}</p>
         <div className="error-boundary-actions">
           <button onClick={onRetry} className="btn btn-primary">
@@ -72,6 +79,11 @@ export class ErrorBoundary extends Component<Props, State> {
     logger.error("[ErrorBoundary] 元件堆疊:", errorInfo.componentStack);
   }
 
+  componentDidUpdate(prevProps: Props, prevState: State) {
+    // 看 prevState：新頁自己在這次換頁就出錯時，hasError 是剛剛才變成 true 的，那個錯誤畫面要留著
+    if (prevState.hasError && prevProps.resetKey !== this.props.resetKey) this.handleRetry();
+  }
+
   handleRetry = () => {
     this.setState({ hasError: false, error: null });
   };
@@ -105,7 +117,9 @@ export class ErrorBoundary extends Component<Props, State> {
               return (
                 <div className="error-boundary" ref={toPageTitle}>
                   <div className="error-boundary-content">
-                    <h2>{fb.title}</h2>
+                    <h2 ref={pageTitleRef} tabIndex={-1} data-focus-landing="page">
+                      {fb.title}
+                    </h2>
                     <p className="error-message">{fb.message}</p>
                     <div className="error-boundary-actions">
                       <button onClick={this.handleRetry} className="btn btn-primary">

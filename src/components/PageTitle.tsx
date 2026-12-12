@@ -10,10 +10,11 @@ import { focusRescueRef, lost, takePendingPageLanding } from "../lib/focusRescue
 // 同一頁有好幾個版面各帶一個標題（Dashboard 的載入中、空狀態與內容）：換版面時焦點若在舊標題上，交給新的
 const rescueRef = focusRescueRef({ to: ["page"] });
 
-function pageTitleRef(el: HTMLHeadingElement | null) {
+/** 頁面標題的 ref。app 發生錯誤的畫面佔著整頁的位置，它的標題也用這個（ErrorBoundary） */
+export function pageTitleRef(el: HTMLHeadingElement | null) {
   // 焦點還在別處（例如用鍵盤按的導覽鈕還在）就不動，只把等著的取走。
-  // 要捲到看得到標題的地方：換頁不重設捲動，停在舊頁捲到的位置時標題可能在畫面外，或在固定的頂部列底下
-  // （頂部列的高度由 App.css 的 scroll-margin-top 留出來）
+  // 要捲到看得到標題的地方：換頁時 App 會回到頂端，從資料引擎的說明恢復、頁面還要載入時不會，說明捲動過的話
+  // 標題可能在固定的頂部列底下（頂部列的高度由 App.css 的 scroll-margin-top 留出來）
   if (el && takePendingPageLanding() && lost()) el.focus();
   return rescueRef(el);
 }

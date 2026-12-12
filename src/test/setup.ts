@@ -57,6 +57,10 @@ function failOnUnmockedRequest(when: string): void {
 afterEach(() => failOnUnmockedRequest("這條測試（或前一條測試延後發出的請求）"));
 afterAll(() => failOnUnmockedRequest("這個檔的最後一條測試結束後"));
 
+// jsdom 沒有版面，window.scrollTo 只會印「Not implemented」；App 一掛上、每次換頁都會呼叫。換成不做事的，
+// 要看有沒有呼叫的測試自己 vi.spyOn(window, "scrollTo")
+window.scrollTo = () => {};
+
 // Global i18n mock using actual English translations.
 // Individual tests can override with their own vi.mock if needed.
 vi.mock("../i18n", async () => {

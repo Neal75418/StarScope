@@ -84,7 +84,7 @@ describe("PageTitle", () => {
       const title = screen.getByRole("heading", { level: 1, name: "Trends" });
       expect(title).toHaveFocus();
       expect(focus.mock.contexts).toEqual([title]);
-      // 不帶 preventScroll：捲動位置是舊頁留下的，標題要捲進畫面
+      // 不帶 preventScroll：從捲動過的說明恢復、標題晚掛上時，要捲進畫面
       expect(focus.mock.calls).toEqual([[]]);
       focus.mockRestore();
     });
