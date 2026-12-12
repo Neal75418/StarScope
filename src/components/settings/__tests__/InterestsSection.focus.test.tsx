@@ -41,8 +41,15 @@ const interest = (id: number, term: string, kind: InterestKind = "topic"): Inter
   weight: 3,
 });
 
+const kindLabels: Record<InterestKind, string> = {
+  topic: copy.kindTopic,
+  language: copy.kindLanguage,
+  keyword: copy.kindKeyword,
+};
+
 /** 興趣列念出來的名稱：詞、類型、權重 */
-const interestName = (term: string, kind: InterestKind) => `${term} ${kind} · ${copy.weight3}`;
+const interestName = (term: string, kind: InterestKind) =>
+  `${term} ${kindLabels[kind]} · ${copy.weight3}`;
 
 function renderSection() {
   render(

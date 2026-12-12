@@ -7,8 +7,8 @@
 
 import { createElement } from "react";
 import type { ReactNode } from "react";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "../../lib/react-query";
@@ -124,10 +124,6 @@ async function openEditFor(user: ReturnType<typeof userEvent.setup>, ruleName: s
 }
 
 describe("Settings alert rule edit form", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(listAlertRules).mockResolvedValue([ruleA, ruleB]);
@@ -178,18 +174,6 @@ describe("Settings alert rule edit form", () => {
   });
 
   it("keeps the typed description when the page is scrolled to another section", async () => {
-    // jsdom 沒有 IntersectionObserver：換成記下回呼的假物件，手動觸發「捲到了某個區段」
-    const callbacks = new Map<string, IntersectionObserverCallback>();
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        constructor(private readonly callback: IntersectionObserverCallback) {}
-        observe(el: Element) {
-          callbacks.set(el.id, this.callback);
-        }
-        disconnect() {}
-      }
-    );
     const user = userEvent.setup();
     renderSettings();
 
@@ -197,14 +181,8 @@ describe("Settings alert rule edit form", () => {
     const description = screen.getByLabelText<HTMLTextAreaElement>(/Description|描述/);
     await user.clear(description);
     await user.type(description, "typed new");
-    const onAbout = callbacks.get("about");
-    expect(onAbout).toBeDefined();
-    act(() => {
-      onAbout?.(
-        [{ isIntersecting: true } as IntersectionObserverEntry],
-        {} as IntersectionObserver
-      );
-    });
+    // jsdom 沒有版面，每一區的位置都是 0：捲動之後算出來的是最後一區
+    fireEvent.scroll(window);
 
     // 側欄導覽跟著換到「關於」＝設定頁確實重新渲染過
     const nav = screen.getByRole("navigation");

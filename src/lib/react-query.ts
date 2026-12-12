@@ -258,7 +258,7 @@ export function invalidateTrackedRepos(
   repoCardInvalidations.set(client, nextRequestSeq());
   void client.cancelQueries({ queryKey: queryKeys.repoCard.all });
   void client.invalidateQueries({ queryKey: queryKeys.repoCard.all });
-  // 從快照算的：展開的星數圖表、比較頁的圖表、趨勢頁的列表、回填區塊的「已有 N 天資料」、探索頁的「為你推薦」
+  // 從快照算的：展開的星數圖表、比較頁的圖表、趨勢頁的列表、回填區塊的「已有 N 天資料」、探索頁的「依追蹤清單推薦」
   // （星數與速度；也不列封存的）。抓取與全部重新整理會寫快照，背景偵測是發現別處寫了快照。畫面上的各重讀一次，
   // 其他的只標過期；理由同分類查詢，先中止再失效（不在畫面上、還在途中的請求也要中止：比較圖表、趨勢列表、
   // 回填狀態的請求不帶 signal，離開頁面之後照跑，晚到的是寫入前讀的）

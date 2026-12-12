@@ -74,6 +74,11 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
   const copy = t.settings.interests;
   const weightLabel = (value: number) =>
     value === 3 ? copy.weight3 : value === 1 ? copy.weight1 : copy.weight2;
+  const kindLabels: Record<InterestKind, string> = {
+    topic: copy.kindTopic,
+    language: copy.kindLanguage,
+    keyword: copy.kindKeyword,
+  };
   // 寫入失敗的說明：後端的原字不上畫面；逾時只是不確定有沒有做完，用 warning（清單由 useInterests 重讀）
   const reportFailure = (err: unknown, failureCopy: Parameters<typeof describeWriteFailure>[2]) =>
     onToast(describeWriteFailure(err, t, failureCopy), failureTone(err));
@@ -249,13 +254,16 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
                       {i.term}
                     </span>
                     <span className="interest-meta" id={`${termIdPrefix}-interest-meta-${i.id}`}>
-                      {i.kind} · {weightLabel(i.weight)}
+                      {kindLabels[i.kind]} · {weightLabel(i.weight)}
                     </span>
                   </div>
                   <button
                     className="btn btn-sm btn-danger"
                     data-testid={`interest-remove-${i.id}`}
-                    aria-label={`${t.settings.interests.remove} ${i.term}`}
+                    aria-label={interpolate(copy.removeTerm, {
+                      term: i.term,
+                      kind: kindLabels[i.kind],
+                    })}
                     aria-disabled={isBusy(`interest-remove:${i.id}`)}
                     onClick={() => void run(`interest-remove:${i.id}`, () => handleRemove(i.id))}
                   >

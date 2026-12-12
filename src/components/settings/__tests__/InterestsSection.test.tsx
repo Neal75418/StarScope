@@ -52,6 +52,44 @@ describe("InterestsSection", () => {
     expect(await screen.findByText("awesome")).toBeInTheDocument();
   });
 
+  it("tells apart the remove buttons of one term added under several types", async () => {
+    // 同一個詞可以用不同類型各加一次：按鈕的名稱只念詞的話，聽不出要移除哪一個
+    vi.mocked(apiClient.getInterests).mockResolvedValue({
+      interests: [
+        { id: 1, term: "rust", kind: "topic", weight: 2 },
+        { id: 2, term: "rust", kind: "language", weight: 2 },
+        { id: 3, term: "rust", kind: "keyword", weight: 2 },
+      ],
+    });
+    renderSection();
+
+    expect(await screen.findByRole("button", { name: "Remove rust (Topic)" })).toHaveAttribute(
+      "data-testid",
+      "interest-remove-1"
+    );
+    expect(screen.getByRole("button", { name: "Remove rust (Language)" })).toHaveAttribute(
+      "data-testid",
+      "interest-remove-2"
+    );
+    expect(screen.getByRole("button", { name: "Remove rust (Keyword)" })).toHaveAttribute(
+      "data-testid",
+      "interest-remove-3"
+    );
+    // 排除字詞沒有類型
+    expect(screen.getByRole("button", { name: "Remove awesome" })).toHaveAttribute(
+      "data-testid",
+      "exclude-remove-1"
+    );
+  });
+
+  it("shows the type the way the add form names it, not the stored value", async () => {
+    renderSection();
+    const row = (await screen.findByText("tauri")).closest(".interest-item");
+
+    expect(row).toHaveTextContent("Topic · 3 · Strong");
+    expect(row).not.toHaveTextContent("topic");
+  });
+
   it("adds an interest via form and shows a success toast", async () => {
     vi.mocked(apiClient.createInterest).mockResolvedValue({
       id: 2,

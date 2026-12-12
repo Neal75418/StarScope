@@ -50,6 +50,14 @@ describe("i18n utilities", () => {
     });
   });
 
+  describe("recommendation section titles on the Discover page", () => {
+    // 兩區同時在探索頁上：標題一樣的話，報讀落到其中一區時分不出是哪一區
+    it.each(["en", "zh-TW"] as const)("are different in %s", (language) => {
+      const { recommendations, forYou } = getTranslations(language).discovery;
+      expect(recommendations.title).not.toBe(forYou.title);
+    });
+  });
+
   describe("saveLanguage", () => {
     it("saves en to localStorage", () => {
       saveLanguage("en");

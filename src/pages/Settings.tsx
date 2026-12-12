@@ -2,7 +2,7 @@
  * 設定頁面，管理外觀、資料、排程、警示規則等設定。
  */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useToast, type ToastMessage } from "../components/Toast";
 import { GitHubConnection } from "../components/GitHubConnection";
@@ -25,6 +25,7 @@ import {
 import { DiagnosticsSection } from "../components/settings/DiagnosticsSection";
 import { useAlertRules } from "../hooks/useAlertRules";
 import { useOSNotification } from "../hooks/useOSNotification";
+import { useSectionNav } from "../hooks/useSectionNav";
 import { useI18n } from "../i18n";
 import { focusRescueRef } from "../lib/focusRescue";
 
@@ -56,44 +57,7 @@ export function Settings() {
     toast.addToast(type, message);
   };
 
-  // 追蹤可見 section 以高亮 nav（需要 IntersectionObserver 支援）
-  const [activeSection, setActiveSection] = useState<string>("github");
-  useEffect(() => {
-    if (typeof IntersectionObserver === "undefined") return;
-
-    const sectionIds = [
-      "github",
-      "scheduled-refresh",
-      "snapshot-retention",
-      "signal-thresholds",
-      "interests",
-      "import",
-      "data-management",
-      "alerts",
-      "diagnostics",
-      "about",
-    ];
-    const observers: IntersectionObserver[] = [];
-    for (const id of sectionIds) {
-      const el = document.getElementById(id);
-      if (!el) continue;
-      const observer = new IntersectionObserver(
-        ([entry]) => {
-          if (entry.isIntersecting) setActiveSection(id);
-        },
-        { rootMargin: "-20% 0px -60% 0px" }
-      );
-      observer.observe(el);
-      observers.push(observer);
-    }
-    return () => observers.forEach((o) => o.disconnect());
-  }, []);
-
-  const scrollToSection = useCallback((id: string) => {
-    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    document.getElementById(id)?.scrollIntoView({ behavior: prefersReduced ? "auto" : "smooth" });
-  }, []);
-
+  // 左側選單：順序跟下面的區塊一樣
   const navItems = [
     { id: "github", label: t.githubConnection.title },
     { id: "star-sync", label: t.settings.starSync.title },
@@ -108,6 +72,7 @@ export function Settings() {
     { id: "diagnostics", label: t.settings.diagnostics.title },
     { id: "about", label: t.settings.about.title },
   ];
+  const { active: activeSection, goTo } = useSectionNav(navItems.map(({ id }) => id));
 
   return (
     <AnimatedPage className="page">
@@ -124,7 +89,7 @@ export function Settings() {
               type="button"
               className={`settings-nav-item${activeSection === id ? " active" : ""}`}
               aria-current={activeSection === id ? "true" : undefined}
-              onClick={() => scrollToSection(id)}
+              onClick={() => goTo(id)}
             >
               {label}
             </button>

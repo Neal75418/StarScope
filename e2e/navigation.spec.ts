@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { nextFrame } from "./helpers";
 
 test.describe("App Navigation", () => {
@@ -139,4 +139,146 @@ test.describe("Settings side menu", () => {
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThanOrEqual(40);
   });
+
+  /** 等頁面捲動停下來（連續 300ms 沒有動） */
+  const scrollSettled = (page: Page) =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let last = window.scrollY;
+          let since = performance.now();
+          const check = (now: number) => {
+            if (window.scrollY !== last) {
+              last = window.scrollY;
+              since = now;
+            }
+            if (now - since > 300) resolve();
+            else requestAnimationFrame(check);
+          };
+          requestAnimationFrame(check);
+        })
+    );
+
+  /** 反白的是第幾項（每一個都列出來：正常只有一個） */
+  const highlighted = (page: Page) =>
+    page
+      .locator(".settings-nav-item")
+      .evaluateAll((items) =>
+        items.flatMap((item, i) =>
+          item.getAttribute("aria-current") === "true" && item.classList.contains("active")
+            ? [i]
+            : []
+        )
+      );
+
+  test("highlights the item that was picked", async ({ page }) => {
+    // 一般的捲動動畫：途中會經過別的區塊
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const items = page.locator(".settings-nav-item");
+    const count = await items.count();
+    expect(count).toBeGreaterThan(3);
+
+    // 每一項都點，最後三項再倒著點一次：它們都停在頁尾，捲動位置分不出點的是哪一個
+    const order = Array.from({ length: count }, (_, i) => i);
+    for (const i of [...order, count - 3, count - 2, count - 1, count - 2]) {
+      await items.nth(i).click();
+      await scrollSettled(page);
+      expect(await highlighted(page), `menu item ${i}`).toEqual([i]);
+    }
+  });
+
+  test("gives every item a turn while the page is scrolled by hand, the last one at the bottom", async ({
+    page,
+  }) => {
+    const items = page.locator(".settings-nav-item");
+    const count = await items.count();
+    // 先點過一項：之後自己捲，反白要跟著捲動走，不能停在點過的那一項。
+    // 點第一項：它上面沒有區塊，不會因為晚載入被推走、剛開始捲就又重新對準
+    await items.first().click();
+    await scrollSettled(page);
+
+    const seen = await page.evaluate(async () => {
+      const frames = () =>
+        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const current = () =>
+        [...document.querySelectorAll(".settings-nav-item")].findIndex(
+          (item) => item.getAttribute("aria-current") === "true"
+        );
+      const walk = async (step: number) => {
+        const turns = [current()];
+        for (let before = NaN; before !== window.scrollY;) {
+          before = window.scrollY;
+          window.scrollBy(0, step);
+          await frames();
+          if (current() !== turns[turns.length - 1]) turns.push(current());
+        }
+        return turns;
+      };
+      window.scrollTo(0, 0);
+      await frames();
+      return { down: await walk(40), up: await walk(-40) };
+    });
+
+    const order = Array.from({ length: count }, (_, i) => i);
+    expect(seen.down).toEqual(order);
+    expect(seen.up).toEqual([...order].reverse());
+  });
+
+  // 興趣區塊先停在骨架，點了它下面的項目才讀到：區塊長高，把要去的地方推走。
+  // 「關於」的前一項捲到定位時下面剩不到一個畫面，多推開一點、照捲動位置就會算成「關於」
+  for (const [when, index, id] of [
+    ["on the way", 7, "import"],
+    ["after the scroll got there", 7, "import"],
+    ["after the scroll got there", 10, "diagnostics"],
+  ] as const) {
+    test(`lands on and highlights ${id} when a section above it loads ${when}`, async ({
+      page,
+    }) => {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      try {
+        await page.route(/\/api\/(interests|alerts\/rules)\/?(\?|$)/, async (route) => {
+          await held;
+          await route.continue().catch(() => {});
+        });
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        await page.reload();
+        const items = page.locator(".settings-nav-item");
+        await expect(items.first()).toBeVisible({ timeout: 15000 });
+        const interests = page.locator("#interests");
+        await expect(interests.locator(".skeleton").first()).toBeVisible();
+        const before = await interests.evaluate((el) => el.getBoundingClientRect().height);
+
+        const section = page.locator(`#${id}`);
+        await expect(items.nth(index)).toHaveText(await section.locator("h2").innerText());
+        await items.nth(index).click();
+        if (when === "after the scroll got there") {
+          await scrollSettled(page);
+          expect(await highlighted(page), "before the section above loads").toEqual([index]);
+        }
+        release();
+        await expect(page.getByTestId("interest-term-input")).toBeVisible();
+        await expect(page.locator(".settings-content .skeleton")).toHaveCount(0);
+        await scrollSettled(page);
+
+        const after = await interests.evaluate((el) => el.getBoundingClientRect().height);
+        expect(after, "the section above did not grow").toBeGreaterThan(before + 40);
+        expect(await highlighted(page)).toEqual([index]);
+        const { gap, atBottom } = await section.evaluate((el) => ({
+          gap:
+            el.getBoundingClientRect().top -
+            (document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? NaN),
+          atBottom:
+            window.scrollY >= document.documentElement.scrollHeight - window.innerHeight - 1,
+        }));
+        expect(gap).toBeGreaterThanOrEqual(0);
+        // 最後幾區捲到頁尾就停，不會貼到頂部列；這時整區要看得到
+        if (atBottom) await expect(section).toBeInViewport({ ratio: 0.99 });
+        else expect(gap).toBeLessThanOrEqual(40);
+      } finally {
+        release();
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      }
+    });
+  }
 });

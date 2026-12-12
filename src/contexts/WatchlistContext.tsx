@@ -218,7 +218,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
     invalidateTrackedRepos(qc);
   }, [qc]);
 
-  // 探索頁的「為你推薦」從相似度算：重算相似度做完之後重讀。理由同 invalidateTrackedRepos，先中止再失效
+  // 探索頁的「依追蹤清單推薦」從相似度算：重算相似度做完之後重讀。理由同 invalidateTrackedRepos，先中止再失效
   const rereadRecommendations = useCallback(() => {
     void qc.cancelQueries({ queryKey: queryKeys.recommendations.all });
     void qc.invalidateQueries({ queryKey: queryKeys.recommendations.all });
