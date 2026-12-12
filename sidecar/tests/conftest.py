@@ -20,8 +20,8 @@ os.environ.pop("STARSCOPE_GITHUB_API_BASE", None)
 # 所以測試一律不讀：python-dotenv 看到這個變數就什麼都不做，子行程繼承下去也一樣。收集階段就可能 import main
 # （tests/test_client_lifespan_inert.py），要在任何 import 之前設（tests/test_suite_isolation.py 守住）
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
-# GITHUB_TOKEN 設成空字串佔位（不是刪掉）：python-dotenv 1.2 以前不認上面那個變數（requirements.txt 的下限是 1.0），
-# 那時 load_dotenv() 照樣會把不存在的 key 補回來，沒有 sidecar/.env 時找到的是 repo 根目錄那份放著真 token 的；
+# GITHUB_TOKEN 設成空字串佔位（不是刪掉）：上面那個變數之外的第二道。它沒生效時（python-dotenv 1.2 以前不認），
+# load_dotenv() 照樣會把不存在的 key 補回來，沒有 sidecar/.env 時找到的是 repo 根目錄那份放著真 token 的；
 # 已經在環境變數裡的 key（空字串也算）它不覆蓋。shell 裡 export 的 token 也一併蓋掉，這個行程的測試看不到
 os.environ["GITHUB_TOKEN"] = ""
 

@@ -8,7 +8,8 @@ fastapi>=0.137.2,<1.0.0
 starlette>=1.7.0,<2.0.0
 pydantic>=2.0.0,<3.0.0  # Explicitly listed for IDE support (bundled with FastAPI)
 uvicorn[standard]>=0.34.0,<1.0.0
-python-dotenv>=1.0.0,<2.0.0
+# 1.2.0 起才認 PYTHON_DOTENV_DISABLED：tests/conftest.py 靠它不讀開發者的 .env
+python-dotenv>=1.2.0,<2.0.0
 keyring>=25.0.0,<27.0.0
 
 # HTTP client for GitHub API (http2 extra used by testing and production)
