@@ -8,6 +8,7 @@
 # - 寫死的 password／api_key／secret 只警告：測試資料與文件範例常長這樣，擋下來誤判太多。
 # - 只看新增的行：修補外洩就是刪掉那行，連刪除的行也比對的話，修補本身會被擋。純改名沒有新增的行，不擋。
 # - 只印檔名、不印內容：命中的那行就是祕密本身，印出來等於再外洩一次（終端機記錄、IDE 的 commit 視窗）。
+#   檔名、commit 標題、ref 名稱自己疑似 token 時也不印（見 name_to_show）。
 # - 已知限制：只認 ASCII 相容的編碼（UTF-8、Big5、Latin-1…），UTF-16／UTF-32 的檔（例如 Windows PowerShell 5.1
 #   用 > 重導向寫出來的）裡的 token 看不到。
 set -euo pipefail
@@ -46,6 +47,17 @@ added_lines_match() {
     exit "$rc"
   fi
   return "$rc"
+}
+
+# 要印的檔名、commit 標題、ref 名稱（$1）放進 shown；本身疑似 token 時換成 $2 的說明，照印等於印出 token。
+# 檔名裡有 token、又有新增內容的檔一定會列到：diff 的 +++ 那行以 + 開頭，這種改動會被擋。標題與 ref 名稱則沒有別的地方會擋。
+# grep 自己出錯時分不出是不是，也不印
+name_to_show() {
+  local rc=0
+  shown="$1"
+  printf '%s\n' "$1" > "$work_dir/name"
+  LC_ALL=C grep -aqE "$token_pattern" "$work_dir/name" || rc=$?
+  [ "$rc" -eq 1 ] || shown="$2"
 }
 
 # 一個 commit 自己有沒有新增 token，結果放在 added（true／false）。後面接 -- 與路徑的話只看那幾個檔（逐檔列出是哪個檔時用）。
@@ -113,7 +125,7 @@ find_token_commits() {
 # -M 不偵測複製（使用者設了 diff.renames=copies 也一樣），帶兩個路徑的只有改名（R）：新舊路徑一起給 git 才配得成對，
 # 只給新路徑的話整份算新增，原本就在的 token 也會被算進去
 list_files_adding_token() {
-  local commit="$1" parents="$2" short status file old rc listed=""
+  local commit="$1" parents="$2" short status file old listed=""
   short="$(git rev-parse --short "$commit")"
   case "$parents" in
     *" "*" "*) git diff --name-status -z -M "${parents%% *}" "$commit" > "$work_dir/names" ;;
@@ -130,13 +142,8 @@ list_files_adding_token() {
       *) commit_adds_token "$commit" "$parents" -- "$file" ;;
     esac
     if $added; then
-      # 檔名本身也可能就是 token：diff 的 +++ 那行以 + 開頭，這種 commit 會被擋，照印檔名等於印出 token。
-      # grep 自己出錯時也不印
-      printf '%s\n' "$file" > "$work_dir/name"
-      rc=0
-      LC_ALL=C grep -aqE "$token_pattern" "$work_dir/name" || rc=$?
-      [ "$rc" -eq 1 ] || file="（檔名本身疑似 token，不印出）"
-      listed="${listed}   ${short}  ${file}"$'\n'
+      name_to_show "$file" "（檔名本身疑似 token，不印出）"
+      listed="${listed}   ${short}  ${shown}"$'\n'
     fi
   done < "$work_dir/names"
   # 整個 commit 有 token、逐檔卻一個都對不到時照樣擋：列不出是哪個檔不代表沒有
@@ -154,8 +161,10 @@ if [ "${1:-}" = "--merged-commits" ]; then
   fi
   find_token_commits $(cat "$merge_head_file") --not HEAD
   while read -r commit _; do
-    # --no-pager：一個 commit 一行，不必每行都開一次 pager、按 q 才往下
-    git --no-pager log -1 --no-show-signature --format='%h %s' "$commit"
+    line="$(git log -1 --no-show-signature --format='%h %s' "$commit")"
+    short="${line%% *}"
+    name_to_show "$line" "${short} （標題裡有疑似 token，不印出；用 git show -s ${short} 自己看（會印出標題））"
+    printf '%s\n' "$shown"
   done < "$work_dir/token_commits"
   if [ ! -s "$work_dir/token_commits" ]; then
     echo "被合併那邊沒有找到新增 token 的 commit，請用 git log -p --remerge-diff HEAD..MERGE_HEAD 自己檢查（會印出內容）" >&2
@@ -225,7 +234,8 @@ if [ "${1:-}" = "--pre-push" ]; then
     local_sha="${rest##* }"
     local_ref="${rest% *}"
     if ! is_object_id "$local_sha" || ! is_object_id "$remote_sha"; then
-      unreadable="${unreadable}   ${line}"$'\n'
+      name_to_show "$line" "（這一行裡有疑似 token，不印出）"
+      unreadable="${unreadable}   ${shown}"$'\n'
       continue
     fi
     echo "$remote_sha" >> "$work_dir/remote_shas"
@@ -234,7 +244,8 @@ if [ "${1:-}" = "--pre-push" ]; then
       *) continue ;;
     esac
     if ! git rev-parse -q --verify "$local_sha^{commit}" > /dev/null; then
-      not_commits="${not_commits}   ${local_ref}"$'\n'
+      name_to_show "$local_ref" "（ref 名稱疑似 token，不印出；用 git for-each-ref 自己看（會印出名稱））"
+      not_commits="${not_commits}   ${shown}"$'\n'
       continue
     fi
     echo "$local_sha" >> "$work_dir/revs"
@@ -304,11 +315,12 @@ if $has_token || $has_credential; then
         ;;
       *) staged_diff -- "$file" ;;
     esac
+    name_to_show "$file" "（檔名本身疑似 token，不印出；用 git diff --cached --name-only 自己看（會印出檔名））"
     if $has_token && added_lines_match -E "$token_pattern"; then
-      tokens="${tokens}   ${file}"$'\n'
+      tokens="${tokens}   ${shown}"$'\n'
     fi
     if $has_credential && added_lines_match -iE "$credential_pattern"; then
-      credentials="${credentials}   ${file}"$'\n'
+      credentials="${credentials}   ${shown}"$'\n'
     fi
   done < <(git diff --cached --name-status -M -z)
 fi

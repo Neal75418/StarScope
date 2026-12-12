@@ -190,6 +190,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          # 最低的 macOS 版本跟 src-tauri/tauri.conf.json 的 minimumSystemVersion 一致（test_github_workflows.py 比對）
           NOTES: |
             See the [CHANGELOG](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) for details.
 
@@ -198,6 +199,7 @@ jobs:
             Download the appropriate file for your platform:
             - **macOS (Intel)**: `.dmg` file for x86_64
             - **macOS (Apple Silicon)**: `.dmg` file for aarch64
+            - The macOS builds need macOS 12.3 (Monterey) or later
             - macOS will say Apple cannot verify the app: see [first launch on macOS](https://github.com/${{ github.repository }}#macos--首次開啟)
             - **Windows**: `.msi` or `.exe` installer
             - **Linux**: `.AppImage` or `.deb` package

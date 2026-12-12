@@ -288,12 +288,26 @@ def test_local_playwright_starts_it_and_points_the_sidecar_at_it():
     assert "E2E_NO_TOKEN" not in config
 
 
-def test_local_playwright_starts_the_sidecar_from_an_empty_data_dir():
-    """留著追蹤中的 repo 的話，sidecar 啟動時的收集會去查真的 Hacker News（假 GitHub 只管 GitHub）。"""
+def _local_sidecar_server() -> str:
+    """playwright.config.ts 的 webServer 裡起 sidecar 的那一項，從 command 到 reuseExistingServer 之前。"""
     config = (REPO_ROOT / "playwright.config.ts").read_text(encoding="utf-8")
     entries = [entry for entry in config.split("command:")[1:] if "main.py" in entry]
     assert len(entries) == 1
-    entry = entries[0].split("reuseExistingServer", 1)[0]
+    return entries[0].split("reuseExistingServer", 1)[0]
+
+
+def test_local_playwright_keeps_the_sidecar_off_the_developers_dotenv():
+    """從原始碼跑的 sidecar 會讀開發者的 .env：裡面的設定（例如 ENV、GITHUB_CLIENT_ID）會讓 e2e 的結果因機器而異。"""
+    entry = _local_sidecar_server()
+
+    # 指令是好幾段字串接起來的：接好再看。變數要在 cd sidecar 之後、跟 python 同一個指令，放在前面的話只給了 rm 或 cd
+    command = re.sub(r"`\s*\+\s*`", "", entry)
+    assert re.search(r"cd sidecar && [^&]*\bPYTHON_DOTENV_DISABLED=1 [^&]*\.venv/bin/python main\.py", command)
+
+
+def test_local_playwright_starts_the_sidecar_from_an_empty_data_dir():
+    """留著追蹤中的 repo 的話，sidecar 啟動時的收集會去查真的 Hacker News（假 GitHub 只管 GitHub）。"""
+    entry = _local_sidecar_server()
 
     data_dir = re.search(r"STARSCOPE_DATA_DIR=(\S+)", entry)
     assert data_dir is not None

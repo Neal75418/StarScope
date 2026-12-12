@@ -893,6 +893,18 @@ def test_blocks_a_tag_that_does_not_point_at_a_commit(repo: Path):
     assert TOKEN not in output
 
 
+def test_a_ref_name_that_is_a_token_is_not_printed(repo: Path):
+    _git(repo, "tag", f"tree-{TOKEN}", "HEAD^{tree}")
+
+    result = _push(repo, "origin", f"tree-{TOKEN}")
+
+    output = _output(result)
+    assert result.returncode != 0, output
+    assert NOT_A_COMMIT in output
+    assert "   （ref 名稱疑似 token，不印出；用 git for-each-ref 自己看（會印出名稱））\n" in output
+    assert TOKEN not in output
+
+
 @pytest.fixture
 def fake_bin(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, str], Path]:
     """在 PATH 最前面放假的指令，模擬 git、grep 自己出錯（只在直接跑腳本時有效，見檔頭）"""
@@ -1066,6 +1078,17 @@ def test_blocks_a_line_it_cannot_read(repo: Path, side: str, corrupt: Callable[[
     assert BLOCKED not in result.stdout
     assert NOT_A_COMMIT not in result.stdout
     assert FAILED not in result.stderr
+
+
+def test_a_line_it_cannot_read_is_not_printed_when_it_holds_a_token(repo: Path):
+    line = f"refs/heads/{TOKEN} {_not_hex(_rev(repo, 'HEAD'))} refs/heads/main {_rev(repo, 'origin/main')}"
+
+    result = _run_script(repo, line + "\n", _url(repo))
+
+    assert result.returncode == 1, result.stderr
+    assert UNREADABLE in result.stdout
+    assert "   （這一行裡有疑似 token，不印出）\n" in result.stdout
+    assert TOKEN not in result.stdout + result.stderr
 
 
 def test_blocks_a_line_it_cannot_read_when_the_destination_is_not_asked(repo: Path):

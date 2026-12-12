@@ -13,8 +13,9 @@ if ! scripts/check-staged-secrets.sh; then
   echo "   如果上面列出了含 token 的檔案：這是 merge，token 已經在被合併那邊的 commit 裡，只在這次 merge 刪掉那一行，"
   echo "   push 時那個 commit 照樣會送出去。先查是哪幾個 commit 帶進 token："
   echo "   cd \"\$(git rev-parse --show-toplevel)\" && scripts/check-staged-secrets.sh --merged-commits"
-  echo "   然後 git merge --abort，回那個分支改掉加進 token 的 commit（git rebase -i；列出的是 merge commit 時要加 --rebase-merges，"
-  echo "   清單裡才有它；是最後一個 commit 才用 git commit --amend）再 merge。"
+  echo "   然後 git merge --abort，回那個分支改寫歷史，把列出的 commit 改掉再 merge："
+  echo "   git rebase -i <列出的 commit>^（同一個分支上列出好幾個時用最早的那個，不同分支的各自改；它是 root commit 時改用 git rebase -i --root），"
+  echo "   要改的範圍裡有 merge commit 時加 --rebase-merges；是最後一個 commit 才用 git commit --amend。"
   echo "   被合併的那邊已經 push 過的話，先到 GitHub 撤銷那個 token；撤銷之後不必改寫推上去的歷史，"
   echo "   刪掉那一行、git add、git commit 完成這次 merge 即可"
   exit 1

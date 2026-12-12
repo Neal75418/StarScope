@@ -83,7 +83,9 @@ export default defineConfig({
   // 把當天的 feed 提前用掉（seen_repos 是永久的），配額吃緊時甚至會把縮水的 feed
   // 鎖成當天結果。用專屬 port，開著 app 也能安全跑 e2e。
   // sidecar 只連本機的假 GitHub（STARSCOPE_GITHUB_API_BASE），而且一律不帶 token：不打真的 GitHub
-  // （CI 的匿名配額是 runner 共用 IP 的，常被別人用光），也不會用到開發者的 token、在 GitHub 上真的按 star
+  // （CI 的匿名配額是 runner 共用 IP 的，常被別人用光），也不會用到開發者的 token、在 GitHub 上真的按 star。
+  // 也不讀開發者的 .env（PYTHON_DOTENV_DISABLED）：裡面的設定會讓同一個 spec 在每台機器上結果不同。
+  // GITHUB_TOKEN 照樣要給空字串：shell 裡可能設了，python-dotenv 1.2 以前也不認這個變數、照樣會讀 .env
   webServer: process.env.CI
     ? undefined // Skip webServer in CI - servers are started manually or tests are skipped
     : [
@@ -103,7 +105,7 @@ export default defineConfig({
           command:
             `rm -rf /tmp/starscope-e2e && ` +
             `cd sidecar && PORT=${E2E_SIDECAR_PORT} STARSCOPE_DATA_DIR=/tmp/starscope-e2e DEBUG=false ` +
-            `PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring GITHUB_TOKEN= ` +
+            `PYTHON_DOTENV_DISABLED=1 PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring GITHUB_TOKEN= ` +
             `STARSCOPE_GITHUB_API_BASE=http://127.0.0.1:${E2E_FAKE_GITHUB_PORT} .venv/bin/python main.py`,
           port: E2E_SIDECAR_PORT,
           reuseExistingServer: false,

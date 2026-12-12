@@ -112,6 +112,37 @@ def test_a_merge_that_brings_in_a_token_is_blocked(repo: Path):
     assert not (repo / "leak.txt").exists()
 
 
+def test_the_rewrite_steps_are_the_same_as_when_a_push_is_blocked():
+    # 兩邊要使用者做的是同一件事：改寫還沒推的歷史。新分支沒有 upstream，git rebase -i 不給基準就跑不起來
+    def steps(path: str) -> list[str]:
+        lines = [line.strip() for line in (REPO_ROOT / path).read_text(encoding="utf-8").splitlines()]
+        first = [i for i, line in enumerate(lines) if "git rebase -i <列出的 commit>^" in line]
+        assert len(first) == 1, path
+        return lines[first[0]:first[0] + 2]
+
+    merge_steps = steps(".husky/pre-merge-commit")
+
+    assert merge_steps == steps("scripts/check-staged-secrets.sh")
+    assert "git rebase -i --root" in merge_steps[0]
+    assert "--rebase-merges" in merge_steps[1]
+
+
+def test_a_commit_title_that_holds_a_token_is_not_printed(repo: Path):
+    # 標題沒有人擋（hook 只看改動的內容）：照印等於印出 token。說得出是哪個 commit、在哪裡看得到標題
+    _commit_on(repo, "feature", "leak.txt", f"token = {TOKEN}\n", new_branch=True)
+    _git(repo, "commit", "-q", "--amend", "--no-verify", "-m", f"use {TOKEN}")
+    short = _git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
+
+    result, _ = _merge_feature(repo)
+
+    output = result.stdout + result.stderr
+    listed = subprocess.run(["sh", "-c", _printed_command(output)], cwd=repo, check=True, capture_output=True, text=True,
+                            env=_env())
+    assert listed.stdout == f"{short} （標題裡有疑似 token，不印出；用 git show -s {short} 自己看（會印出標題））\n"
+    assert TOKEN not in output + listed.stderr
+    assert TOKEN in _git(repo, "show", "-s", short).stdout
+
+
 def _token_then_renamed_on_the_merged_branch(repo: Path) -> None:
     # 使用者關掉了改名偵測：沒有 -M 的話改名那個 commit 整份算新增，也會被列出來
     _git(repo, "config", "diff.renames", "false")

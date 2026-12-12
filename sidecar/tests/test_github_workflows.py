@@ -5,6 +5,7 @@
 - publish 的 shell 平常跑不到，寫錯要到正式發版才知道：這裡用假的 gh 把每條路走一次
 """
 
+import json
 import os
 import re
 import shlex
@@ -137,6 +138,17 @@ def _publish_script() -> str:
     assert "shell" not in step  # 沒寫 shell 的 run 在 Linux 上是 bash -e（沒有 pipefail），下面照這樣跑
     script: str = step["run"]
     return script
+
+
+def test_the_download_page_and_the_readme_say_the_declared_minimum_macos():
+    """下載頁（release 的說明）與 README 寫的最低 macOS 版本，要跟安裝檔宣告的一樣：更舊的系統打開時會被擋。"""
+    conf = json.loads((REPO / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+    declared = conf["bundle"]["macOS"]["minimumSystemVersion"]
+    notes = _release_step("publish", "Create draft release")["env"]["NOTES"]
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+
+    for text in (notes, readme):
+        assert set(re.findall(r"macOS (\d+(?:\.\d+)*)", text)) == {declared}
 
 
 # 假的 gh：查 release 清單（REST）時，依 FAKE_STATE 回這個 tag 的 draft 欄位，一筆一行；其他指令只記下來

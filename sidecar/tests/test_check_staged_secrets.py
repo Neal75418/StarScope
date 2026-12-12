@@ -13,6 +13,8 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check-staged-secrets.sh"
 REAL_GIT = shutil.which("git")
+REAL_GREP = shutil.which("grep")
+NAME_IS_A_TOKEN = "   （檔名本身疑似 token，不印出；用 git diff --cached --name-only 自己看（會印出檔名））\n"
 
 
 def _token(prefix: str, length: int = 36) -> str:
@@ -175,6 +177,53 @@ def test_warns_about_hardcoded_credentials_without_blocking_or_printing_them(rep
     assert result.returncode == 0
     assert "db.py" in result.stdout
     assert "hunter2-value" not in result.stdout + result.stderr
+
+
+def test_a_file_name_that_is_a_token_is_not_printed(repo: Path):
+    """檔名裡有 token、又有新增內容的檔會被擋（diff 的 +++ 那行以 + 開頭）：照印檔名等於印出 token。"""
+    token = _token("gho")
+    word = "pass" + "word"
+    # 內容再放一個寫死的密碼：只警告的那份清單也會列到這個檔
+    _stage(repo, f"backup-{token}.txt", f'{word} = "hunter2-value"\n')
+
+    result = _check(repo)
+
+    assert result.returncode == 1
+    assert result.stdout.count(NAME_IS_A_TOKEN) == 2
+    assert token not in result.stdout + result.stderr
+
+
+def test_a_token_after_invalid_bytes_in_a_file_name_is_not_printed(repo: Path):
+    """檔名裡 token 前面有 Big5、Latin-1 之類的字元時，UTF-8 locale 下的比對會漏掉，照印就把 token 印出來。"""
+    token = _token("gho").encode()
+    _stage(repo, "notes.txt", f"{_token('ghp')}\n")
+    # macOS 的檔案系統不收這種檔名，直接寫進 index
+    blob = subprocess.run(
+        ["git", "rev-parse", ":notes.txt"], cwd=repo, check=True, capture_output=True, text=True, env=_clean_env()
+    ).stdout.strip()
+    subprocess.run(
+        ["git", "update-index", "-z", "--index-info"],
+        cwd=repo, check=True, capture_output=True, env=_clean_env(),
+        input=b"0 " + b"0" * 40 + b"\tnotes.txt\0" + f"100644 {blob} 0\t".encode() + b"\xa4\xff-" + token + b".txt\0",
+    )
+
+    result = _check(repo, locale="C.UTF-8")
+
+    assert result.returncode == 1
+    assert NAME_IS_A_TOKEN in result.stdout
+    assert token.decode() not in result.stdout + result.stderr
+
+
+def test_does_not_print_a_file_name_it_could_not_check(repo: Path, fake_bin):
+    """比對檔名那一次 grep 出錯時，分不出檔名是不是 token：一樣不印。"""
+    bin_dir = fake_bin("grep", f'case "$*" in */name) exit 2 ;; esac\nexec "{REAL_GREP}" "$@"\n')
+    _stage(repo, "notes.txt", f"{_token('gho')}\n")
+
+    result = _check(repo, path_prefix=bin_dir)
+
+    assert result.returncode == 1
+    assert NAME_IS_A_TOKEN in result.stdout
+    assert "notes.txt" not in result.stdout
 
 
 def test_does_not_warn_when_a_credential_line_is_removed(repo: Path):
