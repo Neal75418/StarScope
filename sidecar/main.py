@@ -14,11 +14,6 @@ from typing import AsyncGenerator
 import httpx
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from fastapi.exceptions import RequestValidationError
-from slowapi.errors import RateLimitExceeded
 
 
 def _load_dotenv_unless_frozen() -> None:
@@ -33,8 +28,27 @@ def _load_dotenv_unless_frozen() -> None:
     load_dotenv()
 
 
+def _drop_opentelemetry_env() -> None:
+    """從自己的行程拿掉 OTEL_ 開頭的環境變數。
+
+    fastapi 會帶進 opentelemetry-api，它照這些變數找外掛：OTEL_PROPAGATORS 指到沒安裝的，import fastapi 就拋錯、
+    整個起不來；OTEL_PYTHON_*_PROVIDER 指到沒安裝的，每個請求都 500。使用者常在 shell 裡替別的專案設它們；
+    這裡沒有用 opentelemetry，沒有要保留的。
+    """
+    for name in [name for name in os.environ if name.startswith("OTEL_")]:
+        del os.environ[name]
+
+
 # 必須在讀取環境變數前呼叫
 _load_dotenv_unless_frozen()
+# 排在讀 .env 之後（.env 也帶得進來）、第一個 import fastapi 之前
+_drop_opentelemetry_env()
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
+from slowapi.errors import RateLimitExceeded
 
 from constants import APP_VERSION, DEFAULT_FETCH_INTERVAL_MINUTES, GITHUB_TOKEN_ENV_VAR
 from db import init_db
