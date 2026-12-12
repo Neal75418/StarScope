@@ -135,6 +135,7 @@ let mockDashboard: {
   acknowledgeSignal: (id: number) => void;
   lastFetchAt: string | null;
   isFetchInProgress: boolean;
+  lastReadFetchInProgress: boolean;
   fetchStatusLoad: LoadStatus;
   load: LoadStatus;
   reposLoad: LoadStatus;
@@ -297,6 +298,7 @@ describe("Dashboard", () => {
       // 不會跟任何一條既有測試斷言的相對時間文字（"Just now"／"2h"／"3d"……）撞在一起
       lastFetchAt: "2024-01-20T12:00:00Z",
       isFetchInProgress: false,
+      lastReadFetchInProgress: false,
       fetchStatusLoad: loaded,
       load: loaded,
       reposLoad: loaded,
@@ -624,6 +626,24 @@ describe("Dashboard", () => {
     expect(screen.getByTestId("digest-panel")).toHaveTextContent(/fetching from github/i);
     await user.click(button);
     expect(mockRefreshAll).not.toHaveBeenCalled();
+  });
+
+  it("lets refresh be pressed again once the fetch status can't be read, without telling the digest the fetch finished", async () => {
+    // 上一次讀到的是正在抓取、之後讀不到：按鈕要能按；摘要照上一次讀到的，讀不到時不當成抓完（會多讀一次新的摘要）
+    const user = userEvent.setup();
+    mockDashboard.isFetchInProgress = false;
+    mockDashboard.lastReadFetchInProgress = true;
+    mockDashboard.fetchStatusLoad = { ...loaded, failed: true };
+    render(<Dashboard />);
+
+    const button = screen.getByRole("button", { name: /refresh/i });
+    expect(button).toHaveAttribute("aria-disabled", "false");
+    expect(screen.getByTestId("digest-panel")).not.toHaveTextContent(/fetching from github/i);
+    expect(mockUseDigestOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isFetchInProgress: true })
+    );
+    await user.click(button);
+    expect(mockRefreshAll).toHaveBeenCalledTimes(1);
   });
 
   it("marks the refresh button unavailable while a fetch is in flight", async () => {

@@ -129,6 +129,27 @@ describe("WidgetCustomizer", () => {
     expect(loadWidgetVisibility().recentActivity).toBe(false);
   });
 
+  it("只收認得的小工具、而且存的是開或關的", () => {
+    localStorage.clear();
+    const defaults = loadWidgetVisibility();
+    localStorage.setItem(
+      "starscope-dashboard-widgets-v2",
+      JSON.stringify({ statsGrid: "no", weeklySummary: null, velocityChart: true, gone: true })
+    );
+    expect(loadWidgetVisibility()).toEqual({ ...defaults, velocityChart: true });
+  });
+
+  it.each([
+    ["字串", JSON.stringify("statsGrid")],
+    ["陣列", JSON.stringify([true])],
+    ["null", "null"],
+  ])("存的整個不是物件（%s）時用預設值", (_kind, saved) => {
+    localStorage.clear();
+    const defaults = loadWidgetVisibility();
+    localStorage.setItem("starscope-dashboard-widgets-v2", saved);
+    expect(loadWidgetVisibility()).toEqual(defaults);
+  });
+
   it("statsGrid 預設關閉——四張卡的數字有了新去處，但排不排這一排仍是使用者的判斷", () => {
     localStorage.clear();
     expect(loadWidgetVisibility().statsGrid).toBe(false);

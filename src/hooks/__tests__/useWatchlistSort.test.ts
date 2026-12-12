@@ -70,6 +70,38 @@ describe("useWatchlistSort", () => {
     expect(result.current.sortDirection).toBe("desc");
   });
 
+  it.each([
+    ["a field it does not know", { key: "popularity", direction: "asc" }],
+    ["a direction it does not know", { key: "stars", direction: "up" }],
+    ["a field that is not text", { key: 1, direction: "asc" }],
+    ["no direction", { key: "stars" }],
+    ["nothing", null],
+  ])("falls back to default when the saved sort has %s", (_what, saved) => {
+    // 照用的話清單不會照任何欄位排，也沒有一顆排序鈕亮著
+    localStorage.setItem(STORAGE_KEYS.WATCHLIST_SORT, JSON.stringify(saved));
+
+    const { result } = renderHook(() => useWatchlistSort());
+    expect(result.current.sortKey).toBe("added_at");
+    expect(result.current.sortDirection).toBe("desc");
+  });
+
+  it.each([
+    "stars",
+    "velocity",
+    "stars_delta_7d",
+    "relative_7d",
+    "acceleration",
+    "full_name",
+    "added_at",
+  ])("restores a saved sort by %s, in either direction", (key) => {
+    for (const direction of ["asc", "desc"]) {
+      localStorage.setItem(STORAGE_KEYS.WATCHLIST_SORT, JSON.stringify({ key, direction }));
+
+      const { result } = renderHook(() => useWatchlistSort());
+      expect(result.current).toMatchObject({ sortKey: key, sortDirection: direction });
+    }
+  });
+
   it("handles localStorage error gracefully", () => {
     const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("quota exceeded");

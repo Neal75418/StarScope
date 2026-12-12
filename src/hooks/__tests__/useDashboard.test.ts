@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
@@ -814,6 +814,66 @@ describe("useDashboard", () => {
 
     await waitFor(() => expect(result.current.fetchStatusLoad.inProgress).toBe(true));
     expect(result.current.fetchStatusLoad.failed).toBe(true);
+  });
+
+  describe("後端正在抓取時讀不到狀態", () => {
+    const status = (fetch_in_progress: boolean) =>
+      ({ last_fetch_success: "2026-09-05T00:19:00Z", fetch_in_progress }) as never;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      onlineManager.setOnline(true);
+    });
+
+    /** 讓下一次輪詢（抓取中每 3 秒一次）送出並回來 */
+    const nextPoll = () => act(() => vi.advanceTimersByTimeAsync(3_100));
+
+    it("stops saying a fetch is running, keeps checking, and tells the last reading apart", async () => {
+      // 抓取中之後每次都讀不到：還說抓取中的話，畫面停在那裡、重新整理鈕一直不能按
+      vi.mocked(apiClient.getDiagnostics).mockResolvedValue(status(true));
+      const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
+      await nextPoll();
+      expect(result.current.isFetchInProgress).toBe(true);
+      expect(result.current.lastReadFetchInProgress).toBe(true);
+
+      vi.mocked(apiClient.getDiagnostics).mockRejectedValue(new Error("500"));
+      await nextPoll();
+      expect(result.current.fetchStatusLoad.failed).toBe(true);
+      expect(result.current.isFetchInProgress).toBe(false);
+      // 沒讀到它變 false：摘要靠這個值的 true → false 判斷抓完，讀不到時不能當成抓完
+      expect(result.current.lastReadFetchInProgress).toBe(true);
+
+      const before = vi.mocked(apiClient.getDiagnostics).mock.calls.length;
+      await nextPoll();
+      expect(vi.mocked(apiClient.getDiagnostics).mock.calls.length).toBeGreaterThan(before);
+
+      vi.mocked(apiClient.getDiagnostics).mockResolvedValue(status(true));
+      await nextPoll();
+      expect(result.current.isFetchInProgress).toBe(true);
+
+      vi.mocked(apiClient.getDiagnostics).mockResolvedValue(status(false));
+      await nextPoll();
+      expect(result.current.isFetchInProgress).toBe(false);
+      expect(result.current.lastReadFetchInProgress).toBe(false);
+    });
+
+    it("stops saying a fetch is running while the data engine can't be reached", async () => {
+      // 連不上資料引擎時讀取是暫停的、不算失敗
+      vi.mocked(apiClient.getDiagnostics).mockResolvedValue(status(true));
+      const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
+      await nextPoll();
+      expect(result.current.isFetchInProgress).toBe(true);
+
+      act(() => onlineManager.setOnline(false));
+      await nextPoll();
+
+      expect(result.current.fetchStatusLoad.failed).toBe(false);
+      expect(result.current.isFetchInProgress).toBe(false);
+      expect(result.current.lastReadFetchInProgress).toBe(true);
+    });
   });
 
   it("exposes the backend's last fetch time when diagnostics succeed", async () => {

@@ -44,9 +44,10 @@ const NO_REPO_IDS: number[] = [];
 
 function loadSavedRepoIds(): number[] {
   try {
-    const saved = localStorage.getItem(STORAGE_KEYS.COMPARE_REPOS);
-    const ids: number[] = saved ? JSON.parse(saved) : [];
-    return ids.slice(0, MAX_COMPARE_REPOS);
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.COMPARE_REPOS) ?? "[]") as unknown[];
+    // 是合法 JSON 也可能不是數字清單。不是陣列的沒有 filter，這裡丟例外、當成沒存過（放過字串的話整頁會壞掉）；
+    // 陣列裡不是數字的拿掉，不然會跟著送去讀圖表
+    return saved.filter((id): id is number => typeof id === "number").slice(0, MAX_COMPARE_REPOS);
   } catch {
     return [];
   }
@@ -157,7 +158,8 @@ export function Compare() {
       for (const dp of repo.data_points) {
         const key = dp.date;
         const existing = dateMap.get(key) ?? {};
-        // null 照原樣傳給 Recharts：它會把該點斷開，而不是畫成 0
+        // null 照原樣傳給 Recharts，不會畫成 0：兩種圖都設了 connectNulls，中間的 null 會連過去，開頭與結尾的
+        // 那幾天沒有線（回填的日子沒有 forks 與 issues，多半在開頭），整條都是 null 就整條不畫
         existing[`${metric}_${repo.repo_id}`] = getMetricValue(dp);
         dateMap.set(key, existing);
       }

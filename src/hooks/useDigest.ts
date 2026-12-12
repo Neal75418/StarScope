@@ -22,7 +22,10 @@ const SYNC_STATUS_KEY = queryKeys.repos.syncStatus();
 const sentBatches = new WeakSet<DigestResponse>();
 
 interface UseDigestOptions {
-  /** diagnostics 的 fetch_in_progress；由 true 轉 false＝抓取完成，附加新項目 */
+  /**
+   * 上一次讀到的 diagnostics 的 fetch_in_progress；由 true 轉 false＝抓取完成，附加新項目。讀不到時要維持上一次的值：
+   * 那時變 false 會附加一次（抓取可能還沒完），恢復之後讀到 true 再變 false 又附加一次
+   */
   isFetchInProgress: boolean;
   /**
    * 面板真的在畫面上。Dashboard 的載入骨架、錯誤畫面、引導卡都不渲染面板，

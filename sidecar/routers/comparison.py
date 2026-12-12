@@ -149,8 +149,8 @@ def comparison_chart(
         snaps = snapshots_by_repo[repo_id]
 
         def _pct(current: int, base: int) -> float | None:
-            """相對基期的百分比變化。基期為 0 時算不出來——回 None 讓圖表斷線，
-            不要回 0（那會被讀成「完全沒變」）"""
+            """相對基期的百分比變化。基期為 0 時算不出來，回 None、不回 0（那會被讀成「完全沒變」）：
+            基期整條共用，所以整條都是 None，圖表不畫這一條"""
             if base <= 0:
                 return None
             return round((current - base) / base * 100, 2)

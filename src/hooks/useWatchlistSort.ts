@@ -5,15 +5,18 @@
 import { useCallback, useState } from "react";
 import { STORAGE_KEYS } from "../constants/storage";
 
-export type WatchlistSortKey =
-  | "stars"
-  | "velocity"
-  | "stars_delta_7d"
+const SORT_KEYS = [
+  "stars",
+  "velocity",
+  "stars_delta_7d",
   // 衍生欄位，不是 repo 上的屬性：星數增量除以期初星數
-  | "relative_7d"
-  | "acceleration"
-  | "full_name"
-  | "added_at";
+  "relative_7d",
+  "acceleration",
+  "full_name",
+  "added_at",
+] as const;
+
+export type WatchlistSortKey = (typeof SORT_KEYS)[number];
 
 export type SortDirection = "asc" | "desc";
 
@@ -34,8 +37,11 @@ function loadSort(): WatchlistSortState {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.WATCHLIST_SORT);
     if (raw) {
-      const parsed = JSON.parse(raw) as WatchlistSortState;
-      if (parsed.key && parsed.direction) return parsed;
+      // 欄位與方向都認得才用：照不認得的欄位排，清單的順序不會動，也沒有一顆排序鈕亮著
+      const saved = JSON.parse(raw) as { key?: unknown; direction?: unknown };
+      const key = SORT_KEYS.find((known) => known === saved.key);
+      const { direction } = saved;
+      if (key && (direction === "asc" || direction === "desc")) return { key, direction };
     }
   } catch {
     // 忽略

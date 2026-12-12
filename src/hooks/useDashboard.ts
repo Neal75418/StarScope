@@ -278,8 +278,11 @@ export function useDashboard() {
     // 抓取進行中才輪詢：這是唯一能知道「什麼時候真的抓完」的訊號。手動觸發撞到
     // 排程中的抓取時後端會立刻回 409，本機的 promise 當場結束，但抓取還在跑——
     // 實測 POST 14ms 返回而真正的抓取 12 秒後才完成，中間畫面會謊稱已完成。
+    // 看的是上一次讀到的：抓取中讀不到時照樣每 3 秒問一次，恢復之後才知道抓完了沒。
     refetchInterval: (query) => (query.state.data?.fetch_in_progress ? 3_000 : false),
   });
+  const fetchStatusLoad = loadStatus(diagnosticsQuery);
+  const lastReadFetchInProgress = diagnosticsQuery.data?.fetch_in_progress ?? false;
 
   // Signal Spotlight 用的 earlySignals（取前 5 筆）
   const spotlightSignals = useMemo(() => earlySignals.slice(0, 5), [earlySignals]);
@@ -305,13 +308,21 @@ export function useDashboard() {
     acknowledgeSignal: handleAcknowledgeSignal,
     /** 後端最後一次成功從 GitHub 抓取的時間；從未抓過時為 null */
     lastFetchAt: diagnosticsQuery.data?.last_fetch_success ?? null,
-    /** 後端此刻正在跑全量抓取（含排程觸發的，不只使用者按的那次） */
-    isFetchInProgress: diagnosticsQuery.data?.fetch_in_progress ?? false,
+    /**
+     * 後端此刻正在跑全量抓取（含排程觸發的，不只使用者按的那次），給畫面用。讀不到、或連不上資料引擎而暫停讀取時不算：
+     * 照上一次讀到的說還在抓的話，重新整理鈕會一直不能按
+     */
+    isFetchInProgress:
+      lastReadFetchInProgress &&
+      !fetchStatusLoad.failed &&
+      diagnosticsQuery.fetchStatus !== "paused",
+    /** 上一次讀到時有沒有在抓取，給摘要判斷抓完了沒（見 useDigest）：讀不到時不變，不會把讀不到當成抓完 */
+    lastReadFetchInProgress,
     /**
      * diagnostics 的讀取狀態，給「上次抓取」標籤用：讀到過就顯示讀到的時間（之後重讀失敗也是）；沒讀到過時分讀取中
      * 與讀不到——lastFetchAt 在還沒讀到時也是 null，跟「從未抓過」是兩回事
      */
-    fetchStatusLoad: loadStatus(diagnosticsQuery),
+    fetchStatusLoad,
     /** 五份資料的讀取狀態：還沒全部讀到過就失敗時整頁說讀不到，讀到過之後重讀失敗時畫面照常、另外說沒有更新成功 */
     load,
     /** 追蹤清單那份的讀取狀態：引導卡只靠它（清單是空的時候其他四份不顯示） */

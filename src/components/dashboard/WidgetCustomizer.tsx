@@ -22,7 +22,7 @@ export type WidgetId =
 
 export type WidgetVisibility = Record<WidgetId, boolean>;
 
-// key 帶版本號（v2）：loadWidgetVisibility 用 {...DEFAULT, ...parsed}，已存的鍵會蓋過預設值，
+// key 帶版本號（v2）：loadWidgetVisibility 裡已存的值會蓋過預設值，
 // 所以只改 DEFAULT_VISIBILITY 對「曾經打開過這個選單的人」完全沒有作用——widget 的組成大改時
 // 要換一把新 key，新的預設值才會生效；這時的重置是正確結果而不是損失。
 const STORAGE_KEY = "starscope-dashboard-widgets-v2";
@@ -44,8 +44,14 @@ export function loadWidgetVisibility(): WidgetVisibility {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_VISIBILITY;
-    const parsed = JSON.parse(raw) as Partial<WidgetVisibility>;
-    return { ...DEFAULT_VISIBILITY, ...parsed };
+    const saved = JSON.parse(raw) as Partial<Record<WidgetId, unknown>>;
+    const visibility = { ...DEFAULT_VISIBILITY };
+    // 只收認得的小工具、而且存的是開或關的，其餘用預設值
+    for (const id of Object.keys(visibility) as WidgetId[]) {
+      const stored = saved[id];
+      if (typeof stored === "boolean") visibility[id] = stored;
+    }
+    return visibility;
   } catch {
     return DEFAULT_VISIBILITY;
   }

@@ -158,9 +158,12 @@ export interface StarHistoryResponse {
 
 // 圖表型別
 
+/**
+ * 數字是 null 時不能當成 0：正規化且基期為 0 的算不出百分比（整條都是 null），回填的日子沒有 forks 與 open_issues。
+ * 比較頁的圖表把中間的 null 連過去，開頭與結尾的那幾天沒有線，整條都是 null 就整條不畫
+ */
 export interface ChartDataPoint {
   date: string;
-  /** 正規化且基期為 0 時為 null——算不出百分比，圖表要斷線而不是畫成 0 */
   stars: number | null;
   forks: number | null;
   open_issues: number | null;

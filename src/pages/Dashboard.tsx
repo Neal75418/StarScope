@@ -200,6 +200,7 @@ export function Dashboard() {
     acknowledgeSignal,
     lastFetchAt,
     isFetchInProgress,
+    lastReadFetchInProgress,
     fetchStatusLoad,
     load,
     reposLoad,
@@ -222,7 +223,7 @@ export function Dashboard() {
   const isRefreshing = isRefreshingAll || isFetchInProgress;
   // 面板只在下面三個提早 return 都沒發生時才渲染；沒顯示就不能標成看過
   const digest = useDigest({
-    isFetchInProgress,
+    isFetchInProgress: lastReadFetchInProgress,
     canMarkSeen: load.ready && stats.totalRepos > 0,
   });
   const { appendNew } = digest;

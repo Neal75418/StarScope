@@ -630,6 +630,27 @@ describe("Compare", () => {
     expect(screen.getByText("Select at least 2 repos")).toBeInTheDocument();
   });
 
+  it.each([
+    ["a JSON string", JSON.stringify("1,2")],
+    ["an object", JSON.stringify({ 0: 1, length: 1 })],
+    ["null", "null"],
+  ])("starts with nothing selected when the saved selection is %s, not a list", (_kind, saved) => {
+    localStorage.setItem("starscope-compare-repos", saved);
+    render(<Compare />);
+    expect(screen.getByText("Select at least 2 repos")).toBeInTheDocument();
+    expect(useComparisonSpy.mock.calls[0][0]).toEqual([]);
+  });
+
+  it("keeps only the numbers of a saved selection that has other things in it", () => {
+    // 追蹤清單讀到之前就拿選取去讀圖表：不是數字的要在讀的時候拿掉，也不能占掉五個的名額
+    localStorage.setItem(
+      "starscope-compare-repos",
+      JSON.stringify(["1", null, { id: 2 }, "4", [5], 1, 2])
+    );
+    render(<Compare />);
+    expect(useComparisonSpy.mock.calls[0][0]).toEqual([1, 2]);
+  });
+
   it("prunes all selectedIds when watchlist becomes empty", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
     mockRepos = [];
