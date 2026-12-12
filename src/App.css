@@ -2672,9 +2672,10 @@ body {
   align-items: flex-start;
 }
 
+/* 停在固定的頂部列（.app-header）下面，跟點下去之後那一區的上緣對齊（.settings-content 的 scroll-margin-top） */
 .settings-nav {
   position: sticky;
-  top: 20px;
+  top: 80px;
   flex-shrink: 0;
   width: 180px;
   display: flex;
@@ -2719,6 +2720,13 @@ body {
 .settings-content {
   flex: 1;
   min-width: 0;
+}
+
+/* 點左側選單會捲到那一區。瀏覽器不知道有固定的頂部列（.app-header），標題會停在它底下：自己留出比頂部列高的距離。
+   加在每一區的最外層：選單捲的是帶 id 的那一層，它不一定是 .settings-section。
+   不改用 html 的 scroll-padding-top：頂部列上的按鈕拿到焦點時，瀏覽器會當它被蓋住、把頁面往上捲 */
+.settings-content > * {
+  scroll-margin-top: 80px;
 }
 
 @media (max-width: 640px) {
