@@ -100,6 +100,19 @@ describe("describeWriteFailure", () => {
     );
   });
 
+  it("says there is nowhere to keep the token, when the computer has no credential store", () => {
+    // 重試不會好：要先有密碼儲存，而且資料引擎只在啟動時偵測一次，要重新開啟 app
+    const error = new ApiError(
+      503,
+      "No credential store is available to keep the GitHub token in",
+      "TOKEN_STORE_MISSING"
+    );
+
+    expect(describeFailure(error)).toBe(
+      "Not added to your watchlist. StarScope couldn't find a credential store on this computer to keep the GitHub token in (on Linux, for example, GNOME Keyring). Install or turn one on, then quit StarScope and open it again."
+    );
+  });
+
   it("says to wait for a star sync that is running", () => {
     const error = new ApiError(409, "A star sync is running", "STAR_SYNC_RUNNING");
 

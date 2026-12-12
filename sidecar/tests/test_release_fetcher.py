@@ -4,7 +4,7 @@
 所以判準不是「找得到多少」，而是「不該標的有沒有被標到」——全部都亮起來的
 標記等於沒有標記。實測 60 個最新版本裡標了 13 個（22%），近 7 天的 14 個裡標了 2 個。
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -456,12 +456,37 @@ class TestSkipGuard:
 
         assert fetched_recently(test_db) is True
 
-    def test_an_unparseable_stamp_means_fetch_rather_than_silence(self, test_db):
+    @pytest.mark.parametrize(
+        ("offset_hours", "minutes_ago", "recent"),
+        [
+            pytest.param(0, 5, True, id="utc"),
+            # 牆上時間比現在早八小時、晚八小時：比的是那個時刻
+            pytest.param(-8, 5, True, id="wall-clock-hours-behind"),
+            pytest.param(8, 4 * 60, False, id="wall-clock-hours-ahead"),
+        ],
+    )
+    def test_a_stamp_with_an_offset_is_the_same_moment(self, test_db, offset_hours, minutes_ago, recent):
+        """記的是 naive 的 UTC，但讀到帶時區的也要照那個時刻比：拿 naive 的現在時間直接相減會丟 TypeError，
+        App 啟動與背景收集器那一次就沒有抓版本，時間沒換新，下一次照樣丟"""
+        from db.models import AppSettingKey
+        from services.release_fetcher import fetched_recently
+        from services.settings import set_setting
+
+        at = datetime.now(timezone(timedelta(hours=offset_hours))) - timedelta(minutes=minutes_ago)
+        set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, at.isoformat(), test_db)
+
+        assert fetched_recently(test_db) is recent
+
+    @pytest.mark.parametrize("raw", [
+        pytest.param("not a timestamp", id="garbage"),
+        pytest.param("0001-01-01T00:00:00+14:00", id="out-of-range-in-utc"),
+    ])
+    def test_an_unparseable_stamp_means_fetch_rather_than_silence(self, test_db, raw):
         # 壞掉的字串不該讓這個功能永遠靜默——寧可多抓一次
         from db.models import AppSettingKey
         from services.release_fetcher import fetched_recently
         from services.settings import set_setting
 
-        set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, "not a timestamp", test_db)
+        set_setting(AppSettingKey.LAST_RELEASE_FETCH_AT, raw, test_db)
 
         assert fetched_recently(test_db) is False

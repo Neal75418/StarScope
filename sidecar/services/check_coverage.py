@@ -38,11 +38,11 @@ def _checked_at(key: str, db: Session) -> datetime | None:
     if not raw:
         return None
     try:
-        at = datetime.fromisoformat(raw)
-    except ValueError:
+        # 版本抓取的時間是 naive 的 UTC（已安裝的舊版也讀它，格式不能改），其他是帶時區的
+        at = as_naive_utc(datetime.fromisoformat(raw))
+    except (ValueError, OverflowError):
+        # OverflowError：讀得懂、但換成 UTC 時超出 datetime 的範圍
         return None
-    # 版本抓取的時間是 naive 的 UTC（已安裝的舊版也讀它，格式不能改），其他是帶時區的
-    at = as_naive_utc(at)
     return None if at > utc_now() else at
 
 

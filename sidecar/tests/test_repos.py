@@ -535,6 +535,41 @@ class TestSyncStatusRespectsLockExpiry:
         body = client.get("/api/repos/sync/status").json()["data"]
         assert body["running"] is True
 
+    @pytest.mark.parametrize(
+        ("offset_hours", "minutes_ago", "running"),
+        [
+            pytest.param(0, 1, True, id="fresh-utc"),
+            # 牆上時間比現在早八小時、晚八小時：比的是那個時刻
+            pytest.param(-8, 1, True, id="fresh-wall-clock-hours-behind"),
+            pytest.param(8, 11, False, id="stale-wall-clock-hours-ahead"),
+        ],
+    )
+    def test_a_lock_with_an_offset_is_the_same_moment(self, client, test_db, offset_hours, minutes_ago, running):
+        """寫入的是 naive 的 UTC，讀到帶時區的也照那個時刻比：直接相減會丟 TypeError，狀態端點回 500、每一輪同步都失敗"""
+        from datetime import datetime, timedelta, timezone
+        from services.settings import set_setting
+        from db.models import AppSettingKey
+
+        at = datetime.now(timezone(timedelta(hours=offset_hours))) - timedelta(minutes=minutes_ago)
+        set_setting(AppSettingKey.STAR_SYNC_RUNNING, at.isoformat(), test_db)
+
+        body = client.get("/api/repos/sync/status").json()["data"]
+        assert body["running"] is running
+
+    @pytest.mark.parametrize("raw", [
+        pytest.param("not a timestamp", id="garbage"),
+        pytest.param("0001-01-01T00:00:00+14:00", id="out-of-range-in-utc"),
+    ])
+    def test_an_unreadable_lock_reads_not_running(self, client, test_db, raw):
+        """寧可多跑一輪，也不要永久卡死"""
+        from services.settings import set_setting
+        from db.models import AppSettingKey
+
+        set_setting(AppSettingKey.STAR_SYNC_RUNNING, raw, test_db)
+
+        body = client.get("/api/repos/sync/status").json()["data"]
+        assert body["running"] is False
+
 
 class TestSyncStatusLastSnapshotAt:
     def test_reports_when_tracked_data_was_last_written(self, client, test_db, mock_repo):

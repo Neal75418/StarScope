@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import logging
 
 import keyring
+from keyring.backends.fail import Keyring as MissingCredentialStore
 from keyring.errors import KeyringError, NoKeyringError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -26,6 +27,10 @@ class TokenUnreadableError(RuntimeError):
 class TokenDeleteError(RuntimeError):
     """鑰匙圈裡的 GitHub token 刪不掉（被拒絕、被鎖住），或刪除失敗之後讀不到鑰匙圈、確認不了還在不在。
     不能當成刪掉了：token 還在的話，之後讀得到時 app 又會用它。"""
+
+
+class TokenStoreMissingError(RuntimeError):
+    """這台電腦沒有可用的密碼儲存（或 sidecar 啟動時偵測不到）：新的 GitHub token 沒有地方存。"""
 
 
 @contextmanager
@@ -116,6 +121,21 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
             # 遷移過的 token 只在 Keyring 裡：讀不到時回 None 的話，會被當成沒連結 GitHub
             raise TokenUnreadableError(f"Keyring 讀不到 {key}") from keyring_failure
         return value
+
+
+def ensure_token_can_be_stored() -> None:
+    """
+    確認有密碼儲存可以放 GitHub token。跟 GitHub 要授權之前先問：授權完才發現存不起來的話，token 只能丟掉
+    （不退成存進資料庫，那是明文），GitHub 上卻留著使用者剛給的授權。
+
+    只看 keyring 選到的 backend，不讀也不寫：鑰匙圈鎖著時一碰就可能跳出授權視窗。所以鎖著、拒絕存取
+    這裡看不出來，要到真的存的時候才知道。
+
+    Raises:
+        TokenStoreMissingError: keyring 找不到能用的 backend（main.py 回 503）
+    """
+    if isinstance(keyring.get_keyring(), MissingCredentialStore):
+        raise TokenStoreMissingError("keyring 沒有可用的 backend")
 
 
 def set_setting(key: str, value: str, db: Session | None = None) -> None:

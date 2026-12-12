@@ -265,7 +265,8 @@ def hn_fetched_recently(db: Session, within_minutes: int = CONTEXT_FETCH_INTERVA
         return False
     try:
         last = as_naive_utc(datetime.fromisoformat(raw))
-    except ValueError:
+    except (ValueError, OverflowError):
+        # OverflowError：讀得懂、但換成 UTC 時超出 datetime 的範圍
         logger.warning(f"[上下文] 無法解析上次 HN 抓取時間 {raw!r}，視為需要重抓")
         return False
     elapsed = (utc_now() - last).total_seconds()

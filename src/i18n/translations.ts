@@ -1237,6 +1237,8 @@ export const translations = {
       // Keyring 裡的 token 刪不掉：token 還在，不能說成已經中斷
       tokenNotDeleted:
         "Couldn't remove the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, or StarScope may not be allowed to access it. Unlock it or allow access, then try again.",
+      tokenStoreMissing:
+        "StarScope couldn't find a credential store on this computer to keep the GitHub token in (on Linux, for example, GNOME Keyring). Install or turn one on, then quit StarScope and open it again.",
       starSyncRunning:
         "A star sync, or the last action on the pending list, is still running. Try again once it finishes.",
       engineUnreachable: "The data engine can't be reached.",
@@ -2598,6 +2600,8 @@ export const translations = {
         "讀不到存在系統密碼儲存（例如 macOS 鑰匙圈）裡的 GitHub token：可能被鎖住，或沒有允許 StarScope 存取。解鎖或允許存取之後再試一次。",
       tokenNotDeleted:
         "刪不掉存在系統密碼儲存（例如 macOS 鑰匙圈）裡的 GitHub token：可能被鎖住，或沒有允許 StarScope 存取。解鎖或允許存取之後再試一次。",
+      tokenStoreMissing:
+        "這台電腦上找不到可以存放 GitHub token 的系統密碼儲存（Linux 上例如 GNOME Keyring）。安裝或啟用之後，關掉 StarScope 再重新開啟。",
       starSyncRunning: "星標同步或上一次的清單處理還在進行，等它跑完再試。",
       engineUnreachable: "連不上資料引擎。",
       sessionRejected: "資料引擎不接受這個視窗的請求，關掉 StarScope 再重新開啟。",

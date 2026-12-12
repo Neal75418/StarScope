@@ -165,11 +165,15 @@ class TestUncheckedRepos:
 
         assert not offenders, f"unstarred_at 寫入了 utc_now() 以外的值（放回請用 db.soft_delete.restore）：{offenders}"
 
-    def test_an_unreadable_time_counts_as_never_checked(self, test_db):
+    @pytest.mark.parametrize("raw", [
+        pytest.param("not a timestamp", id="garbage"),
+        pytest.param("0001-01-01T00:00:00+14:00", id="out-of-range-in-utc"),
+    ])
+    def test_an_unreadable_time_counts_as_never_checked(self, test_db, raw):
         now = utc_now()
         _repo(test_db, "a", added_at=now - timedelta(hours=2))
         _all_checked_at(test_db, now - timedelta(hours=1))
-        set_setting(AppSettingKey.LAST_HN_FETCH_AT, "not a timestamp", test_db)
+        set_setting(AppSettingKey.LAST_HN_FETCH_AT, raw, test_db)
 
         assert unchecked_repos(test_db)["hn"] == 1
 

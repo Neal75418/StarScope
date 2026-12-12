@@ -67,7 +67,7 @@ from services.github import (
     note_core_rate_limit,
 )
 from services.feed_generator import InterestsRejectedError
-from services.settings import TokenDeleteError, TokenUnreadableError
+from services.settings import TokenDeleteError, TokenStoreMissingError, TokenUnreadableError
 from services.hacker_news import close_hn_service
 from services.collection import run_collection_cycle
 from services.scheduler import start_scheduler, stop_scheduler
@@ -403,6 +403,20 @@ async def token_not_deleted_handler(request: Request, exc: TokenDeleteError):
     return JSONResponse(
         status_code=503,
         content={"detail": "GitHub token could not be removed from the keyring", "code": "TOKEN_NOT_DELETED"},
+    )
+
+
+@app.exception_handler(TokenStoreMissingError)
+async def token_store_missing_handler(request: Request, exc: TokenStoreMissingError):
+    # 連結 GitHub 時沒有地方存 token：code 讓前端說這台電腦沒有密碼儲存、要裝好再重新開啟。不給 code 的話只能說再試一次，
+    # 再試也不會好
+    logger.warning(f"[GitHub 驗證] {request.method} {request.url.path} 沒有地方存 token: {exc!r}")
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "No credential store is available to keep the GitHub token in",
+            "code": "TOKEN_STORE_MISSING",
+        },
     )
 
 

@@ -5,9 +5,13 @@ services/settings.py（應用程式設定服務）的測試。
 import pytest
 from unittest.mock import patch, MagicMock
 
+from keyring.backend import KeyringBackend
 from keyring.errors import KeyringError, KeyringLocked, NoKeyringError, PasswordDeleteError
 
-from services.settings import TokenDeleteError, TokenUnreadableError, get_setting, set_setting, delete_setting
+from services.settings import (
+    TokenDeleteError, TokenStoreMissingError, TokenUnreadableError, delete_setting, ensure_token_can_be_stored, get_setting,
+    set_setting,
+)
 from db.models import AppSetting, AppSettingKey
 
 
@@ -482,3 +486,33 @@ class TestNoCredentialStore:
         """存不進去要讓連結失敗：當成存好了的話，卡片說已連線，token 其實沒存下來"""
         with pytest.raises(NoKeyringError):
             set_setting(AppSettingKey.GITHUB_TOKEN, "ghp_new", test_db)
+
+    def test_a_new_token_has_nowhere_to_go(self, no_credential_store):
+        with pytest.raises(TokenStoreMissingError):
+            ensure_token_can_be_stored()
+
+    def test_a_store_that_refuses_everything_is_still_a_store(self, monkeypatch):
+        """鎖著、沒有允許存取的不是沒有密碼儲存：說成沒有的話，使用者會去裝一個。也不真的讀寫：一碰就可能跳授權視窗"""
+        touched: list[str] = []
+
+        class LockedStore(KeyringBackend):
+            priority = 1
+
+            def get_password(self, service, username):
+                touched.append("get")
+                raise KeyringLocked("locked")
+
+            def set_password(self, service, username, password):
+                touched.append("set")
+                raise KeyringLocked("locked")
+
+            def delete_password(self, service, username):
+                touched.append("delete")
+                raise KeyringLocked("locked")
+
+        # 換掉 keyring 選到的 backend 本身：get_password 這些也會走到它，真的讀寫時 touched 才看得到
+        monkeypatch.setattr("keyring.core._keyring_backend", LockedStore())
+
+        ensure_token_can_be_stored()
+
+        assert touched == []

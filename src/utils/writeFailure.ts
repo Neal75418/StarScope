@@ -156,6 +156,10 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
   if (isTokenNotDeleted(error)) {
     return t.failure.tokenNotDeleted;
   }
+  // 連結 GitHub 時這台電腦沒有地方存 token：再按一次不會好，要裝好密碼儲存再重新開啟 app（資料引擎只在啟動時偵測一次）
+  if (error.code === ERROR_CODES.TOKEN_STORE_MISSING) {
+    return t.failure.tokenStoreMissing;
+  }
   // 星標同步（可能是背景收集器那個行程的）拿著鎖：等它跑完再試就好
   if (error.status === 409 && error.code === ERROR_CODES.STAR_SYNC_RUNNING) {
     return t.failure.starSyncRunning;

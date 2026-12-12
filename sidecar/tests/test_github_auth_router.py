@@ -114,6 +114,15 @@ class TestDeviceFlow:
         assert response.status_code == 502
         assert "code" not in response.json()
 
+    def test_a_computer_with_no_credential_store_is_told_before_asking_github(self, client, no_credential_store):
+        """token 沒有地方存：到授權完才說的話，GitHub 上已經多了一個授權，拿到的 token 卻丟掉了；畫面也只能說網路錯誤、授權失敗"""
+        with patch("services.github_auth.httpx.AsyncClient") as asking_github:
+            response = client.post("/api/github-auth/device-code")
+
+        assert response.status_code == 503
+        assert response.json()["code"] == "TOKEN_STORE_MISSING"
+        asking_github.assert_not_called()
+
 
 class TestPollAuthorization:
     """/api/github-auth/poll 端點的測試。"""

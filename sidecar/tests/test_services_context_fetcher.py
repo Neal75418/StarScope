@@ -320,11 +320,15 @@ class TestHnFetchedRecently:
 
         assert context_fetcher_module.hn_fetched_recently(test_db) is True
 
-    def test_an_unreadable_time_means_scan_again(self, test_db, caplog):
+    @pytest.mark.parametrize("raw", [
+        pytest.param("not a timestamp", id="garbage"),
+        pytest.param("0001-01-01T00:00:00+14:00", id="out-of-range-in-utc"),
+    ])
+    def test_an_unreadable_time_means_scan_again(self, test_db, caplog, raw):
         from db.models import AppSettingKey
         from services.settings import set_setting
 
-        set_setting(AppSettingKey.LAST_HN_FETCH_AT, "not a timestamp", test_db)
+        set_setting(AppSettingKey.LAST_HN_FETCH_AT, raw, test_db)
 
         assert context_fetcher_module.hn_fetched_recently(test_db) is False
-        assert any("not a timestamp" in r.getMessage() for r in caplog.records)
+        assert any(raw in r.getMessage() for r in caplog.records)

@@ -12,7 +12,9 @@ from dataclasses import dataclass, fields
 import httpx
 
 from db.models import AppSettingKey
-from services.settings import TokenDeleteError, get_setting, set_setting, delete_setting
+from services.settings import (
+    TokenDeleteError, delete_setting, ensure_token_can_be_stored, get_setting, set_setting,
+)
 from services.github import (
     GitHubAPIError, forget_core_rate_limit, github_api_override, note_github_token_accepted, note_github_token_readable,
     refresh_github_token, resolve_github_token,
@@ -125,11 +127,13 @@ class GitHubAuthService:
         回傳 device code 與 user code 供使用者在 GitHub 上輸入。
 
         Raises:
+            TokenStoreMissingError: 這台電腦沒有地方存 token（main.py 回 503）。這時還沒有跟 GitHub 要代碼
             httpx.TransportError: 逾時（含等滿 _DEVICE_CODE_DEADLINE_SECONDS）或連不上（main.py 回 502）
             GitHubAPIError: GitHub 回了 200 以外的狀態、回了錯誤、或回應不完整（main.py 回 502）。不帶狀態：
                 這時使用者還沒授權，GitHub 回 401／403 也不是授權失效或被拒絕，帶了的話 main.py 會加上
                 GITHUB_AUTH_FAILED／GITHUB_FORBIDDEN，前端說成要重新連結、或權限不足
         """
+        ensure_token_can_be_stored()
         async with httpx.AsyncClient(timeout=_DEVICE_CODE_CLIENT_TIMEOUT) as client:
             try:
                 async with asyncio.timeout(_DEVICE_CODE_DEADLINE_SECONDS):

@@ -32,7 +32,7 @@ from services.settings import (
 )
 from services.snapshot import rename_to_github
 from utils.errors import describe_failure
-from utils.time import local_time_text, utc_now
+from utils.time import as_naive_utc, local_time_text, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -273,8 +273,10 @@ def _lock_is_held(raw: str | None) -> bool:
     if not raw:
         return False
     try:
-        started = datetime.fromisoformat(raw)
-    except ValueError:
+        # 鎖記的是 naive 的 UTC；帶時區的也換成 UTC 再比，直接相減會丟 TypeError
+        started = as_naive_utc(datetime.fromisoformat(raw))
+    except (ValueError, OverflowError):
+        # OverflowError：讀得懂、但換成 UTC 時超出 datetime 的範圍
         logger.warning(f"[Star 同步] 鎖的時間格式無法解析，視為未上鎖: {raw!r}")
         return False
     return (utc_now() - started) < timedelta(minutes=STALE_LOCK_MINUTES)

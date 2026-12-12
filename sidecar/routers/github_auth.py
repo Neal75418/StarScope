@@ -65,6 +65,7 @@ async def initiate_device_flow() -> dict:
     2. 在瀏覽器中開啟 verification_uri
     3. 開始以 device_code 輪詢 /poll 端點
 
+    這台電腦沒有地方存 token 時由 main.py 回 503（TOKEN_STORE_MISSING），不去跟 GitHub 要代碼。
     GitHub 回了錯誤、連不上時由 main.py 回 502，前端說是 GitHub 那端。GitHub 沒回應時也是：後端等滿
     _DEVICE_CODE_DEADLINE_SECONDS 就放棄（見 services/github_auth.py），比前端等這個請求的 30 秒早
     """

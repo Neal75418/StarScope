@@ -398,6 +398,25 @@ describe("GitHubConnection writes", () => {
     expect(screen.getByRole("button", { name: copy.connect })).toBeInTheDocument();
   });
 
+  it("says there is nowhere to keep the token when the computer has no credential store", async () => {
+    vi.mocked(getGitHubConnectionStatus).mockResolvedValue({ connected: false });
+    vi.mocked(initiateDeviceFlow).mockRejectedValueOnce(
+      new ApiError(
+        503,
+        "No credential store is available to keep the GitHub token in",
+        "TOKEN_STORE_MISSING"
+      )
+    );
+    renderCard();
+    fireEvent.click(await screen.findByRole("button", { name: copy.connect }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Didn't start connecting to GitHub. StarScope couldn't find a credential store on this computer"
+    );
+    // 沒有拿到代碼：不叫使用者去 GitHub 授權
+    expect(screen.queryByText(copy.enterCode)).toBeNull();
+  });
+
   it("says starting got no response when connecting timed out", async () => {
     vi.mocked(getGitHubConnectionStatus).mockResolvedValue({ connected: false });
     vi.mocked(initiateDeviceFlow).mockRejectedValueOnce(

@@ -29,7 +29,7 @@ from services.github import (
     note_core_rate_limit,
 )
 from services.settings import get_setting, set_setting
-from utils.time import utc_now
+from utils.time import as_naive_utc, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -199,8 +199,10 @@ def fetched_recently(db: Session, within_minutes: int = RELEASE_FETCH_INTERVAL_M
     if not raw:
         return False
     try:
-        last = datetime.fromisoformat(raw)
-    except (ValueError, TypeError):
+        # 記的是 naive 的 UTC；帶時區的也換成 UTC 再比，跟 check_coverage 讀同一個值時一樣
+        last = as_naive_utc(datetime.fromisoformat(raw))
+    except (ValueError, OverflowError):
+        # OverflowError：讀得懂、但換成 UTC 時超出 datetime 的範圍
         logger.warning(f"[版本] 無法解析上次抓取時間 {raw!r}，視為需要重抓")
         return False
     elapsed = (utc_now() - last).total_seconds()
