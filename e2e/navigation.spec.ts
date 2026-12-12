@@ -41,9 +41,7 @@ test.describe("App Navigation", () => {
       if (current !== initialTheme) await themeToggle.click();
     }
 
-    const restored = await page.evaluate(() =>
-      document.documentElement.getAttribute("data-theme")
-    );
+    const restored = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
     expect(restored).toBe(initialTheme);
   });
 
@@ -75,7 +73,6 @@ test.describe("App Navigation", () => {
     // 應仍在 Trends（localStorage 持久化）
     await expect(page.locator('[data-testid="nav-trends"]')).toHaveClass(/active/);
   });
-
 });
 
 test.describe("Settings side menu", () => {

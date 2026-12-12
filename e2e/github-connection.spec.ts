@@ -15,9 +15,7 @@ test.describe("GitHub Connection", () => {
     await expect(githubSection).toBeVisible({ timeout: 5000 });
 
     // 應顯示 GitHub 連線區塊（已連接或 Device Flow 按鈕）
-    await expect(
-      githubSection.locator("button").first()
-    ).toBeVisible({ timeout: 5000 });
+    await expect(githubSection.locator("button").first()).toBeVisible({ timeout: 5000 });
   });
 
   test("diagnostics section shows version and database size", async ({ page }) => {

@@ -34,9 +34,8 @@ test.describe("Compare Flow", () => {
 
   test.afterAll(async () => {
     // 無條件清掉兩個 fixture（不只這次播種的）：選 octocat 的理由就是「沒有人會
-    // 真的追蹤它們」，所以刪掉一定安全；只刪這次播種的話，上次中斷留下的殘留
-    // 會因為「已 tracked 所以不播種」而永遠沒有人收，dashboard 的空狀態
-    // 斷言從此固定紅。
+    // 真的追蹤它們」，所以刪掉一定安全；只刪這次播種的話，重試前那次中斷留下的殘留
+    // 會因為「已 tracked 所以不播種」而沒有人收，留給同一輪後面的 spec。
     for (const fullName of FIXTURES.compare) {
       await removeRepoByFullName(api, fullName);
     }

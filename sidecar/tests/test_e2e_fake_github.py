@@ -286,3 +286,20 @@ def test_local_playwright_starts_it_and_points_the_sidecar_at_it():
     assert "GITHUB_TOKEN= " in config
     assert "PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring" in config
     assert "E2E_NO_TOKEN" not in config
+
+
+def test_local_playwright_starts_the_sidecar_from_an_empty_data_dir():
+    """留著追蹤中的 repo 的話，sidecar 啟動時的收集會去查真的 Hacker News（假 GitHub 只管 GitHub）。"""
+    config = (REPO_ROOT / "playwright.config.ts").read_text(encoding="utf-8")
+    entries = [entry for entry in config.split("command:")[1:] if "main.py" in entry]
+    assert len(entries) == 1
+    entry = entries[0].split("reuseExistingServer", 1)[0]
+
+    data_dir = re.search(r"STARSCOPE_DATA_DIR=(\S+)", entry)
+    assert data_dir is not None
+    # 刪的路徑寫死、不組變數：變數是空的時候 rm -rf 會刪到別的地方
+    assert re.fullmatch(r"/tmp/[a-z0-9-]+", data_dir.group(1))
+    assert entry.strip().startswith(f"`rm -rf {data_dir.group(1)} && `")
+    # 用 url 判斷的話，占著 port 的行程回 404 或 5xx 時照樣執行指令，會刪掉別人正在用的目錄；用 port 只要連得上就不執行
+    assert re.search(r"^\s*port: E2E_SIDECAR_PORT,$", entry, re.MULTILINE)
+    assert "url:" not in entry

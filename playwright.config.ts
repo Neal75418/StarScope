@@ -91,14 +91,21 @@ export default defineConfig({
           command: `sidecar/.venv/bin/python e2e/fake_github/server.py --port ${E2E_FAKE_GITHUB_PORT}`,
           url: `http://127.0.0.1:${E2E_FAKE_GITHUB_PORT}/__fake_github/health`,
           reuseExistingServer: false,
-          timeout: 15000,
+          // 正常不到一秒就起來；上限跟 sidecar 一樣，機器忙的時候才不會整輪沒跑
+          timeout: 60000,
         },
         {
+          // 每輪從空的資料目錄開始：留著追蹤中的 repo 的話，sidecar 啟動時的收集會去查真的 Hacker News
+          // （假 GitHub 只管 GitHub）。刪的路徑寫死，跟後面的 STARSCOPE_DATA_DIR 是同一個。
+          // 判斷 port 有沒有人在用要用 port、不能用 url：url 只認 2xx 到 403 的回應，占著 port 的行程回別的
+          // 狀態碼時照樣執行指令，會刪掉別人正在用的目錄；port 只要連得上就直接失敗、不執行指令。
+          // sidecar 啟動完才開始聽 port，所以連得上就是起好了
           command:
+            `rm -rf /tmp/starscope-e2e && ` +
             `cd sidecar && PORT=${E2E_SIDECAR_PORT} STARSCOPE_DATA_DIR=/tmp/starscope-e2e DEBUG=false ` +
             `PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring GITHUB_TOKEN= ` +
             `STARSCOPE_GITHUB_API_BASE=http://127.0.0.1:${E2E_FAKE_GITHUB_PORT} .venv/bin/python main.py`,
-          url: `http://127.0.0.1:${E2E_SIDECAR_PORT}/api/health`,
+          port: E2E_SIDECAR_PORT,
           reuseExistingServer: false,
           timeout: 60000,
         },

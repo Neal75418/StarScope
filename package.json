@@ -19,8 +19,8 @@
     "type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p e2e/tsconfig.json",
     "lint": "eslint src --max-warnings 0",
     "lint:fix": "eslint src --fix",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css}\"",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\"",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"e2e/**/*.ts\" \"*.{ts,js}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"e2e/**/*.ts\" \"*.{ts,js}\"",
     "test": "vitest",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
@@ -47,7 +47,9 @@
     "recharts": "^3.10.1"
   },
   "lint-staged": {
-    "src/**/*.{ts,tsx,css}": "prettier --write"
+    "src/**/*.{ts,tsx,css}": "prettier --write",
+    "e2e/**/*.ts": "prettier --write",
+    "./*.{ts,js}": "prettier --write"
   },
   "devDependencies": {
     "@eslint/compat": "^2.1.1",

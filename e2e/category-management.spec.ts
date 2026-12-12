@@ -32,7 +32,11 @@ test.describe("Category Management", () => {
     await expect(form).toBeVisible();
   });
 
-  test("create category and see it in sidebar, then clean up", async ({ page, request, browserName }) => {
+  test("create category and see it in sidebar, then clean up", async ({
+    page,
+    request,
+    browserName,
+  }) => {
     const sidebar = page.locator(".category-sidebar");
     await expect(sidebar).toBeVisible({ timeout: 10000 });
 

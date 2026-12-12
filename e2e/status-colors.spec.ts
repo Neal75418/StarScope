@@ -73,7 +73,9 @@ async function resolvedColor(page: Page, token: string): Promise<string> {
 
 test.describe("Status colors", () => {
   for (const theme of ["light", "dark"] as const) {
-    test(`toast text, icon and close button are readable in the ${theme} theme`, async ({ page }) => {
+    test(`toast text, icon and close button are readable in the ${theme} theme`, async ({
+      page,
+    }) => {
       await page.addInitScript(installColorMath);
       await openPage(page, "watchlist");
       const ratios = await page.evaluate(async (theme) => {
@@ -97,10 +99,15 @@ test.describe("Status colors", () => {
           const style = getComputedStyle(toast);
           if (style.opacity !== "1") throw new Error(`toast 的 opacity 是 ${style.opacity}`);
           const canvas = parse(style.backgroundColor);
-          if (canvas[3] !== 1) throw new Error(`toast 的底色不是不透明的：${style.backgroundColor}`);
+          if (canvas[3] !== 1)
+            throw new Error(`toast 的底色不是不透明的：${style.backgroundColor}`);
           // 類型的淡色是疊在底色上的單色漸層；換了別的畫法就停下來，不猜
           const layers = style.backgroundImage.match(/rgba?\([^)]*\)/g);
-          if (!style.backgroundImage.startsWith("linear-gradient(") || layers?.length !== 2 || layers[0] !== layers[1]) {
+          if (
+            !style.backgroundImage.startsWith("linear-gradient(") ||
+            layers?.length !== 2 ||
+            layers[0] !== layers[1]
+          ) {
             throw new Error(`看不懂的 toast 底：${style.backgroundImage}`);
           }
           const background = over(parse(layers[0]), canvas);
@@ -110,11 +117,18 @@ test.describe("Status colors", () => {
             return contrast(over([r, g, b, a * Number(part.opacity)], background), background);
           };
           // 類型的顏色只留在圖示上
-          const token = { success: "--success-fg", error: "--danger-fg", info: "--accent-fg", warning: "--warning-fg" }[type];
+          const token = {
+            success: "--success-fg",
+            error: "--danger-fg",
+            info: "--accent-fg",
+            warning: "--warning-fg",
+          }[type];
           const probe = document.createElement("span");
           probe.style.color = `var(${token})`;
           document.body.append(probe);
-          const iconKeepsTypeColor = getComputedStyle(toast.querySelector(".toast-icon")!).color === getComputedStyle(probe).color;
+          const iconKeepsTypeColor =
+            getComputedStyle(toast.querySelector(".toast-icon")!).color ===
+            getComputedStyle(probe).color;
           probe.remove();
           results.push({
             type,
@@ -232,7 +246,9 @@ test.describe("Status colors", () => {
     const rows = () =>
       form
         .locator("input, button")
-        .evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+        .evaluateAll(
+          (els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size
+        );
     // 預設 viewport 1280：側欄排在左邊（視窗 1024 px 以下時排在上面，寬度夠）。
     // 輸入框不縮的話側欄放不下它加兩顆按鈕：不換行時取消鈕超出側欄，換行時取消鈕掉到第二行
     expect(await overflow()).toBe(0);
@@ -244,7 +260,9 @@ test.describe("Status colors", () => {
     await expect(error).toBeVisible();
     await expect(error).toHaveCSS("color", await resolvedColor(page, "--danger-fg"));
     const errorTop = (await error.boundingBox())!.y;
-    const inputBottom = await form.locator("input").evaluate((el) => el.getBoundingClientRect().bottom);
+    const inputBottom = await form
+      .locator("input")
+      .evaluate((el) => el.getBoundingClientRect().bottom);
     expect(errorTop).toBeGreaterThanOrEqual(inputBottom);
     expect(await overflow()).toBe(0);
     expect(await rows()).toBe(1);
@@ -273,7 +291,8 @@ test.describe("Status colors", () => {
       // 照抄 ErrorBoundary.tsx 的結構（改了那邊的 class，這裡要跟著改）
       const screen = document.createElement("div");
       screen.className = "error-boundary";
-      screen.innerHTML = '<div class="error-boundary-content"><h2>標題</h2><p class="error-message">訊息</p></div>';
+      screen.innerHTML =
+        '<div class="error-boundary-content"><h2>標題</h2><p class="error-message">訊息</p></div>';
       document.body.append(screen);
       const value = getComputedStyle(screen.querySelector(".error-message")!).color;
       screen.remove();
@@ -301,7 +320,9 @@ test.describe("Status colors", () => {
           return parts
             .map((s) => {
               const border =
-                s.borderTopStyle === "none" || parseFloat(s.borderTopWidth) === 0 ? "" : s.borderTopColor;
+                s.borderTopStyle === "none" || parseFloat(s.borderTopWidth) === 0
+                  ? ""
+                  : s.borderTopColor;
               return [s.opacity, s.color, s.backgroundColor, border].join(" | ");
             })
             .join(" || ");
@@ -319,8 +340,10 @@ test.describe("Status colors", () => {
         const modes = [
           {
             label: "disabled",
-            on: (el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) => (el.disabled = true),
-            off: (el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) => (el.disabled = false),
+            on: (el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) =>
+              (el.disabled = true),
+            off: (el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) =>
+              (el.disabled = false),
           },
           {
             label: "aria-disabled",
@@ -339,7 +362,12 @@ test.describe("Status colors", () => {
             `[${el.getAttribute("type") ?? ""}]`;
           names.push(name);
           for (const mode of modes) {
-            if (mode.label === "aria-disabled" && el instanceof HTMLInputElement && el.type === "file") continue;
+            if (
+              mode.label === "aria-disabled" &&
+              el instanceof HTMLInputElement &&
+              el.type === "file"
+            )
+              continue;
             (document.activeElement as HTMLElement | null)?.blur();
             await settle(el);
             const before = look(el);
@@ -349,7 +377,8 @@ test.describe("Status colors", () => {
             const disabledCursor = cursor(el);
             mode.off(el);
             if (before === after) same.push(`${name} (${mode.label}): ${before}`);
-            if (disabledCursor !== "not-allowed") clickable.push(`${name} (${mode.label}): ${disabledCursor}`);
+            if (disabledCursor !== "not-allowed")
+              clickable.push(`${name} (${mode.label}): ${disabledCursor}`);
           }
         }
         return { names, same, clickable };
@@ -388,7 +417,10 @@ test.describe("Status colors", () => {
       "textarea#import-text-input.import-textarea",
       "input#import-file-input[file]",
     ]) {
-      expect(seen.some((name) => name.includes(expected)), `${expected}（掃到：${seen.join("、")}）`).toBe(true);
+      expect(
+        seen.some((name) => name.includes(expected)),
+        `${expected}（掃到：${seen.join("、")}）`
+      ).toBe(true);
     }
     expect(unchanged).toEqual([]);
     expect(stillClickable).toEqual([]);
@@ -404,14 +436,17 @@ test.describe("Status colors", () => {
     const kinds = await page.evaluate(() => {
       const selectors = [...document.styleSheets].flatMap((sheet) => {
         try {
-          return [...sheet.cssRules].map((rule) => (rule instanceof CSSStyleRule ? rule.selectorText : ""));
+          return [...sheet.cssRules].map((rule) =>
+            rule instanceof CSSStyleRule ? rule.selectorText : ""
+          );
         } catch {
           return [];
         }
       });
       const moduleClass = (local: string) =>
-        selectors.map((s) => s.match(new RegExp(`\\.([\\w-]*${local}[\\w-]*):disabled`))?.[1]).find(Boolean) ??
-        `（樣式表裡找不到 ${local}:disabled）`;
+        selectors
+          .map((s) => s.match(new RegExp(`\\.([\\w-]*${local}[\\w-]*):disabled`))?.[1])
+          .find(Boolean) ?? `（樣式表裡找不到 ${local}:disabled）`;
       return Object.entries({
         btn: "btn",
         "btn-primary": "btn btn-primary",
@@ -454,7 +489,9 @@ test.describe("Status colors", () => {
     }, kinds);
 
     const look = async (kind: string, how: string, hovered: boolean) => {
-      const button = page.locator(`#e2e-unavailable-buttons [data-kind="${kind}"][data-how="${how}"]`);
+      const button = page.locator(
+        `#e2e-unavailable-buttons [data-kind="${kind}"][data-how="${how}"]`
+      );
       if (hovered) {
         const rect = (await button.boundingBox())!;
         await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -483,7 +520,9 @@ test.describe("Status colors", () => {
     // 對照：每一種可以按的滑鼠移上去都會變，量得到滑鼠移上去的樣子（滑鼠沒移到那一顆的話，下面的比較兩邊都沒滑到、照樣相等）
     const hoverNotSeen: string[] = [];
     for (const [kind] of kinds) {
-      if ((await look(kind, "enabled", true)).visible === (await look(kind, "enabled", false)).visible) {
+      if (
+        (await look(kind, "enabled", true)).visible === (await look(kind, "enabled", false)).visible
+      ) {
         hoverNotSeen.push(kind);
       }
     }
@@ -506,7 +545,9 @@ test.describe("Status colors", () => {
     // 停用的外觀要真的有作用：沒滑過時，標成 aria-disabled 的跟可以按的看起來不同（只比看得到的，不算游標）
     const sameAsEnabled: string[] = [];
     for (const [kind] of kinds) {
-      if ((await look(kind, "aria", false)).visible === (await look(kind, "enabled", false)).visible) {
+      if (
+        (await look(kind, "aria", false)).visible === (await look(kind, "enabled", false)).visible
+      ) {
         sameAsEnabled.push(kind);
       }
     }

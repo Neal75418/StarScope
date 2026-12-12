@@ -49,7 +49,9 @@ function renderSummary() {
 
 describe("WeeklySummary loading", () => {
   // 一條失敗沒用完的 mock*Once 不能漏到下一條
-  beforeEach(() => vi.mocked(apiClient.getWeeklySummary).mockReset());
+  beforeEach(() => {
+    vi.mocked(apiClient.getWeeklySummary).mockReset();
+  });
 
   it("keeps what it showed when a refresh fails, and says it wasn't updated", async () => {
     vi.mocked(apiClient.getWeeklySummary).mockResolvedValueOnce(summary);
