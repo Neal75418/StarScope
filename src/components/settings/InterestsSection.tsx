@@ -1,5 +1,5 @@
 /**
- * Feed 興趣清單設定區塊：興趣 CRUD 與黑名單管理。
+ * 興趣清單設定區塊：興趣 CRUD 與黑名單管理。
  */
 import { useId, useState } from "react";
 import type { KeyboardEvent } from "react";

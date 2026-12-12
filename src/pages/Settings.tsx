@@ -126,7 +126,7 @@ export function Settings() {
             <SignalThresholdsSection onToast={handleDataToast} />
           </div>
 
-          {/* Feed 興趣清單 */}
+          {/* 興趣清單 */}
           <div id="interests">
             <InterestsSection onToast={handleDataToast} />
           </div>

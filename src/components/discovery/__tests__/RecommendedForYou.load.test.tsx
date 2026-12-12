@@ -233,7 +233,7 @@ describe("RecommendedForYou loading", () => {
       .mockRejectedValueOnce(new Error("boom"));
     const client = renderRecs();
     await screen.findByText("facebook/react");
-    fireEvent.click(screen.getByRole("button", { name: t.categories.collapse }));
+    fireEvent.click(screen.getByRole("button", { name: copy.title }));
 
     await act(async () => {
       await client.refetchQueries({ queryKey: queryKeys.recommendations.all });
@@ -244,7 +244,7 @@ describe("RecommendedForYou loading", () => {
 
     expect(getPersonalizedRecommendations).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId("recs-refresh-failed")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: t.categories.expand }));
+    fireEvent.click(screen.getByRole("button", { name: copy.title }));
     expect(screen.getByTestId("recs-refresh-failed")).toHaveTextContent(copy.refreshFailed);
   });
 });

@@ -235,7 +235,7 @@ export const RecommendedForYou = memo(function RecommendedForYou({
           className={`btn btn-sm ${styles.recToggle}`}
           onClick={() => setCollapsed((prev) => !prev)}
           aria-expanded={!collapsed}
-          aria-label={collapsed ? t.categories.expand : t.categories.collapse}
+          aria-label={t.discovery.recommendations.title}
         >
           {collapsed ? "▼" : "▲"}
         </button>

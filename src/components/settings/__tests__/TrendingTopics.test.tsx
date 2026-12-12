@@ -44,6 +44,18 @@ describe("TrendingTopics", () => {
     expect(client.refreshTrendingTopics).not.toHaveBeenCalled();
   });
 
+  it("says how many repositories carry the topic in the interface language", async () => {
+    renderWith(<TrendingTopics onAdd={vi.fn()} />);
+    const row = (await screen.findByText("local-first")).closest("li");
+
+    const copy = translations.en.settings.interests.trending;
+    expect(row).toHaveTextContent(
+      `20 ${copy.sampleLabel} · ${interpolate(copy.totalCount, { count: "15,196" })}`
+    );
+    expect(copy.totalCount).toBe("{count} total");
+    expect(translations["zh-TW"].settings.interests.trending.totalCount).toBe("共 {count} 個");
+  });
+
   it("prompts to refresh when nothing has been computed yet", async () => {
     vi.mocked(client.getTrendingTopics).mockResolvedValue({ topics: [], computed_at: null });
     renderWith(<TrendingTopics onAdd={vi.fn()} />);

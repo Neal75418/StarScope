@@ -9,7 +9,7 @@
  * 這種差距在取樣雜訊內，換一種取樣就會翻轉。攤開讓使用者自己判斷，
  * 比給一個看似權威的名次誠實。
  */
-import { useI18n } from "../../i18n";
+import { interpolate, useI18n } from "../../i18n";
 import { useTrendingTopics } from "../../hooks/useTrendingTopics";
 import { useInFlight } from "../../hooks/useInFlight";
 import { formatRelativeTime } from "../../utils/format";
@@ -141,8 +141,8 @@ export function TrendingTopics({ onAdd }: TrendingTopicsProps) {
               <div className="interest-trending-info">
                 <span className="interest-term">{item.topic}</span>
                 <span className="interest-meta">
-                  {item.sample_count} {copy.sampleLabel} · {item.global_count.toLocaleString()}{" "}
-                  total
+                  {item.sample_count} {copy.sampleLabel} ·{" "}
+                  {interpolate(copy.totalCount, { count: item.global_count.toLocaleString() })}
                 </span>
               </div>
               <button

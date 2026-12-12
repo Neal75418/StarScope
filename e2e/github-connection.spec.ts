@@ -18,6 +18,39 @@ test.describe("GitHub Connection", () => {
     await expect(githubSection.locator("button").first()).toBeVisible({ timeout: 5000 });
   });
 
+  test("a long error keeps its dismiss button on one line", async ({ page }) => {
+    // 中文按鈕的字之間可以斷行，說明又比一行長：按鈕不能被擠窄
+    await page.addInitScript(() => localStorage.setItem("starscope-language", "zh-TW"));
+    await page.route("**/api/github-auth/device-code", (route) =>
+      route.fulfill({
+        status: 503,
+        json: { detail: "No credential store", code: "TOKEN_STORE_MISSING" },
+      })
+    );
+    await page.setViewportSize({ width: 800, height: 700 });
+    await page.goto("/");
+    await page.getByTestId("nav-settings").focus();
+    await page.keyboard.press("Enter");
+
+    await page.getByRole("button", { name: "連接 GitHub" }).press("Enter");
+
+    const error = page.locator("#github").getByRole("alert");
+    await expect(error).toContainText("系統密碼儲存");
+    const { errorLines, buttonLines } = await error.evaluate((el) => {
+      const lines = (node: Node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+      };
+      return {
+        errorLines: lines(el.firstChild!),
+        buttonLines: lines(el.querySelector("button")!),
+      };
+    });
+    expect(errorLines, "the message fits on one line").toBeGreaterThan(1);
+    expect(buttonLines).toBe(1);
+  });
+
   test("diagnostics section shows version and database size", async ({ page }) => {
     await page.goto("/");
     await page.locator('[data-testid="nav-settings"]').click();

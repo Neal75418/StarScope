@@ -1828,17 +1828,18 @@ main
   color: var(--fg-default);
 }
 
-.trends-table tbody tr:nth-child(1) .rank-badge {
+/* 照名次、不照第幾列：展開的詳細資料自己佔一列，「僅顯示突破」時第一列也不一定是第 1 名 */
+.rank-badge.rank-1 {
   background-color: var(--warning-subtle);
   color: var(--warning-fg);
 }
 
-.trends-table tbody tr:nth-child(2) .rank-badge {
+.rank-badge.rank-2 {
   background-color: var(--bg-emphasis);
   color: var(--fg-on-emphasis);
 }
 
-.trends-table tbody tr:nth-child(3) .rank-badge {
+.rank-badge.rank-3 {
   background-color: var(--rank-bronze-subtle);
   color: var(--rank-bronze);
 }
@@ -4050,7 +4051,9 @@ a:focus-visible {
   color: var(--warning-fg);
 }
 
+/* 說明比一行長時不被擠窄：中文的字之間可以斷行，會變成直的兩行 */
 .dismiss-btn {
+  flex-shrink: 0;
   background: none;
   border: none;
   color: var(--danger-fg);

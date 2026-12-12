@@ -55,6 +55,26 @@ describe("TrendRow", () => {
     expect(document.querySelector(".rank-badge")).toHaveTextContent("1");
   });
 
+  it("colours the badge by rank, only for the top three", () => {
+    // 不照第幾列：展開的詳細資料自己佔一列，「僅顯示突破」時第一列也不一定是第 1 名
+    const classOf = (rank: number) => {
+      const { container, unmount } = renderInTable(
+        <TrendRow repo={makeTrending({ rank })} isExpanded={false} onToggleExpand={vi.fn()} />
+      );
+      const className = container.querySelector(".rank-badge")?.className;
+      unmount();
+      return className;
+    };
+
+    expect([1, 2, 3, 4, 10].map(classOf)).toEqual([
+      "rank-badge rank-1",
+      "rank-badge rank-2",
+      "rank-badge rank-3",
+      "rank-badge",
+      "rank-badge",
+    ]);
+  });
+
   it("shows collapse chevron when expanded", () => {
     renderInTable(<TrendRow repo={makeTrending()} isExpanded={true} onToggleExpand={vi.fn()} />);
     expect(screen.getByText("\u25be")).toBeInTheDocument(); // ▾

@@ -56,7 +56,9 @@ export const TrendRow = memo(function TrendRow({
         >
           {isExpanded ? "▾" : "▸"}
         </button>
-        <span className="rank-badge">{repo.rank}</span>
+        <span className={repo.rank <= 3 ? `rank-badge rank-${repo.rank}` : "rank-badge"}>
+          {repo.rank}
+        </span>
       </td>
       <td className="repo-col">
         <a href={repo.url} onClick={handleLinkClick} className="repo-link">

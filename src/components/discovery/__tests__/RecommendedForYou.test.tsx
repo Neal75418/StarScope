@@ -69,6 +69,7 @@ vi.mock("../Discovery.module.css", () => ({
 }));
 
 import { RecommendedForYou } from "../RecommendedForYou";
+import { translations } from "../../../i18n/translations";
 import { safeOpenUrl } from "../../../utils/url";
 
 describe("RecommendedForYou", () => {
@@ -87,6 +88,21 @@ describe("RecommendedForYou", () => {
 
     await userEvent.click(screen.getByText("facebook/react"));
     expect(safeOpenUrl).toHaveBeenCalledWith("https://github.com/facebook/react");
+  });
+
+  it("names the collapse button after the section and says whether it is open", async () => {
+    render(<RecommendedForYou watchlistFullNames={new Set()} onAddToWatchlist={vi.fn()} />);
+
+    const toggle = screen.getByRole("button", {
+      name: translations.en.discovery.recommendations.title,
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(toggle);
+
+    // 名稱不變：展開了沒有由 aria-expanded 說
+    expect(toggle).toHaveAccessibleName(translations.en.discovery.recommendations.title);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("facebook/react")).toBeNull();
   });
 
   it("shows add-to-watchlist button when handler provided", () => {

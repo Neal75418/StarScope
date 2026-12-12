@@ -1085,6 +1085,7 @@ export const translations = {
           added: "Added",
           addThis: "Add to interests",
           sampleLabel: "new projects",
+          totalCount: "{count} total",
           refreshFailed: {
             notDone: "The topics weren't refreshed.",
             timedOut:
@@ -2399,8 +2400,8 @@ export const translations = {
         },
       },
       interests: {
-        title: "Feed 興趣清單",
-        subtitle: "驅動每日 For You feed 的興趣項目",
+        title: "興趣清單",
+        subtitle: "探索頁的「為你推薦」每天依這些興趣挑選",
         addPlaceholder: "例如 tauri、rust、quant",
         kindLabel: "類型",
         kindTopic: "Topic",
@@ -2414,13 +2415,13 @@ export const translations = {
         add: "新增",
         remove: "移除",
         removeTerm: "移除 {term}（{kind}）",
-        empty: "尚無興趣項目。新增 3–5 個以啟用你的 feed。",
+        empty: "尚無興趣項目。新增 3–5 個以啟用「為你推薦」。",
         loadError: "興趣清單載入失敗。",
         exclusionsLoadError: "黑名單載入失敗。",
         refreshFailed: "興趣清單沒有更新成功，顯示的是之前讀到的內容。",
         exclusionsRefreshFailed: "黑名單沒有更新成功，顯示的是之前讀到的內容。",
         exclusionsTitle: "黑名單",
-        exclusionsSubtitle: "命中這些關鍵字的 repo 永不出現在 feed",
+        exclusionsSubtitle: "命中這些關鍵字的 repo 永不出現在「為你推薦」",
         toast: { added: "已新增興趣", removed: "已移除興趣" },
         addFailed: {
           notDone: "沒有新增興趣。",
@@ -2460,6 +2461,7 @@ export const translations = {
           added: "已加入",
           addThis: "加入興趣清單",
           sampleLabel: "個新專案",
+          totalCount: "共 {count} 個",
           refreshFailed: {
             notDone: "主題沒有更新。",
             timedOut: "還沒有回應，不確定主題有沒有更新。結果接下來幾分鐘會自己更新。",

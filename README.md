@@ -157,6 +157,8 @@ chmod +x StarScope.AppImage
 ./StarScope.AppImage
 ```
 
+連接 GitHub 要有系統的密碼儲存來放 token（例如 GNOME Keyring），沒有的話連接不了。
+
 > 從原始碼建置請見下方 [🚀 快速開始](#-快速開始)。
 
 ---
@@ -277,7 +279,7 @@ JSON 端點成功時使用統一的 `ApiResponse[T]` 格式 `{success, data, mes
 | `recommendations` | `/api/recommendations` | 相似度全部重算、依追蹤清單的個人化推薦 |
 | `discovery`       | `/api/discovery`       | GitHub 搜尋（限速 30/min） |
 | `feed`            | `/api/feed`            | For You 每日個人化推薦：產生、回饋、開啟紀錄、統計 |
-| `interests`       | `/api/interests`       | Feed 興趣清單 CRUD、排除清單（列出、新增、刪除）、熱門主題（含重新整理與進度） |
+| `interests`       | `/api/interests`       | 興趣清單 CRUD、排除清單（列出、新增、刪除）、熱門主題（含重新整理與進度） |
 | `star_history`    | `/api/star-history`    | 單一 repo 的星數歷史、回填（≤ 5000 stars，需要連結 GitHub）與回填狀態、追蹤清單的總星數歷史 |
 | `comparison`      | `/api/comparison`      | 多專案對比圖表資料（2–5 個 repo，7d／30d／90d／全部，可正規化） |
 | `weekly_summary`  | `/api/summary`         | 每週摘要報告 |

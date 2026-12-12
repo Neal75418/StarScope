@@ -97,6 +97,20 @@ describe("i18n utilities", () => {
     });
   });
 
+  describe("Traditional Chinese wording", () => {
+    it("calls the daily picks the same name in Settings as on the Discover page", () => {
+      const zh = getTranslations("zh-TW");
+      const { title, subtitle, empty, exclusionsSubtitle } = zh.settings.interests;
+
+      for (const text of [subtitle, empty, exclusionsSubtitle]) {
+        expect(text).toContain(`「${zh.discovery.forYou.title}」`);
+      }
+      for (const text of [title, subtitle, empty, exclusionsSubtitle]) {
+        expect(text).not.toMatch(/feed|for you/i);
+      }
+    });
+  });
+
   describe("getTranslations", () => {
     it("returns English translations", () => {
       const translations = getTranslations("en");
