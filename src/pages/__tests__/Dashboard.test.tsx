@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { UncheckedRepos } from "../../api/types";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Dashboard } from "../Dashboard";
@@ -365,6 +365,23 @@ describe("Dashboard", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toHaveAttribute("aria-disabled", "false");
     await user.click(screen.getByText("Retry"));
     expect(mockRefresh).toHaveBeenCalled();
+  });
+
+  it("moves focus from Retry to the dashboard title once reading again goes through", async () => {
+    mockDashboard.load = neverLoaded;
+    const { rerender } = render(<Dashboard />);
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+
+    // 重讀中按鈕留著（焦點也是），讀到之後整個錯誤畫面換成儀表板
+    mockDashboard.load = { ...neverLoaded, inProgress: true };
+    rerender(<Dashboard />);
+    expect(screen.getByRole("button", { name: "Retrying…" })).toHaveFocus();
+    mockDashboard.load = loaded;
+    rerender(<Dashboard />);
+    await act(async () => {});
+
+    expect(screen.getByTestId("page-title")).toHaveFocus();
   });
 
   it("does not say it is showing cached data when nothing could be loaded while offline", () => {

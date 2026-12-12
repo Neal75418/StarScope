@@ -122,7 +122,7 @@ export function AppHeader({
             )}
 
             {/* 通知 */}
-            <NotificationCenter onNavigate={onPageChange} />
+            <NotificationCenter onNavigate={onPageChange} currentPage={currentPage} />
 
             {/* 語言切換 */}
             <button

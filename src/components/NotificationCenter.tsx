@@ -13,9 +13,11 @@ import { NotificationDropdown } from "./notification-center/NotificationDropdown
 
 interface NotificationCenterProps {
   onNavigate: (page: Page) => void;
+  /** 目前顯示的頁面：通知帶去的就是它時，收起來之後把焦點交回鈴鐺。沒給就當成每次都會換頁 */
+  currentPage?: Page;
 }
 
-export function NotificationCenter({ onNavigate }: NotificationCenterProps) {
+export function NotificationCenter({ onNavigate, currentPage }: NotificationCenterProps) {
   const { t } = useI18n();
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -49,8 +51,13 @@ export function NotificationCenter({ onNavigate }: NotificationCenterProps) {
     (page: Page) => {
       close();
       onNavigate(page);
+      // 頁面沒有換，不會有新的標題來接手焦點：跟按 Esc 一樣交回鈴鐺。焦點不在通知中心裡時不動：
+      // WebKit 用滑鼠點按鈕不給焦點，這時把焦點放到鈴鐺上可能冒出外框
+      if (page === currentPage && dropdownRef.current?.contains(document.activeElement)) {
+        triggerRef.current?.focus();
+      }
     },
-    [close, onNavigate]
+    [close, onNavigate, currentPage]
   );
 
   const handleMarkAsRead = useCallback(

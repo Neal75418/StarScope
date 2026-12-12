@@ -4,6 +4,7 @@
  * 標記元素在 ref cleanup 時（元素還在文件裡）記下原位置與鄰列，等同一輪 commit 結束後的 microtask 看最終的 DOM，
  * 焦點真的掉了才依序嘗試落點。對話框陷阱還焦點的目標被移除時，也由這裡依同樣的規則接手。
  * 放好焦點之後的一小段時間，落點上的 Enter／Space 由擋重複當成重複（protectRescueLanding）。
+ * 換頁與整頁換掉時落點是新頁的標題，它晚很多才掛上：先記下「等標題接手」，由 PageTitle 掛上時取走（requestPageLanding）。
  *
  * 標記：
  * - `data-focus-region`：區塊。限定鄰列與 next／prev／near 的範圍；區塊裡自己的 `data-focus-landing` 是 region 落點
@@ -15,7 +16,7 @@
  * 純 DOM，不依賴 React。
  */
 import { logger } from "../utils/logger";
-import { protectRescueLanding } from "./repeatKeyGuard";
+import { isHeldRepeat, protectRescueLanding } from "./repeatKeyGuard";
 
 export type FocusTarget =
   /** 相鄰列（先下一列、再上一列）：同 key 的控制項；列本身是 tabindex=-1 時落在列上 */
@@ -79,6 +80,21 @@ let queue: Plan[] = [];
 const returnTargets = new Set<Element>();
 const returnPlans = new Map<Element, Plan>();
 const traps: HTMLElement[] = [];
+/** 等新頁的標題掛上時接手焦點（見 requestPageLanding） */
+let pendingPageLanding = false;
+
+/**
+ * 使用者在標題掛上之前自己動了焦點、按了滑鼠或按了鍵，標題掛上時就不再搶。按住不放的重複不算：
+ * 觸發換頁的那一下若還按著，之後送來的都是重複。
+ * 用 capture：通知在自己的 keydown handler 裡換頁，同一個 keydown 之後才走到 document，掛 bubble 的話剛記下的就被清掉
+ */
+function expirePendingPageLanding(e: Event) {
+  if (isHeldRepeat(e)) return;
+  pendingPageLanding = false;
+}
+for (const type of ["focusin", "pointerdown", "keydown"]) {
+  document.addEventListener(type, expirePendingPageLanding, true);
+}
 
 function hiddenByAncestor(node: Element): boolean {
   // 不用 checkVisibility：jsdom 與較舊的 WKWebView 沒有
@@ -89,7 +105,7 @@ function hiddenByAncestor(node: Element): boolean {
 }
 
 /** 焦點掉了：在 body 上，或留在被藏起來（祖先 display:none）的元素上 */
-function lost(): boolean {
+export function lost(): boolean {
   const active = document.activeElement;
   return active === null || active === document.body || hiddenByAncestor(active);
 }
@@ -179,8 +195,11 @@ function flush() {
     if (vetoed.some((v) => v.el.contains(plan.el))) continue;
     attempted = true;
     if (execute(plan)) return;
+    // 頁首標題還沒掛上（新頁還在載入、整頁換成了載入中）：等它掛上時接手
+    if (plan.to.includes("page")) pendingPageLanding = true;
   }
-  if (attempted) logger.warn("[focusRescue] 找不到落點", live);
+  // 等著標題接手時不算找不到：換頁時舊頁裡的落點本來就都不在了
+  if (attempted && !pendingPageLanding) logger.warn("[focusRescue] 找不到落點", live);
 }
 
 function execute(plan: Plan): boolean {
@@ -297,6 +316,21 @@ function* candidates(target: FocusTarget, plan: Plan): Generator<Element> {
   }
 }
 
+/**
+ * 換頁時呼叫（App 的 handlePageChange）：新頁的標題掛上時，焦點若掉了（舊頁連同拿著焦點的控制項一起不在、
+ * 或被 Suspense 藏起來）就落到標題。新頁 lazy 載入、中間還可能先經過載入畫面，等不到同一輪的 microtask
+ */
+export function requestPageLanding(): void {
+  pendingPageLanding = true;
+}
+
+/** PageTitle 掛上時呼叫：有等著接手的就取走（只有一個標題拿得到） */
+export function takePendingPageLanding(): boolean {
+  const pending = pendingPageLanding;
+  pendingPageLanding = false;
+  return pending;
+}
+
 /** 模組層級的 ref（選項不會變時用）。回傳的函式引用穩定，重新 render 不會觸發 ref cleanup */
 export function focusRescueRef(options: FocusRescueOptions = {}) {
   return (el: HTMLElement | null) => (el ? () => detachFocusRescue(el, options) : undefined);
@@ -340,8 +374,9 @@ export function isTopTrap(el: HTMLElement): boolean {
   return traps[traps.length - 1] === el;
 }
 
-/** src/test/setup.ts 的 afterEach 用：還焦點的目標與計畫是模組層級的，不清會留給下一條測試 */
+/** src/test/setup.ts 的 afterEach 用：還焦點的目標與計畫、等標題接手都是模組層級的，不清會留給下一條測試 */
 export function resetFocusRescueForTests(): void {
   returnTargets.clear();
   returnPlans.clear();
+  pendingPageLanding = false;
 }

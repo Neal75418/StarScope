@@ -13,7 +13,9 @@ import {
   pushTrap,
   registerReturnTarget,
   removeTrap,
+  requestPageLanding,
   runReturnPlan,
+  takePendingPageLanding,
   unregisterReturnTarget,
   type FocusRescueOptions,
 } from "../focusRescue";
@@ -1166,8 +1168,175 @@ describe("return targets (dialogs closing)", () => {
   });
 });
 
+describe("waiting for the page title", () => {
+  // 換頁時新頁的標題晚很多才掛上：PageTitle 掛上時呼叫 takePendingPageLanding()，拿到 true 才接手焦點
+  const ENTER = { key: "Enter", code: "Enter" };
+  const dispatchKey = (target: EventTarget, type: "keydown" | "keyup", init: KeyboardEventInit) => {
+    const event = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(event);
+    return event;
+  };
+
+  it("is taken once after it was requested", () => {
+    requestPageLanding();
+
+    expect(takePendingPageLanding()).toBe(true);
+    expect(takePendingPageLanding()).toBe(false);
+  });
+
+  it("is not there unless requested", () => {
+    expect(takePendingPageLanding()).toBe(false);
+  });
+
+  it("is dropped when focus moves somewhere", () => {
+    mount('<button id="a">a</button>');
+    requestPageLanding();
+
+    byId("a").focus();
+
+    expect(takePendingPageLanding()).toBe(false);
+  });
+
+  it("is dropped when the pointer goes down", () => {
+    mount('<button id="a">a</button>');
+    requestPageLanding();
+
+    byId("a").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+
+    expect(takePendingPageLanding()).toBe(false);
+  });
+
+  it("is dropped when a key is pressed", () => {
+    mount('<button id="a">a</button>');
+    requestPageLanding();
+
+    dispatchKey(byId("a"), "keydown", { key: "Tab", code: "Tab" });
+
+    expect(takePendingPageLanding()).toBe(false);
+  });
+
+  it("survives the repeats of the held Enter that switched the page", () => {
+    // 換頁發生在這一下觸發的 click 裡；之後的重複不帶 repeat、沒有 keyup（舊版 WebKitGTK 的按住）
+    mount('<button id="a">a</button>');
+    byId("a").focus();
+    dispatchKey(byId("a"), "keydown", ENTER);
+    requestPageLanding();
+
+    dispatchKey(byId("a"), "keydown", ENTER);
+    dispatchKey(byId("a"), "keydown", ENTER);
+
+    expect(takePendingPageLanding()).toBe(true);
+  });
+
+  it("survives a held Enter whose own keydown handler switched the page", () => {
+    // 通知的本體：在自己的 keydown handler 裡換頁，同一個 keydown 之後還會走到 document
+    mount('<div id="item" role="button" tabindex="0">Notification</div>');
+    byId("item").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !isHeldRepeat(e)) requestPageLanding();
+    });
+    byId("item").focus();
+
+    for (let i = 0; i < 3; i++) dispatchKey(byId("item"), "keydown", ENTER);
+
+    expect(takePendingPageLanding()).toBe(true);
+  });
+
+  it("is dropped by a new press after the key was let go", () => {
+    mount('<button id="a">a</button>');
+    byId("a").focus();
+    dispatchKey(byId("a"), "keydown", ENTER);
+    requestPageLanding();
+    dispatchKey(byId("a"), "keyup", ENTER);
+
+    dispatchKey(byId("a"), "keydown", ENTER);
+
+    expect(takePendingPageLanding()).toBe(false);
+  });
+
+  it.each<[string, FocusRescueOptions["to"]]>([
+    ["its only target", ["page"]],
+    ["after its other targets", ["row", "page"]],
+  ])(
+    "is requested by a rescue that should land on the page title when there is none yet (%s)",
+    async (_name, to) => {
+      const warn = vi.spyOn(logger, "warn");
+      mount('<div><div id="el"><button id="inside">Retry</button></div></div>');
+      byId("inside").focus();
+
+      removeWithRescue("el", { to });
+      await settle();
+
+      expect(takePendingPageLanding()).toBe(true);
+      expect(warn).not.toHaveBeenCalled();
+      expect(document.body).toHaveFocus();
+    }
+  );
+
+  it("is not requested by a rescue that found the page title", async () => {
+    mount(`
+      <h1 id="title" tabindex="-1" data-focus-landing="page">Page</h1>
+      <div><div id="el"><button id="inside">Retry</button></div></div>`);
+    byId("inside").focus();
+
+    removeWithRescue("el", { to: ["page"] });
+    await settle();
+
+    expect(byId("title")).toHaveFocus();
+    expect(takePendingPageLanding()).toBe(false);
+  });
+
+  it("is not requested by a rescue whose targets do not include the page title", async () => {
+    vi.spyOn(logger, "warn").mockImplementation(() => {});
+    mount('<div><div id="el"><button id="inside">Remove</button></div></div>');
+    byId("inside").focus();
+
+    removeWithRescue("el", { to: ["@missing"] });
+    await settle();
+
+    expect(takePendingPageLanding()).toBe(false);
+  });
+
+  it("is not requested by a rescue that was skipped on purpose", async () => {
+    mount('<div><div id="el"><button id="inside">Remove</button></div></div>');
+    byId("inside").focus();
+
+    removeWithRescue("el", { to: ["page"], when: () => false });
+    await settle();
+
+    expect(takePendingPageLanding()).toBe(false);
+  });
+
+  it("is not requested when the whole tree was unmounted", async () => {
+    const warn = vi.spyOn(logger, "warn");
+    mount('<div id="root"><div><div id="el"><button id="inside">Retry</button></div></div></div>');
+    byId("inside").focus();
+
+    focusRescueRef({ to: ["page"] })(byId("el"))?.();
+    byId("root").remove();
+    await settle();
+
+    expect(takePendingPageLanding()).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("keeps a rescue that finds nothing quiet while the page title is awaited", async () => {
+    // 換頁時舊頁裡的落點都跟著不在了：等標題接手，不算找不到
+    const warn = vi.spyOn(logger, "warn");
+    mount('<div><div id="el"><button id="inside">Remove</button></div></div>');
+    byId("inside").focus();
+    requestPageLanding();
+
+    removeWithRescue("el", { to: ["@missing"] });
+    await settle();
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(takePendingPageLanding()).toBe(true);
+  });
+});
+
 describe("state between tests", () => {
-  // 這幾條測試共用同一個元素：前面的測試登記的還焦點目標、留下的計畫，都要由 src/test/setup.ts 的 afterEach 清掉
+  // 前面的測試登記的還焦點目標、留下的計畫與等著的頁首標題落點，都要由 src/test/setup.ts 的 afterEach 清掉。
+  // 還焦點的三條共用同一個元素
   const shared = document.createElement("button");
 
   it("leaves a return plan behind", () => {
@@ -1199,5 +1368,16 @@ describe("state between tests", () => {
 
     expect(runReturnPlan(shared)).toBe(false);
     expect(document.body).toHaveFocus();
+  });
+
+  it("leaves a page title landing waiting", () => {
+    requestPageLanding();
+    // 真的留下了，下一條的「沒有」才有意義（取走一次再要一次）
+    expect(takePendingPageLanding()).toBe(true);
+    requestPageLanding();
+  });
+
+  it("does not see the page title landing left by the previous test", () => {
+    expect(takePendingPageLanding()).toBe(false);
   });
 });

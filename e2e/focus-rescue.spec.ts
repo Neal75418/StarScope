@@ -307,6 +307,80 @@ const triggeredAlert = (id: number) => ({
   acknowledged_at: null,
 });
 
+/** 通知中心有一則警報：按了帶去追蹤清單 */
+async function routeOneAlert(page: Page) {
+  await page.route(
+    (url) => url.pathname === "/api/alerts/triggered",
+    (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ json: { success: true, data: [triggeredAlert(1)], message: null } })
+        : route.fallback()
+  );
+}
+
+/** 用鍵盤打開通知中心，把焦點放在第一則通知上 */
+async function focusFirstNotification(page: Page) {
+  await page.locator(".notification-trigger").focus();
+  await page.keyboard.press("Enter");
+  const notification = page.locator(".notification-body").first();
+  await expect(notification).toBeVisible({ timeout: 10000 });
+  await notification.focus();
+  return notification;
+}
+
+/** 追蹤 40 個 repo、用格狀檢視：追蹤清單與儀表板整頁都比視窗長很多（清單檢視是在自己的框裡捲） */
+async function routeLongWatchlist(page: Page) {
+  await page.addInitScript(() => localStorage.setItem("starscope_watchlist_view_mode", "grid"));
+  const repos = Array.from({ length: 40 }, (_, i) => ({
+    ...watchlistRepos[0],
+    id: i + 1,
+    name: `repo-${i + 1}`,
+    full_name: `octo/repo-${i + 1}`,
+  }));
+  await page.route(
+    (url) => url.pathname === "/api/repos",
+    (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({
+            json: { success: true, data: { repos, total: repos.length }, message: null },
+          })
+        : route.fallback()
+  );
+}
+
+/**
+ * 等頁面的進場動畫（.animated-page，往上移 8px）結束：途中量到的標題位置還會變，
+ * WebKit 上途中捲到的位置也會再差 1–3px
+ */
+function pageEntered(page: Page) {
+  return page.evaluate(async () => {
+    const animations = document.querySelector(".animated-page")?.getAnimations() ?? [];
+    await Promise.all(animations.map((a) => a.finished));
+  });
+}
+
+/** 往下捲到 y。一定要捲得到：頁面不夠長的話後面的檢查沒有意義 */
+async function scrollDownTo(page: Page, y: number) {
+  await expect
+    .poll(() =>
+      page.evaluate((top) => {
+        window.scrollTo(0, top);
+        return window.scrollY;
+      }, y)
+    )
+    .toBe(y);
+}
+
+/** 標題整個露在固定的頂部列下面、沒有超出視窗（toBeInViewport 不管有沒有被頂部列蓋住） */
+function titleIsClear(page: Page) {
+  return page.evaluate(() => {
+    const title = document.querySelector('[data-testid="page-title"]')?.getBoundingClientRect();
+    const header = document.querySelector(".app-header")?.getBoundingClientRect();
+    if (!title || !header) return false;
+    return title.top >= header.bottom && title.bottom <= window.innerHeight;
+  });
+}
+
 /**
  * 像焦點救援那樣用程式把焦點移過去（不捲動），再看外框畫出來了沒有、被哪些祖先裁掉。
  * 先捲到畫面中間：貼著捲動區邊緣時外框會被捲動區裁掉，那是捲動的位置，不是要量的。
@@ -904,5 +978,124 @@ test.describe("Toasts after one of them is dismissed", () => {
     await page.waitForTimeout(4500);
     await expect(success).toHaveCount(1);
     await expect(success).toBeFocused();
+  });
+});
+
+test.describe("Focus after a control on the page goes to another page", () => {
+  // 舊頁連同按下去的控制項一起不在了：焦點落到新頁的標題，用鍵盤的人知道到了哪一頁。
+  // 新頁第一次造訪時要先載入程式碼（舊頁先被藏起來、標題晚一點才出現），造訪過的同一次就換好
+  test.beforeEach(async ({ page }) => {
+    await blockWrites(page);
+    await page.addInitScript(() => localStorage.setItem("starscope_trends_view_mode", "grid"));
+    const repos = [1, 2, 3].map(trendingRepo);
+    await page.route(
+      (url) => url.pathname === "/api/trends/",
+      (route) =>
+        route.fulfill({
+          json: {
+            success: true,
+            data: { repos, total: repos.length, sort_by: "velocity", empty_sorts: [] },
+            message: null,
+          },
+        })
+    );
+  });
+
+  /** 用鍵盤按趨勢卡片上的「對比」 */
+  async function compareFromTrendCard(page: Page) {
+    const compare = page.getByTestId("trend-compare-btn-1");
+    await expect(compare).toBeVisible({ timeout: 15000 });
+    await compare.focus();
+    await page.keyboard.press("Enter");
+  }
+
+  test("a trend card's compare button puts focus on the Compare title the first time", async ({
+    page,
+  }) => {
+    await openPage(page, "nav-trends");
+
+    await compareFromTrendCard(page);
+
+    const title = page.getByTestId("page-title");
+    await expect(title).toHaveText("Compare", { timeout: 15000 });
+    await expect(title).toBeFocused();
+  });
+
+  test("a trend card's compare button puts focus on the Compare title visited before", async ({
+    page,
+  }) => {
+    await openPage(page, "nav-compare");
+    await expect(page.getByTestId("page-title")).toHaveText("Compare", { timeout: 15000 });
+    await page.getByTestId("nav-trends").focus();
+    await page.keyboard.press("Enter");
+
+    await compareFromTrendCard(page);
+
+    const title = page.getByTestId("page-title");
+    await expect(title).toHaveText("Compare", { timeout: 15000 });
+    await expect(title).toBeFocused();
+  });
+
+  test("Enter on a notification puts focus on the Watchlist title", async ({ page }) => {
+    await routeOneAlert(page);
+    await openPage(page, "nav-dashboard");
+    await focusFirstNotification(page);
+
+    await page.keyboard.press("Enter");
+
+    const title = page.getByTestId("page-title");
+    await expect(title).toHaveText("Watchlist", { timeout: 15000 });
+    await expect(title).toBeFocused();
+  });
+
+  // 120 是滾輪一格：標題還在視窗裡，但整個在固定的頂部列底下
+  for (const scrolled of [300, 120]) {
+    test(`the title scrolls into view when the page before was scrolled down ${scrolled}px`, async ({
+      page,
+    }) => {
+      // 換頁不重設捲動：換到造訪過的長頁時停在原本捲到的位置，標題拿到焦點也可能看不到
+      await routeOneAlert(page);
+      await routeLongWatchlist(page);
+      await openPage(page, "nav-watchlist");
+      await expect(page.getByTestId("repo-grid")).toBeVisible({ timeout: 15000 });
+      // 兩頁都要長到捲得到那裡，而且停在那裡時標題看不到
+      await scrollDownTo(page, scrolled);
+      expect(await titleIsClear(page)).toBe(false);
+      await page.getByTestId("nav-dashboard").focus();
+      await page.keyboard.press("Enter");
+      const title = page.getByTestId("page-title");
+      await expect(title).toHaveText("Dashboard", { timeout: 15000 });
+      await scrollDownTo(page, scrolled);
+      await focusFirstNotification(page);
+
+      await page.keyboard.press("Enter");
+
+      await expect(title).toHaveText("Watchlist", { timeout: 15000 });
+      await expect(title).toBeFocused();
+      await pageEntered(page);
+      expect(await titleIsClear(page)).toBe(true);
+    });
+  }
+});
+
+test.describe("Focus after a notification leads to the page already shown", () => {
+  test("goes back to the bell without scrolling the page", async ({ page }) => {
+    // 頁面沒有換、沒有新的標題：只是收起下拉，跟按 Esc 一樣。空白鍵放開時也不能按到鈴鐺、把下拉又打開
+    await blockWrites(page);
+    await routeOneAlert(page);
+    await routeLongWatchlist(page);
+    await openPage(page, "nav-watchlist");
+    await expect(page.getByTestId("page-title")).toHaveText("Watchlist", { timeout: 15000 });
+    await pageEntered(page);
+    await scrollDownTo(page, 300);
+    const notification = await focusFirstNotification(page);
+
+    await page.keyboard.press("Space");
+
+    await expect(notification).toHaveCount(0);
+    const bell = page.locator(".notification-trigger");
+    await expect(bell).toBeFocused();
+    await expect(bell).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBe(300);
   });
 });

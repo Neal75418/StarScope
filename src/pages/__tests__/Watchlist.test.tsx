@@ -6,6 +6,7 @@ import { Watchlist } from "../Watchlist";
 import type { RepoWithSignals } from "../../api/client";
 import type { UncheckedRepos } from "../../api/types";
 import type { WatchlistState, WatchlistActions } from "../../contexts/WatchlistContext";
+import { logger } from "../../utils/logger";
 
 interface MockSelectors {
   displayedRepos: RepoWithSignals[];
@@ -701,6 +702,44 @@ describe("Watchlist", () => {
     await user.click(screen.getByText("Retry Now"));
     expect(mockHandleRetry).toHaveBeenCalled();
   });
+
+  it.each([
+    // 重連後清單第一次讀取：先換成載入中，那裡沒有標題
+    ["through the loading screen", true],
+    // 讀過、失敗過的清單重連後不算初始化，直接換成清單頁
+    ["straight", false],
+  ])(
+    "moves focus from Retry Now to the watchlist title once it is connected again (%s)",
+    async (_name, throughLoading) => {
+      const warn = vi.spyOn(logger, "warn");
+      mockState.isConnected = false;
+      mockState.reposLoad = { ready: false, failed: false, inProgress: false, retry: vi.fn() };
+      const { rerender } = render(<Watchlist />);
+      const retry = screen.getByText("Retry Now");
+      retry.focus();
+      expect(retry).toHaveFocus();
+
+      mockState = { ...mockState, isConnected: true };
+      if (throughLoading) {
+        mockSelectors = { ...mockSelectors, isInitializing: true };
+        rerender(<Watchlist />);
+        await act(async () => {});
+        expect(screen.getByText("Loading...")).toBeInTheDocument();
+        expect(document.body).toHaveFocus();
+        mockSelectors = { ...mockSelectors, isInitializing: false };
+      }
+      mockState = {
+        ...mockState,
+        reposLoad: { ready: true, failed: false, inProgress: false, retry: vi.fn() },
+      };
+      rerender(<Watchlist />);
+      await act(async () => {});
+
+      expect(screen.getByTestId("page-title")).toHaveFocus();
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    }
+  );
 
   it("keeps showing the watchlist when the engine stops responding after it was read", () => {
     // 中途斷線：清單照樣在，全域橫幅會說資料引擎沒有回應；換成連不上的畫面的話，已經讀到的清單跟著不見

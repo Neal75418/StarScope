@@ -7,6 +7,10 @@ import type { ErrorInfo, ReactNode } from "react";
 import type { TranslationKeys } from "../i18n";
 import { I18nContext, getInitialLanguage } from "../i18n";
 import { logger } from "../utils/logger";
+import { focusRescueRef } from "../lib/focusRescue";
+
+// 按「重試」恢復時錯誤畫面整個換成頁面：焦點若在按鈕上，落到頁面的標題（頁面還在載入時等它掛上）
+const toPageTitle = focusRescueRef({ to: ["page"] });
 
 interface Props {
   children: ReactNode;
@@ -29,7 +33,7 @@ function ErrorFallbackUI({
   t: TranslationKeys;
 }) {
   return (
-    <div className="error-boundary">
+    <div className="error-boundary" ref={toPageTitle}>
       <div className="error-boundary-content">
         <h2>{t.errorBoundary.title}</h2>
         <p className="error-message">{t.errorBoundary.message}</p>
@@ -99,7 +103,7 @@ export class ErrorBoundary extends Component<Props, State> {
               };
               const fb = getInitialLanguage().startsWith("zh") ? fallbacks.zh : fallbacks.en;
               return (
-                <div className="error-boundary">
+                <div className="error-boundary" ref={toPageTitle}>
                   <div className="error-boundary-content">
                     <h2>{fb.title}</h2>
                     <p className="error-message">{fb.message}</p>

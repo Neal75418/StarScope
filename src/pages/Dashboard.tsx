@@ -30,6 +30,10 @@ import {
   loadWidgetVisibility,
 } from "../components/dashboard/WidgetCustomizer";
 import type { DashboardTimeRange } from "../api/types";
+import { focusRescueRef } from "../lib/focusRescue";
+
+// 重讀成功時錯誤畫面整個換成儀表板：焦點若在「重試」上，落到儀表板的標題
+const toPageTitle = focusRescueRef({ to: ["page"] });
 
 // 單一統計卡片
 function StatCard({
@@ -311,7 +315,7 @@ export function Dashboard() {
     const message = level === "sidecar-down" ? t.status.sidecarDown : t.dashboard.loadFailed;
     return (
       <AnimatedPage className="page">
-        <div className="error-container">
+        <div className="error-container" ref={toPageTitle}>
           <h2>{t.common.error}</h2>
           <p>{message}</p>
           {/* 重讀中（斷線時是暫停）不再接受點擊：aria-disabled 而不是 disabled，焦點留在按鈕上 */}

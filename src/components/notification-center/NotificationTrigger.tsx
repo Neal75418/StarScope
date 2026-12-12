@@ -23,7 +23,7 @@ export function NotificationTrigger({
   unreadCount: number;
   onToggle: () => void;
   t: ReturnType<typeof useI18n>["t"];
-  /** 按 Esc 收起下拉選單時把焦點交回鈴鐺用 */
+  /** 收起下拉選單時把焦點交回鈴鐺用 */
   buttonRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const badgeDisplay = formatBadge(unreadCount);

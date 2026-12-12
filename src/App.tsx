@@ -25,6 +25,7 @@ import {
 } from "./api/sidecarConnection";
 import type { SidecarBlock } from "./api/sidecarConnection";
 import { queryClient } from "./lib/react-query";
+import { focusRescueRef, requestPageLanding } from "./lib/focusRescue";
 import type { Page } from "./types/navigation";
 import { STORAGE_KEYS } from "./constants/storage";
 import "./App.css";
@@ -47,6 +48,9 @@ function PageLoader({ text }: { text?: string }) {
   );
 }
 
+// 重試成功時整個說明換成頁面：焦點若在「立即重試」上，等新頁的標題掛上時接手（中間會先經過載入畫面）
+const toPageTitle = focusRescueRef({ to: ["page"] });
+
 /**
  * 資料引擎用不了時取代頁面的說明：頁面這時會以為沒有資料（查詢暫停），或在 port 被別人佔著時
  * 連到別人的 sidecar 而整片 403。block 是 Rust 回報的原因；null 是這次開 app 一直沒有回應——
@@ -66,7 +70,7 @@ function SidecarUnavailable({ block }: { block: SidecarBlock | null }) {
           ? copy.spawnFailed
           : copy.stopped;
   return (
-    <div className="page" data-testid="sidecar-unavailable">
+    <div className="page" data-testid="sidecar-unavailable" ref={toPageTitle}>
       {/* 不設 role="alert"：StatusBanner 同時宣讀同一件事，兩個 alert 會念兩次 */}
       <div className="error-container">
         <h2>{title}</h2>
@@ -130,6 +134,10 @@ export function App() {
   const sidecarBlock = useSidecarBlock();
 
   const handlePageChange = useCallback((page: Page) => {
+    // 焦點在頁面裡的控制項上時，換頁之後落到新頁的標題（舊頁連同那個控制項一起不在了）。焦點在 body 時不要：
+    // WebKit 用滑鼠點按鈕不給焦點，接手的話滑鼠點完標題可能冒出外框
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) requestPageLanding();
     setChosenPage(page);
     try {
       localStorage.setItem(STORAGE_KEYS.PAGE, page);

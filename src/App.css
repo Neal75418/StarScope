@@ -777,6 +777,12 @@ body {
   padding: clamp(12px, 1.5vw, 20px) 0;
 }
 
+/* 焦點移到標題時會捲過去（PageTitle）。瀏覽器不知道有固定的頂部列（.app-header），標題會停在它底下：
+   自己留出比頂部列高的距離。焦點移過去時進場動畫（page-enter）才剛開始，標題之後還會往上移 8px，也要算進去 */
+[data-focus-landing="page"] {
+  scroll-margin-top: 80px;
+}
+
 .page-header h1 {
   font-size: clamp(1.4rem, 2.5vw, 2rem);
   font-weight: 700;
