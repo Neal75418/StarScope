@@ -2,14 +2,13 @@
  * Star 歷史回填狀態查詢與離線處理。
  * 使用 React Query 管理快取（重試交給 apiCall）。
  *
- * queryFn 只用 ref 標記這次讀取的結果類型，這次讀取在查詢快取裡結算（成功或失敗）時再同步至 React state。
- * 看的是快取的結算事件，不是 isFetching 由 true 變 false：React Query 通知畫面排在 setTimeout 0，讀取在那之前
- * 就結算時（例如回應在同一輪 microtask 就結算），畫面每次讀到的都是結算後的結果、看不到讀取中，看 isFetching 的
- * effect 不會重跑，離線狀態就一直留著。
+ * 連不上引擎時不拋錯，讀取的結果（讀到什麼、是不是連不上、什麼時候讀到的）整份放在查詢快取裡，離線與上次更新時間
+ * 都由它推導，不放在這份 hook 的 ref 或 state：收起再打開圖表是新的一份 hook，收起前送出的讀取可能在打開之後、
+ * 或收起期間才結算，那次的結果要跟著資料走才看得到。
  */
 
-import { useState, useCallback, useRef, useEffect } from "react";
-import { matchQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BackfillStatus } from "../api/client";
 import { getBackfillStatus, ApiError } from "../api/client";
 import { useI18n } from "../i18n";
@@ -18,88 +17,70 @@ import { logger } from "../utils/logger";
 import { loadStatus as toLoadStatus, queryKeys } from "../lib/react-query";
 import { BACKFILL_OFFLINE_RECHECK_MS } from "../constants/polling";
 
-/** error：讀不到（伺服器錯誤、逾時等）——不是離線，要清掉前一次離線留下的狀態 */
-type FetchOutcome = "success" | "network-fallback" | "error" | null;
+/** 一次讀取寫進快取的內容。讀不到（伺服器錯誤、逾時）不會寫進來，是查詢的 error */
+interface BackfillReading {
+  /** 最後讀到的狀態。null：這個 repo 沒有回填狀態（404），或還沒讀到過就連不上 */
+  status: BackfillStatus | null;
+  /** 這次連不上引擎：status 與 readAt 是之前讀到的 */
+  offline: boolean;
+  /** status 是什麼時候讀到的；還沒讀到過是 null */
+  readAt: Date | null;
+}
+
+/** 最後一次讀取連不上引擎。讀不到時快取裡還是前一次的內容，所以要看 status：那不是離線，說明由 statusLoad 給 */
+function endedOffline(query: { status: string; data?: BackfillReading }): boolean {
+  return query.status !== "error" && query.data?.offline === true;
+}
 
 export function useBackfillStatus(repoId: number, exceedsStarLimit: boolean) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
-  const [isOffline, setIsOffline] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const queryKey = queryKeys.backfill.status(repoId);
 
-  // 標記最近一次 fetch 結果類型（由 queryFn 設定，由下面的快取事件讀取）
-  const fetchOutcomeRef = useRef<FetchOutcome>(null);
+  // 離線時快取裡的不是剛讀到的，重新連上與再打開時都要重讀；不指定的話在 staleTime 內它算新鮮、不重讀
+  const rereadIfOffline = (q: { state: { status: string; data?: BackfillReading } }) =>
+    endedOffline(q.state) ? "always" : true;
 
-  const query = useQuery<BackfillStatus | null, Error>({
-    queryKey: queryKeys.backfill.status(repoId),
+  const query = useQuery<BackfillReading, Error>({
+    queryKey,
     queryFn: async () => {
       try {
-        const result = await getBackfillStatus(repoId);
-        fetchOutcomeRef.current = "success";
-        return result;
+        return { status: await getBackfillStatus(repoId), offline: false, readAt: new Date() };
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) {
-          fetchOutcomeRef.current = "success";
-          return null;
+          return { status: null, offline: false, readAt: new Date() };
         }
         // 只有連不上引擎才當成離線（保留上次的狀態、停用回填）；伺服器錯誤與逾時是讀不到，不是離線
         if (isEngineUnreachable(err)) {
           logger.warn("[BackfillStatus] 回填狀態載入時網路錯誤:", err);
-          fetchOutcomeRef.current = "network-fallback";
-          // 不拋錯，回傳快取裡上次讀到的：收起再打開是新的一份 hook，之前讀到的只在查詢快取裡。沒讀到過是 null
-          return (
-            queryClient.getQueryData<BackfillStatus | null>(queryKeys.backfill.status(repoId)) ??
-            null
-          );
+          const earlier = queryClient.getQueryData<BackfillReading>(queryKey);
+          return {
+            status: earlier?.status ?? null,
+            offline: true,
+            readAt: earlier?.readAt ?? null,
+          };
         }
         logger.error("[BackfillStatus] 回填狀態載入失敗:", err);
-        fetchOutcomeRef.current = "error";
         throw err;
       }
     },
     enabled: !exceedsStarLimit,
-    // 回填狀態的端點連不上、但健康檢查一直答得出來時 onlineManager 不會離線、等不到重新連上：顯示離線時自己再看
-    refetchInterval: isOffline ? BACKFILL_OFFLINE_RECHECK_MS : false,
+    refetchOnReconnect: rereadIfOffline,
+    refetchOnMount: rereadIfOffline,
+    // 回填狀態的端點連不上、但健康檢查一直答得出來時 onlineManager 不會離線、等不到重新連上：離線時自己再看
+    refetchInterval: (q) => (endedOffline(q.state) ? BACKFILL_OFFLINE_RECHECK_MS : false),
   });
-
-  // 這次讀取結算時，根據 outcome 同步離線 / 錯誤 / 時間戳狀態。只看這個查詢的結算（成功或失敗寫進快取之後）：
-  // 離線時標成過期，在寫進之前標的話，寫進讀到的資料時會把標記清掉。被中止的讀取 queryFn 照樣跑完、記下結果，
-  // 但它不會結算：比重讀晚回來時要等下一次讀取的 queryFn 蓋掉，不能在下一次讀取開始時就拿去處理。
-  // 沒有記下結果的結算（收起前那一份 hook 送出的讀取）不知道讀到什麼，不處理
-  useEffect(() => {
-    const queryKey = queryKeys.backfill.status(repoId);
-    return queryClient.getQueryCache().subscribe((event) => {
-      // 用 matchQuery 比，不自己算 hash：它照查詢自己的 queryKeyHashFn 比對
-      if (event.type !== "updated" || !matchQuery({ queryKey, exact: true }, event.query)) return;
-      if (event.action.type !== "success" && event.action.type !== "error") return;
-      const outcome = fetchOutcomeRef.current;
-      if (outcome == null) return;
-      fetchOutcomeRef.current = null;
-
-      if (outcome === "network-fallback") {
-        setIsOffline(true);
-        // 回傳的是上次的資料、不是讀到的：標成過期。不標的話在 staleTime 內它算新鮮：重新連上（預設只重讀過期的查詢）
-        // 不重讀，回填區塊一直停在「離線」；收起期間重新連上、再打開時也不重讀，一直停在離線那次回傳的狀態
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.backfill.status(repoId),
-          refetchType: "none",
-        });
-      } else if (outcome === "error") {
-        // 讀不到由 statusLoad 交給 LoadError 說（附重試）；前一次離線留下的說明與停用都要清掉
-        setIsOffline(false);
-      } else {
-        setIsOffline(false);
-        setLastUpdated(new Date());
-      }
-    });
-  }, [queryClient, repoId]);
 
   const loadStatus = useCallback(async () => {
     await queryClient.refetchQueries({ queryKey: queryKeys.backfill.status(repoId) });
   }, [queryClient, repoId]);
 
-  const status = query.data ?? null;
+  const status = query.data?.status ?? null;
   const statusLoad = toLoadStatus(query);
+  // 打開時的那次重讀還在路上就先不說離線：引擎多半已經恢復，說了馬上又收掉（說明是 role="alert"，會被念出來）。
+  // 斷線時重讀是暫停、不是正在讀，照樣說離線；連線恢復後那次重讀才開始，這時先收起說明，又連不上就再說一次
+  const isCheckingAfterOpening = query.isFetching && !query.isFetchedAfterMount;
+  const isOffline = endedOffline(query) && !isCheckingAfterOpening;
   // error 只有離線說明：讀不到狀態由呼叫端依 statusLoad 顯示 LoadError（附重試），回填動作的說明在 useBackfillAction。
   // 離線時畫面上的是上次讀到的狀態；沒讀到過（或讀到的是 404 的 null）就沒有可顯示的，不能說顯示快取資料
   let error: string | null = null;
@@ -112,7 +93,7 @@ export function useBackfillStatus(repoId: number, exceedsStarLimit: boolean) {
     loading: !exceedsStarLimit && !statusLoad.ready && !statusLoad.failed,
     error,
     isOffline,
-    lastUpdated,
+    lastUpdated: query.data?.readAt ?? null,
     loadStatus,
     statusLoad,
   };

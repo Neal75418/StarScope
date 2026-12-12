@@ -110,9 +110,9 @@ describe("StarHistoryBackfill", () => {
           createElement(QueryClientProvider, { client }, children),
       });
       await waitFor(() =>
-        expect(client.getQueryState(queryKeys.backfill.status(1))?.status).toBe("success")
+        expect(screen.queryByText(t.starHistory.checking)).not.toBeInTheDocument()
       );
-      expect(client.getQueryData(queryKeys.backfill.status(1))).toBeNull();
+      expect(screen.queryByText(t.starHistory.statusLoadFailed)).not.toBeInTheDocument();
       expect(screen.queryByText(t.starHistory.eligible)).not.toBeInTheDocument();
 
       void client.invalidateQueries({ queryKey: queryKeys.backfill.status(1) });
