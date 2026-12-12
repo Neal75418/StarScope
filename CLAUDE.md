@@ -195,7 +195,7 @@ tag 也不能移動，發佈前先確認安裝檔。
 
 ## 提交慣例
 
-提交前跑一次（husky 的 hook 只擋 GitHub token，pre-commit 另外對 `src` 跑 prettier；都不跑型別與測試）：
+提交前跑一次（husky 的 hook 只擋 GitHub token，pre-commit 另外對 `src`、`e2e` 與根目錄的 ts／js 跑 prettier；都不跑型別與測試）：
 
 ```bash
 npm run lint && npm run format:check && npm run type-check

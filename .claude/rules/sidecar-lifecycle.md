@@ -44,7 +44,7 @@ paths:
 ## 打包
 
 - `src-tauri/sidecar/` 在 repo 裡只有 README。CI 的 `setup-sidecar` action 用 `scripts/stage_sidecar.py` 把 PyInstaller 的 onedir
-  放進去（先攤平 symlink：Tauri 會把指向資料夾的 symlink 默默丟掉），再由 `scripts/check_sidecar_binary.py` 確認架構與完整性。
+  放進去（先攤平 symlink：Tauri 會把指向資料夾的 symlink 默默丟掉），再由 `scripts/check_sidecar_binary.py` 確認架構與完整性與每個檔要的最低 macOS 版本。
   本機 `scripts/run-packaged-app.sh` 把 onedir 放在暫存目錄、用 `--config` 覆寫 resources——那是 JSON merge patch，要用
   `null` 拿掉 repo 那一項，否則 README 會一起被打包
 - `tauri.conf.json` 的 `bundle.macOS.signingIdentity: "-"`：沒有完整的 bundle 簽章時，下載的 app 在 Apple Silicon 上被判
