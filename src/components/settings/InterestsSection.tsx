@@ -2,10 +2,11 @@
  * Feed 興趣清單設定區塊：興趣 CRUD 與黑名單管理。
  */
 import { useId, useState } from "react";
+import type { KeyboardEvent } from "react";
 import { interpolate, useI18n } from "../../i18n";
 import { useInterests } from "../../hooks/useInterests";
 import { useInFlight } from "../../hooks/useInFlight";
-import { isHeldRepeat } from "../../lib/repeatKeyGuard";
+import { isHeldRepeat, isImeKeydown } from "../../lib/repeatKeyGuard";
 import { focusRescueRef } from "../../lib/focusRescue";
 import type { InterestKind } from "../../api/types";
 import { LoadError } from "../LoadError";
@@ -40,6 +41,12 @@ const TERM_MAX_LENGTH = 100;
 // 送出的詞做成之後清空輸入框：送出中輸入框還能打，打成別的就是還沒送出的，留著
 function clearIfStill(sent: string) {
   return (current: string) => (current.trim() === sent ? "" : current);
+}
+
+// 輸入框裡算送出的 Enter。按住的重複不算：沒做成時輸入留著，useInFlight 只擋得到送出中的那一段；
+// 輸入法選字、結束組字的那一下也不算
+function isSubmitEnter(e: KeyboardEvent): boolean {
+  return e.key === "Enter" && !isImeKeydown(e.nativeEvent) && !isHeldRepeat(e.nativeEvent);
 }
 
 export function InterestsSection({ onToast }: InterestsSectionProps) {
@@ -169,12 +176,7 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
               value={term}
               placeholder={t.settings.interests.addPlaceholder}
               onChange={(e) => setTerm(e.target.value)}
-              // 按住 Enter 的重複不重送：沒做成時輸入留著，useInFlight 只擋得到送出中的那一段
-              onKeyDown={(e) =>
-                e.key === "Enter" &&
-                !isHeldRepeat(e.nativeEvent) &&
-                void run("interest-add", handleAdd)
-              }
+              onKeyDown={(e) => isSubmitEnter(e) && void run("interest-add", handleAdd)}
             />
             <select
               className="settings-select"
@@ -296,11 +298,7 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
                 value={excludeTerm}
                 placeholder={t.settings.interests.addPlaceholder}
                 onChange={(e) => setExcludeTerm(e.target.value)}
-                onKeyDown={(e) =>
-                  e.key === "Enter" &&
-                  !isHeldRepeat(e.nativeEvent) &&
-                  void run("exclusion-add", handleAddExclude)
-                }
+                onKeyDown={(e) => isSubmitEnter(e) && void run("exclusion-add", handleAddExclude)}
               />
               <button
                 className="btn"

@@ -1,6 +1,7 @@
 /**
  * 送出中再按（連點、按住 Enter）不重送：重送的話第二次會說已經在、已經不在，跟第一次的「已加入」「已移除」一起跳出來。
  * 送出中的按鈕用 aria-disabled 而不是 disabled：停用正拿著焦點的按鈕，焦點會掉到 body。
+ * 輸入框的 Enter 什麼時候算送出也在這裡：按住的重複與輸入法選字的那一下不算。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, fireEvent } from "@testing-library/react";
@@ -329,5 +330,54 @@ describe.each(typedInputs)("InterestsSection: holding Enter in the $name input",
     fireEvent.keyUp(input, { key: "Enter" });
 
     expect(writes[c.write]()).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe.each(typedInputs)(
+  "InterestsSection: choosing a word with an input method in the $name input",
+  (c) => {
+    it("does not send it with the Enter that chooses the word, and sends it with the next Enter", async () => {
+      writes[c.write]().mockResolvedValue(undefined);
+      renderSection();
+      await screen.findByText(c.listed);
+      const input = screen.getByTestId<HTMLInputElement>(c.input);
+      fireEvent.change(input, { target: { value: c.sent } });
+
+      // macOS 的 WebKit 結束組字那一下：排在 compositionend 之後，isComposing 已經是 false，只剩 keyCode 認得出來
+      // （見 isImeKeydown）。放開的那一下可能被輸入法吞掉，這裡不送
+      await act(async () =>
+        fireEvent.keyDown(input, { key: "Enter", keyCode: 229, isComposing: false })
+      );
+      expect(writes[c.write]()).not.toHaveBeenCalled();
+      expect(input.value).toBe(c.sent);
+
+      await act(async () => pressEnter(input));
+      expect(writes[c.write]()).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not send it with an Enter pressed while the word is still being composed", async () => {
+      // Chromium 的順序：組字中的 keydown 帶 isComposing
+      renderSection();
+      await screen.findByText(c.listed);
+      const input = screen.getByTestId<HTMLInputElement>(c.input);
+      fireEvent.change(input, { target: { value: c.sent } });
+
+      await act(async () => fireEvent.keyDown(input, { key: "Enter", isComposing: true }));
+
+      expect(writes[c.write]()).not.toHaveBeenCalled();
+    });
+  }
+);
+
+describe.each(typedInputs)("InterestsSection: other keys in the $name input", (c) => {
+  it("does not send it while the word is still being typed", async () => {
+    renderSection();
+    await screen.findByText(c.listed);
+    const input = screen.getByTestId<HTMLInputElement>(c.input);
+    fireEvent.change(input, { target: { value: c.sent } });
+
+    await act(async () => fireEvent.keyDown(input, { key: "a" }));
+
+    expect(writes[c.write]()).not.toHaveBeenCalled();
   });
 });
