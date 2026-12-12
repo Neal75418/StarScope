@@ -128,6 +128,8 @@ graph TB
 
 從 [Releases](https://github.com/Neal75418/StarScope/releases/latest) 下載適合平台的安裝檔。
 
+macOS 版需要 macOS 12.3（Monterey）以上。
+
 ### macOS — 首次開啟
 
 StarScope 沒有經過 Apple 公證，第一次打開時 macOS 會說「Apple 無法驗證」。任一方法：

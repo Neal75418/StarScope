@@ -25,9 +25,10 @@ export default defineConfig(async () => ({
 
   // Build optimizations
   build: {
-    // 維持 Vite 7 的預設目標。Vite 8 把預設提高到 safari16.4／chrome111，CSS 的 media query 會被改寫成
-    // range 語法 (width<=768px)，WebKitGTK 2.40 以前（沒更新的 Linux 發行版）認不得，斷點會靜默失效
-    target: ["chrome107", "edge107", "firefox104", "safari16"],
+    // Safari 照 src-tauri/tauri.conf.json 宣告的最低 macOS：12.3 內建的是 15.4，兩個要一起改。其餘是 Vite 7 的預設目標。
+    // 不能用 Vite 8 的預設（safari16.4／chrome111）：CSS 的 media query 會被改寫成 range 語法 (width<=768px)，
+    // WebKitGTK 2.40 以前（沒更新的 Linux 發行版）認不得，斷點會靜默失效
+    target: ["chrome107", "edge107", "firefox104", "safari15.4"],
     rolldownOptions: {
       output: {
         // 把 recharts 分成獨立的一塊（Rolldown 不支援 Rollup 的 manualChunks 物件寫法）。

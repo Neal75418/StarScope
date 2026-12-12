@@ -5,17 +5,27 @@ PyInstaller 只產出執行中架構的 binary：Intel 版在 arm64 runner 上�
 或留著 symlink（Tauri 會把指向資料夾的默默丟掉）時也一樣。smoke test 跑的是
 PyInstaller 的產物，不是 Tauri 實際取用的那一份，所以這裡另外檢查。
 
-用法：python scripts/check_sidecar_binary.py <sidecar 資料夾> <target triple>
+macOS 上另外讀每個 Mach-O 標的最低版本，高於 tauri.conf.json 宣告的就失敗：依賴的 wheel 升版會默默墊高它，
+而系統只看 app 宣告的版本，舊 macOS 上裝得起來、打得開，資料引擎卻載入不了。在本機打包、只在本機跑的加
+--this-machine-only 跳過這一項：Homebrew 的 Python 只支援到它編的那一版 macOS。
+
+宣告的版本另外受畫面限制：打包後的 JS 用到 Safari 15.4（macOS 12.3）才有的 API，更舊的追蹤清單與搜尋會壞。
+tauri.conf.json 的值不能只照這裡量到的往下調。
+
+用法：python scripts/check_sidecar_binary.py <sidecar 資料夾> <target triple> [--this-machine-only]
 """
 
 from __future__ import annotations  # 開發機的系統 python3 可能是 3.9
 
 import io
+import json
 import struct
 import sys
 from pathlib import Path
 
 EXECUTABLE = "starscope-sidecar"
+TAURI_CONF = Path(__file__).resolve().parents[1] / "src-tauri" / "tauri.conf.json"
+THIS_MACHINE_ONLY = "--this-machine-only"
 
 # target triple → (格式, 架構)
 EXPECTED = {
@@ -28,6 +38,16 @@ EXPECTED = {
 _MACHO_CPU = {0x01000007: "x86_64", 0x0100000C: "arm64"}
 _ELF_MACHINE = {0x3E: "x86_64", 0xB7: "arm64"}
 _PE_MACHINE = {0x8664: "x86_64", 0xAA64: "arm64"}
+
+_MACHO_64 = b"\xcf\xfa\xed\xfe"  # 64-bit，little endian
+_UNIVERSAL = b"\xca\xfe\xba\xbe"
+# 其餘的 Mach-O：32-bit、big endian、64-bit 目錄的 universal。不讀它們的內容，遇到就當讀不出版本
+_OTHER_MACHO = (b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xfe\xed\xfa\xce", b"\xca\xfe\xba\xbf")
+
+# 標最低 macOS 版本的 load command，有兩種寫法
+_LC_VERSION_MIN_MACOSX = 0x24
+_LC_BUILD_VERSION = 0x32
+_PLATFORM_MACOS = 1
 
 
 def identify(data: bytes) -> tuple[str, str]:
@@ -48,8 +68,57 @@ def identify(data: bytes) -> tuple[str, str]:
     return "unknown", "unknown"
 
 
-def check(folder: Path, target: str) -> str | None:
-    """通過回 None，否則回失敗原因。"""
+def _version(packed: int) -> tuple[int, int, int]:
+    return packed >> 16, packed >> 8 & 0xFF, packed & 0xFF
+
+
+def minimum_macos(data: bytes) -> tuple[int, int, int]:
+    """這個 Mach-O 標的最低 macOS 版本；universal 取各架構裡最高的。讀不出來丟 ValueError 或 struct.error。"""
+    if data[:4] == _UNIVERSAL:
+        (count,) = struct.unpack_from(">I", data, 4)
+        slices = [struct.unpack_from(">2I", data, 16 + 20 * i) for i in range(count)]
+        return max(minimum_macos(data[offset:offset + size]) for offset, size in slices)
+    if data[:4] != _MACHO_64:
+        raise ValueError("只讀得懂 64-bit little endian 的 Mach-O")
+    (count,) = struct.unpack_from("<I", data, 16)
+    offset = 32
+    for _ in range(count):
+        command, size, first, second = struct.unpack_from("<4I", data, offset)
+        if command == _LC_VERSION_MIN_MACOSX:
+            return _version(first)
+        if command == _LC_BUILD_VERSION and first == _PLATFORM_MACOS:
+            return _version(second)
+        offset += size
+    raise ValueError("沒有標最低 macOS 版本")
+
+
+def _check_minimum_macos(folder: Path) -> str | None:
+    """資料夾裡每個 Mach-O 都載入得進 tauri.conf.json 宣告的最低 macOS 時回 None，否則列出載入不了的。"""
+    macos = json.loads(TAURI_CONF.read_text(encoding="utf-8"))["bundle"]["macOS"]
+    declared = macos.get("minimumSystemVersion")
+    if not declared:
+        return f"{TAURI_CONF} 沒有宣告 bundle.macOS.minimumSystemVersion"
+    limit = tuple(int(part) for part in declared.split("."))
+    limit += (0,) * (3 - len(limit))
+    problems = []
+    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+        with path.open("rb") as f:
+            if f.read(4) not in (_MACHO_64, _UNIVERSAL, *_OTHER_MACHO):
+                continue
+        try:
+            version = minimum_macos(path.read_bytes())
+        except (ValueError, struct.error):
+            problems.append(f"{path.relative_to(folder)}：讀不出要哪一版 macOS")
+            continue
+        if version > limit:
+            problems.append(f"{path.relative_to(folder)}：要 macOS {'.'.join(map(str, version))}")
+    if problems:
+        return f"tauri.conf.json 宣告的最低版本是 macOS {declared}，{folder} 裡這些檔案不符合：\n  " + "\n  ".join(problems)
+    return None
+
+
+def check(folder: Path, target: str, *, this_machine_only: bool = False) -> str | None:
+    """通過回 None，否則回失敗原因。this_machine_only：只在本機跑的包，不檢查最低 macOS 版本。"""
     if target not in EXPECTED:
         return f"不認得的 target：{target}"
     if not folder.is_dir():
@@ -67,6 +136,8 @@ def check(folder: Path, target: str) -> str | None:
     links = [p for p in folder.rglob("*") if p.is_symlink()]
     if links:
         return f"{folder} 裡還有 symlink（Tauri 會默默丟掉指向資料夾的）：{links[0]}"
+    if EXPECTED[target][0] == "Mach-O" and not this_machine_only:
+        return _check_minimum_macos(folder)
     return None
 
 
@@ -76,9 +147,10 @@ if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8")
-    if len(sys.argv) != 3:
-        sys.exit(f"用法: {sys.argv[0]} <sidecar 資料夾> <target triple>")
-    problem = check(Path(sys.argv[1]), sys.argv[2])
+    flags = sys.argv[3:]
+    if len(sys.argv) < 3 or flags not in ([], [THIS_MACHINE_ONLY]):
+        sys.exit(f"用法: {sys.argv[0]} <sidecar 資料夾> <target triple> [{THIS_MACHINE_ONLY}]")
+    problem = check(Path(sys.argv[1]), sys.argv[2], this_machine_only=bool(flags))
     if problem:
         sys.exit(f"❌ {problem}")
     print(f"✅ {sys.argv[1]} 是 {sys.argv[2]} 的完整 sidecar")

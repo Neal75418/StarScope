@@ -41,7 +41,8 @@ if [ "${1:-}" != "--skip-build" ]; then
     --distpath "$WORK/dist" --workpath "$WORK/build" --noconfirm >"$WORK/pyinstaller.log" 2>&1) \
     || { echo "❌ sidecar 打包失敗，見 $WORK/pyinstaller.log"; exit 1; }
   "$PY" "$REPO/scripts/stage_sidecar.py" "$WORK/dist/starscope-sidecar" "$WORK/sidecar" || exit 1
-  "$PY" "$REPO/scripts/check_sidecar_binary.py" "$WORK/sidecar" "$TRIPLE" || exit 1
+  # 這一包只在本機跑：Homebrew 的 Python 標的最低 macOS 是它編的那一版，過不了散布用的檢查
+  "$PY" "$REPO/scripts/check_sidecar_binary.py" "$WORK/sidecar" "$TRIPLE" --this-machine-only || exit 1
 
   echo "== 打包 app"
   # --config 是 JSON merge patch：resources 會合併而不是取代，要用 null 拿掉 repo 那一項（只有 README），

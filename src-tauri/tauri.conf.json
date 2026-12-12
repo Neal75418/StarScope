@@ -39,6 +39,7 @@
       "sidecar/": "sidecar/"
     },
     "macOS": {
+      "minimumSystemVersion": "12.3",
       "signingIdentity": "-"
     }
   }
