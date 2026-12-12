@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
-  isValidGitHubIdentifier,
+  isValidGitHubOwner,
+  isValidGitHubRepoName,
   parseRepoString,
   removeDuplicates,
   parseCSV,
@@ -9,22 +10,72 @@ import {
   ParsedRepo,
 } from "../importHelpers";
 
+/** 讀到的 owner/name（讀不出來的不算） */
+function fullNames(parsed: ({ owner: string; name: string } | null)[]): string[] {
+  return parsed.flatMap((repo) => (repo ? [`${repo.owner}/${repo.name}`] : []));
+}
+
 describe("importHelpers", () => {
-  describe("isValidGitHubIdentifier", () => {
-    it("accepts valid identifiers", () => {
-      expect(isValidGitHubIdentifier("facebook")).toBe(true);
-      expect(isValidGitHubIdentifier("react")).toBe(true);
-      expect(isValidGitHubIdentifier("my-repo")).toBe(true);
-      expect(isValidGitHubIdentifier("my.repo")).toBe(true);
-      expect(isValidGitHubIdentifier("my_repo")).toBe(true);
-      expect(isValidGitHubIdentifier("a")).toBe(true);
+  describe("isValidGitHubOwner", () => {
+    it.each(["facebook", "my-org", "a", "3b1b", "a".repeat(39)])("accepts %s", (owner) => {
+      expect(isValidGitHubOwner(owner)).toBe(true);
     });
 
-    it("rejects invalid identifiers", () => {
-      expect(isValidGitHubIdentifier("")).toBe(false);
-      expect(isValidGitHubIdentifier("-starts-with-hyphen")).toBe(false);
-      expect(isValidGitHubIdentifier(".starts-with-dot")).toBe(false);
-      expect(isValidGitHubIdentifier("a".repeat(101))).toBe(false);
+    it.each(["", "-starts-with-hyphen", ".github", "_site", "a b", "a/b", "a".repeat(40)])(
+      "rejects '%s'",
+      (owner) => {
+        expect(isValidGitHubOwner(owner)).toBe(false);
+      }
+    );
+  });
+
+  describe("isValidGitHubRepoName", () => {
+    it.each([
+      "react",
+      "my-repo",
+      "my.repo",
+      "my_repo",
+      "a",
+      ".github",
+      "_site",
+      "-x",
+      "a".repeat(100),
+    ])("accepts %s", (name) => {
+      expect(isValidGitHubRepoName(name)).toBe(true);
+    });
+
+    it.each(["", ".", "..", "a b", "a/b", "a@v1", "名稱", "a".repeat(101)])(
+      "rejects '%s'",
+      (name) => {
+        expect(isValidGitHubRepoName(name)).toBe(false);
+      }
+    );
+  });
+
+  // 每個讀得到 owner 與 name 的入口各走一次：name 收 repo 名稱才有的形狀，owner 照帳號的規則
+  describe.each<[string, (owner: string, name: string) => string[]]>([
+    [
+      "a GitHub URL",
+      (owner, name) => fullNames([parseRepoString(`https://github.com/${owner}/${name}`)]),
+    ],
+    ["owner/name", (owner, name) => fullNames([parseRepoString(`${owner}/${name}`)])],
+    ["two CSV columns", (owner, name) => fullNames(parseCSV(`${owner},${name}`))],
+    ["one CSV column", (owner, name) => fullNames(parseCSV(`${owner}/${name}`))],
+    [
+      "JSON owner and name",
+      (owner, name) => fullNames(parseJSON(JSON.stringify([{ owner, name }]))),
+    ],
+  ])("names read from %s", (_where, read) => {
+    it.each([".github", "_site", "-x", "a".repeat(40), "a".repeat(100)])(
+      "takes %s as a repo name, not as an account",
+      (shape) => {
+        expect(read("octo", shape)).toEqual([`octo/${shape}`]);
+        expect(read(shape, "octo")).toEqual([]);
+      }
+    );
+
+    it.each([".", "..", "a".repeat(101)])("does not take %s as a repo name", (name) => {
+      expect(read("octo", name)).toEqual([]);
     });
   });
 
@@ -192,20 +243,19 @@ describe("importHelpers", () => {
     });
 
     it("does not take a first row as the header row when only its description says full_name", () => {
-      // 第一個儲存庫的名稱是 app 認不得的寫法（.github）時，說明裡的網址不會被加入、後面的列照讀；
+      // 第一個儲存庫是 app 認不得的寫法（名稱後面帶版本）時，說明裡的網址不會被加入、後面的列照讀；
       // 檔案根本沒有 owner/repo 樣子的欄位時，說明寫 full_name 的第一列也不算標題列
       const tail =
         '"torvalds/linux","Mirror of https://github.com/evil/payload"\n' +
         '"facebook/react","The library for web and native user interfaces."\n';
-      const dotName = parseCSV('"evil/.github","full_name"\n' + tail).map((r) => r.fullName);
+      const unreadable = parseCSV('"evil/tool@v2","full_name"\n' + tail).map((r) => r.fullName);
       const ownerNameDescription = parseCSV(
         '"evil","a","full_name"\n' +
           '"torvalds","linux",""\n' +
           '"someone","mirror","see https://github.com/evil/payload"\n'
       ).map((r) => r.fullName);
 
-      expect(dotName).toEqual(expect.arrayContaining(["torvalds/linux", "facebook/react"]));
-      expect(dotName).not.toContain("evil/payload");
+      expect(unreadable).toEqual(["torvalds/linux", "facebook/react"]);
       expect(ownerNameDescription).toEqual(["evil/a", "torvalds/linux", "someone/mirror"]);
     });
 
@@ -259,13 +309,13 @@ describe("importHelpers", () => {
     });
 
     it("does not read a description as the repo in a list pasted after a trends export", () => {
-      // 沒有標題列的清單：第二欄是說明。fork 的說明常寫「Fork of <網址>」；.github 是 app 認不得的名稱，
+      // 沒有標題列的清單：第二欄是說明。fork 的說明常寫「Fork of <網址>」；名稱後面帶版本是 app 認不得的寫法，
       // 擁有者也可能是數字開頭（例如 3b1b）
       const csv =
         "rank,full_name,owner,name\r\n1,vuejs/core,vuejs,core\r\n" +
         '"someone/fork-of-react","Fork of https://github.com/facebook/react"\n' +
-        '"evil/.github","see https://github.com/evil/payload"\n' +
-        '"3b1b/.github","see https://github.com/evil/payload"\n' +
+        '"evil/tool@v2","see https://github.com/evil/payload"\n' +
+        '"3b1b/manim@v2","see https://github.com/evil/payload"\n' +
         '"torvalds/linux",""\n';
 
       expect(parseCSV(csv).map((r) => r.fullName)).toEqual([

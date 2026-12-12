@@ -21,13 +21,20 @@ export interface ImportResult {
 }
 
 /**
- * 驗證 GitHub owner 與 repo 名稱。
- * GitHub 使用者名稱/組織：1-39 字元，英數字或連字號，不可以連字號開頭。
- * Repo 名稱：類似但可包含點與底線。
+ * GitHub 帳號（使用者或組織）：英數字開頭、39 字以內。比後端的 GITHUB_USERNAME_PATTERN 寬（點、底線、結尾或連續的
+ * 連字號也收），那些送出後由後端擋。
  */
-export function isValidGitHubIdentifier(str: string): boolean {
-  const validPattern = /^[a-zA-Z0-9]([a-zA-Z0-9._-]{0,38})?$/;
-  return validPattern.test(str) && str.length > 0 && str.length <= 100;
+export function isValidGitHubOwner(owner: string): boolean {
+  return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,38}$/.test(owner);
+}
+
+/**
+ * Repo 名稱：比帳號寬，可以用點、底線、連字號開頭，長度到 100。字元與長度跟後端的 GITHUB_REPO_NAME_PATTERN、
+ * MAX_REPO_NAME_LENGTH 一致。`.` 與 `..` 後端收，這裡不收：放進 GitHub 的網址會被當成路徑的一部分，問的不是任何 repo；
+ * 貼上的相對路徑（src/..）也是這個形狀。
+ */
+export function isValidGitHubRepoName(name: string): boolean {
+  return /^[a-zA-Z0-9._-]{1,100}$/.test(name) && name !== "." && name !== "..";
 }
 
 /**
@@ -42,7 +49,7 @@ export function parseRepoString(input: string): { owner: string; name: string } 
   if (urlMatch) {
     const owner = urlMatch[1];
     const name = urlMatch[2].replace(/\.git$/, "");
-    if (isValidGitHubIdentifier(owner) && isValidGitHubIdentifier(name)) {
+    if (isValidGitHubOwner(owner) && isValidGitHubRepoName(name)) {
       return { owner, name };
     }
     return null;
@@ -53,7 +60,7 @@ export function parseRepoString(input: string): { owner: string; name: string } 
   if (slashMatch) {
     const owner = slashMatch[1];
     const name = slashMatch[2];
-    if (isValidGitHubIdentifier(owner) && isValidGitHubIdentifier(name)) {
+    if (isValidGitHubOwner(owner) && isValidGitHubRepoName(name)) {
       return { owner, name };
     }
   }
@@ -133,7 +140,7 @@ function isHeaderRow(lowerCells: string[]): boolean {
 
 /** 一列的前兩欄：owner、repo 兩欄，或第一欄是 owner/repo、URL。 */
 function parseFirstTwoCells(cells: string[]): { owner: string; name: string } | null {
-  if (cells.length >= 2 && isValidGitHubIdentifier(cells[0]) && isValidGitHubIdentifier(cells[1])) {
+  if (cells.length >= 2 && isValidGitHubOwner(cells[0]) && isValidGitHubRepoName(cells[1])) {
     return { owner: cells[0], name: cells[1] };
   }
   return parseRepoString(cells[0]);
@@ -189,7 +196,7 @@ function parseRepoItem(item: unknown): { owner: string; name: string } | null {
     if (typeof obj.owner === "string" && typeof obj.name === "string") {
       const owner = obj.owner;
       const name = obj.name;
-      if (isValidGitHubIdentifier(owner) && isValidGitHubIdentifier(name)) {
+      if (isValidGitHubOwner(owner) && isValidGitHubRepoName(name)) {
         return { owner, name };
       }
     } else if (typeof obj.full_name === "string") {

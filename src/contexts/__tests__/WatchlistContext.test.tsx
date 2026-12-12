@@ -260,6 +260,21 @@ describe("WatchlistContext actions", () => {
       expect(mockAddRepo).toHaveBeenCalledWith({ owner: "facebook", name: "react" });
     });
 
+    it.each([".github", "a-repository-name-longer-than-an-account-name-can-be"])(
+      "adds a repository whose name an account could not have (%s)",
+      async (name) => {
+        const { result } = renderCtx();
+        let ret: { success: boolean; error?: string } | undefined;
+
+        await act(async () => {
+          ret = await result.current.actions.addRepo(`octo/${name}`);
+        });
+
+        expect(ret).toEqual({ success: true });
+        expect(mockAddRepo).toHaveBeenCalledWith({ owner: "octo", name });
+      }
+    );
+
     it("explains a failure in the user's words, not the server's English", async () => {
       // 後端的訊息是英文內部用語（例如「Resource not found: nope/nope」），不直接給使用者看
       mockAddRepo.mockRejectedValue(
