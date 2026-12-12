@@ -19,9 +19,9 @@ export function useInterests() {
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.interests.all });
   };
-  // 有沒有興趣、這一天用目前的興趣與排除字詞產生過沒，決定探索頁要不要產生今日推薦、空的時怎麼說
-  // （GET /feed 的 has_interests、generated）。快取 5 分鐘內算新鮮：不讓它重讀的話，剛加了第一個興趣、
-  // 回到探索頁還是說去新增興趣，也不產生。重讀回來之前探索頁不照快取裡的舊值下結論（見 useFeed）
+  // 有沒有興趣、這一天用目前的興趣與排除字詞產生過沒、是不是每個都被 GitHub 拒收，決定探索頁要不要產生今日推薦、
+  // 空的時怎麼說（GET /feed 的 has_interests、generated、interests_rejected）。快取 5 分鐘內算新鮮：不讓它重讀的話，
+  // 剛加了第一個興趣、回到探索頁還是說去新增興趣，也不產生。重讀回來之前探索頁不照快取裡的舊值下結論（見 useFeed）
   const invalidateWithFeed = () => {
     invalidate();
     void queryClient.invalidateQueries({ queryKey: queryKeys.feed.today() });

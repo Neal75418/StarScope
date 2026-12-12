@@ -30,7 +30,15 @@ const mockInvalidateRepos = vi.fn();
 const mockUnstarRepo = vi.fn();
 
 let mockDiscoveryReturn: Record<string, unknown>;
-let mockWatchlistRepos: { id: number; full_name: string; github_id?: number | null }[];
+let mockWatchlistRepos: {
+  id: number;
+  full_name: string;
+  github_id?: number | null;
+  velocity?: number | null;
+  trend?: number | null;
+}[];
+/** 推薦區顯示的儲存庫；repo_id 是本機 id */
+let mockRecs: { repo_id: number; full_name: string }[];
 let mockReposLoad: { ready: boolean; failed: boolean; inProgress: boolean; retry: () => void };
 /** 最近一次渲染的批次列拿到的 onDone：批次列離開選取模式就卸載，處理中的那一批做完時呼叫的還是這一個 */
 let mockBatchDone: ((ids: number[]) => void) | null = null;
@@ -171,6 +179,7 @@ vi.mock("../../components/discovery", () => ({
     hasSearched,
     watchlistFullNames,
     watchlistGithubIds,
+    watchlistSignalsByGithubId,
     onAddToWatchlist,
     addingRepoIds,
     isSelectionMode,
@@ -183,6 +192,7 @@ vi.mock("../../components/discovery", () => ({
     hasSearched: boolean;
     watchlistFullNames: Set<string>;
     watchlistGithubIds?: Set<number>;
+    watchlistSignalsByGithubId?: Map<number, { velocity: number | null; trend: number | null }>;
     onAddToWatchlist: (repo: {
       id: number;
       full_name: string;
@@ -197,6 +207,9 @@ vi.mock("../../components/discovery", () => ({
     onExitSelectionMode: () => void;
   }) => (
     <div data-testid="discovery-results">
+      <span data-testid="signals-by-github-id">
+        {JSON.stringify([...(watchlistSignalsByGithubId ?? [])])}
+      </span>
       {hasSearched ? `${repos.length} results` : "Start searching"}
       {isSelectionMode ? (
         <button data-testid="exit-selection" onClick={onExitSelectionMode}>
@@ -233,7 +246,24 @@ vi.mock("../../components/discovery", () => ({
       ))}
     </div>
   ),
-  RecommendedForYou: () => null,
+  RecommendedForYou: ({
+    onAddToWatchlist,
+    addingRepoIds,
+  }: {
+    onAddToWatchlist: (rec: { repo_id: number; full_name: string }) => void;
+    addingRepoIds: Set<number>;
+  }) => (
+    <>
+      {mockRecs.map((rec) => (
+        <button
+          key={rec.repo_id}
+          data-testid={`rec-add-${rec.repo_id}`}
+          onClick={() => onAddToWatchlist(rec)}
+          disabled={addingRepoIds.has(rec.repo_id)}
+        />
+      ))}
+    </>
+  ),
   BatchAddBar: ({
     selectedRepos,
     onDone,
@@ -297,6 +327,7 @@ describe("Discovery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockWatchlistRepos = [];
+    mockRecs = [];
     mockReposLoad = { ready: true, failed: false, inProgress: false, retry: vi.fn() };
     mockBatchDone = null;
     mockDiscoveryReturn = {
@@ -868,6 +899,33 @@ describe("Discovery", () => {
     expect(await screen.findByText("Repository added to watchlist")).toBeInTheDocument();
   });
 
+  it.each([
+    { adding: "result", pressed: "add-btn-5", other: "rec-add-5" },
+    { adding: "recommendation", pressed: "rec-add-5", other: "add-btn-5" },
+  ])(
+    "adding a $adding leaves the card in the other section alone even when their ids match",
+    async ({ pressed, other }) => {
+      // 搜尋結果的 id 是 GitHub id、推薦區的是本機 id：剛好同號的是兩個不同的儲存庫
+      const user = userEvent.setup();
+      let fail: (error: unknown) => void = () => {};
+      mockAddRepo.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)));
+      mockRecs = [{ repo_id: 5, full_name: "b/recommended" }];
+      mockDiscoveryReturn.keyword = "react";
+      mockDiscoveryReturn.hasSearched = true;
+      mockDiscoveryReturn.repos = [{ id: 5, full_name: "a/found", owner: "a", name: "found" }];
+      renderDiscovery();
+
+      await user.click(screen.getByTestId(pressed));
+
+      expect(screen.getByTestId(pressed)).toBeDisabled();
+      expect(screen.getByTestId(other)).toBeEnabled();
+
+      // 沒加入成功：可以再按一次
+      await act(async () => fail(new ApiError(502, "GitHub API error")));
+      expect(screen.getByTestId(pressed)).toBeEnabled();
+    }
+  );
+
   it("shows error toast when add to watchlist fails", async () => {
     const user = userEvent.setup();
     mockAddRepo.mockRejectedValueOnce(new Error("fail"));
@@ -1114,6 +1172,21 @@ describe("Discovery", () => {
     ];
     renderDiscovery();
     expect(screen.getByTestId("in-watchlist-10270250")).toBeInTheDocument();
+  });
+
+  it("gives the results the velocity of tracked repositories by GitHub id", () => {
+    // 本機那一列還是改名前的名稱時，用名稱對不上搜尋結果
+    mockWatchlistRepos = [
+      { id: 1, full_name: "a/old", github_id: 77, velocity: 5, trend: 1 },
+      { id: 2, full_name: "a/legacy", github_id: null, velocity: 3, trend: 0 },
+    ];
+    mockDiscoveryReturn.keyword = "react";
+    mockDiscoveryReturn.hasSearched = true;
+    renderDiscovery();
+
+    expect(screen.getByTestId("signals-by-github-id")).toHaveTextContent(
+      JSON.stringify([[77, { velocity: 5, trend: 1 }]])
+    );
   });
 
   it("gives the feed the GitHub ids of the watchlist", () => {

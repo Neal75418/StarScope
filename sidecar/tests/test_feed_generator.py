@@ -16,7 +16,8 @@ from db.models import (
     AppSettingKey, Base, Interest, InterestKind, ExcludeTerm, FeedItem, SeenRepo, Repo, FeedCandidate,
 )
 from services.feed_generator import (
-    generate_feed, is_feed_generated, FEED_SIZE, MAX_PER_TERM, InterestsRejectedError,
+    feed_inputs_fingerprint, generate_feed, is_feed_generated, is_feed_rejected, FEED_SIZE, MAX_PER_TERM,
+    InterestsRejectedError,
 )
 from services.github import GitHubAPIError, GitHubRateLimitError
 from services.settings import set_setting
@@ -850,6 +851,119 @@ def test_an_unreadable_mark_counts_as_not_generated(test_db, raw):
     set_setting(AppSettingKey.FEED_GENERATED_FOR, raw, test_db)
 
     assert not is_feed_generated(test_db, TODAY)
+
+
+@pytest.mark.asyncio
+async def test_a_mark_without_an_outcome_means_generated(test_db):
+    """資料庫裡已經存著的記號只有 date 與 inputs：那是產生過，不是被拒收"""
+    gh = _seed_nothing_new(test_db)
+    test_db.add(ExcludeTerm(term="awesome"))
+    test_db.commit()
+    raw = json.dumps({"date": TODAY.isoformat(), "inputs": feed_inputs_fingerprint(test_db)})
+    set_setting(AppSettingKey.FEED_GENERATED_FOR, raw, test_db)
+
+    assert is_feed_generated(test_db, TODAY)
+    assert not is_feed_rejected(test_db, TODAY)
+    assert await generate_feed(test_db, gh, TODAY, now=NOW) == 0
+    assert gh.calls == []
+
+
+# ── 每個興趣都被 GitHub 拒收的那一天：記下被拒收，同一天、興趣與排除字詞沒變就直接說被拒收，不再搜一遍 ──
+
+def _rejected() -> GitHubAPIError:
+    return GitHubAPIError("Validation Failed", status_code=422)
+
+
+async def _generate_with_every_interest_rejected(db) -> _FailingSearch:
+    """兩個興趣都被拒收的一次產生"""
+    for term in ("rust", "go"):
+        db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
+    db.commit()
+    github = _FailingSearch(_rejected())
+    with pytest.raises(InterestsRejectedError):
+        await generate_feed(db, github, TODAY, now=NOW)
+    assert github.calls == 2
+    return github
+
+
+@pytest.mark.asyncio
+async def test_a_day_with_every_interest_rejected_is_not_searched_again(test_db):
+    """再搜一遍照樣被拒，只會多打 GitHub。記號跟產生過分得開：算成產生過的話，畫面會說今天沒有新的推薦"""
+    github = await _generate_with_every_interest_rejected(test_db)
+
+    assert is_feed_rejected(test_db, TODAY)
+    assert not is_feed_generated(test_db, TODAY)
+    with pytest.raises(InterestsRejectedError):
+        await generate_feed(test_db, github, TODAY, now=NOW)
+    assert github.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_rejected_interests_are_searched_again_the_next_day(test_db):
+    github = await _generate_with_every_interest_rejected(test_db)
+    tomorrow = TODAY + timedelta(days=1)
+
+    assert not is_feed_rejected(test_db, tomorrow)
+    with pytest.raises(InterestsRejectedError):
+        await generate_feed(test_db, github, tomorrow, now=NOW + timedelta(days=1))
+    assert github.calls == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", [_rename_interest, _add_exclusion], ids=lambda f: f.__name__.lstrip("_"))
+async def test_changing_rejected_interests_or_exclusions_searches_again(test_db, change):
+    """照說明到設定頁改了興趣：被拒收的記號跟著失效，搜得到就記成產生過"""
+    await _generate_with_every_interest_rejected(test_db)
+
+    change(test_db)
+    test_db.commit()
+
+    assert not is_feed_rejected(test_db, TODAY)
+    accepted = FakeGitHub({})
+    assert await generate_feed(test_db, accepted, TODAY, now=NOW) == 0
+    assert len(accepted.calls) == 2
+    assert is_feed_generated(test_db, TODAY)
+    assert not is_feed_rejected(test_db, TODAY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other", [
+    GitHubAPIError("server error", status_code=502),
+    httpx.ConnectError("connection refused"),
+    GitHubAPIError("forbidden", status_code=403),
+    GitHubAPIError("bad credentials", status_code=401),
+    GitHubRateLimitError("quota exhausted"),
+], ids=["5xx", "connect-error", "403", "401", "quota"])
+async def test_a_rejection_mixed_with_another_failure_is_tried_again(test_db, other):
+    """有一個興趣不是因為條件被拒才沒搜到：恢復之後可能就有結果，不記"""
+    for term in ("rust", "go"):
+        test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+
+    with pytest.raises(type(other)) as raised:
+        await generate_feed(test_db, _Scripted(_rejected(), other), TODAY, now=NOW)
+
+    assert not isinstance(raised.value, InterestsRejectedError)
+    assert not is_feed_rejected(test_db, TODAY)
+    recovered = FakeGitHub({"go": [_gh_item(2, "b/two", topics=["go"])]})
+    assert await generate_feed(test_db, recovered, TODAY, now=NOW) == 1
+
+
+@pytest.mark.asyncio
+async def test_not_recording_the_rejection_still_says_rejected_and_searches_next_time(test_db, monkeypatch, caplog):
+    """記不下被拒收時照樣說到設定頁改興趣，不能變成資料庫錯誤；下次照沒有記號時一樣再搜"""
+    def broken(*_args, **_kwargs):
+        raise SQLAlchemyError("database is locked")
+
+    with monkeypatch.context() as patched:
+        patched.setattr("services.feed_generator.set_setting", broken)
+        github = await _generate_with_every_interest_rejected(test_db)
+
+    assert any("沒記下" in r.getMessage() for r in caplog.records)
+    assert not is_feed_rejected(test_db, TODAY)
+    with pytest.raises(InterestsRejectedError):
+        await generate_feed(test_db, github, TODAY, now=NOW)
+    assert github.calls == 4
 
 
 class _CutShortSearch(FakeGitHub):

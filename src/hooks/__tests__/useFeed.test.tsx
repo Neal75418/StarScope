@@ -88,6 +88,7 @@ describe("useFeed", () => {
       feed_date: "2026-08-01",
       has_interests: true,
       generated: false,
+      interests_rejected: false,
       items: [FEED_ITEM],
     });
 
@@ -104,12 +105,14 @@ describe("useFeed", () => {
         feed_date: "2026-08-01",
         has_interests: true,
         generated: false,
+        interests_rejected: false,
         items: [],
       })
       .mockResolvedValue({
         feed_date: "2026-08-01",
         has_interests: true,
         generated: false,
+        interests_rejected: false,
         items: [FEED_ITEM],
       });
     vi.mocked(apiClient.generateFeed).mockResolvedValue({
@@ -128,6 +131,7 @@ describe("useFeed", () => {
       feed_date: "2026-08-01",
       has_interests: true,
       generated: false,
+      interests_rejected: false,
       items: [],
     });
     vi.mocked(apiClient.generateFeed).mockResolvedValue({
@@ -148,6 +152,7 @@ describe("useFeed", () => {
       feed_date: "2026-08-01",
       has_interests: true,
       generated: false,
+      interests_rejected: false,
       items: [],
     });
     let resolveGenerate!: (value: { feed_date: string; generated: number }) => void;
@@ -171,6 +176,7 @@ describe("useFeed", () => {
       feed_date: "2026-08-01",
       has_interests: true,
       generated: false,
+      interests_rejected: false,
       items: [FEED_ITEM],
     });
     vi.mocked(apiClient.sendFeedFeedback).mockResolvedValue({
@@ -191,6 +197,7 @@ describe("useFeed", () => {
       feed_date: "2026-08-01",
       has_interests: true,
       generated: false,
+      interests_rejected: false,
       items: [FEED_ITEM],
     });
     vi.mocked(apiClient.sendFeedFeedback).mockResolvedValue({
@@ -220,6 +227,7 @@ describe("useFeed", () => {
       feed_date: "2026-08-01",
       has_interests: true,
       generated: false,
+      interests_rejected: false,
       items: [],
     });
     vi.mocked(apiClient.generateFeed).mockResolvedValue({
@@ -248,8 +256,12 @@ describe("useFeed building today's feed", () => {
     feed_date,
     has_interests,
     generated,
+    interests_rejected: false,
     items: [],
   });
+  /** 後端記下今天每個興趣都被 GitHub 拒收 */
+  const rejectedToday = (feed_date: string) => ({ ...empty(feed_date), interests_rejected: true });
+  const rejection = () => new ApiError(400, "every interest was rejected", "INTERESTS_REJECTED");
   const unreachable = () => new ApiError(0, `${API_ERROR_MESSAGES.NETWORK_ERROR}: Failed to fetch`);
 
   function setup() {
@@ -565,6 +577,117 @@ describe("useFeed building today's feed", () => {
 
     await new Promise((r) => setTimeout(r, 30));
     expect(apiClient.generateFeed).toHaveBeenCalledTimes(1);
+    // 後端沒有記下什麼，今日推薦不必重讀
+    expect(apiClient.getFeed).toHaveBeenCalledTimes(1);
+  });
+
+  it("says GitHub rejected every interest without building when that is already known today", async () => {
+    // 再產生一次後端也只會回同一個原因，還計入本機限流：進出探索頁幾次，說明就變成「操作太頻繁」
+    vi.mocked(apiClient.getFeed).mockResolvedValue(rejectedToday("2026-08-01"));
+    const { result } = renderHook(() => useFeed(), { wrapper: setup().wrapper });
+
+    await waitFor(() =>
+      expect(result.current.generate.failure?.error).toMatchObject({
+        status: 400,
+        code: "INTERESTS_REJECTED",
+      })
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apiClient.generateFeed).not.toHaveBeenCalled();
+    expect(result.current.generate.inProgress).toBe(false);
+  });
+
+  it("does not build it again on coming back after GitHub rejected every interest", async () => {
+    // 被拒收之後要重讀今日推薦：快取裡還寫著沒被拒收的話，5 分鐘內切走再回來又會送一次
+    vi.mocked(apiClient.getFeed)
+      .mockResolvedValueOnce(empty("2026-08-01"))
+      .mockResolvedValue(rejectedToday("2026-08-01"));
+    vi.mocked(apiClient.generateFeed).mockRejectedValue(rejection());
+    const { client, wrapper } = setup();
+    client.setQueryDefaults(queryKeys.feed.today(), { gcTime: Infinity, staleTime: Infinity });
+    const first = renderHook(() => useFeed(), { wrapper });
+    await waitFor(() => expect(first.result.current.generate.failure).not.toBeNull());
+    await waitFor(() => expect(apiClient.getFeed).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(first.result.current.rereadingEmpty).toBe(false));
+    first.unmount();
+
+    const { result } = renderHook(() => useFeed(), { wrapper });
+
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apiClient.generateFeed).toHaveBeenCalledTimes(1);
+    expect(result.current.generate.failure?.error).toMatchObject({ code: "INTERESTS_REJECTED" });
+  });
+
+  it("does not send a second build when the one the page came back to is rejected", async () => {
+    // 產生中切走再回來，前一次掛載送的那一個被拒收：這次掛載還沒產生過，但再送一次結果一樣
+    vi.mocked(apiClient.getFeed)
+      .mockResolvedValueOnce(empty("2026-08-01"))
+      .mockResolvedValue(rejectedToday("2026-08-01"));
+    let failFirst!: (error: unknown) => void;
+    vi.mocked(apiClient.generateFeed).mockReturnValueOnce(
+      new Promise((_resolve, reject) => (failFirst = reject))
+    );
+    const { client, wrapper } = setup();
+    client.setQueryDefaults(queryKeys.feed.today(), { gcTime: Infinity, staleTime: Infinity });
+    const first = renderHook(() => useFeed(), { wrapper });
+    await waitFor(() => expect(apiClient.generateFeed).toHaveBeenCalledTimes(1));
+    first.unmount();
+    const { result } = renderHook(() => useFeed(), { wrapper });
+    await waitFor(() => expect(result.current.generate.inProgress).toBe(true));
+
+    failFirst(rejection());
+
+    await waitFor(() =>
+      expect(result.current.generate.failure?.error).toMatchObject({ code: "INTERESTS_REJECTED" })
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apiClient.generateFeed).toHaveBeenCalledTimes(1);
+    expect(result.current.generate.inProgress).toBe(false);
+  });
+
+  it("does not repeat an outdated rejection while the feed is read again, then builds it", async () => {
+    // 照說明到設定頁改了興趣再回來：快取還寫著被拒收，重讀回來之前不能又叫人去改興趣
+    const answer = later<ReturnType<typeof empty>>();
+    vi.mocked(apiClient.getFeed).mockReturnValue(answer.promise);
+    vi.mocked(apiClient.generateFeed).mockReturnValue(new Promise(() => {}));
+    const { client, wrapper } = setup();
+    client.setQueryDefaults(queryKeys.feed.today(), { gcTime: Infinity });
+    client.setQueryData(queryKeys.feed.today(), rejectedToday("2026-08-01"));
+    await client.invalidateQueries({ queryKey: queryKeys.feed.today() });
+    const { result } = renderHook(() => useFeed(), { wrapper });
+
+    await waitFor(() => expect(apiClient.getFeed).toHaveBeenCalled());
+    expect(result.current.rereadingEmpty).toBe(true);
+    expect(result.current.generate.failure).toBeNull();
+    expect(apiClient.generateFeed).not.toHaveBeenCalled();
+
+    answer.resolve(empty("2026-08-01"));
+
+    await waitFor(() => expect(apiClient.generateFeed).toHaveBeenCalledTimes(1));
+  });
+
+  it("says rejected instead of an earlier failure, and does not build again on reconnecting", async () => {
+    // 產生時連不上，重讀回來說今天每個興趣都被拒收（例如連不上之前後端其實搜完了）：說得出怎麼處理的是後者，
+    // 資料引擎重新連上時也不必再送一次
+    vi.mocked(apiClient.getFeed)
+      .mockResolvedValueOnce(empty("2026-08-01"))
+      .mockResolvedValue(rejectedToday("2026-08-01"));
+    vi.mocked(apiClient.generateFeed).mockRejectedValueOnce(unreachable());
+    const { client, wrapper } = setup();
+    const { result, rerender } = renderHook(() => useFeed(), { wrapper });
+    await waitFor(() => expect(result.current.generate.failure).not.toBeNull());
+
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.feed.today() }));
+
+    await waitFor(() =>
+      expect(result.current.generate.failure?.error).toMatchObject({ code: "INTERESTS_REJECTED" })
+    );
+    sidecar.phase = "down";
+    rerender();
+    sidecar.phase = "up";
+    rerender();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apiClient.generateFeed).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -575,6 +698,7 @@ describe("useFeed feedback that fails", () => {
       feed_date: "2026-08-01",
       has_interests: true,
       generated: false,
+      interests_rejected: false,
       items: [FEED_ITEM],
     });
     const error = new ApiError(500, "boom");
@@ -600,6 +724,7 @@ describe("useFeed feedback that fails", () => {
       feed_date: "2026-08-01",
       has_interests: true,
       generated: false,
+      interests_rejected: false,
       items: [FEED_ITEM, { ...FEED_ITEM, id: 2, github_id: 20, full_name: "b/two" }],
     });
     const timedOut = new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT);
@@ -627,6 +752,7 @@ describe("useFeed feedback that fails", () => {
       feed_date: "2026-08-01",
       has_interests: true,
       generated: false,
+      interests_rejected: false,
       items: [FEED_ITEM],
     });
     vi.mocked(apiClient.sendFeedFeedback).mockRejectedValue(
@@ -656,6 +782,7 @@ describe("useFeed 30-day summary", () => {
       feed_date: "2026-08-01",
       has_interests: true,
       generated: false,
+      interests_rejected: false,
       items: [FEED_ITEM],
     });
     vi.mocked(apiClient.getFeedStats)

@@ -3,6 +3,7 @@
  */
 
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { interpolate, useI18n } from "../i18n";
 import { useDiscovery } from "../hooks/useDiscovery";
 import { useSelectionMode } from "../hooks/useSelectionMode";
@@ -47,7 +48,10 @@ export function Discovery() {
   const { invalidateRepos } = useWatchlistActions();
 
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [addingRepoIds, setAddingRepoIds] = useState<Set<number>>(new Set());
+  // 正在加入的儲存庫，兩區分開記：搜尋結果用 GitHub id、推薦區用本機 id。兩種 id 會剛好同號，
+  // 記在一起的話另一區同號的卡片也顯示加入中、按了沒作用
+  const [addingResultIds, setAddingResultIds] = useState<Set<number>>(new Set());
+  const [addingRecIds, setAddingRecIds] = useState<Set<number>>(new Set());
   // 追蹤本地新增的 repo 以即時反映 UI：卡片上的名稱 → GitHub id（不知道時是 null）
   const [locallyAdded, setLocallyAdded] = useState<Map<string, number | null>>(new Map());
   const rememberAdded = useCallback((fullName: string, githubId: number | null) => {
@@ -123,7 +127,18 @@ export function Discovery() {
     [watchlist]
   );
 
-  // 建立 watchlist 信號 map：full_name -> { velocity, trend }
+  // 搜尋結果卡片上的速度與趨勢：同樣先用 GitHub id 找，找不到才用名稱
+  const watchlistSignalsByGithubId = useMemo(
+    () =>
+      new Map(
+        watchlist.flatMap((r) =>
+          r.github_id == null
+            ? []
+            : [[r.github_id, { velocity: r.velocity, trend: r.trend }] as const]
+        )
+      ),
+    [watchlist]
+  );
   const watchlistSignalMap = useMemo(
     () =>
       new Map(
@@ -204,10 +219,18 @@ export function Discovery() {
     [invalidateRepos, toast, t, rememberAdded, aboutRepo]
   );
 
-  // 將 repo 加入 watchlist（共用邏輯）。githubId 是卡片上的 GitHub id（推薦區的是本機 id，傳 null）
+  // 將 repo 加入 watchlist（共用邏輯）。githubId 是卡片上的 GitHub id（推薦區的是本機 id，傳 null）；
+  // setAddingIds 是那一區記「正在加入」的 state，id 是那一區卡片用的 id
   const doAddToWatchlist = useCallback(
-    async (owner: string, name: string, fullName: string, id: number, githubId: number | null) => {
-      setAddingRepoIds((prev) => new Set(prev).add(id));
+    async (
+      owner: string,
+      name: string,
+      fullName: string,
+      githubId: number | null,
+      setAddingIds: Dispatch<SetStateAction<Set<number>>>,
+      id: number
+    ) => {
+      setAddingIds((prev) => new Set(prev).add(id));
       try {
         const added = await addRepo({ owner, name });
         rememberAdded(fullName, added?.github_id ?? githubId);
@@ -217,7 +240,7 @@ export function Discovery() {
       } catch (err) {
         reportAddFailure(err, fullName, githubId);
       } finally {
-        setAddingRepoIds((prev) => {
+        setAddingIds((prev) => {
           const next = new Set(prev);
           next.delete(id);
           return next;
@@ -230,7 +253,14 @@ export function Discovery() {
   // 搜尋結果加入 watchlist
   const handleAddToWatchlist = useCallback(
     async (repo: DiscoveryRepo) => {
-      await doAddToWatchlist(repo.owner, repo.name, repo.full_name, repo.id, repo.id);
+      await doAddToWatchlist(
+        repo.owner,
+        repo.name,
+        repo.full_name,
+        repo.id,
+        setAddingResultIds,
+        repo.id
+      );
     },
     [doAddToWatchlist]
   );
@@ -241,7 +271,7 @@ export function Discovery() {
       const [owner, name] = rec.full_name.split("/");
       if (owner && name) {
         // 推薦區的名稱來自本機同一張表，跟追蹤清單一致，用名稱就收得掉
-        await doAddToWatchlist(owner, name, rec.full_name, rec.repo_id, null);
+        await doAddToWatchlist(owner, name, rec.full_name, null, setAddingRecIds, rec.repo_id);
       }
     },
     [doAddToWatchlist]
@@ -389,7 +419,7 @@ export function Discovery() {
       <RecommendedForYou
         watchlistFullNames={watchlistFullNames}
         onAddToWatchlist={handleRecAddToWatchlist}
-        addingRepoIds={addingRepoIds}
+        addingRepoIds={addingRecIds}
       />
 
       <DiscoverySearchBar
@@ -438,9 +468,10 @@ export function Discovery() {
           watchlistFullNames={watchlistFullNames}
           watchlistGithubIds={watchlistGithubIds}
           watchlistSignalMap={watchlistSignalMap}
+          watchlistSignalsByGithubId={watchlistSignalsByGithubId}
           onAddToWatchlist={handleAddToWatchlist}
           onLoadMore={discovery.loadMore}
-          addingRepoIds={addingRepoIds}
+          addingRepoIds={addingResultIds}
           hasSearched={discovery.hasSearched}
           isSelectionMode={selection.isActive}
           selectedIds={selection.selectedIds}

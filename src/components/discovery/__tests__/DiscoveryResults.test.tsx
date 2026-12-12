@@ -60,6 +60,7 @@ function renderResults(props: {
   watchlistFullNames: Set<string>;
   watchlistGithubIds?: Set<number>;
   watchlistSignalMap?: Map<string, WatchlistSignal>;
+  watchlistSignalsByGithubId?: Map<number, WatchlistSignal>;
   repos?: DiscoveryRepo[];
   hasMore?: boolean;
   status?: SearchStatus;
@@ -177,6 +178,47 @@ describe("DiscoveryResults", () => {
     const arrow = screen.getByRole("img", { name: "Down" });
     expect(arrow).toHaveTextContent("↓");
     expect(arrow.parentElement).toHaveTextContent("+5/d ↓");
+  });
+
+  it("shows the velocity of a result whose local row still has the old name", () => {
+    // 本機那一列還叫 a/old（還沒抓到改名），搜尋結果是 GitHub 上現在的名稱 a/new
+    renderResults({
+      watchlistFullNames: new Set(["a/old"]),
+      watchlistGithubIds: new Set([77]),
+      watchlistSignalMap: new Map([["a/old", { velocity: 5, trend: 1 }]]),
+      watchlistSignalsByGithubId: new Map([[77, { velocity: 5, trend: 1 }]]),
+    });
+
+    expect(screen.getByText(/\+5\/d/)).toBeInTheDocument();
+  });
+
+  it("takes the velocity of the row with the same GitHub id over one that only shares the name", () => {
+    // a/new 這個名稱在本機是另一個儲存庫（88）；搜尋結果 77 的那一列還沒抓到改名
+    renderResults({
+      watchlistFullNames: new Set(["a/old", "a/new"]),
+      watchlistGithubIds: new Set([77, 88]),
+      watchlistSignalMap: new Map([
+        ["a/old", { velocity: 5, trend: 1 }],
+        ["a/new", { velocity: 9, trend: 1 }],
+      ]),
+      watchlistSignalsByGithubId: new Map([
+        [77, { velocity: 5, trend: 1 }],
+        [88, { velocity: 9, trend: 1 }],
+      ]),
+    });
+
+    expect(screen.getByText(/\+5\/d/)).toBeInTheDocument();
+    expect(screen.queryByText(/\+9\/d/)).toBeNull();
+  });
+
+  it("falls back to the name when the local row has no GitHub id", () => {
+    renderResults({
+      watchlistFullNames: new Set(["a/new"]),
+      watchlistSignalMap: new Map([["a/new", { velocity: 3, trend: 1 }]]),
+      watchlistSignalsByGithubId: new Map([[88, { velocity: 9, trend: 1 }]]),
+    });
+
+    expect(screen.getByText(/\+3\/d/)).toBeInTheDocument();
   });
 
   it("shows the failure message it is given, with a retry, when the first page could not be read", () => {

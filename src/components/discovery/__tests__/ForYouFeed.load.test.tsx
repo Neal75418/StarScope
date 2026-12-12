@@ -60,6 +60,7 @@ const feed = (items: FeedItem[]): FeedResponse => ({
   feed_date: "2026-08-01",
   has_interests: true,
   generated: false,
+  interests_rejected: false,
   items,
 });
 const generated = (count: number): GenerateFeedResult => ({
@@ -292,6 +293,17 @@ describe("ForYouFeed building today's feed", () => {
     const error = await screen.findByTestId("feed-generate-error");
     expect(error).toHaveTextContent(withCause(copy.generateFailed, t.failure.interestsRejected));
     expect(within(error).queryByRole("button")).toBeNull();
+  });
+
+  it("sends the user to settings right away when every interest was already rejected today", async () => {
+    vi.mocked(getFeed).mockResolvedValue({ ...feed([]), interests_rejected: true });
+    renderFeed();
+
+    const error = await screen.findByTestId("feed-generate-error");
+    expect(error).toHaveTextContent(withCause(copy.generateFailed, t.failure.interestsRejected));
+    expect(within(error).queryByRole("button")).toBeNull();
+    expect(screen.queryByTestId("feed-empty-state")).toBeNull();
+    expect(generateFeed).not.toHaveBeenCalled();
   });
 
   it("moves focus to the message when the retry it was on turns out rejected", async () => {

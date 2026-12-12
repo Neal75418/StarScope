@@ -454,8 +454,9 @@ class AppSettingKey(StrEnum):
     # 最近一次偵測做完時檢查了幾個 repo（有快照、偵測沒丟例外的）。跟完成時間分開寫：時間寫入失敗時，這個數字會比完成時間新。
     # 儀表板說「上次檢查了 N 個」用它，不用現在的追蹤數：偵測之後才加入的還沒檢查過
     LAST_SIGNAL_DETECTION_CHECKED = "last_signal_detection_checked"
-    # 每日推薦最近一次做完產生（每個興趣都搜過）的日期與當時的興趣、排除字詞指紋（JSON：date、inputs，
-    # 見 services/feed_generator.py）。寫入 0 筆的那一天靠它不再搜一遍；改了興趣或排除字詞指紋就對不上
+    # 每日推薦最近一次做完（每個興趣都搜過）的日期與當時的興趣、排除字詞指紋（JSON：date、inputs；每個興趣都被 GitHub
+    # 拒收的多一個 rejected，見 services/feed_generator.py）。寫入 0 筆或全部被拒收的那一天靠它不再搜一遍；
+    # 改了興趣或排除字詞指紋就對不上
     FEED_GENERATED_FOR = "feed_generated_for"
     # 最近一次快照清理真的刪掉舊快照的時間（帶時區的 ISO）。刪舊的不會讓最新快照的寫入時間變：
     # 前端從同步狀態讀它、變了就重讀從快照算的畫面（範圍比保留天數長的圖表、回填的「已有 N 天」）

@@ -666,7 +666,8 @@ async def fetch_releases_job(*, skip_if_recent: bool = False) -> str | None:
 async def generate_feed_job() -> None:
     """
     背景工作：每日產生 For You feed。
-    當日已存在 feed、或已經用同一組興趣與排除字詞產生過時，generate_feed 內部直接跳過（不重打 GitHub API）。
+    當日已存在 feed、或已經用同一組興趣與排除字詞產生過時，generate_feed 內部直接跳過（不重打 GitHub API）；
+    當日每個興趣都已經被 GitHub 拒收時也不重打，照樣拋出、記成下面的 ERROR。
     """
     log = _JobLogger()
     log.info("開始產生每日 feed...")

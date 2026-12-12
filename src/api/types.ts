@@ -734,6 +734,11 @@ export interface FeedResponse {
   has_interests: boolean;
   /** 這一天已經用目前的興趣與排除字詞產生過、每個興趣都搜過（一筆都沒寫也算）：空的時不再產生 */
   generated: boolean;
+  /**
+   * 這一天用目前的興趣與排除字詞搜過、每個興趣都被 GitHub 拒收：空的時直接說到設定頁改興趣，不再產生。
+   * 這時 generated 是 false
+   */
+  interests_rejected: boolean;
 }
 
 export interface GenerateFeedResult {

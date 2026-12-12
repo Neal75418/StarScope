@@ -1,17 +1,31 @@
 /**
  * For You feed 資料 Hook。
- * 有興趣、今日 feed 卻是空的、這一天還沒產生過時自動觸發一次產生（處理「app 在排程時間未開機」的情境）。
+ * 有興趣、今日 feed 卻是空的、這一天還沒產生過（也不是每個興趣都被 GitHub 拒收）時自動觸發一次產生
+ * （處理「app 在排程時間未開機」的情境）。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { generateFeed, getFeed, getFeedStats, sendFeedFeedback } from "../api/client";
 import { useSidecarPhase } from "../api/sidecarConnection";
+import { ApiError } from "../api/types";
 import type { FeedFeedbackAction } from "../api/types";
+import { ERROR_CODES } from "../constants/errorCodes";
 import { keepRefetchingAfterTimeout, loadStatus, queryKeys } from "../lib/react-query";
 import { isEngineUnreachable, isRequestTimeout } from "../utils/writeFailure";
 
 /** 產生今日推薦的 mutation：固定 key，重新掛載也看得到前一次掛載送出、還在跑的那一個 */
 const GENERATE_FEED_KEY = ["feed", "generate"] as const;
+
+/**
+ * 後端記下今天每個興趣都被 GitHub 拒收時給畫面的原因：跟產生被拒收時後端回的同一種，說明與不給重試鈕走同一條路
+ */
+const REJECTED_TODAY = {
+  error: new ApiError(
+    400,
+    "every interest was already rejected today",
+    ERROR_CODES.INTERESTS_REJECTED
+  ),
+};
 
 export function useFeed() {
   const queryClient = useQueryClient();
@@ -35,7 +49,13 @@ export function useFeed() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.feed.stats() });
       return query.refetch();
     },
-    onError: (error) => setGenerateFailure({ error }),
+    onError: (error) => {
+      setGenerateFailure({ error });
+      // 每個興趣都被 GitHub 拒收：後端記下了，重讀今日推薦才會知道（快取 5 分鐘內算新鮮），切走再回來時才不會又送一次
+      if (error instanceof ApiError && error.code === ERROR_CODES.INTERESTS_REJECTED) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.feed.today() });
+      }
+    },
   });
 
   const rereadFeed = useCallback(() => {
@@ -67,6 +87,8 @@ export function useFeed() {
   // 後端記下這一天用目前的興趣與排除字詞產生過、每個興趣都搜過（一筆都沒寫也算）：今天不再產生，
   // 明天的排程、或改了興趣與排除字詞才再找
   const generated = query.data?.generated ?? false;
+  // 後端記下這一天用目前的興趣與排除字詞搜過、每個興趣都被 GitHub 拒收：再產生也是同一個結果，直接說到設定頁改興趣
+  const interestsRejected = query.data?.interests_rejected ?? false;
   const isEmpty = query.data !== undefined && query.data.items.length === 0;
   // 正在重讀（例如在設定頁改了興趣之後回來，快取裡是舊的）：有沒有興趣、今天產生過沒都可能已經變了，空的時等讀回來
   // 再決定要不要產生、怎麼說。含斷線暫停的重讀（fetchStatus 是 paused）
@@ -80,6 +102,7 @@ export function useFeed() {
     !rereading &&
     hasInterests &&
     !generated &&
+    !interestsRejected &&
     feedDate !== null &&
     generateMutation.variables !== feedDate &&
     generateMutation.data?.feed_date !== feedDate;
@@ -102,7 +125,7 @@ export function useFeed() {
 
   // 產生因為連不上資料引擎而失敗時，資料引擎重新連上就再產生一次（查詢會自己暫停、接著讀，產生是 mutation，不會）。
   // 只認「從不是 up 變成 up」：請求連不上之後要再探測落空才判成 down，失敗當下多半還是 up，認狀態的話那段時間會一直重送。
-  // 重試還在跑時不再送：失敗的原因要等它回來才更新
+  // 重試還在跑時不再送：失敗的原因要等它回來才更新。已經知道今天每個興趣都被拒收時也不送
   const phase = useSidecarPhase();
   const lastPhase = useRef(phase);
   useEffect(() => {
@@ -111,12 +134,13 @@ export function useFeed() {
     if (
       cameBack &&
       !generateMutation.isPending &&
+      !interestsRejected &&
       generateFailure !== null &&
       isEngineUnreachable(generateFailure.error)
     ) {
       triggerGenerate();
     }
-  }, [phase, generateFailure, generateMutation.isPending, triggerGenerate]);
+  }, [phase, generateFailure, generateMutation.isPending, interestsRejected, triggerGenerate]);
 
   return {
     items: query.data?.items ?? [],
@@ -135,7 +159,9 @@ export function useFeed() {
       // 進行中也包含：讀到空清單、這一天還沒產生過（上面的 effect 馬上會產生）、產生完在等今日 feed 重讀回來、
       // 別的掛載送的還在跑。這幾段算進來，畫面才不會先閃一下空的說明
       inProgress: generateMutation.isPending || generatingAnywhere || needsGenerate,
-      failure: generateFailure,
+      // 今天每個興趣都被拒收時說這個，不說這次掛載裡別的失敗：它才說得出怎麼處理。正在重讀時不照快取說
+      // （可能剛在設定頁改了興趣）
+      failure: interestsRejected && !rereading ? REJECTED_TODAY : generateFailure,
       retry: triggerGenerate,
     },
     /** 近 30 天成效；還沒載到時為 null（不要用 0 佔位，那會被讀成真的是 0）*/

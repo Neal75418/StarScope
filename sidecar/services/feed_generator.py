@@ -10,7 +10,7 @@ import re
 import logging
 import math
 from datetime import date, datetime, timedelta
-from typing import TypeGuard
+from typing import Literal, TypeGuard
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -141,7 +141,9 @@ class InterestsRejectedError(GitHubAPIError):
 
 
 def _is_query_rejected(error: Exception) -> bool:
-    """GitHub 不收這個興趣的搜尋條件（422）：同一個條件再搜也一樣"""
+    """GitHub 不收這個興趣的搜尋條件（422）：當成同一個條件再搜也一樣。GitHub 文件說打得太密（spammed）也回 422，
+    那種過一會可能就好，但 GitHubAPIError 沒帶回應內容、這裡分不出來：每個興趣都碰到時，那一天會一直說要改興趣，
+    改了興趣或隔天才再搜"""
     return isinstance(error, GitHubAPIError) and error.status_code == 422
 
 
@@ -253,36 +255,52 @@ def _upsert_candidate(db: Session, item: dict) -> FeedCandidate:
 
 
 def feed_inputs_fingerprint(db: Session) -> str:
-    """興趣（種類、字詞、權重）與排除字詞的指紋。產生過的標記帶著它：之後新增、刪除或改了任何一個就對不上"""
+    """興趣（種類、字詞、權重）與排除字詞的指紋。每日推薦的記號帶著它：之後新增、刪除或改了任何一個就對不上"""
     interests = sorted((i.kind, i.term, i.weight) for i in db.query(Interest).all())
     excludes = sorted(e.term for e in db.query(ExcludeTerm).all())
     raw = json.dumps({"interests": interests, "excludes": excludes}, ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def _generated_with(db: Session, feed_date: date, inputs: str) -> bool:
+# 用一組興趣與排除字詞做完一天的推薦之後的結果：產生過（一筆都沒寫也算），或每個興趣都被 GitHub 拒收
+_Outcome = Literal["generated", "rejected"]
+
+
+def _outcome_with(db: Session, feed_date: date, inputs: str) -> _Outcome | None:
+    """這一天用這組興趣與排除字詞做完的結果。還沒做完、換了日、改過興趣或排除字詞的都是 None"""
     raw = get_setting(AppSettingKey.FEED_GENERATED_FOR, db)
     if not raw:
-        return False
+        return None
     try:
         mark = json.loads(raw)
     except ValueError:
-        return False
-    return isinstance(mark, dict) and mark.get("date") == feed_date.isoformat() and mark.get("inputs") == inputs
+        return None
+    if not isinstance(mark, dict) or mark.get("date") != feed_date.isoformat() or mark.get("inputs") != inputs:
+        return None
+    # 被拒收的才帶 rejected：只有 date 與 inputs 的是產生過
+    return "rejected" if mark.get("rejected") is True else "generated"
 
 
 def is_feed_generated(db: Session, feed_date: date) -> bool:
     """這一天已經用目前的興趣與排除字詞產生過（做完了，一筆都沒寫也算）。前端靠它決定空的推薦要不要再產生"""
-    return _generated_with(db, feed_date, feed_inputs_fingerprint(db))
+    return _outcome_with(db, feed_date, feed_inputs_fingerprint(db)) == "generated"
 
 
-def _record_generated(db: Session, feed_date: date, inputs: str) -> None:
-    value = json.dumps({"date": feed_date.isoformat(), "inputs": inputs})
+def is_feed_rejected(db: Session, feed_date: date) -> bool:
+    """這一天用目前的興趣與排除字詞搜過，每個興趣都被 GitHub 拒收（見 InterestsRejectedError）。前端靠它直接說到設定頁
+    改興趣、不再產生；跟產生過分開，說成產生過的話畫面會說今天沒有新的推薦"""
+    return _outcome_with(db, feed_date, feed_inputs_fingerprint(db)) == "rejected"
+
+
+def _record_outcome(db: Session, feed_date: date, inputs: str, outcome: _Outcome) -> None:
+    mark: dict[str, str | bool] = {"date": feed_date.isoformat(), "inputs": inputs}
+    if outcome == "rejected":
+        mark["rejected"] = True
     try:
-        set_setting(AppSettingKey.FEED_GENERATED_FOR, value, db)
+        set_setting(AppSettingKey.FEED_GENERATED_FOR, json.dumps(mark), db)
     except SQLAlchemyError:
-        # 推薦已經寫進去了，這次照樣回寫入幾筆：沒記到的話，今天是空的時下次進探索頁會再搜一遍
-        logger.warning(f"[Feed] {feed_date} 產生完但沒記下產生過，今天的推薦是空的時會再產生一次")
+        # 這次的結果不受影響（推薦已經寫進去了，或照樣說興趣都被拒收）：沒記到的話，今天是空的時下次進探索頁會再搜一遍
+        logger.warning(f"[Feed] {feed_date} 做完但沒記下結果（{outcome}），今天的推薦是空的時會再搜一遍")
 
 
 async def generate_feed(db: Session, github, feed_date: date,
@@ -293,6 +311,9 @@ async def generate_feed(db: Session, github, feed_date: date,
     寫入 0 筆（搜到的都推薦過、已追蹤或被排除）時，之後同一天、興趣與排除字詞沒變就直接回 0，不再把每個興趣搜一遍
     （只用「當日已有 FeedItem」短路的話，前端每次掛上探索頁都會再產生一次）。有興趣沒搜完、再搜可能就有結果
     （見 _fetch_candidates 的 incomplete）時不記：今天是空的話，下次進探索頁再搜
+
+    每個興趣都被 GitHub 拒收（InterestsRejectedError）也照同樣的規則記下，另外標成被拒收：之後同一天、興趣與排除字詞
+    沒變就直接再拋一次，不再搜
     """
     existing = db.query(FeedItem).filter(FeedItem.feed_date == feed_date).count()
     if existing > 0:
@@ -306,7 +327,10 @@ async def generate_feed(db: Session, github, feed_date: date,
     ensure_default_exclude_terms(db)
     # 補完預設排除字詞之後才算：GET /feed 算的時候它們已經在了
     inputs = feed_inputs_fingerprint(db)
-    if _generated_with(db, feed_date, inputs):
+    outcome = _outcome_with(db, feed_date, inputs)
+    if outcome is not None:
+        if outcome == "rejected":
+            raise InterestsRejectedError()
         return 0
     exclude_patterns = compile_exclusions({e.term.lower() for e in db.query(ExcludeTerm).all()})
     seen_ids = {s.github_id for s in db.query(SeenRepo).all()}
@@ -318,7 +342,10 @@ async def generate_feed(db: Session, github, feed_date: date,
     if unsearched_error is not None:
         # 一個興趣都沒搜到（授權失效、GitHub 出錯、連不上、條件都被拒）：回 0 的話前端會說今天沒有新的推薦，
         # 真正的原因在 GitHub 那端。拋出去由 main.py 的 handler 回應（授權失效、被拒絕、條件都被拒帶 code）。
-        # 只有部分沒搜到時照常往下：某個興趣的條件 GitHub 永遠不收時，每天都報錯會誤導
+        # 只有部分沒搜到時照常往下：某個興趣的條件 GitHub 永遠不收時，每天都報錯會誤導。
+        # 只有條件全部被拒才記：混了其他原因的，_explain_unsearched 會挑那個原因，恢復之後可能就搜得到
+        if isinstance(unsearched_error, InterestsRejectedError):
+            _record_outcome(db, feed_date, inputs, "rejected")
         raise unsearched_error
 
     scored: list[tuple[float, dict, list[str]]] = []
@@ -407,6 +434,6 @@ async def generate_feed(db: Session, github, feed_date: date,
         logger.warning(
             f"[Feed] {feed_date} 因配額中止，僅產生 {written} 條（部分結果已保留）")
     if not incomplete:
-        _record_generated(db, feed_date, inputs)
+        _record_outcome(db, feed_date, inputs, "generated")
     logger.info(f"[Feed] {feed_date} 產生 {written} 條（候選 {len(merged)}）")
     return written

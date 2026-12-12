@@ -96,8 +96,9 @@ export function isEngineUnreachable(error: unknown): boolean {
 
 /**
  * 這次的原因再試一次多半也不會好、說明要使用者改條件：GitHub 不收這組搜尋條件、每日推薦的每個興趣都被 GitHub 拒收。
- * 讀不到的說明旁不給重試鈕（按下去送出的還是同一組條件）。只管說明叫人改條件的這兩種：SESSION_REJECTED 的說明叫人
- * 重新開啟 app，但每一個讀取都可能碰到，要不給重試鈕得每個讀不到的地方一起改，不在這裡判斷
+ * 讀不到的說明旁不給重試鈕（按下去送出的還是同一組條件）。
+ * SESSION_REJECTED 不算，說明叫人重新開啟 app 但重試鈕留著：沒拿到 session secret 時請求不帶它，回的是同一個代碼，
+ * 下一個請求會再拿一次（見 api/sessionSecret），再試就會好；畫面分不出是這種，還是連到另一個 app 的資料引擎（再試不會好）
  */
 export function retryWontHelp(error: unknown): boolean {
   return (
@@ -127,7 +128,7 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
   if (isEngineUnreachable(error)) {
     return t.failure.engineUnreachable;
   }
-  // 資料引擎認不得這個視窗（session secret 對不上，多半是連到另一個 app 的資料引擎）：重試不會好，要重新開啟 app
+  // 資料引擎認不得這個視窗（session secret 對不上，多半是連到另一個 app 的資料引擎）：要重新開啟 app
   if (error.status === 403 && error.code === ERROR_CODES.SESSION_REJECTED) {
     return t.failure.sessionRejected;
   }

@@ -4,8 +4,11 @@ import json
 from datetime import date
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
 from db.models import FeedCandidate, FeedItem, Interest, InterestKind, SeenRepo
 from services.feed_generator import InterestsRejectedError, generate_feed, is_feed_generated
+from services.github import GitHubAPIError
 
 TODAY = date(2026, 8, 1)
 
@@ -70,6 +73,31 @@ def test_get_feed_says_whether_today_was_generated(client, test_db):
     assert generated("2026-08-01") is False
 
 
+class _EveryTermRejected:
+    async def search_repos(self, **_kwargs):
+        raise GitHubAPIError("Validation Failed", status_code=422)
+
+
+def test_get_feed_says_every_interest_was_rejected_today(client, test_db):
+    """前端看它直接說到設定頁改興趣、不再產生。generated 照樣是 false：說成產生過的話，畫面會說今天沒有新的推薦"""
+    test_db.add(Interest(term="user:nobody-here", kind=InterestKind.KEYWORD, weight=2))
+    test_db.commit()
+
+    def read(feed_date: str) -> tuple[object, object]:
+        data = client.get("/api/feed", params={"feed_date": feed_date}).json()["data"]
+        return data["interests_rejected"], data["generated"]
+
+    assert read("2026-08-01") == (False, False)
+    with pytest.raises(InterestsRejectedError):
+        asyncio.run(generate_feed(test_db, _EveryTermRejected(), TODAY))
+    assert read("2026-08-01") == (True, False)
+    assert read("2026-08-02") == (False, False)
+
+    test_db.add(Interest(term="go", kind=InterestKind.TOPIC, weight=2))
+    test_db.commit()
+    assert read("2026-08-01") == (False, False)
+
+
 def test_reset_data_lets_today_be_generated_again(client, test_db):
     """追蹤清單清空後，之前因為已在追蹤而沒推薦的專案可以推了：記號留著的話今天不會再產生"""
     test_db.add(Interest(term="rust", kind=InterestKind.TOPIC, weight=2))
@@ -92,8 +120,6 @@ def test_generate_with_every_interest_rejected_says_so_with_a_code(client):
 
 def test_generate_failure_from_github_is_answered_by_the_global_handler(client):
     """每個搜尋都失敗時 generate_feed 拋出的錯誤，由全域 handler 回 502＋code，前端才說得出原因"""
-    from services.github import GitHubAPIError
-
     with patch("routers.feed.generate_feed",
                new=AsyncMock(side_effect=GitHubAPIError("bad credentials", status_code=401))):
         resp = client.post("/api/feed/generate")

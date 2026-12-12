@@ -29,7 +29,10 @@ interface DiscoveryResultsProps {
   watchlistFullNames: Set<string>;
   /** 追蹤清單的 GitHub id：本機那一列可能還是改名前的名稱，只比名稱會把它當成沒追蹤 */
   watchlistGithubIds?: Set<number>;
+  /** 追蹤清單的速度與趨勢，依名稱查 */
   watchlistSignalMap?: Map<string, WatchlistSignal>;
+  /** 同上，依 GitHub id 查：本機那一列可能還是改名前的名稱，先用它找，找不到才用名稱（那一列可能沒有 GitHub id） */
+  watchlistSignalsByGithubId?: Map<number, WatchlistSignal>;
   onAddToWatchlist: (repo: DiscoveryRepo) => void;
   onLoadMore: () => void;
   addingRepoIds: Set<number>;
@@ -55,6 +58,7 @@ export const DiscoveryResults = memo(function DiscoveryResults({
   watchlistFullNames,
   watchlistGithubIds,
   watchlistSignalMap,
+  watchlistSignalsByGithubId,
   onAddToWatchlist,
   onLoadMore,
   addingRepoIds,
@@ -197,7 +201,10 @@ export const DiscoveryResults = memo(function DiscoveryResults({
             }
             onAddToWatchlist={onAddToWatchlist}
             isAdding={addingRepoIds.has(repo.id)}
-            signal={watchlistSignalMap?.get(normalizeRepoName(repo.full_name))}
+            signal={
+              watchlistSignalsByGithubId?.get(repo.id) ??
+              watchlistSignalMap?.get(normalizeRepoName(repo.full_name))
+            }
             onView={onViewRepo}
             isSelectionMode={isSelectionMode}
             isSelected={selectedIds?.has(repo.id) ?? false}
