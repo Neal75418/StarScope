@@ -8,6 +8,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /** 點選之後捲動停了這麼久才算捲完。WebKit 較舊的版本沒有 scrollend 事件 */
 const SETTLE_MS = 200;
 
+/**
+ * 而且再過這麼多格畫面都沒有捲。頁面停頓時計時照走，scroll 事件卻要等停頓完、更新畫面時才來；
+ * 一點下去就停頓的話，WebKit 還會再晚兩格
+ */
+const SETTLE_FRAMES = 5;
+
 /** 量到的位置與捲動距離帶小數，差這麼多以內當成同一個位置 */
 const TOLERANCE_PX = 2;
 
@@ -74,10 +80,6 @@ function hasArrived(el: Element): boolean {
   return Math.abs(toGo) <= TOLERANCE_PX;
 }
 
-function scrollToSection(id: string, behavior: ScrollBehavior): void {
-  document.getElementById(id)?.scrollIntoView({ behavior });
-}
-
 /**
  * @param ids 區塊的 id，照畫面上的順序
  * @returns active：反白哪一項；goTo：點選某一項，捲到那一區
@@ -88,35 +90,49 @@ export function useSectionNav(ids: readonly string[]) {
   idsRef.current = ids;
   const picked = useRef<Picked | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const settleFrame = useRef(0);
+
+  const stopWaiting = useCallback(() => {
+    clearTimeout(settleTimer.current);
+    cancelAnimationFrame(settleFrame.current);
+  }, []);
 
   const followScroll = useCallback(() => {
     picked.current = null;
-    clearTimeout(settleTimer.current);
+    stopWaiting();
     setActive(sectionInView(idsRef.current));
-  }, []);
+  }, [stopWaiting]);
 
   const waitUntilSettled = useCallback(() => {
-    clearTimeout(settleTimer.current);
-    settleTimer.current = setTimeout(() => {
-      const item = picked.current;
-      const el = item && document.getElementById(item.id);
-      if (!el) return followScroll();
-      const now = restOf(el);
+    stopWaiting();
+    const item = picked.current;
+    const el = item && document.getElementById(item.id);
+    if (!el) return followScroll();
+    // 現在就量，之後沒有再捲的話停的就是這裡。等完才量的話，剛載入的區塊可能已經把它推走、onLayout 還沒跑，
+    // 會被當成使用者捲走了
+    const now = restOf(el);
+    const inPlace = item.rest ? isSame(now.top, item.rest.top) : hasArrived(el);
+    const onSettled = () => {
       // 停在別的地方：途中被使用者捲走了，或到了之後被推走了
-      const inPlace = item.rest ? isSame(now.top, item.rest.top) : hasArrived(el);
       if (!inPlace) return followScroll();
       item.rest = now;
       setActive(item.id);
-    }, SETTLE_MS);
-  }, [followScroll]);
+    };
+    const waitFrames = (left: number) => {
+      if (left === 0) return onSettled();
+      settleFrame.current = requestAnimationFrame(() => waitFrames(left - 1));
+    };
+    settleTimer.current = setTimeout(() => waitFrames(SETTLE_FRAMES), SETTLE_MS);
+  }, [followScroll, stopWaiting]);
 
   useEffect(() => {
     // 目標被推走了（上面的區塊晚載入）：對準新的位置，已經捲到了也一樣。直接跳過去：版面正在變時要 WebKit
-    // 平滑捲動，它有時整個不捲，停在半路
-    const aimAgain = (item: Picked) => {
-      item.rest = null;
-      scrollToSection(item.id, "instant");
-      waitUntilSettled();
+    // 平滑捲動，它有時整個不捲，停在半路。跳完當下就在定位，不用等它停：等的話，使用者接著拖捲軸時反白會一直不動
+    const aimAgain = (item: Picked, el: Element) => {
+      el.scrollIntoView({ behavior: "instant" });
+      item.rest = restOf(el);
+      // 對準之前開始等的那一次，量的可能是還沒到定位的位置：不取消的話，等完會被當成捲走了
+      stopWaiting();
     };
     const onScroll = () => {
       const item = picked.current;
@@ -130,7 +146,7 @@ export function useSectionNav(ids: readonly string[]) {
       const now = restOf(el);
       if (isSame(now.top, item.rest.top)) return;
       // 內容變高變矮時瀏覽器自己也會捲（補捲、或夾在頁尾），可能比 onLayout 先到：那不是使用者捲的
-      if (!item.touched && !isSame(now.pageHeight, item.rest.pageHeight)) aimAgain(item);
+      if (!item.touched && !isSame(now.pageHeight, item.rest.pageHeight)) aimAgain(item, el);
       else followScroll();
     };
     // 還沒捲到就自己捲：反白當下就跟著走，不等它停下來。碰一下觸控板、頁面照樣捲到點的那一項時，停下來再改回去
@@ -154,15 +170,17 @@ export function useSectionNav(ids: readonly string[]) {
       // 使用者動過頁面就不捲：版面可能是他操作出來的（例如打開表單），捲了會把他正在看的拉走
       if (item.touched) return waitUntilSettled();
       const el = document.getElementById(item.id);
-      const now = el && restOf(el);
-      // 變的是別的地方，那一區在畫面上沒有動：不當成還在捲，使用者這時捲動才會馬上跟著走
-      if (item.rest && now && isSame(now.top, item.rest.top)) item.rest = now;
-      else aimAgain(item);
+      if (!el) return followScroll();
+      const now = restOf(el);
+      // 變的是別的地方，那一區在畫面上沒有動：不用再捲
+      if (item.rest && isSame(now.top, item.rest.top)) item.rest = now;
+      else aimAgain(item, el);
     };
     // 視窗變矮時，停在頁尾的那一區離視窗頂端的距離不變，卻掉到畫面外：不看位置，一律重新對準
     const onResize = () => {
       const item = picked.current;
-      if (item && !item.touched) aimAgain(item);
+      const el = item && !item.touched && document.getElementById(item.id);
+      if (el) aimAgain(item, el);
       else onLayout();
     };
     // jsdom 沒有 ResizeObserver
@@ -177,7 +195,7 @@ export function useSectionNav(ids: readonly string[]) {
     window.addEventListener("resize", onResize);
     return () => {
       observer?.disconnect();
-      clearTimeout(settleTimer.current);
+      stopWaiting();
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("wheel", onUserScroll);
       window.removeEventListener("touchmove", onUserScroll);
@@ -185,14 +203,14 @@ export function useSectionNav(ids: readonly string[]) {
       window.removeEventListener("keydown", onKeyDown, { capture: true });
       window.removeEventListener("resize", onResize);
     };
-  }, [followScroll, waitUntilSettled]);
+  }, [followScroll, stopWaiting, waitUntilSettled]);
 
   const goTo = useCallback(
     (id: string) => {
       picked.current = { id, rest: null, touched: false };
       setActive(id);
       const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      scrollToSection(id, prefersReduced ? "auto" : "smooth");
+      document.getElementById(id)?.scrollIntoView({ behavior: prefersReduced ? "auto" : "smooth" });
       waitUntilSettled();
     },
     [waitUntilSettled]

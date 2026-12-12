@@ -16,7 +16,7 @@ let viewport: number;
 let scrollY: number;
 let onResize: () => void;
 let disconnect: ReturnType<typeof vi.fn<() => void>>;
-/** scrollIntoView 被要求捲去哪一區（動畫還沒走），與最後一次的 behavior */
+/** scrollIntoView 被要求捲去哪一區，與最後一次的 behavior。instant 當下就到，其他的動畫還沒走 */
 let requested: string[];
 let behavior: ScrollBehavior | undefined;
 
@@ -36,7 +36,7 @@ function scrollTo(y: number) {
   });
 }
 
-const settle = () => act(() => vi.advanceTimersByTime(250));
+const settle = () => act(() => vi.advanceTimersByTime(300));
 
 /** 動畫走到目的地並停下來 */
 function finishScrolling() {
@@ -68,6 +68,7 @@ beforeEach(() => {
     el.scrollIntoView = (options) => {
       requested.push(id);
       behavior = typeof options === "object" ? options.behavior : undefined;
+      if (behavior === "instant") scrollY = landing(id);
     };
     document.body.append(el);
   }
@@ -191,12 +192,14 @@ describe("useSectionNav", () => {
     nav.pick("d");
     finishScrolling();
 
+    // 補捲在排版當下就做好了，scroll 事件晚一點才到
     heights.a += 300;
+    scrollY += 300;
     act(() => onResize());
     expect(nav.active()).toBe("d");
-    scrollTo(scrollY + 300);
-    settle();
+    scrollTo(scrollY);
     expect(nav.active()).toBe("d");
+    expect(requested).toEqual(["d"]);
 
     scrollTo(scrollY - 5);
     expect(nav.active()).toBe("e");
@@ -218,6 +221,90 @@ describe("useSectionNav", () => {
     expect(nav.active()).toBe("c");
   });
 
+  it("follows the scroll right away after it was sent on to the picked item on the way", () => {
+    const nav = renderNav();
+    nav.pick("e");
+    scrollTo(100);
+    heights.a += 300;
+    act(() => onResize());
+    expect(nav.active()).toBe("e");
+
+    scrollTo(docTop("c") - HEADER);
+    expect(nav.active()).toBe("c");
+  });
+
+  it("keeps the picked item when the page freezes halfway through the scroll", () => {
+    // 停頓時計時照走，卻一格畫面也沒有
+    const nav = renderNav();
+    nav.pick("c");
+    scrollTo(100);
+    const frames = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
+    act(() => vi.advanceTimersByTime(1000));
+    frames.mockRestore();
+    expect(nav.active()).toBe("c");
+    finishScrolling();
+    expect(nav.active()).toBe("c");
+
+    // 沒有忘記點的是哪一項：上面的區塊晚載入時照樣對準
+    heights.a += 300;
+    act(() => onResize());
+    expect(scrollY).toBe(docTop("c") - HEADER);
+  });
+
+  it("keeps the picked item when the page freezes on the click and the scroll starts a few frames late", () => {
+    const nav = renderNav();
+    nav.pick("c");
+    // 停頓完計時先響，再過三格才有第一個 scroll 事件
+    act(() => {
+      vi.advanceTimersByTime(200);
+      for (let i = 0; i < 3; i++) vi.advanceTimersToNextFrame();
+    });
+    scrollTo(100);
+    expect(nav.active()).toBe("c");
+    finishScrolling();
+    expect(nav.active()).toBe("c");
+  });
+
+  it("stays on the picked item when a section above it loads just before the scroll counts as settled", () => {
+    // 區塊已經長高、ResizeObserver 還沒跑，這時才判定停下來了沒有
+    const nav = renderNav();
+    nav.pick("c");
+    scrollTo(landing("c"));
+    heights.a += 300;
+    settle();
+    expect(nav.active()).toBe("c");
+    act(() => onResize());
+
+    expect(nav.active()).toBe("c");
+    expect(scrollY).toBe(docTop("c") - HEADER);
+  });
+
+  it("stops checking whether the scroll has settled after unmounting", () => {
+    const { result, unmount } = renderHook(() => useSectionNav(IDS));
+    act(() => onResize());
+    act(() => result.current.goTo("c"));
+    act(() => vi.advanceTimersByTime(210));
+    unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stays on the picked item when sections above it keep loading", () => {
+    // 對準之前開始等的那一次，等完時不能再拿來判斷
+    const nav = renderNav();
+    nav.pick("c");
+    scrollTo(100);
+    heights.a += 300;
+    act(() => onResize());
+
+    heights.a += 300;
+    settle();
+    act(() => onResize());
+
+    expect(nav.active()).toBe("c");
+    expect(scrollY).toBe(docTop("c") - HEADER);
+  });
+
   it("goes back to the picked item when a section above it loads after the scroll got there", () => {
     const nav = renderNav();
     nav.pick("c");
@@ -228,15 +315,29 @@ describe("useSectionNav", () => {
 
     expect(requested).toEqual(["c", "c"]);
     expect(behavior).toBe("instant");
-    // 還沒停在該停的地方之前，捲動不用再叫一次
-    scrollTo(scrollY + 100);
+    // 跳過去之後瀏覽器照樣送 scroll 事件：不是使用者捲的，也不用再叫一次
+    scrollTo(scrollY);
     expect(requested).toEqual(["c", "c"]);
-    finishScrolling();
     expect(scrollY).toBe(docTop("c") - HEADER);
     expect(nav.active()).toBe("c");
     // 捲回來也算捲到了：之後使用者自己捲就跟著走
     scrollTo(0);
     expect(nav.active()).toBe("a");
+  });
+
+  it("follows the scroll right away after going back to the picked item", () => {
+    // 區塊一個接一個載入時，使用者已經開始拖捲軸：一路捲著不停，反白也要跟著走
+    const nav = renderNav();
+    nav.pick("e");
+    finishScrolling();
+    heights.a += 300;
+    act(() => onResize());
+    expect(nav.active()).toBe("e");
+
+    scrollTo(docTop("c") - HEADER);
+    expect(nav.active()).toBe("c");
+    scrollTo(docTop("b") - HEADER);
+    expect(nav.active()).toBe("b");
   });
 
   it("follows the scroll right away after a section loaded and the browser had kept the page still", () => {

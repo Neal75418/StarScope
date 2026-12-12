@@ -246,6 +246,33 @@ test.describe("Settings side menu", () => {
     }
   });
 
+  test("highlights the item that was picked when the page freezes halfway through the scroll", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const items = page.locator(".settings-nav-item");
+    // 倒數第二項：它停在頁尾，反白要是改成跟著捲動位置走，會落在最後一項
+    const picked = (await items.count()) - 2;
+    const frozen = await page.evaluateHandle(() => {
+      const state = { at: -1 };
+      let scrolls = 0;
+      window.addEventListener("scroll", () => {
+        scrolls += 1;
+        if (scrolls !== 5) return;
+        state.at = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+        const until = performance.now() + 300;
+        while (performance.now() < until);
+      });
+      return state;
+    });
+
+    await items.nth(picked).click();
+    await scrollSettled(page);
+
+    expect(await frozen.evaluate((state) => state.at), "還有多少沒捲時停頓").toBeGreaterThan(200);
+    expect(await highlighted(page)).toEqual([picked]);
+  });
+
   test("gives every item a turn while the page is scrolled by hand, the last one at the bottom", async ({
     page,
   }) => {
