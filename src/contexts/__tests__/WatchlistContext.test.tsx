@@ -13,6 +13,7 @@ import { createTestQueryClient, queryKeys } from "../../lib/react-query";
 import { ApiError } from "../../api/types";
 import { WatchlistProvider, useWatchlistActions, useWatchlistState } from "../WatchlistContext";
 import type { WatchlistState } from "../WatchlistContext";
+import { useIsRefreshing, useLoadingRepo } from "../../hooks/selectors/useWatchlistSelectors";
 import { ToastProvider } from "../../components/Toast";
 import { AddRepoDialog } from "../../components/AddRepoDialog";
 import { translations } from "../../i18n/translations";
@@ -130,7 +131,7 @@ describe("WatchlistContext actions", () => {
       });
 
       await waitFor(() => expect(result.current.state.error).toBeNull());
-      expect(result.current.state.loadingState.type).not.toBe("refreshing");
+      expect(result.current.state.isRefreshingAll).toBe(false);
     });
 
     it("still reports real failures", async () => {
@@ -223,6 +224,61 @@ describe("WatchlistContext actions", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    describe("alongside the refresh of one repository", () => {
+      // 全部重新整理要跑一陣子，這段期間照樣可以按卡片的重新整理。其餘的組合（加入、移除、重新計算、失敗）在 reducer 測試
+      function renderBusy() {
+        return renderHook(
+          () => ({
+            actions: useWatchlistActions(),
+            refreshingAll: useIsRefreshing(),
+            refreshingRepo: useLoadingRepo(),
+          }),
+          { wrapper }
+        );
+      }
+      const pendingOnce = (mock: typeof mockFetchRepo) => {
+        let finish!: () => void;
+        mock.mockReturnValueOnce(
+          new Promise<object>((resolve) => {
+            finish = () => resolve({});
+          })
+        );
+        return () => finish();
+      };
+
+      it("keeps saying everything is being refreshed until that is done", async () => {
+        const finishAll = pendingOnce(mockFetchAllRepos);
+        const finishOne = pendingOnce(mockFetchRepo);
+        const { result } = renderBusy();
+
+        act(() => void result.current.actions.refreshAll());
+        act(() => void result.current.actions.fetchRepo(1));
+        expect(result.current).toMatchObject({ refreshingAll: true, refreshingRepo: 1 });
+
+        await act(async () => finishOne());
+        expect(result.current).toMatchObject({ refreshingAll: true, refreshingRepo: null });
+
+        await act(async () => finishAll());
+        expect(result.current).toMatchObject({ refreshingAll: false, refreshingRepo: null });
+      });
+
+      it("keeps saying that repository is being refreshed when everything else is done first", async () => {
+        const finishAll = pendingOnce(mockFetchAllRepos);
+        const finishOne = pendingOnce(mockFetchRepo);
+        const { result } = renderBusy();
+
+        act(() => void result.current.actions.fetchRepo(1));
+        act(() => void result.current.actions.refreshAll());
+        expect(result.current).toMatchObject({ refreshingAll: true, refreshingRepo: 1 });
+
+        await act(async () => finishAll());
+        expect(result.current).toMatchObject({ refreshingAll: false, refreshingRepo: 1 });
+
+        await act(async () => finishOne());
+        expect(result.current).toMatchObject({ refreshingAll: false, refreshingRepo: null });
+      });
     });
 
     it("calls the endpoint exactly once per invocation", async () => {
@@ -930,6 +986,23 @@ describe("WatchlistContext 追蹤清單讀不到時", () => {
     const { result } = renderHook(() => ({ state: useWatchlistState() }), { wrapper });
 
     expect(result.current.state.loadingState.type).toBe("initializing");
+  });
+
+  it("stays on the page when everything is refreshed during the very first load", () => {
+    // 從系統匣按「全部重新整理」：頁面照樣顯示，工具列說正在重新整理
+    mockFetchAllRepos.mockReturnValueOnce(new Promise(() => {}));
+    mockReposQueryState = {
+      data: undefined,
+      isLoading: true,
+      isPending: true,
+      fetchStatus: "fetching",
+    };
+    const { result } = renderCtx();
+    expect(result.current.state.loadingState.type).toBe("initializing");
+
+    act(() => void result.current.actions.refreshAll());
+
+    expect(result.current.state.loadingState.type).toBe("idle");
   });
 
   it("does not rebuild the state when a background reload starts and nothing has failed", () => {

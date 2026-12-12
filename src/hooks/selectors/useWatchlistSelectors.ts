@@ -133,7 +133,7 @@ export function useLoadingRepo(): number | null {
  */
 export function useIsRefreshing(): boolean {
   const state = useWatchlistState();
-  return state.loadingState.type === "refreshing";
+  return state.isRefreshingAll;
 }
 
 /**

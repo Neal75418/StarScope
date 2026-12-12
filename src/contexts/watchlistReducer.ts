@@ -24,12 +24,11 @@ export type WatchlistNotice = FailureNotice & { settlesWhen?: NoticeSettlesWhen 
 
 /**
  * State Machine Pattern - 使用 Discriminated Unions 消除不可能狀態
- * 確保任何時候只能處於一種載入狀態
+ * 一次只記一個：後開始的蓋掉前一個的，任一個結束就回 idle。全部重新整理不在這裡（見 isRefreshingAll）
  */
 export type LoadingState =
   | { type: "idle" }
   | { type: "initializing" }
-  | { type: "refreshing"; repoIds: number[] }
   | { type: "fetching"; repoId: number }
   | { type: "adding"; fullName: string }
   | { type: "removing"; repoId: number }
@@ -40,6 +39,11 @@ export type LoadingState =
  */
 export interface WatchlistReducerState {
   loadingState: LoadingState;
+  /**
+   * 全部重新整理進行中。自己一格、不放進 loadingState：它要跑一陣子，這段期間照樣可以重新整理一張卡、加入、移除、
+   * 重新計算，共用一格的話那些動作一開始或一做完，「全部重新整理」就變回可以按，再按後端回 409
+   */
+  isRefreshingAll: boolean;
   error: WatchlistNotice | null;
   isConnected: boolean;
 
@@ -79,7 +83,7 @@ export type WatchlistAction =
   | { type: "FETCH_REPO_FAILURE"; payload: { repoId: number; error: WatchlistNotice } }
 
   // 批次操作
-  | { type: "REFRESH_ALL_START"; payload: { repoIds: number[] } }
+  | { type: "REFRESH_ALL_START" }
   | { type: "REFRESH_ALL_SUCCESS" }
   | { type: "REFRESH_ALL_FAILURE"; payload: { error: WatchlistNotice } }
   | { type: "RECALCULATE_START" }
@@ -162,6 +166,7 @@ export interface WatchlistActions {
 
 export const initialState: WatchlistReducerState = {
   loadingState: { type: "idle" },
+  isRefreshingAll: false,
   error: null,
   isConnected: false,
   ui: {
@@ -292,20 +297,20 @@ export function watchlistReducer(
     case "REFRESH_ALL_START":
       return {
         ...state,
-        loadingState: { type: "refreshing", repoIds: action.payload.repoIds },
+        isRefreshingAll: true,
         error: null,
       };
 
     case "REFRESH_ALL_SUCCESS":
       return {
         ...state,
-        loadingState: { type: "idle" },
+        isRefreshingAll: false,
       };
 
     case "REFRESH_ALL_FAILURE":
       return {
         ...state,
-        loadingState: { type: "idle" },
+        isRefreshingAll: false,
         error: action.payload.error,
       };
 

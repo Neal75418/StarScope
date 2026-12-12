@@ -216,10 +216,10 @@ export function Dashboard() {
 
   // 寫入操作一律走 WatchlistContext action，不在元件裡直接呼叫 mutation
   const { refreshAll } = useWatchlistActions();
-  const { loadingState } = useWatchlistState();
+  const { isRefreshingAll } = useWatchlistState();
   // 兩個來源都要：本機旗標涵蓋「按下去到第一次輪詢回來」的空窗，伺服器旗標涵蓋
   // 「POST 已經返回但抓取還在跑」——只看本機的話撞到排程中的抓取會謊稱已完成
-  const isRefreshing = loadingState.type === "refreshing" || isFetchInProgress;
+  const isRefreshing = isRefreshingAll || isFetchInProgress;
   // 面板只在下面三個提早 return 都沒發生時才渲染；沒顯示就不能標成看過
   const digest = useDigest({
     isFetchInProgress,

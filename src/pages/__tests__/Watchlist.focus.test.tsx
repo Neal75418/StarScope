@@ -312,6 +312,7 @@ function initialState(repos: RepoWithSignals[], filters: Partial<WatchlistState[
   return {
     repos,
     loadingState: { type: "idle" },
+    isRefreshingAll: false,
     error: null,
     isConnected: true,
     reposLoad: { ready: true, failed: false, inProgress: false, retry: vi.fn() },

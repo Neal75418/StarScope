@@ -150,10 +150,12 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
     // 判斷載入狀態：連上了、清單第一次讀取還在跑。失敗之後的重試不算——還沒有資料時重試一開始 isLoading 又是 true，
     // 當成初始化中的話整頁換成載入畫面，頁面上的「讀不到＋重試」跟著消失。沒連上也不算：追蹤清單頁只在這次開 app
     // 連上過資料引擎之後才掛上（見 App），之後沒有回應時，讀到過的清單照樣顯示、由全域橫幅說，還沒讀到時頁面說正在重新連線、給重試
+    // 有動作在跑時也不算：它的進度顯示在頁面上，整頁換成載入畫面就看不到
     const isInitializing =
       isConnected &&
       reposQuery.isLoading &&
       !reposFailed &&
+      !reducerState.isRefreshingAll &&
       reducerState.loadingState.type === "idle";
 
     return {
@@ -317,13 +319,12 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
       },
 
       refreshAll: async () => {
-        const repoIds = stateRef.current.repos.map((r) => r.id);
         // 按下去時每一個的上次抓取時間：逾時之後跟重讀到的比
         const before = stateRef.current.repos.map((r) => ({
           repoId: r.id,
           lastFetched: r.last_fetched,
         }));
-        dispatch({ type: "REFRESH_ALL_START", payload: { repoIds } });
+        dispatch({ type: "REFRESH_ALL_START" });
 
         try {
           const result = await fetchAllRepos();

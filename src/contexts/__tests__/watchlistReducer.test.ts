@@ -169,24 +169,31 @@ describe("watchlistReducer", () => {
   // ==================== 批次操作 ====================
 
   describe("batch operations", () => {
-    it("REFRESH_ALL_START sets refreshing with repo IDs", () => {
-      const next = watchlistReducer(initialState, {
-        type: "REFRESH_ALL_START",
-        payload: { repoIds: [1, 2, 3] },
-      });
-      expect(next.loadingState).toEqual({ type: "refreshing", repoIds: [1, 2, 3] });
+    it("REFRESH_ALL_START marks everything as refreshing and clears the last error", () => {
+      const state = { ...initialState, error: { message: "old", tone: "error" as const } };
+      const next = watchlistReducer(state, { type: "REFRESH_ALL_START" });
+      expect(next.isRefreshingAll).toBe(true);
       expect(next.error).toBeNull();
     });
 
-    it("REFRESH_ALL_SUCCESS resets loading to idle", () => {
-      const state = {
-        ...initialState,
-        loadingState: { type: "refreshing" as const, repoIds: [1] },
-      };
+    it("REFRESH_ALL_SUCCESS stops refreshing", () => {
+      const next = reduce(
+        initialState,
+        { type: "REFRESH_ALL_START" },
+        { type: "REFRESH_ALL_SUCCESS" }
+      );
+      expect(next.isRefreshingAll).toBe(false);
+    });
 
-      const next = watchlistReducer(state, { type: "REFRESH_ALL_SUCCESS" });
-
-      expect(next.loadingState).toEqual({ type: "idle" });
+    it("REFRESH_ALL_FAILURE stops refreshing and sets error", () => {
+      const error = { message: "Refresh failed", tone: "error" as const };
+      const next = reduce(
+        initialState,
+        { type: "REFRESH_ALL_START" },
+        { type: "REFRESH_ALL_FAILURE", payload: { error } }
+      );
+      expect(next.isRefreshingAll).toBe(false);
+      expect(next.error).toEqual(error);
     });
 
     it("RECALCULATE_START/SUCCESS cycle", () => {
@@ -203,6 +210,79 @@ describe("watchlistReducer", () => {
         payload: { error: { message: "Calc failed", tone: "error" } },
       });
       expect(next.error).toEqual({ message: "Calc failed", tone: "error" });
+    });
+  });
+
+  // 全部重新整理跟別的動作可以同時在跑：誰開始、誰先結束、成功或失敗，都不能動到對方的「進行中」
+  describe("refreshing everything alongside another action", () => {
+    const error = { message: "failed", tone: "error" as const };
+    const others: {
+      name: string;
+      start: WatchlistAction;
+      busy: WatchlistReducerState["loadingState"];
+      ends: WatchlistAction[];
+    }[] = [
+      {
+        name: "refreshing one repository",
+        start: { type: "FETCH_REPO_START", payload: { repoId: 1 } },
+        busy: { type: "fetching", repoId: 1 },
+        ends: [
+          { type: "FETCH_REPO_SUCCESS" },
+          { type: "FETCH_REPO_FAILURE", payload: { repoId: 1, error } },
+        ],
+      },
+      {
+        name: "adding a repository",
+        start: { type: "ADD_REPO_START", payload: { fullName: "o/n" } },
+        busy: { type: "adding", fullName: "o/n" },
+        ends: [{ type: "ADD_REPO_SUCCESS" }, { type: "ADD_REPO_FAILURE", payload: { error } }],
+      },
+      {
+        name: "removing a repository",
+        start: { type: "REMOVE_REPO_START", payload: { repoId: 1 } },
+        busy: { type: "removing", repoId: 1 },
+        ends: [
+          { type: "REMOVE_REPO_SUCCESS" },
+          { type: "REMOVE_REPO_FAILURE", payload: { error } },
+        ],
+      },
+      {
+        name: "recalculating similarities",
+        start: { type: "RECALCULATE_START" },
+        busy: { type: "recalculating" },
+        ends: [
+          { type: "RECALCULATE_SUCCESS" },
+          { type: "RECALCULATE_FAILURE", payload: { error } },
+        ],
+      },
+    ];
+    const pairs = others.flatMap(({ ends, ...other }) => ends.map((end) => ({ ...other, end })));
+
+    it.each(pairs)("keeps refreshing everything through $name ($end.type)", (other) => {
+      const both = reduce(initialState, { type: "REFRESH_ALL_START" }, other.start);
+      expect(both).toMatchObject({ isRefreshingAll: true, loadingState: other.busy });
+
+      expect(watchlistReducer(both, other.end)).toMatchObject({
+        isRefreshingAll: true,
+        loadingState: { type: "idle" },
+      });
+    });
+
+    it.each(
+      others.flatMap((other) =>
+        [
+          { type: "REFRESH_ALL_SUCCESS" as const },
+          { type: "REFRESH_ALL_FAILURE" as const, payload: { error } },
+        ].map((end) => ({ ...other, end }))
+      )
+    )("keeps $name in progress while everything is refreshed ($end.type)", (other) => {
+      const both = reduce(initialState, other.start, { type: "REFRESH_ALL_START" });
+      expect(both).toMatchObject({ isRefreshingAll: true, loadingState: other.busy });
+
+      expect(watchlistReducer(both, other.end)).toMatchObject({
+        isRefreshingAll: false,
+        loadingState: other.busy,
+      });
     });
   });
 

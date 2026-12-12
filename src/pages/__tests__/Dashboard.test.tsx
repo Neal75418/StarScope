@@ -18,7 +18,7 @@ import type { LoadStatus } from "../../lib/react-query";
 const mockRefresh = vi.fn();
 const mockNavigateTo = vi.fn();
 const mockRefreshAll = vi.fn(() => Promise.resolve());
-let mockLoadingState: { type: string } = { type: "idle" };
+let mockIsRefreshingAll = false;
 
 const { mockAppendNew, mockUseDigestOptions } = vi.hoisted(() => ({
   mockAppendNew: vi.fn(async () => {}),
@@ -74,7 +74,7 @@ vi.mock("../../contexts/NavigationContext", () => ({
 // （App.tsx:100），這裡只需要 Dashboard 真正用到的兩個出口
 vi.mock("../../contexts/WatchlistContext", () => ({
   useWatchlistActions: () => ({ refreshAll: mockRefreshAll }),
-  useWatchlistState: () => ({ loadingState: mockLoadingState }),
+  useWatchlistState: () => ({ isRefreshingAll: mockIsRefreshingAll }),
 }));
 const mockAcknowledgeSignal = vi.fn();
 
@@ -306,7 +306,7 @@ describe("Dashboard", () => {
 
   it("collapses to an onboarding card with a Discover CTA when nothing is tracked", async () => {
     const user = userEvent.setup();
-    mockLoadingState = { type: "idle" };
+    mockIsRefreshingAll = false;
     mockDashboard.stats = { totalRepos: 0, totalStars: 0, weeklyStars: 0, activeAlerts: 0 };
     render(<Dashboard />);
     expect(screen.getByTestId("dashboard-onboard")).toBeInTheDocument();
@@ -613,7 +613,7 @@ describe("Dashboard", () => {
     // 使用者實際踩到的情境：手動觸發撞到排程中的抓取，後端回 409、本機 promise
     // 14ms 就結束，但真正的抓取還有 12 秒。只看本機旗標的話畫面會謊稱已完成。
     const user = userEvent.setup();
-    mockLoadingState = { type: "idle" };
+    mockIsRefreshingAll = false;
     mockDashboard.isFetchInProgress = true;
     render(<Dashboard />);
 
@@ -628,7 +628,7 @@ describe("Dashboard", () => {
 
   it("marks the refresh button unavailable while a fetch is in flight", async () => {
     const user = userEvent.setup();
-    mockLoadingState = { type: "refreshing" };
+    mockIsRefreshingAll = true;
     render(<Dashboard />);
     const button = screen.getByRole("button", { name: /refresh/i });
     expect(button).toHaveAttribute("aria-disabled", "true");
