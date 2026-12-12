@@ -444,6 +444,17 @@ describe("Trends", () => {
     expect(screen.getByTestId("stars-chart")).toBeInTheDocument();
   });
 
+  it("the row's button points at the details it opened", async () => {
+    const user = userEvent.setup();
+    mockTrendsReturn.trends = [makeTrending()];
+    renderTrends();
+    const button = within(screen.getByTestId("trend-row-1")).getByRole("button");
+    await user.click(button);
+
+    expect(button).toHaveAttribute("aria-controls", screen.getByTestId("trend-expanded-1").id);
+    expect(screen.getByTestId("trend-expanded-1").id).not.toBe("");
+  });
+
   it("the expanded row spans exactly as many columns as the table has", async () => {
     // 表格的欄數由最多欄的那一列決定：展開列的那一格多寫的話，整張表會多出一欄
     const user = userEvent.setup();

@@ -537,6 +537,7 @@ export const translations = {
       expand: {
         description: "Description",
         noDescription: "No description available.",
+        details: "Details for {repo}",
         collapse: "Collapse",
         language: "Language",
       },
@@ -1941,6 +1942,7 @@ export const translations = {
       expand: {
         description: "說明",
         noDescription: "無可用說明。",
+        details: "{repo} 的詳細資料",
         collapse: "收合",
         language: "語言",
       },

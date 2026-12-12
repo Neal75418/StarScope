@@ -421,6 +421,7 @@ body {
 .nav-item-label {
   line-height: 1;
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .nav-right {
@@ -456,6 +457,38 @@ body {
 .nav-action-label {
   font-size: 12px;
   font-weight: 500;
+}
+
+/* 視窗拉窄時整排要放得下（桌面版最小寬度 800px），文字不折行。先縮間距：中文縮了就放得下。
+   英文長約 100px，再窄就只留圖示，名稱在 aria-label 與 title 上 */
+@media (max-width: 999px) {
+  .nav-item {
+    gap: 6px;
+    padding: 10px 8px;
+  }
+}
+
+@media (max-width: 940px) {
+  .nav-en .nav-item {
+    padding: 10px 12px;
+  }
+
+  .nav-en .nav-item-label {
+    display: none;
+  }
+}
+
+/* 離線標示要佔 70–85px，放不下時收起 logo 的文字讓位，名稱在按鈕的 aria-label 上。英文再窄就只留圖示，又放得下 */
+@media (min-width: 941px) and (max-width: 1100px) {
+  .nav-en.nav-offline .logo-text {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .nav-zh.nav-offline .logo-text {
+    display: none;
+  }
 }
 
 /* Notification Center */
@@ -780,6 +813,16 @@ body {
 /* 焦點移到標題時會捲過去（PageTitle）。瀏覽器不知道有固定的頂部列（.app-header），標題會停在它底下：
    自己留出比頂部列高的距離。焦點移過去時進場動畫（page-enter）才剛開始，標題之後還會往上移 8px，也要算進去 */
 [data-focus-landing="page"] {
+  scroll-margin-top: 80px;
+}
+
+/* 用 Shift+Tab 往回走時也一樣：控制項會停在頂部列底下，看不到焦點在哪。打字的欄位靠不住：瀏覽器捲的是游標的位置、
+   不看這個距離（WebKit 的文字與數字欄位，以及 textarea）。
+   自己會捲的容器裡不加：80px 是照頁面的頂部列算的，在那裡只會讓清單多捲一段 */
+main
+  :is(a, button, input, select, summary, [tabindex]):not(
+    :is(.virtual-repo-list, .batch-category-picker) *
+  ) {
   scroll-margin-top: 80px;
 }
 
@@ -1704,11 +1747,6 @@ body {
   cursor: pointer;
 }
 
-.repo-card-selected {
-  outline: 2px solid var(--accent-fg);
-  outline-offset: -2px;
-}
-
 /* 選取模式的勾選框排在名稱前面（RepoCardHeader），不疊在卡片上（position: absolute）：
    疊上去的元素不佔位置，名稱不會讓位，18 px 的勾選框會蓋住名稱的開頭 */
 .repo-select-and-name {
@@ -1757,7 +1795,7 @@ body {
   white-space: nowrap;
 }
 
-/* B1：排名欄放展開箭頭(14px+4px margin)與徽章(28px)共 46px，但儲存格扣掉
+/* B1：排名欄放展開箭頭(24px 的按鈕，左右邊距 -8px 與 2px)與徽章(28px)共 46px，但儲存格扣掉
    左右各 16px 的 padding 只剩 28px 可用，箭頭會被擠到徽章上面一行，
    看起來像每個名次上方有個雜點 */
 .trends-table td:first-child {
@@ -1883,13 +1921,18 @@ body {
   background-color: var(--bg-subtle);
 }
 
-.trend-expand-icon {
-  display: inline-block;
-  width: 14px;
+/* 按得到的範圍 24px，箭頭只佔 18px：負的左邊距讓這一欄不變寬。外框畫在框內，右邊緊鄰名次 */
+.trend-expand-btn {
+  width: 24px;
+  height: 24px;
+  margin: 0 2px 0 -8px;
+  padding: 0;
+  border: none;
+  background: none;
   font-size: 10px;
   color: var(--fg-muted);
-  margin-right: 4px;
-  transition: transform 0.15s;
+  vertical-align: middle;
+  cursor: pointer;
 }
 
 /* Trend Expanded Panel */
@@ -3243,8 +3286,10 @@ body {
   overflow: hidden;
 }
 
+/* 上方的 2px 給滑過時上浮的卡片（.repo-card:hover）：列是 overflow:hidden，貼著上緣會被裁掉。
+   卡片之間的間距是上下相加的 16px */
 .virtual-repo-item {
-  padding-bottom: 16px;
+  padding: 2px 0 14px;
   overflow: hidden;
 }
 
@@ -3266,6 +3311,15 @@ body {
   transform: translateY(-2px);
   box-shadow: var(--card-hover-shadow);
   z-index: var(--z-elevated);
+}
+
+/* 選取：強調色的外緣加左側色條。不用 outline，留給焦點外框（兩個同時成立時都要看得到）；
+   不鋪整片底色，淺色主題的說明文字會低於 4.5:1 */
+.repo-card.repo-card-selected {
+  border-color: var(--accent-fg);
+  background-image: linear-gradient(var(--accent-fg), var(--accent-fg));
+  background-repeat: no-repeat;
+  background-size: 5px 100%;
 }
 
 .alert-rule-card {
@@ -3537,6 +3591,7 @@ body:has(.batch-category-picker) .toast-container {
 }
 
 .category-item:focus-visible,
+.trend-expand-btn:focus-visible,
 .weekly-hn-item:focus-visible {
   outline: 2px solid var(--accent-fg);
   outline-offset: -2px;
@@ -3559,18 +3614,17 @@ a:focus-visible {
   outline: none;
 }
 
-/* 外框畫在框內：通知清單會捲動、追蹤清單虛擬列表的每一列是 overflow:hidden、趨勢表格的外層可以左右捲動，
-   畫在框外會被裁掉（通知是左右兩邊、第一則的上緣與最後一則的下緣，卡片是左右兩邊與上緣，
-   趨勢的列是左右兩邊與最後一列的下緣） */
+/* 外框畫在框內：通知清單會捲動、追蹤清單虛擬列表的每一列是 overflow:hidden，畫在框外會被裁掉
+   （通知是左右兩邊、第一則的上緣與最後一則的下緣，卡片是左右兩邊與上緣） */
 .notification-item[tabindex="-1"]:focus-visible,
-.repo-card[tabindex="-1"]:focus-visible,
-.trends-table tbody tr[tabindex="-1"]:focus-visible {
+.repo-card[tabindex="-1"]:focus-visible {
   outline-offset: -2px;
 }
 
-/* 選取模式的卡片用瀏覽器原生的焦點外框，一樣會被裁；WebKit 畫的是 3px 寬，往內縮 3px 才整圈都在框內 */
+/* 選取模式的卡片：跟選取的外緣之間留 2px 的縫，選取又聚焦時才看得出是兩圈 */
 .repo-card[tabindex="0"]:focus-visible {
-  outline-offset: -3px;
+  outline: 2px solid var(--accent-fg);
+  outline-offset: -5px;
 }
 
 /* Reduced Motion Preference */

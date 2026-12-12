@@ -76,6 +76,65 @@ test.describe("App Navigation", () => {
   });
 });
 
+/** 頂部列放不放得下：哪些標籤折行了、左右兩群有沒有疊到、右邊有沒有超出視窗 */
+function measureHeader(page: Page) {
+  return page.evaluate(() => {
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const labels = [...document.querySelectorAll(".nav-item-label")];
+    const lines = (label: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    };
+    return {
+      wrapped: labels.filter((label) => lines(label) > 1).map((label) => label.textContent),
+      groupsApart: box(".nav-right").left >= box(".nav-items").right,
+      insideWindow: box(".nav-right").right <= document.documentElement.clientWidth,
+    };
+  });
+}
+
+test.describe("App header in a narrow window", () => {
+  // 桌面版視窗最窄 800px、預設 1000px；其餘是 App.css 換樣式的前後。離線時右邊多一個標示
+  const WIDTHS = [1101, 1100, 1000, 999, 941, 940, 901, 900, 800];
+
+  for (const [lang, dashboard, offlineWidthsWithLogoText] of [
+    ["en", "Dashboard", [1101, 940, 901, 900, 800]],
+    ["zh-TW", "儀表板", [1101, 1100, 1000, 999, 941, 940, 901]],
+  ] as const) {
+    test(`fits on one line and keeps its names (${lang})`, async ({ page, context }) => {
+      await page.addInitScript((l) => localStorage.setItem("starscope-language", l), lang);
+      await page.goto("/");
+      await page.waitForSelector('[data-testid="page-title"]', { timeout: 15000 });
+
+      for (const offline of [false, true]) {
+        await context.setOffline(offline);
+        await expect(page.locator(".offline-indicator")).toHaveCount(offline ? 1 : 0);
+        const withLogoText: number[] = [];
+        for (const width of WIDTHS) {
+          await page.setViewportSize({ width, height: 700 });
+          // 縮間距有過場動畫：等它到終點
+          await expect
+            .poll(() => measureHeader(page), { message: `${width}px${offline ? "，離線" : ""}` })
+            .toEqual({ wrapped: [], groupsApart: true, insideWindow: true });
+          if (await page.locator(".logo-text").isVisible()) withLogoText.push(width);
+        }
+        // 放得下時 logo 的文字要留著
+        expect(withLogoText).toEqual(offline ? offlineWidthsWithLogoText : WIDTHS);
+      }
+
+      // 字型比較寬的系統上放不下時，寧可吃掉兩側的留白，也不能折行
+      await page.addStyleTag({ content: "nav .nav-item-label { letter-spacing: 1em; }" });
+      expect((await measureHeader(page)).wrapped).toEqual([]);
+
+      // 最窄又離線：英文的導覽只剩圖示，中文的 logo 只剩星星
+      await expect(page.getByTestId("nav-dashboard")).toHaveAccessibleName(dashboard);
+      await expect(page.getByTestId("nav-dashboard")).toHaveAttribute("title", dashboard);
+      await expect(page.locator(".nav-logo")).toHaveAccessibleName("StarScope");
+    });
+  }
+});
+
 test.describe("Settings side menu", () => {
   test.beforeEach(async ({ page }) => {
     // 減少動態效果時捲動一步到位，不用等捲動動畫

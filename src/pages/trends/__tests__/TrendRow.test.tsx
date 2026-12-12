@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { userEvent } from "@testing-library/user-event";
+import { userEvent, type UserEvent } from "@testing-library/user-event";
 import { TrendRow } from "../TrendRow";
+import { interpolate, translations } from "../../../i18n";
 import type { TrendingRepo } from "../../../api/client";
 import type { ReactNode } from "react";
 
@@ -75,6 +76,52 @@ describe("TrendRow", () => {
       />
     );
     await user.click(screen.getByTestId("trend-row-42"));
+    expect(onToggleExpand).toHaveBeenCalledWith(42);
+  });
+
+  it("has a button that names the repo and says whether its details are open", () => {
+    const name = interpolate(translations.en.trends.expand.details, { repo: "facebook/react" });
+    const { rerender } = renderInTable(
+      <TrendRow repo={makeTrending()} isExpanded={false} onToggleExpand={vi.fn()} />
+    );
+    const button = screen.getByRole("button", { name });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).not.toHaveAttribute("aria-controls");
+
+    rerender(
+      <table>
+        <tbody>
+          <TrendRow repo={makeTrending()} isExpanded={true} onToggleExpand={vi.fn()} />
+        </tbody>
+      </table>
+    );
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    // 只有按鈕說：列不是控制項，報讀不會把列上的 aria-expanded 跟按鈕連在一起
+    expect(screen.getByTestId("trend-row-1")).not.toHaveAttribute("aria-expanded");
+  });
+
+  it.each([
+    ["a click", (user: UserEvent, button: HTMLElement) => user.click(button)],
+    ["Enter", (user: UserEvent) => user.keyboard("{Enter}")],
+    ["Space", (user: UserEvent) => user.keyboard(" ")],
+    ["holding Enter", (user: UserEvent) => user.keyboard("{Enter>5/}")],
+  ])("toggles once on %s on the button", async (_label, press) => {
+    const user = userEvent.setup();
+    const onToggleExpand = vi.fn();
+    renderInTable(
+      <TrendRow
+        repo={makeTrending({ id: 42 })}
+        isExpanded={false}
+        onToggleExpand={onToggleExpand}
+      />
+    );
+    await user.tab();
+    const button = screen.getByRole("button");
+    expect(button).toHaveFocus();
+
+    await press(user, button);
+
+    expect(onToggleExpand).toHaveBeenCalledTimes(1);
     expect(onToggleExpand).toHaveBeenCalledWith(42);
   });
 

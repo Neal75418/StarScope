@@ -7,6 +7,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { TrendArrow } from "../../components/TrendArrow";
 import { formatNumber, formatDelta, formatVelocity, deltaClass } from "../../utils/format";
 import { safeOpenUrl } from "../../utils/url";
+import { interpolate, useI18n } from "../../i18n";
 import type { TrendingRepo } from "../../api/client";
 import type { EarlySignal } from "../../api/types";
 import { BreakoutBadge } from "./BreakoutBadge";
@@ -24,6 +25,8 @@ export const TrendRow = memo(function TrendRow({
   onToggleExpand,
   signals,
 }: TrendRowProps) {
+  const { t } = useI18n();
+
   const handleLinkClick = async (e: ReactMouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
     e.stopPropagation();
@@ -39,15 +42,20 @@ export const TrendRow = memo(function TrendRow({
       className={`trend-row-expandable ${isExpanded ? "expanded" : ""}`}
       onClick={handleRowClick}
       data-testid={`trend-row-${repo.id}`}
-      aria-expanded={isExpanded}
-      // 展開列收起來時的落點。只有滑鼠 onClick、Enter 不會切換展開，當落點不會被按到；名稱來自列的內容
-      tabIndex={-1}
-      data-focus-name={`trend-row-${repo.id}`}
     >
       <td className="rank-col">
-        <span className="trend-expand-icon" aria-hidden="true">
+        {/* 不另外掛 onClick：點它（含鍵盤按的）會冒泡到整列的 onClick，兩邊都掛會開了又關。
+            也是展開列收起來時的焦點落點 */}
+        <button
+          type="button"
+          className="trend-expand-btn"
+          aria-expanded={isExpanded}
+          aria-controls={isExpanded ? `trend-detail-${repo.id}` : undefined}
+          aria-label={interpolate(t.trends.expand.details, { repo: repo.full_name })}
+          data-focus-name={`trend-row-${repo.id}`}
+        >
           {isExpanded ? "▾" : "▸"}
-        </span>
+        </button>
         <span className="rank-badge">{repo.rank}</span>
       </td>
       <td className="repo-col">

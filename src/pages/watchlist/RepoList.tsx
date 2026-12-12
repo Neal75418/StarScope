@@ -18,7 +18,7 @@ import type { RepoViewProps } from "./types";
 import type { RepoWithSignals } from "../../api/client";
 import type { BatchRepoData } from "../../hooks/useWindowedBatchRepoData";
 
-// 列高照每一列實際量到的（useDynamicRowHeight 用 ResizeObserver 量 .virtual-repo-item，含 padding-bottom 的間距）：
+// 列高照每一列實際量到的（useDynamicRowHeight 用 ResizeObserver 量 .virtual-repo-item，含上下 padding 的間距）：
 // 展開的圖表、回填列換行、重讀失敗多一列、HN 討論面板打開，高度都跟著內容走，不會被裁掉。
 // 這個值只是還沒量到之前的估計：收合的卡片（≤2 行描述）約 218px＋間距 16px
 const ESTIMATED_ROW_HEIGHT = 236;

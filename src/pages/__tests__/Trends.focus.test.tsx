@@ -12,7 +12,7 @@ import { ToastProvider } from "../../components/Toast";
 import * as apiClient from "../../api/client";
 import type { TrendingRepo, TrendsResponse } from "../../api/client";
 import { queryKeys } from "../../lib/react-query";
-import { translations } from "../../i18n/translations";
+import { interpolate, translations } from "../../i18n";
 
 vi.mock("../../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/client")>()),
@@ -135,9 +135,14 @@ async function rereadTrends(ids: number[]) {
   await act(() => client.invalidateQueries({ queryKey: queryKeys.trends.all }));
 }
 
-/** 展開一列：TrendRow 只有滑鼠 onClick */
+const expandButton = (id: number) =>
+  screen.findByRole("button", {
+    name: interpolate(t.trends.expand.details, { repo: `a/r${id}` }),
+  });
+
 async function expandRow(user: ReturnType<typeof userEvent.setup>, id: number) {
-  await user.click(await screen.findByTestId(`trend-row-${id}`));
+  (await expandButton(id)).focus();
+  await user.keyboard("{Enter}");
   return screen.findByTestId(`trend-expanded-${id}`);
 }
 
@@ -154,8 +159,7 @@ beforeEach(() => {
 });
 
 describe("Trends focus after the expanded row goes away", () => {
-  it("moves to the row itself after × collapses it", async () => {
-    // 不落到列裡的連結：按 Enter 會開外部網址
+  it("moves to the row's expand button after × collapses it, and a second Enter does not open it again", async () => {
     vi.mocked(apiClient.getStarsChart).mockRejectedValue(new apiClient.ApiError(500, "boom"));
     const user = userEvent.setup();
     renderTrends([1, 2, 3]);
@@ -165,14 +169,17 @@ describe("Trends focus after the expanded row goes away", () => {
     await user.keyboard("{Enter}");
 
     await waitFor(() => expect(panel).not.toBeInTheDocument());
-    const row = screen.getByTestId("trend-row-2");
-    await waitFor(() => expect(row).toHaveFocus());
-    expect(row).toHaveAccessibleName(/a\/r2/);
+    const button = await expandButton(2);
+    await waitFor(() => expect(button).toHaveFocus());
+
+    // 連按兩下的第二下落在焦點剛移到的按鈕上
+    await user.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("leaves it to the chart's retry, which moves to the next row's link, when the whole row drops off the list", async () => {
+  it("leaves it to the chart's retry, which moves to the next row's expand button, when the whole row drops off the list", async () => {
     // 焦點在星數圖表的「重試」上時由圖表裡的救援先試：背景重讀之後整列不在了，這一列的落點本來就不在，
-    // 落到離原位置最近的鄰列連結，不是頁首
+    // 落到離原位置最近的控制項（下一列的展開鈕），不是頁首
     vi.mocked(apiClient.getStarsChart).mockRejectedValue(new apiClient.ApiError(500, "boom"));
     const user = userEvent.setup();
     renderTrends([1, 2, 3]);
@@ -182,7 +189,8 @@ describe("Trends focus after the expanded row goes away", () => {
     await rereadTrends([1, 3]);
 
     await waitFor(() => expect(panel).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole("link", { name: "a/r3" })).toHaveFocus());
+    const nextButton = await expandButton(3);
+    await waitFor(() => expect(nextButton).toHaveFocus());
   });
 
   it("moves to the page title when the whole row drops off the list while focus is on ×", async () => {

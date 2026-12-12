@@ -328,9 +328,9 @@ async function focusFirstNotification(page: Page) {
   return notification;
 }
 
-/** 追蹤 40 個 repo、用格狀檢視：追蹤清單與儀表板整頁都比視窗長很多（清單檢視是在自己的框裡捲） */
-async function routeLongWatchlist(page: Page) {
-  await page.addInitScript(() => localStorage.setItem("starscope_watchlist_view_mode", "grid"));
+/** 追蹤 40 個 repo。預設用格狀檢視：追蹤清單與儀表板整頁都比視窗長很多（清單檢視是在自己的框裡捲） */
+async function routeLongWatchlist(page: Page, view: "grid" | "list" = "grid") {
+  await page.addInitScript((v) => localStorage.setItem("starscope_watchlist_view_mode", v), view);
   const repos = Array.from({ length: 40 }, (_, i) => ({
     ...watchlistRepos[0],
     id: i + 1,
@@ -473,7 +473,7 @@ test.describe("Focus ring on list rows inside clipping containers", () => {
   test("watchlist cards in selection mode show their whole focus ring inside the virtual list rows", async ({
     page,
   }) => {
-    // 選取模式的卡片本身可以 Tab 到（切換選取），外框是瀏覽器原生的那一種
+    // 選取模式的卡片本身可以 Tab 到（切換選取）
     const tree = await mockWatchlist(page);
     try {
       await openPage(page, "nav-watchlist");
@@ -488,10 +488,97 @@ test.describe("Focus ring on list rows inside clipping containers", () => {
     }
   });
 
-  test("trend rows show their whole focus ring inside the horizontally scrolling table", async ({
+  test("selected and focused watchlist cards look different, also when both at once", async ({
+    page,
+    browserName,
+  }) => {
+    const tree = await mockWatchlist(page);
+    try {
+      await openPage(page, "nav-watchlist");
+      const enter = page.getByTestId("enter-selection-btn");
+      await expect(enter).toBeVisible({ timeout: 10000 });
+      await enter.focus();
+      await page.keyboard.press("Enter");
+      const cards = page.locator('.repo-card[tabindex="0"]');
+      await expect(cards).toHaveCount(watchlistRepos.length);
+
+      // 外緣（選取畫的）與焦點外框各在距卡片上緣多遠的地方；兩圈之間要留縫，不然黏成一條看不出是兩圈
+      const look = (card: Locator) =>
+        card.evaluate((el) => {
+          const accent = document.createElement("i");
+          accent.style.color = "var(--accent-fg)";
+          el.append(accent);
+          const accentColor = getComputedStyle(accent).color;
+          accent.remove();
+          const s = getComputedStyle(el);
+          const ring = s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0;
+          const outerEdge = -parseFloat(s.outlineOffset) - parseFloat(s.outlineWidth);
+          return {
+            selected: s.borderTopColor === accentColor && s.backgroundImage.includes(accentColor),
+            focused: ring && s.outlineColor === accentColor,
+            gap: ring ? outerEdge - parseFloat(s.borderTopWidth) : null,
+          };
+        });
+      const gap = 2;
+      // 邊框變色有過場動畫：等它到終點
+      const expectLook = async (card: Locator, selected: boolean, focused: boolean) =>
+        expect.poll(() => look(card)).toEqual({ selected, focused, gap: focused ? gap : null });
+
+      await cards.nth(0).focus();
+      await expectLook(cards.nth(0), false, true);
+      await page.keyboard.press("Enter");
+      await expectLook(cards.nth(0), true, true);
+      await cards.nth(1).focus();
+      await expectLook(cards.nth(0), true, false);
+      await expectLook(cards.nth(1), false, true);
+      await expectLook(cards.nth(2), false, false);
+
+      // 滑鼠移上去時卡片會換邊框的顏色，選取的外緣不能跟著不見
+      if (browserName === "chromium") {
+        await cards.nth(0).hover();
+        await expect
+          .poll(() => cards.nth(0).evaluate((el) => getComputedStyle(el).transform))
+          .toBe("matrix(1, 0, 0, 1, 0, -2)");
+        await expectLook(cards.nth(0), true, false);
+      }
+    } finally {
+      await tree.dispose();
+    }
+  });
+
+  test("a watchlist card that lifts up under the mouse stays whole inside its virtual list row", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "螢幕鎖定時 WebKit 收不到滑鼠事件");
+    const tree = await mockWatchlist(page);
+    try {
+      await openPage(page, "nav-watchlist");
+      const rows = page.locator(".virtual-repo-item");
+      await expect(rows).toHaveCount(watchlistRepos.length, { timeout: 10000 });
+      const card = rows.first().locator(".repo-card");
+      /** 卡片上緣比列的上緣低多少：負的就是被裁掉 */
+      const room = () =>
+        card.evaluate(
+          (el) =>
+            el.getBoundingClientRect().top -
+            el.closest(".virtual-repo-item")!.getBoundingClientRect().top
+        );
+      const resting = await room();
+
+      await card.hover();
+
+      await expect.poll(room).toBe(resting - 2);
+      expect(await room()).toBeGreaterThanOrEqual(0);
+    } finally {
+      await tree.dispose();
+    }
+  });
+
+  test("trend rows' expand buttons are big enough to hit and show their whole focus ring", async ({
     page,
   }) => {
-    // 關掉展開的列時焦點落回那一列；表格外層可以左右捲動，最後一列的下緣也貼著它
+    // 表格外層可以左右捲動，按鈕又比它佔的位置大：外框不能被裁、也不能蓋到旁邊的名次
     const repos = [1, 2, 3].map(trendingRepo);
     await page.route(
       (url) => url.pathname === "/api/trends/",
@@ -506,7 +593,130 @@ test.describe("Focus ring on list rows inside clipping containers", () => {
     );
     await openPage(page, "nav-trends");
 
-    await expectWholeRing(page.locator('.trends-table tr[tabindex="-1"]'), repos.length);
+    const buttons = page.locator(".trend-row-expandable .rank-col button");
+    await expectWholeRing(buttons, repos.length);
+    for (const button of await buttons.all()) {
+      const { width, height, toBadge } = await button.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const badge = el.parentElement!.querySelector(".rank-badge")!.getBoundingClientRect();
+        return { width: box.width, height: box.height, toBadge: badge.left - box.right };
+      });
+      expect(Math.min(width, height)).toBeGreaterThanOrEqual(24);
+      expect(toBadge).toBeGreaterThanOrEqual(0);
+    }
+  });
+});
+
+test.describe("Focus stays clear of the fixed app header", () => {
+  test.beforeEach(async ({ page }) => blockWrites(page));
+
+  /**
+   * 用 Shift+Tab 回到 target，要露在頂部列下面。按之前先捲到它的上緣離視窗上緣約 top：
+   * 瀏覽器不知道有固定的頂部列，在那裡的控制項對它來說已經看得到，不會再捲
+   */
+  async function stepBackOnto(page: Page, browserName: string, target: Locator, top: number) {
+    /** 上緣比頂部列的下緣低多少：負的就是被蓋住 */
+    const clearance = () =>
+      target.evaluate(
+        (el) =>
+          el.getBoundingClientRect().top -
+          document.querySelector(".app-header")!.getBoundingClientRect().bottom
+      );
+    await target.focus();
+    await page.keyboard.press(tabKey(browserName));
+    await expect(target).not.toBeFocused();
+    await target.evaluate((el, y) => {
+      window.scrollBy({ top: el.getBoundingClientRect().top - y, behavior: "instant" });
+    }, top);
+    expect(await clearance(), "按之前在頂部列底下").toBeLessThan(0);
+
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Shift+Tab" : "Shift+Tab");
+
+    await expect(target).toBeFocused();
+    // WebKit 移了焦點、下一次更新畫面時才捲
+    await expect.poll(clearance).toBeGreaterThanOrEqual(0);
+  }
+
+  test("going back to a card, its link or its button brings it out from under the header", async ({
+    page,
+    browserName,
+  }) => {
+    await routeLongWatchlist(page);
+    await openPage(page, "nav-watchlist");
+    const card = page.locator(".repo-card").nth(20);
+    await expect(card).toBeVisible({ timeout: 15000 });
+    await pageEntered(page);
+
+    for (const target of [card.getByRole("link").first(), card.getByRole("button").first()]) {
+      // 整顆在頂部列底下、只露出一截
+      for (const top of [10, 50]) {
+        await stepBackOnto(page, browserName, target, top);
+      }
+    }
+
+    // 選取模式的卡片本身也能拿到焦點
+    await page.getByTestId("enter-selection-btn").focus();
+    await page.keyboard.press("Enter");
+    await expect(card).toHaveAttribute("tabindex", "0");
+    await stepBackOnto(page, browserName, card, 10);
+  });
+
+  test("going back to a drop-down or a file picker in settings brings it out from under the header", async ({
+    page,
+    browserName,
+  }) => {
+    await openPage(page, "nav-settings");
+    const fields = [
+      page.getByTestId("interests-section").locator("select").first(),
+      page.getByTestId("import-section").locator('input[type="file"]'),
+    ];
+    for (const field of fields) await expect(field).toBeVisible({ timeout: 15000 });
+    await pageEntered(page);
+
+    for (const field of fields) await stepBackOnto(page, browserName, field, 10);
+  });
+
+  test("does not scroll a list that scrolls by itself further than needed", async ({ page }) => {
+    // 留給頂部列的距離是照整頁的捲動算的：清單自己的捲動框上方沒有頂部列
+    await routeLongWatchlist(page, "list");
+    await openPage(page, "nav-watchlist");
+    const row = page.locator(".virtual-repo-item").nth(2);
+    await expect(row).toBeVisible({ timeout: 15000 });
+    await pageEntered(page);
+
+    const moved = await row.evaluate(async (el) => {
+      const list = el.parentElement!;
+      const button = el.querySelector("button")!;
+      // 按鈕離捲動框的上緣 10px：已經看得到，不用捲
+      list.scrollTop += button.getBoundingClientRect().top - list.getBoundingClientRect().top - 10;
+      const before = list.scrollTop;
+      button.focus();
+      // WebKit 到下一次更新畫面時才捲
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return { before, after: list.scrollTop };
+    });
+
+    expect(moved.before).toBeGreaterThan(0);
+    expect(moved.after).toBe(moved.before);
+  });
+
+  test("leaves the add-to-category menu's own scrolling alone", async ({ page }) => {
+    const tree = await mockWatchlist(page);
+    try {
+      await openPage(page, "nav-watchlist");
+      for (const testId of ["enter-selection-btn", "select-all-btn", "batch-add-to-category"]) {
+        const control = page.getByTestId(testId);
+        await expect(control).toBeVisible({ timeout: 10000 });
+        await control.focus();
+        await page.keyboard.press("Enter");
+      }
+      const item = page.getByRole("menuitem", { name: "Frontend" });
+      await expect(item).toBeFocused();
+
+      expect(await item.evaluate((el) => getComputedStyle(el).scrollMarginTop)).toBe("0px");
+    } finally {
+      await tree.dispose();
+    }
   });
 });
 

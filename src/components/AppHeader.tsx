@@ -72,6 +72,9 @@ export function AppHeader({
     : t.settings.appearance.switchToDark;
   const langTitle = t.settings.appearance.switchLanguage;
 
+  // 視窗拉窄時放不下整排：哪些字先收起來看語言與離線標示（App.css）
+  const navClassName = `nav-container ${isEnglish ? "nav-en" : "nav-zh"}${isOnline ? "" : " nav-offline"}`;
+
   return (
     <>
       {/* RustRover 會對下面這行報「Cannot resolve anchor #main-content」——那是誤報：
@@ -85,10 +88,15 @@ export function AppHeader({
         {t.common.skipToContent}
       </a>
       <header className="app-header">
-        <nav className="nav-container" aria-label={t.nav.mainNavigation}>
+        <nav className={navClassName} aria-label={t.nav.mainNavigation}>
           {/* 左側：Logo 與導覽 */}
           <div className="nav-left">
-            <button className="nav-logo" onClick={() => onPageChange("dashboard")}>
+            {/* 離線又窄時會收起按鈕裡的文字，名稱不能只靠它 */}
+            <button
+              className="nav-logo"
+              onClick={() => onPageChange("dashboard")}
+              aria-label={t.nav.brand}
+            >
               <StarIcon size={32} className="logo-icon" />
               <span className="logo-text">StarScope</span>
             </button>
@@ -102,6 +110,7 @@ export function AppHeader({
                   onClick={() => onPageChange(item.id)}
                   aria-current={currentPage === item.id ? "page" : undefined}
                   aria-label={item.label}
+                  title={item.label}
                 >
                   <span className="nav-item-icon" aria-hidden="true">
                     {item.icon}
