@@ -109,7 +109,7 @@ npm run test:e2e:headed   # 顯示瀏覽器視窗
 ```
 
 e2e 的 sidecar 只連本機的假 GitHub（`e2e/fake_github/server.py`，port 8010，由 `STARSCOPE_GITHUB_API_BASE` 改連），
-一律不帶 token：本機直接跑 `npm run test:e2e:chromium` 就好，碰不到 Keychain token、不會在 GitHub 上按 star。
+一律不帶 token、不讀 `.env`：本機直接跑 `npm run test:e2e:chromium` 就好，碰不到 Keychain token、不會在 GitHub 上按 star。
 新增 e2e 用的 fixture repo 前，先把它的 `GET /repos/{owner}/{repo}` 真實回應錄進 `e2e/fake_github/repos/{owner}__{repo}.json`。
 
 e2e 大量 Loading 逾時時先看 `/tmp/starscope-e2e/starscope.log` 的 `-->`／`<--` 數量：對不起來就是 sidecar 卡住，不是測試 flaky。

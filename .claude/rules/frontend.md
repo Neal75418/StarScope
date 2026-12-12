@@ -121,12 +121,15 @@ paths:
 
 - `useFeed()` 的 `stats` 尚未載到時是 `null`，**不要用 0 佔位**——那會被讀成「真的是 0 次」
 - **自動產生機制**：只在 GET /feed 的 `has_interests` 為 true、`generated` 為 false（後端記下這一天用目前的興趣與排除字詞
-  產生過、每個興趣都搜過時是 true，見 `feed_generator.generate_feed`）、今日 feed 是空的、沒有在重讀（`fetchStatus` 不是 idle
+  產生過、每個興趣都搜過時是 true，見 `feed_generator.generate_feed`）、`interests_rejected` 為 false（同一天用同一組搜過、
+  每個興趣都被 GitHub 拒收時是 true，這時 `generated` 是 false）、今日 feed 是空的、沒有在重讀（`fetchStatus` 不是 idle
   時快取裡的值可能是改興趣之前的，含斷線暫停）、且這次掛載裡這一天還沒產生過（看產生 mutation 的 `variables` 與它回的
   `feed_date`：快取是前一天的空推薦時，送出的是前一天、後端產生的是今天）時才 `generateFeed`。沒有興趣時不產生
   （只會回 0，還計入本機 6 次／分鐘限流）。因連不上資料引擎而失敗時，`useSidecarPhase()` 從非 up 變回 up 才再產生一次。
   真的空時不給重試鈕，依 `has_interests` 說去新增興趣或今天沒有新的；讀不到給 `load.retry`，產生失敗給 `generate.retry`（每個興趣都被 GitHub 拒收時不給：說明叫使用者到設定頁改興趣，見 `retryWontHelp`）。
   後端每個興趣都沒搜到時拋錯（見 `_explain_unsearched`），不回 0
+- 今天每個興趣都被 GitHub 拒收：讀到 `interests_rejected` 就由 `generate.failure` 給 `INTERESTS_REJECTED`（正在重讀時不給，可能剛改了
+  興趣），不送產生；產生時才被拒收的，要重讀今日 feed（`onError` 失效 `feed.today`），不然快取 5 分鐘內回來又會送一次
 - ⚠️ 產生的 mutation 刻意用**共用的** `GENERATE_FEED_KEY`，不用 `useInstanceMutationKey`：產生中離開探索頁再回來，新的掛載要把
   舊實例還在跑的那一個算進去，才不會再送一次（後端兩個一起把每個興趣搜一遍）。送出前同步問 `queryClient.isMutating`
   （擋 StrictMode 掛載時 effect 連跑兩次、重試連按）；effect 依賴 `useIsMutating`，別處的那一個做完時才會重新判斷
@@ -135,7 +138,8 @@ paths:
   今日 feed 重讀回來」（用 `refetch`：斷線時 `invalidateQueries` 碰到暫停的查詢會直接 resolve）與別的掛載送的還在跑；
   `rereadingEmpty`（空的今日 feed 正在重讀）時畫面也是骨架，才不會照舊快取先閃一下空狀態
 - `useInterests()` 的寫入用 `mutateAsync` 回傳 Promise（呼叫端依實際結果決定 toast）；興趣與排除字詞的新增、移除（成功或失敗）
-  都一併失效 `feed.today`：`has_interests`、`generated` 在快取裡 5 分鐘內算新鮮。不另外猜要寫什麼進快取，重讀回來才算數
+  都一併失效 `feed.today`：`has_interests`、`generated`、`interests_rejected` 在快取裡 5 分鐘內算新鮮。不另外猜要寫什麼進快取，
+  重讀回來才算數
 
 ## 自上次以來摘要（Dashboard 段一）
 
@@ -144,7 +148,8 @@ paths:
   （表沒有 AUTOINCREMENT，id 會重用）
 - `queryKeys.digest` 刻意不在 `dashboard` 底下：Dashboard 重整會 invalidate 整棵，重抓只回新項目會蓋掉這批；重整改走 `appendNew`
 - `useDigest` 只在 `canMarkSeen`（面板真的渲染）時送 seen，每個快取物件只送一次——重新掛載重送舊 cursor 會把壓低的游標抬回去
-- 自動附加：diagnostics 的 `fetch_in_progress` 由 true 轉 false（抓取結束）；同步狀態的 `last_context_signal_at`、`last_signal_detection_at`、
+- 自動附加：diagnostics 的 `fetch_in_progress` 由 true 轉 false（抓取結束；給 `useDigest` 的是 `lastReadFetchInProgress`，讀不到時維持
+  上一次的值，不是給畫面的 `isFetchInProgress`）；同步狀態的 `last_context_signal_at`、`last_signal_detection_at`、
   `last_triggered_alert_at` 任一個跟基準不同（HN 與新版本的排程、警報檢查都不持有抓取的鎖，抓取結束那一刻還沒寫；launchd
   收集器在另一個行程抓取與偵測，`fetch_in_progress` 看不到）；掛上後、讀到一份掛上之後才讀的同步狀態為止，`last_snapshot_at`
   也比（在別頁開始並結束的抓取）。基準是讀到畫面上這份摘要時快取裡的同步狀態（`readDigest`，Dashboard 與啟動頁的預抓都用），
@@ -166,8 +171,8 @@ re-render：`WatchlistStateContext`（只讀狀態）／`WatchlistActionsContext
 - ⚠️ `rowComponent` **必須是模組層級的穩定引用**，資料一律走 `rowProps`。v2 內部是
   `useMemo(() => memo(rowComponent), [rowComponent])`——在元件內定義 row component 會讓每次 render 整張表重掛
 - 列高：`RepoList` 用 `useDynamicRowHeight`（ResizeObserver 量每一列的 border box），列高跟著內容走；卡片間距是
-  `.virtual-repo-item` 的 padding-bottom（量得到，margin 量不到）。快取以位置為 key，順序變了 react-window 會在 rowProps 換了之後
-  重新觀察、照新位置再量一次（RepoRow 要展開 `ariaAttributes`，react-window 靠 aria-posinset 對位置）。不要改回寫死的列高：
+  `.virtual-repo-item` 的上下 padding（量得到，margin 量不到；上方的 2px 給滑過時上浮的卡片）。快取以位置為 key，順序變了
+  react-window 會在 rowProps 換了之後重新觀察、照新位置再量一次（RepoRow 要展開 `ariaAttributes`，react-window 靠 aria-posinset 對位置）。不要改回寫死的列高：
   有徽章且描述兩行的收合卡片、展開的圖表、HN 討論面板、回填列換行、重讀失敗多一列都會被裁掉。代價：高度一變會畫出一格
   位置錯的畫面（RO 的 setState 下一格才生效）；可視區上方的列改變高度時畫面不保持位置（捲回開過 HN 討論的列、批次徽章晚到、可視區上方展開中的 HN 討論跟著追蹤清單
   重讀後多了文章或「沒有更新成功」那一列）
