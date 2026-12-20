@@ -40,6 +40,12 @@ export default defineConfig(async () => ({
       },
     },
   },
+  // e2e 的 vite（playwright.config.ts 與 CI 帶 STARSCOPE_E2E=1）用自己的快取目錄。vite 會擋下同一個專案的第二個 dev server，
+  // 但只查 cacheDir/lock 底下的紀錄，分開之後開著 app 也能跑 e2e；依賴快取也各用各的，e2e 重打依賴時不會刪掉 app
+  // 正在用的那份。不用 --bypass-lock：加在 dev script 會連 app 被開兩次的檢查一起拿掉；只加在 e2e 的指令上，
+  // 兩邊仍共用 node_modules/.vite/deps，會互相刪掉重打
+  cacheDir: process.env.STARSCOPE_E2E ? "node_modules/.vite-e2e" : undefined,
+
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

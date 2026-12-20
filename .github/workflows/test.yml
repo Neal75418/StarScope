@@ -213,7 +213,8 @@ jobs:
       - name: Start Vite dev server
         # 輸出導向檔案：Vite 起不來時整排 spec 都是 connection refused，只印出 sidecar 的
         # 日誌會把鍋甩給後端
-        run: VITE_API_URL=http://127.0.0.1:8009 npm run dev -- --port 1421 --strictPort > /tmp/vite-e2e.log 2>&1 &
+        # STARSCOPE_E2E 跟本機 e2e 一樣讓 vite 用自己的快取目錄（見 vite.config.ts 的 cacheDir），CI 才走得到這條設定
+        run: STARSCOPE_E2E=1 VITE_API_URL=http://127.0.0.1:8009 npm run dev -- --port 1421 --strictPort > /tmp/vite-e2e.log 2>&1 &
 
       - name: Wait for Vite
         # 與 Wait for sidecar 同形：迴圈跑完仍往下走的話，失敗會被歸咎到 sidecar

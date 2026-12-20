@@ -112,7 +112,8 @@ export default defineConfig({
           timeout: 60000,
         },
         {
-          command: `VITE_API_URL=http://127.0.0.1:${E2E_SIDECAR_PORT} npm run dev -- --port ${E2E_WEB_PORT} --strictPort`,
+          // STARSCOPE_E2E 讓這個 vite 用自己的快取目錄，開著 app 也起得來（原因見 vite.config.ts 的 cacheDir）
+          command: `STARSCOPE_E2E=1 VITE_API_URL=http://127.0.0.1:${E2E_SIDECAR_PORT} npm run dev -- --port ${E2E_WEB_PORT} --strictPort`,
           url: `http://localhost:${E2E_WEB_PORT}`,
           reuseExistingServer: false,
           timeout: 30000,
