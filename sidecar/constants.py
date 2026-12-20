@@ -6,7 +6,7 @@
 from enum import StrEnum
 
 # 應用程式版本
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.2.0"
 
 # 沒設過時的抓取間隔（分鐘）：排程器用它，設定頁也顯示它，要是設定頁可選的值之一（app_settings 的 ALLOWED_FETCH_INTERVALS）
 DEFAULT_FETCH_INTERVAL_MINUTES = 60

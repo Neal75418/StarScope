@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+---
+
+## [1.2.0] — 2026-12-20
+
 ### 修復
 
 - **追蹤清單選取模式下，點卡片上的勾選框沒有作用，按卡片上的按鈕也會改到選取** — 用滑鼠點勾選框時，勾選框切換一次、點擊又傳到卡片再切換一次，結果等於沒勾；點卡片上的「重新整理」「移除」「圖表」或專案名稱，除了按鈕本身的動作還會順便切換選取；鍵盤在這些按鈕上按 Enter 或空白鍵，只切換選取、按鈕沒有反應；在卡片上按住空白鍵會一直來回切換。現在勾選框、按鈕與連結各自做自己的事，只有點卡片本身或在卡片上按 Enter／空白鍵才切換選取，一次只切換一次
@@ -530,7 +534,8 @@
 
 ---
 
-[Unreleased]: https://github.com/Neal75418/StarScope/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/Neal75418/StarScope/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/Neal75418/StarScope/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/Neal75418/StarScope/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Neal75418/StarScope/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Neal75418/StarScope/compare/v0.4.3...v1.0.0
