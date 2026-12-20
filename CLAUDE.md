@@ -166,6 +166,10 @@ Intel 版還包著 placeholder）。只改 sidecar 時可先跑 `verify-sidecar.
 smoke test，macOS 並驗證簽章。打 tag 後 release 先建成 draft；repo 開了 immutable releases，draft 發佈之後就不能換安裝檔、
 tag 也不能移動，發佈前先確認安裝檔。
 
+發版那筆一起改七處版號（package.json、package-lock.json 的 version 與 packages[""]、tauri.conf.json、Cargo.toml、
+Cargo.lock 的 starscope、`sidecar/constants.py` 的 `APP_VERSION`），並把 CHANGELOG 的 Unreleased 收成新段落、補上比較連結；
+改完跑 `tests/test_app_version_consistency.py`：漏改哪一處、哪條連結對不上，它會逐處列出來。
+
 打包版本機實測用 `scripts/run-packaged-app.sh`（只支援 macOS）：隔離資料、不讀 token、不動 repo 的 `src-tauri/sidecar/`；
 前端 localStorage 與已安裝的 StarScope 共用，隔離不了。⚠️ 從終端機啟動時視窗不會到前景：被蓋住的 WebView 整頁暫停
 （計時器、請求都不跑），要先點一下視窗再觀察。
