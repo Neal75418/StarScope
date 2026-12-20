@@ -125,6 +125,9 @@ Phase B 第一個任務：掛上 rate_limiter 計數實跑一天，量出 search
 - **首次體驗**：興趣清單為空時，feed 顯示引導畫面請使用者先填 3–5 個興趣；不做 onboarding 精靈。
 - 其他頁面不動。
 
+> 2026-08-16 決定不做「從你的 star 建議興趣」：實測只會產出 `ai`／`typescript`／`python` 這類沒有鑑別度的通用詞，
+> 理由見 `2026-08-16-repo-health-and-yearly-cleanup-design.md` 的「刻意不做」。
+
 ## 測試策略
 
 - **評分器（純函數）窮舉單元測試**：三種 kind 的匹配權重、momentum 邊界（created 當天、zero stars）、freshness 衰減端點。門檻類邏輯窮舉，不抽樣。
