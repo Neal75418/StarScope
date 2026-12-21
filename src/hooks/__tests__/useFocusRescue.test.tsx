@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { useFocusRescue } from "../useFocusRescue";
-import type { FocusRescueOptions } from "../../lib/focusRescue";
+import { lost, type FocusRescueOptions } from "../../lib/focusRescue";
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
@@ -94,7 +94,9 @@ describe("useFocusRescue", () => {
   });
 
   it("does not treat a re-render as a removal", async () => {
-    // 被藏起來、還拿著焦點的元素也算掉了：ref 引用若每次 render 都換，React 會先跑舊的 cleanup，焦點就被移走
+    // 被藏起來、還拿著焦點的元素也算掉了：ref 引用若每次 render 都換，React 會先跑舊的 cleanup，救援就把焦點移到落點。
+    // 藏起來的元素上的焦點也可能被引擎自己移回 body（jsdom 若有做，是在下一次畫面更新的計時器裡，時間到沒到看測試跑多快），
+    // 所以只看救援有沒有動手
     function Hideable({ hidden }: { hidden: boolean }) {
       const ref = useFocusRescue<HTMLDivElement>({ to: ["@elsewhere"] });
       return (
@@ -112,11 +114,14 @@ describe("useFocusRescue", () => {
     }
     const { rerender } = render(<Hideable hidden={false} />);
     screen.getByRole("button", { name: "Inside" }).focus();
+    // 前提：焦點真的在掛 ref 的元素裡，藏起來之後 lost() 也成立；少一個，換引用的 bug 也不會觸發救援
+    expect(screen.getByRole("button", { name: "Inside" })).toHaveFocus();
 
     rerender(<Hideable hidden />);
+    expect(lost()).toBe(true);
     await settle();
 
-    expect(document.activeElement).toBe(screen.getByText("Inside"));
+    expect(screen.getByText("Elsewhere")).not.toHaveFocus();
   });
 
   it("uses the options of the latest render", async () => {
