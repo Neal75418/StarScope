@@ -92,11 +92,12 @@ conftest 沒拿到 `STARSCOPE_DATA_DIR` 時會自己指到暫存目錄（`tests/
 引入時 alembic 會自帶版本表，所以**現在不要先發明一個手工維護的 schema 版本號**。`AppSettingKey.LAST_OPENED_APP_VERSION`
 記的是「上次開啟這個 DB 的 app 版本」，用途是診斷（外部使用者沒有遙測），不是遷移依據。
 
-**schema 變更必須維持加法**：安裝版與開發模式可能跑不同版本的程式碼，卻共用 `~/.starscope` 同一個資料庫。
-`ensure_columns()` 只新增欄位、索引，舊版程式會忽略它不認識的欄位與資料表，所以加法變更兩邊都能用；
-改名、刪欄位、改型別會讓其中一邊壞掉。同一個資料庫也存著 APScheduler 的排程：job 的 id 與函式只能新增，
-不能改名或刪除——另一個版本還原不了的 job 會被刪掉。只靠新版寫入才成立的資料條件（例如只有 Python 端
-`default=`、沒有 `server_default` 的欄位），舊版寫入的資料列不會滿足。
+**schema 變更必須維持加法**：安裝版、背景收集器與開發模式可能跑不同版本的程式碼（收集器固定在發佈版本、每小時都會寫入），
+卻共用 `~/.starscope` 同一個資料庫。
+`ensure_columns()` 只新增欄位、把非唯一索引對齊 model，舊版程式會忽略它不認識的欄位與資料表，所以加法變更兩邊都能用；
+改名、刪欄位、改型別會讓其中一邊壞掉；非唯一索引要改欄位就換名字，同名不同欄位會被兩邊的 `ensure_columns()` 輪流 DROP 再 CREATE。
+同一個資料庫也存著 APScheduler 的排程：job 的 id 與函式只能新增，不能改名或刪除——另一個版本還原不了的 job 會被刪掉。
+只靠新版寫入才成立的資料條件（例如只有 Python 端 `default=`、沒有 `server_default` 的欄位），舊版寫入的資料列不會滿足。
 
 ## endpoint 沒有 await 就寫 `def`
 
@@ -142,10 +143,11 @@ backup、context_fetcher、feed_generator、github、release_fetcher、settings�
 ## 無頭收集器（不開 App 也收資料）
 
 `sidecar/run_jobs.py` 由 launchd 每小時跑一次（plist 在 `scripts/launchd/`，裝在 `~/Library/LaunchAgents/`）。**做什麼、
-為什麼安全、離線怎麼辦，都寫在它的 docstring 裡**——不在這裡複述。
+為什麼安全、離線怎麼辦，都寫在它的 docstring 裡**——不在這裡複述。跑的是 `~/.local/share/starscope-collector` 那份固定在
+發佈版本的 clone，不是這個 repo：改 repo 的 sidecar 不會影響收集器；發版後照 `scripts/launchd/README.md` 更新那份。
 
 - 生死看心跳：`~/.starscope/jobs.log` 裡每輪一行 `[collector] <開始時間> <結果> in Ns`（丟出例外時是 `… FAILED after Ns: …`）。
-  停止更新＝launchd 斷了（最常見原因：repo 搬家後 plist 裡的絕對路徑失效）
+  停止更新＝launchd 斷了（最常見原因：那份 clone 搬家或刪掉，plist 裡的絕對路徑失效）
 - 與開著的 App 併發安全的關鍵是「skip 查 DB 的 fetched_at」，不是行程內的鎖
 - ⚠️ dev 模式下改 `sidecar/` 的檔案會觸發 uvicorn 熱重載＝重跑啟動序列（star 同步＋抓取）。重載風暴可能把 star 同步殺在半路
   留下鎖——鎖有 10 分鐘 TTL 會自癒，看到「already_running」先看時間再懷疑卡死

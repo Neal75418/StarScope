@@ -5,20 +5,22 @@
     <key>Label</key>
     <string>com.nealchen.starscope.collector</string>
 
-    <!-- venv 的絕對路徑：repo 搬家要跟著改，症狀是 jobs.log 停止更新
+    <!-- 跑的是另一份固定在發佈版本的 clone，不是開發用的 repo：repo 裡還沒提交的改動、升依賴時改到一半的 venv，
+         才不會被每小時那一輪拿去寫真實資料。建立與發版後更新的步驟見 StarScope repo 的 scripts/launchd/README.md。
+         絕對路徑：那份 clone 搬家或刪掉，症狀是 jobs.log 停止更新
          （Daredevil 的教訓：launchd 的東西會靜默過時，靠心跳判生死） -->
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/nealchen/RustroverProjects/StarScope/sidecar/.venv/bin/python</string>
-        <string>/Users/nealchen/RustroverProjects/StarScope/sidecar/run_jobs.py</string>
+        <string>/Users/nealchen/.local/share/starscope-collector/sidecar/.venv/bin/python</string>
+        <string>/Users/nealchen/.local/share/starscope-collector/sidecar/run_jobs.py</string>
     </array>
     <key>WorkingDirectory</key>
-    <string>/Users/nealchen/RustroverProjects/StarScope/sidecar</string>
+    <string>/Users/nealchen/.local/share/starscope-collector/sidecar</string>
 
     <!-- 每小時；睡眠期間跳過，開蓋後合併補跑一次 -->
     <key>StartInterval</key>
     <integer>3600</integer>
-    <!-- 載入（含登入）當下先跑一次：重開機後不用等第一個整點 -->
+    <!-- 載入（含登入）當下先跑一次：重開機後不用等滿第一個小時 -->
     <key>RunAtLoad</key>
     <true/>
 
