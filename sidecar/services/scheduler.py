@@ -13,7 +13,7 @@ import time as _time
 import uuid
 from collections.abc import MutableMapping
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -774,19 +774,25 @@ def _register_fetch_job(scheduler, interval_minutes: int) -> None:
     )
 
 
-def _register_alert_job(scheduler, interval_minutes: int) -> None:
-    """註冊警報檢查工作：間隔跟抓取相同，不等抓取做完。
+def alert_check_trigger(interval_minutes: int) -> IntervalTrigger:
+    """警報檢查的觸發器：1 分鐘後跑第一次，之後每 interval_minutes 分鐘一次。
 
-    start_date 是不帶時區的 UTC，APScheduler 把它當成本機時間，所以實際跟抓取錯開多久要看時區與間隔
-    （UTC+8、間隔 60 分鐘時是 1 分鐘）；UTC 以西的時區 start_date 落在未來，這個排程第一次跑要多等幾小時
-    （UTC-5 是 5 小時）。啟動時那一輪收集（run_collection_cycle）自己會檢查一次，不靠這個排程。
+    start_date 要帶時區：不帶的話 APScheduler 把它當成本機時間，拿 utc_now() 來用就會差一個時區
+    """
+    return IntervalTrigger(
+        minutes=interval_minutes,
+        start_date=datetime.now(timezone.utc) + timedelta(minutes=1),
+    )
+
+
+def _register_alert_job(scheduler, interval_minutes: int) -> None:
+    """註冊警報檢查工作，間隔跟抓取相同：登記後 1 分鐘跑第一次，之後每輪排在定時抓取開始後 1 分鐘，不等抓取做完。
+
+    啟動時那一輪收集（run_collection_cycle）自己會檢查一次，不靠這個排程。
     """
     scheduler.add_job(
         check_alerts_job,
-        trigger=IntervalTrigger(
-            minutes=interval_minutes,
-            start_date=utc_now() + timedelta(minutes=1),
-        ),
+        trigger=alert_check_trigger(interval_minutes),
         id="check_alerts",
         name="Check alert rules",
         replace_existing=True,

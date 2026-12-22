@@ -133,10 +133,8 @@ def update_fetch_interval(body: FetchIntervalUpdate, db: Annotated[Session, Depe
 
     # 立即更新排程器
     try:
-        from services.scheduler import get_scheduler
+        from services.scheduler import alert_check_trigger, get_scheduler
         from apscheduler.triggers.interval import IntervalTrigger
-        from utils.time import utc_now
-        from datetime import timedelta
 
         scheduler = get_scheduler()
         if scheduler.running:
@@ -146,10 +144,7 @@ def update_fetch_interval(body: FetchIntervalUpdate, db: Annotated[Session, Depe
             )
             scheduler.reschedule_job(
                 "check_alerts",
-                trigger=IntervalTrigger(
-                    minutes=body.interval_minutes,
-                    start_date=utc_now() + timedelta(minutes=1),
-                ),
+                trigger=alert_check_trigger(body.interval_minutes),
             )
     except Exception as e:
         # 排程器更新失敗不影響設定儲存，但記錄警告

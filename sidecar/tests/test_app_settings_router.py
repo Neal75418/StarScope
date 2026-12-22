@@ -2,6 +2,8 @@
 app_settings 端點的測試。
 """
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -73,6 +75,37 @@ class TestUpdateFetchInterval:
             resp = client.put("/api/settings/fetch-interval", json={"interval_minutes": 360})
         assert resp.status_code == 200
         mock_scheduler.reschedule_job.assert_not_called()
+
+    @staticmethod
+    def _rescheduled_triggers(client, interval_minutes: int) -> dict:
+        """改間隔，回傳排程器收到的觸發器（job id → trigger）。"""
+        mock_scheduler = MagicMock()
+        mock_scheduler.running = True
+        with patch("services.scheduler.get_scheduler", return_value=mock_scheduler):
+            resp = client.put("/api/settings/fetch-interval", json={"interval_minutes": interval_minutes})
+        assert resp.status_code == 200
+        return {call.args[0]: call.kwargs["trigger"] for call in mock_scheduler.reschedule_job.call_args_list}
+
+    def test_fetch_and_alert_check_both_move_to_the_new_interval(self, client):
+        triggers = self._rescheduled_triggers(client, 360)
+
+        assert {job_id: trigger.interval for job_id, trigger in triggers.items()} == {
+            "fetch_all_repos": timedelta(minutes=360),
+            "check_alerts": timedelta(minutes=360),
+        }
+
+    @pytest.mark.parametrize("utc_offset_hours", [-5, 8])
+    def test_alert_check_first_runs_one_minute_after_the_change_in_any_timezone(
+        self, client, machine_utc_offset, utc_offset_hours
+    ):
+        machine_utc_offset(utc_offset_hours)
+
+        before = datetime.now(timezone.utc)
+        trigger = self._rescheduled_triggers(client, 360)["check_alerts"]
+        after = datetime.now(timezone.utc)
+
+        first_run = trigger.get_next_fire_time(None, after)
+        assert before + timedelta(minutes=1) <= first_run <= after + timedelta(minutes=1)
 
 
 class TestGetSnapshotRetention:
@@ -292,7 +325,6 @@ class TestDiagnosticsBackupSurvivesRestart:
     """
 
     def test_reports_backup_from_disk_even_with_empty_health(self, client, monkeypatch):
-        from datetime import datetime, timezone
         # get_scheduler_health 在函式內 import，要 patch 來源模組
         monkeypatch.setattr("services.scheduler.get_scheduler_health", lambda: {
             "last_fetch_success": None, "last_fetch_failure": None,
@@ -351,7 +383,7 @@ class TestDiagnosticsSnapshotFreshness:
         前端當午夜解析。於是這一格整天增長、午夜歸零，跟收集器有沒有在工作無關：
         當日停滯看起來與健康時一模一樣。實測畫面說「14h」時，
         實際最後一次寫入是 30 分鐘前。"""
-        from datetime import date, datetime
+        from datetime import date
 
         repo = Repo(owner="a", name="one", full_name="a/one",
                     url="https://github.com/a/one")
@@ -381,7 +413,7 @@ class TestDiagnosticsSnapshotFreshness:
         """fetched_at 存的是 naive UTC，回報必須標 +00:00——標成別的時區（例如本機的 +08:00）
         會讓畫面差 8 小時，又是一個看起來合理的假數字。另外要取的是 max(fetched_at)：
         回填舊日期的快照 snapshot_date 較早、fetched_at 較晚，「最近寫入」必須是它。"""
-        from datetime import date, datetime, timedelta
+        from datetime import date
 
         repo = Repo(owner="a", name="one", full_name="a/one", url="https://github.com/a/one")
         test_db.add(repo)

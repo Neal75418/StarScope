@@ -34,8 +34,9 @@ import gc
 import sqlite3
 import tracemalloc
 from contextlib import contextmanager
+from datetime import timedelta, timezone
 from types import SimpleNamespace
-from typing import Any, Generator, Sequence
+from typing import Any, Callable, Generator, Sequence
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -291,6 +292,21 @@ def client(test_db, test_session_local, inert_lifespan) -> Generator[TestClient,
         with TestClient(app, base_url="http://127.0.0.1:8008") as test_client:
             yield test_client
         app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def machine_utc_offset(monkeypatch) -> Callable[[int], None]:
+    """回傳一個函式：呼叫後，APScheduler 的 IntervalTrigger 把不帶時區的時間當成 UTC+N 的本機時間。
+
+    它問 tzlocal 的 get_localzone 機器在哪個時區。CI 在 UTC、開發機在別的時區：不固定的話，跟時區有關的測試在兩邊驗到的不是同一件事
+    """
+    def _set(hours: int) -> None:
+        monkeypatch.setattr(
+            "apscheduler.triggers.interval.get_localzone",
+            lambda: timezone(timedelta(hours=hours)),
+        )
+
+    return _set
 
 
 @pytest.fixture

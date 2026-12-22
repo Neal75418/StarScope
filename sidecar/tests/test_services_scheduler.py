@@ -4,6 +4,7 @@ services/scheduler.py（背景排程服務）的測試。
 
 import uuid
 from contextlib import asynccontextmanager, contextmanager
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -11,6 +12,7 @@ import pytest
 from sqlalchemy.exc import SQLAlchemyError
 from unittest.mock import MagicMock, patch, AsyncMock
 
+from routers.app_settings import ALLOWED_FETCH_INTERVALS
 from services.github import GitHubAPIError
 from services.alerts import AlertCheckResult
 from services.feed_generator import InterestsRejectedError
@@ -211,7 +213,6 @@ class TestFetchAllReposJob:
     @pytest.mark.asyncio
     async def test_skip_recent_minutes_skips_freshly_fetched(self, test_db, mock_multiple_repos):
         """近期已抓取的 repo 必須被跳過（skip_recent_minutes 子查詢）。"""
-        from datetime import timedelta
         from db.models import RepoSnapshot
         from utils.time import utc_now
 
@@ -550,6 +551,85 @@ class TestCheckAlertsJob:
         assert any(r.levelname == "CRITICAL" for r in caplog.records)
 
 
+class TestAlertCheckSchedule:
+    """警報檢查排程：登記後 1 分鐘跑第一次，之後每個抓取間隔一次。"""
+
+    @staticmethod
+    def _registered_job(interval_minutes: int):
+        from apscheduler.schedulers.asyncio import AsyncIOScheduler
+        # noinspection PyProtectedMember
+        from services.scheduler import _register_alert_job
+
+        scheduler = AsyncIOScheduler()
+        _register_alert_job(scheduler, interval_minutes)
+        return scheduler.get_job("check_alerts")
+
+    def _registered_trigger(self, interval_minutes: int):
+        return self._registered_job(interval_minutes).trigger
+
+    def test_the_registered_job_checks_alerts(self):
+        assert self._registered_job(60).func is check_alerts_job
+
+    def test_startup_gives_fetch_and_alert_check_the_stored_interval(self, test_db):
+        from apscheduler.schedulers.asyncio import AsyncIOScheduler
+        from db.models import AppSettingKey
+        from services.scheduler import start_scheduler
+        from services.settings import set_setting
+
+        set_setting(AppSettingKey.FETCH_INTERVAL_MINUTES, "360", test_db)
+        scheduler = AsyncIOScheduler()
+
+        # start 換掉：真的啟動要有跑著的 event loop，這裡只看登記了什麼
+        with patch("services.scheduler.get_db_session", new=_mock_db_ctx(test_db)), \
+             patch("services.scheduler.get_scheduler", return_value=scheduler), \
+             patch.object(scheduler, "start"):
+            start_scheduler(60)
+
+        assert {
+            job_id: scheduler.get_job(job_id).trigger.interval for job_id in ("fetch_all_repos", "check_alerts")
+        } == {"fetch_all_repos": timedelta(minutes=360), "check_alerts": timedelta(minutes=360)}
+
+    @pytest.mark.parametrize("utc_offset_hours", [-5, 8])
+    @pytest.mark.parametrize("interval_minutes", sorted(ALLOWED_FETCH_INTERVALS))
+    def test_first_run_is_one_minute_after_registering_in_any_timezone(
+        self, machine_utc_offset, utc_offset_hours, interval_minutes
+    ):
+        machine_utc_offset(utc_offset_hours)
+
+        before = datetime.now(timezone.utc)
+        trigger = self._registered_trigger(interval_minutes)
+        after = datetime.now(timezone.utc)
+
+        first_run = trigger.get_next_fire_time(None, after)
+        assert before + timedelta(minutes=1) <= first_run <= after + timedelta(minutes=1)
+
+    def test_runs_again_every_fetch_interval(self):
+        trigger = self._registered_trigger(360)
+
+        first_run = trigger.get_next_fire_time(None, datetime.now(timezone.utc))
+        assert trigger.get_next_fire_time(first_run, first_run) - first_run == timedelta(minutes=360)
+
+    def test_each_later_run_is_one_minute_after_a_fetch_starts(self, machine_utc_offset):
+        from apscheduler.schedulers.asyncio import AsyncIOScheduler
+        # noinspection PyProtectedMember
+        from services.scheduler import _register_alert_job, _register_fetch_job
+
+        machine_utc_offset(-5)
+        scheduler = AsyncIOScheduler()
+
+        before = datetime.now(timezone.utc)
+        _register_fetch_job(scheduler, 360)
+        _register_alert_job(scheduler, 360)
+        after = datetime.now(timezone.utc)
+
+        first_fetch = scheduler.get_job("fetch_all_repos").trigger.get_next_fire_time(None, after)
+        alert_trigger = scheduler.get_job("check_alerts").trigger
+        first_check = alert_trigger.get_next_fire_time(None, after)
+        second_check = alert_trigger.get_next_fire_time(first_check, first_check)
+        # 兩個排程各自在登記當下起算，所以差距是 1 分鐘再加上兩次登記之間的那一點時間
+        assert timedelta(minutes=1) <= second_check - first_fetch <= timedelta(minutes=1) + (after - before)
+
+
 class TestFetchContextSignalsJob:
     """fetch_context_signals_job 函式的測試。"""
 
@@ -589,8 +669,6 @@ class TestHnScanSkipsWhenScannedRecently:
 
     @staticmethod
     def _last_scan(db, minutes_ago: float) -> None:
-        from datetime import timedelta
-
         from db.models import AppSettingKey
         from schemas.time import to_utc_iso
         from services.settings import set_setting
@@ -665,7 +743,6 @@ class TestReleaseFetchSkipsWhenFetchedRecently:
     @staticmethod
     def _last_fetch(db, minutes_ago: float) -> None:
         """照版本抓取真正的寫法記：naive 的 UTC isoformat"""
-        from datetime import timedelta
 
         from db.models import AppSettingKey
         from services.settings import set_setting
@@ -829,7 +906,6 @@ class TestCleanupOldSnapshots:
     def test_cleanup_with_old_snapshots(self, test_db, mock_repo):
         """清理會刪掉舊快照，但每個 repo 留下最新一筆。"""
         from db.models import RepoSnapshot
-        from datetime import datetime, timedelta, timezone
 
         now = datetime.now(timezone.utc)
 
@@ -871,7 +947,6 @@ class TestCleanupOldSnapshots:
 
     @staticmethod
     def _old_and_new_snapshot(db, repo):
-        from datetime import datetime, timedelta, timezone
         from db.models import RepoSnapshot
 
         now = datetime.now(timezone.utc)
@@ -884,7 +959,6 @@ class TestCleanupOldSnapshots:
 
     def test_a_cleanup_that_deleted_snapshots_is_recorded(self, test_db, mock_repo):
         """最新快照的寫入時間不會因為刪了舊快照而變：前端靠同步狀態的清理時間，重讀涵蓋到被刪日子的圖表與回填狀態。"""
-        from datetime import datetime
         from db.models import AppSettingKey
         from services.settings import get_setting
 
@@ -932,7 +1006,7 @@ class TestCleanupOldSnapshots:
     @staticmethod
     def _rows(db, repo, observed_days_ago, backfilled_days_ago):
         """先寫抓取的觀測列，再寫回填的舊日期列：回填新建的列 id 比較大，fetched_at 是回填當下（不是觀測列）"""
-        from datetime import datetime, time, timedelta
+        from datetime import time
         from db.models import RepoSnapshot
         from utils.time import utc_now
 
