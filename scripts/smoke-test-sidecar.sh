@@ -138,6 +138,6 @@ for ((waited = 0; waited < PARENT_GONE_TIMEOUT_SECONDS; waited++)); do
   fi
   sleep 1
 done
-echo "❌ 父行程消失 ${PARENT_GONE_TIMEOUT_SECONDS}s 後 sidecar 仍在（會佔著 port，下次開 app 整片 403），輸出如下："
+echo "❌ 父行程消失 ${PARENT_GONE_TIMEOUT_SECONDS}s 後 sidecar 仍在（會佔著 port，下次開 app 啟動不了自己的 sidecar），輸出如下："
 cat "$LOG_FILE"
 exit 1

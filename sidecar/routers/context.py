@@ -86,7 +86,7 @@ class BatchBadgesResponse(BaseModel):
 def get_context_signals(
     repo_id: int,
     db: Annotated[Session, Depends(get_db)],
-    signal_type: Annotated[str | None, Query(description="Filter by signal type (hacker_news only)")] = None,
+    signal_type: Annotated[str | None, Query(description="Filter by signal type: hacker_news or release")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict:
     """
