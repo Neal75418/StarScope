@@ -161,7 +161,7 @@ def _downloaded(tmp_path: Path, per_artifact: dict[str, set[str]] | None = None)
 def test_expects_the_same_names_as_the_v1_1_1_release(tmp_path: Path):
     expected = release_assets.expected_assets(_config(tmp_path))
 
-    # 每個 matrix 打包的 target 都要有預期檔名，合起來就是 v1.1.1 實際的那一組
+    # INSTALLERS 的每個 target 都要有預期檔名，合起來就是 v1.1.1 實際的那一組。release.yml 的 matrix 這裡沒有比對
     assert set(expected) == set(release_assets.INSTALLERS)
     assert set().union(*expected.values()) == V1_1_1_ASSETS
 

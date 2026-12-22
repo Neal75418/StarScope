@@ -316,8 +316,8 @@ describe("executeImportFlow", () => {
   // ==================== 限流 ====================
 
   it("does not retry GitHub's rate limit: the quota resets on GitHub's clock, not in seconds", async () => {
-    // 主要配額要等到 GitHub 的重置時間（可能一小時）；次級限制讀取被擋時後端不等，加星被擋且有 Retry-After 時
-    // 後端已經等過（沒給時要至少等一分鐘）。幾秒的退避都等不到，再送只會多打一次、多跳一次限流事件
+    // 被限流時後端不等、直接回 429。主要配額要等到 GitHub 的重置時間（可能一小時），次級限制要等 GitHub 說的時間
+    // （沒說時至少一分鐘）。幾秒的退避多半等不到，再送只是多打一次、多跳一次限流事件
     vi.useFakeTimers();
 
     vi.mocked(apiClient.addRepo)

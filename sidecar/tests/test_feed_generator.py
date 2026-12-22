@@ -521,7 +521,8 @@ async def test_a_rejected_token_after_a_failed_search_stops_there(test_db, first
 
 @pytest.mark.asyncio
 async def test_a_rejected_token_partway_keeps_what_was_found_and_searches_again_later(test_db):
-    """搜到一部分之後授權失效：同配額中止，停下、保留已取得的寫進去，不記產生過（下次進探索頁再搜）"""
+    """搜到一部分之後授權失效：同配額中止，停下、保留已取得的寫進去，不記產生過。
+    當天有了推薦之後再呼叫會直接回既有數量、不再搜：那一段這條沒有驗，在 test_idempotent_same_day 測"""
     _three_interests(test_db)
     github = _Scripted([_gh_item(1, "a/one", topics=["rust"])],
                        GitHubAPIError("bad credentials", status_code=401), [])
@@ -664,9 +665,9 @@ class TestCandidateWindowMustNotTruncate:
     def test_window_is_small_enough_that_page_one_is_the_whole_set(self):
         from services.feed_generator import CANDIDATE_WINDOW_DAYS, PER_QUERY_RESULTS
 
-        # 這條不是驗某個數字，是釘住「窗口」與「每次查詢筆數」的關係。
-        # 實測各興趣在 7 天窗口下的供給量最高是 26 < 30；
+        # 只擋得住把窗口放大。實測各興趣在 7 天窗口下的供給量最高是 26 < 30（PER_QUERY_RESULTS）；
         # 14 天會跳到 105，遠超過上限，截斷與凍結都會出現。
+        # 調小 PER_QUERY_RESULTS 這條不會紅，要自己重新確認供給量。
         assert CANDIDATE_WINDOW_DAYS <= 7, (
             f"窗口放大到 {CANDIDATE_WINDOW_DAYS} 天之前，先實測各興趣的供給量是否仍"
             f"小於 PER_QUERY_RESULTS={PER_QUERY_RESULTS}；超過就會有候選被藏在第二頁，"

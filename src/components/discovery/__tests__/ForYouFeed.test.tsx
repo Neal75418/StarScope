@@ -275,7 +275,7 @@ describe("ForYouFeed", () => {
 
   it("never re-adds a repo that is already tracked", async () => {
     // 加成功之後卡片還在清單上。這顆按鈕現在是「取消」而不是鎖住，但它絕不能
-    // 再送一次新增——那會拿到 400「已在追蹤清單」，使用者看到泛用錯誤 toast。
+    // 再送一次新增——後端會回 400 ALREADY_TRACKED，畫面說已經在追蹤清單。
     const onAdd = vi.fn();
     renderWithClient(
       <ForYouFeed

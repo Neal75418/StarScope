@@ -257,7 +257,7 @@ describe("useBackfillStatus", () => {
       expect(result.current.loading).toBe(false);
     });
 
-    // 讀的是狀態、不是在回填：交給 LoadError 說讀不到並給重試，不放進 error（error 是回填動作的說明）
+    // 讀的是狀態、不是在回填：由 statusLoad 交給 LoadError 說讀不到並給重試，不放進 error（error 只放離線說明）
     expect(result.current.statusLoad.failed).toBe(true);
     expect(result.current.error).toBeNull();
   });

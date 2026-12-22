@@ -257,9 +257,9 @@ describe("useBackgroundStarSync", () => {
   });
 
   it("does not count the same reading after Reset All Data cleared the cache", async () => {
-    // 重設會 queryClient.clear()：資料先變 undefined、再讀回同一個時間（後端重設不清最後同步時間），
-    // 那不是新的同步。這條只守「快取清掉、讀回同一個值」；真的重設還會刪光快照，快照時間從有變成沒有，
-    // 算一次變化（重讀的都是重設之後送的請求，無害，見 hook 裡的說明）
+    // 重設所有資料時查詢會退回沒有資料、再讀回同一個時間（後端重設不清最後同步時間），那不是新的同步。
+    // 這條用 client.clear() 製造「資料先變 undefined、再讀回同一個值」，正式的重設不是這樣呼叫（見 DataManagementSection）。
+    // 真的重設還會刪光快照，快照時間從有變成沒有，算一次變化（重讀的都是重設之後送的請求，無害，見 hook 裡的說明）
     vi.mocked(getSyncStatus).mockResolvedValue(status("2026-09-29T10:00:00Z"));
     const { client, hook, reposInvalidated } = renderWatcher();
     await waitFor(() => expect(getSyncStatus).toHaveBeenCalledTimes(1));

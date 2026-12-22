@@ -274,7 +274,7 @@ class TestReposEndpoints:
         assert "already in progress" in json.dumps(response.json()).lower()
 
     def test_fetch_all_lock_is_released_so_the_next_call_still_runs(self, client, mock_repo):
-        """409 那條路不能把鎖漏掉——漏了的話之後每一次抓取都會被擋。"""
+        """正常抓完一輪後鎖要放掉——沒放的話之後的全量抓取都做不了：手動的回 409，排程的跳過。"""
         from services.scheduler import fetch_all_lock
 
         assert not fetch_all_lock.locked()

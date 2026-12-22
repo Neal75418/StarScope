@@ -138,7 +138,6 @@ function makeWeeklySummary(
     early_signals_by_type: {},
     hn_mentions: [],
     releases,
-    // 預設「抓過了」：這裡的測試在意的是 weekly 摘要本身的內容
     accelerating: 0,
     decelerating: 0,
     ...overrides,

@@ -1,6 +1,7 @@
 /**
  * GitHub Connection E2E 測試。
- * 驗證連線狀態在 Settings 中正確顯示。
+ * 設定頁的 GitHub 連線區塊看得到、有按鈕；錯誤說明很長時關閉鈕不折行；診斷區塊顯示版本號與資料庫大小。
+ * 連線狀態的內容（已連線或未連線）不驗。
  */
 
 import { test, expect } from "@playwright/test";

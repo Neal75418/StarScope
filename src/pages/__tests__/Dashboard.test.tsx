@@ -881,7 +881,8 @@ describe("Dashboard", () => {
       // 順序就是設計本身：依「漏看的代價」由高到低。
       // 只查 order[0] 與 order[order.length-1] 的話，只要頭尾對，中間即使
       // 整段消失（例如 MoversPanel 整個被刪掉）也測不出來；這裡比對
-      // 完整序列，任何一段被拿掉、重排、或多插一段都會讓陣列對不上。
+      // 完整序列，這幾段被拿掉或重排都會讓陣列對不上。
+      // 多插一段別的區塊這裡看不到：比對前先濾到只剩下面這四個 testid。
       render(<Dashboard />, { wrapper: createWrapper() });
 
       const titleEl = screen.getByTestId("page-title");

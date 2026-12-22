@@ -140,8 +140,8 @@ function renderWithClient(ui: ReactElement) {
   return render(createElement(QueryClientProvider, { client }, ui));
 }
 
-// 這頁的區塊都 mock 掉了：掛上、操作、卸載時有任何東西真的發出請求就是漏 mock（會打到開發中的 sidecar）。
-// 延後到下一條測試才發的請求這裡擋不住
+// 這頁的區塊都 mock 掉了：掛上、操作、卸載時發出任何請求就是漏了 mock。
+// 延後才發的請求可能算在後面的測試頭上；這個檔結束之後才發的不會被記到（見 src/test/setup.ts）
 const unexpectedFetch = vi.fn(() =>
   Promise.reject(new Error("unexpected network request in Settings.test"))
 );

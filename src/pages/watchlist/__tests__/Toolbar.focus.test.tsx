@@ -43,7 +43,7 @@ function SelectableToolbar() {
 
 describe("Toolbar focus when selection mode starts and ends", () => {
   it("moves to the selected count after Select is pressed", async () => {
-    // 不落到「全選」：按住 Enter 時會被按到
+    // 不落到「全選」：再按一下 Enter 就全選了
     const user = userEvent.setup();
     render(<SelectableToolbar />);
     screen.getByTestId("enter-selection-btn").focus();

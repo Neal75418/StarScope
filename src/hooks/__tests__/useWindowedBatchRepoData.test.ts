@@ -111,7 +111,8 @@ describe("useWindowedBatchRepoData", () => {
     expect(result.current.error?.message).toBe("Network error");
     expect(result.current.loading).toBe(false);
 
-    // clearAllMocks in beforeEach 會恢復 mock，無需手動恢復
+    // clearAllMocks 只清呼叫紀錄：這裡設的 reject 會留到下一條「does not re-fetch already loaded IDs」。
+    // 它沒有自己設 getContextBadgesBatch，整檔照順序跑時讀到的也是失敗，沒有載入成功
   });
 
   it("does not re-fetch already loaded IDs", async () => {

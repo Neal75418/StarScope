@@ -1,6 +1,6 @@
 /**
- * sidecar 的時間是 naive UTC（DB 慣例），序列化出來不帶時區；new Date() 會把
- * 不帶時區的「日期＋時間」當成本地時間，台灣會讓「1 小時前」顯示成「9h」。
+ * sidecar 輸出的時間已經帶時區（sidecar/schemas/time.py），這裡測的是前端的雙保險：漏網的、
+ * 不帶時區的「日期＋時間」，new Date() 會當成本地時間，台灣會讓「1 小時前」顯示成「9h」。
  * 所有 API 回應都在 client 這一個關口補上 Z。
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
@@ -67,7 +67,7 @@ describe("API responses", () => {
   });
 
   it("a signal detected an hour ago reads as 1h in Taipei, not 9h", async () => {
-    // early signal 的 detected_at 由 EarlySignalResponse 序列化，不帶時區（digest 的時間則已帶 +00:00）
+    // 故意給不帶時區的 detected_at，模擬漏網的欄位（sidecar 正常輸出帶 +00:00）
     const oneHourAgoNaiveUtc = new Date(Date.now() - 3_600_000).toISOString().slice(0, 19);
     mockFetch.mockResolvedValueOnce({
       ok: true,

@@ -542,8 +542,8 @@ class TestRatesAreNormalisedByActualDaySpan:
 
         calculate_signals 的預載走不到：dict 的 key 就是快照日期，今天那一端要剛好是今天，
         過去那一端的回溯範圍碰不到今天。守衛防的是兩端撞在同一筆快照上（回溯規則改了、
-        或 dict 不是照日期建的）：除以零會讓整輪收集掛掉——而 collector 的心跳只會寫一行
-        FAILED，使用者要等到發現資料不再更新才會知道。用人工構造的 dict 直接測那個守衛。
+        或 dict 不是照日期建的）：除以零的話丟例外，那個 repo 這次的更新寫不進去（抓取那一輪
+        逐個 repo 接住，其他 repo 照常）。用人工構造的 dict 直接測那個守衛。
         """
         from datetime import timedelta
         from utils.time import utc_today

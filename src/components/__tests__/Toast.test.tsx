@@ -225,7 +225,8 @@ describe("ToastProvider", () => {
     fireEvent.click(screen.getByText("raise Saved"));
     const dismiss = screen.getByRole("button", { name: /dismiss|關閉/i });
 
-    // 先按 Tab 再聚焦：jsdom 由最近的按鍵／滑鼠事件推斷 :focus-visible，上面用滑鼠按了按鈕，直接聚焦不算鍵盤看得到的焦點
+    // jsdom 的 :focus-visible 只看有沒有焦點，前面按的是滑鼠還是 Tab 都一樣（這個 Tab 不影響結果）。
+    // 滑鼠帶來的焦點不算數，由 Toast.focus.test.tsx 換掉 matches 來測
     fireEvent.keyDown(document.body, { key: "Tab" });
     act(() => {
       dismiss.focus();
@@ -276,7 +277,7 @@ describe("ToastProvider", () => {
     );
     fireEvent.click(screen.getByText("raise First"));
     const dismiss = screen.getByRole("button", { name: /dismiss|關閉/i });
-    // 先按 Tab 再聚焦，讓它是鍵盤看得到的焦點；先確認整疊停住了：焦點不算數的話，後面怎樣都會照常倒數
+    // 先確認整疊停住了：焦點不算數的話，後面怎樣都會照常倒數（Tab 不影響結果，見上面 holds every toast while keyboard focus… 那條）
     fireEvent.keyDown(document.body, { key: "Tab" });
     act(() => {
       dismiss.focus();

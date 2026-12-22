@@ -313,7 +313,7 @@ describe("StarsChart", () => {
     await user.click(await screen.findByRole("button", { name: "Backfill History" }));
     await screen.findByText("Not backfilled.", { exact: false });
 
-    // 虛擬清單重排後同一個元件會換成別的 repo
+    // 清單都用 repo id 當 key，平常不會這樣；萬一同一個圖表元件換成別的 repo，回填的說明不能跟過去
     rerender(
       createElement(QueryClientProvider, { client }, <StarsChart repoId={2} currentStars={100} />)
     );

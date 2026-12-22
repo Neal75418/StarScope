@@ -186,7 +186,7 @@ describe("差距那張卡的主詞會換人", () => {
 });
 
 describe("標明摘要講的是星數", () => {
-  // 這些卡片永遠算星數（後端只有星數的訊號），但圖表會跟著 Fork／Issue 切換。
+  // 這些卡片算的都是星數，但圖表會跟著 Fork／Issue 切換。
   // 不標的話「10011.4/天」貼在 issue 圖表下面會被讀成每天一萬個 issue。
   it("摘要標題底下註明是星數指標", () => {
     render(<DiffSummaryPanel repos={[makeRepo(), makeRepo({ repo_id: 2 })]} />);

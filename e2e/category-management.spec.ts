@@ -1,6 +1,7 @@
 /**
  * Category 管理 E2E 測試。
- * 驗證分類的建立、編輯、刪除及側邊欄篩選功能。
+ * 側邊欄分類的新增、數量、編輯對話框的遮罩與焦點、刪除鈕的鍵盤操作與確認框、焦點在分類那一列時看得到拖曳把手。
+ * 不送出編輯、不在畫面上真的刪除，也不驗篩選。
  */
 
 import { test, expect } from "@playwright/test";
@@ -78,7 +79,7 @@ test.describe("Category Management", () => {
 
       const node = sidebar.locator(".category-node", { hasText: uniqueName });
       await expect(node).toBeVisible({ timeout: 10000 });
-      // 空分類的 count badge 應顯示 0
+      // 空分類的數量是 0。這裡讀的是整列文字，名稱裡的時間戳也可能含 0，不是只看數量那一格
       await expect(node).toContainText("0");
     } finally {
       await removeCategoryByName(request, uniqueName);

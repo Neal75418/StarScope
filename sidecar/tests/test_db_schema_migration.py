@@ -17,7 +17,8 @@ _opened: list[sa.Engine] = []
 
 
 def _open(path) -> sa.Engine:
-    """開一個檔案型 SQLite 的 engine。連線池跟正式環境一樣用預設的（會留著連線重用），所以要有人關：見 _close_engines。"""
+    """開一個檔案型 SQLite 的 engine。沒指定 poolclass，用的是 SQLAlchemy 預設的連線池，會留著連線重用
+    （正式環境用 NullPool，不會），所以要有人關：見 _close_engines。"""
     engine = sa.create_engine(sqlite_url(path))
     _opened.append(engine)
     return engine
@@ -213,7 +214,7 @@ def test_column_added_by_another_process_meanwhile_is_tolerated(tmp_path):
     這不是錯誤——欄位存在就是要的狀態，慢的那一方不該因此啟動失敗。
     """
     path = tmp_path / "race.db"
-    # 兩個缺欄位：第一個被搶先，第二個必須仍補得上——釘住容忍錯誤之後連線池沒有壞掉
+    # 兩個缺欄位：第一個被搶先，第二個必須仍補得上
     engine = _old_db(path, {"repos": ["starred_at", "unstarred_at"]})
     other_process = _open(path)
     raced: list[str] = []

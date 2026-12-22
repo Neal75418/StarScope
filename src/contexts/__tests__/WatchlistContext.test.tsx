@@ -1,6 +1,6 @@
 /**
- * WatchlistContext 是所有寫入操作的必經之路（addRepo / confirmRemove / fetchRepo /
- * refreshAll / recalculateAll）。
+ * WatchlistContext 的五個寫入動作（addRepo / confirmRemove / fetchRepo / refreshAll / recalculateAll）。
+ * 探索頁、匯入、批次操作、封存清單直接呼叫 API，不經過它，不在這裡測。
  *
  * 這裡守的是 reducer 測不到的那一層：呼叫哪支 API、失敗怎麼分類、成功後有沒有
  * invalidate。reducer 的狀態轉移已經在 watchlistReducer.test.ts 驗過，不重複。
@@ -45,7 +45,7 @@ vi.mock("../../api/client", async (importActual) => ({
   fetchRepo: (...a: unknown[]) => mockFetchRepo(...a),
   fetchAllRepos: (...a: unknown[]) => mockFetchAllRepos(...a),
   recalculateAllSimilarities: (...a: unknown[]) => mockRecalculate(...a),
-  // 背景同步的輪詢：不換掉的話會打到真的 sidecar
+  // 背景同步的輪詢：不換掉的話會發出沒有 mock 的請求，被 src/test/setup.ts 擋下、測試紅
   getSyncStatus: (...a: unknown[]) => mockGetSyncStatus(...a),
 }));
 
@@ -924,7 +924,7 @@ describe("WatchlistContext 追蹤清單讀不到時", () => {
   });
 
   it("reports the failed load through reposLoad, not through state.error", () => {
-    // 讀不到由追蹤清單頁原地的「讀不到＋重試」說；state.error 是給操作失敗用的橫幅，只有後端的原始訊息
+    // 讀不到由追蹤清單頁原地的「讀不到＋重試」說，不放進 state.error：那是操作失敗用的橫幅
     mockReposQueryState = {
       data: undefined,
       isError: true,

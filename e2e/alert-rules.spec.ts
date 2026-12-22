@@ -1,6 +1,7 @@
 /**
  * Alert Rules E2E 測試。
- * 驗證警報規則的建立、toggle 和刪除功能。
+ * 設定頁的警報規則區塊看得到、清單或空狀態會出現、建立表單打得開且有基本欄位。
+ * 不送出表單，也不驗啟用／停用與刪除。
  */
 
 import { test, expect } from "@playwright/test";

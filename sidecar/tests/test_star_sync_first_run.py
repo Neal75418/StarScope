@@ -92,7 +92,8 @@ def test_resolve_rejects_an_unknown_action(client, test_db):
 
 
 def test_resolve_star_pushes_to_github_and_keeps_the_repo(client, test_db, monkeypatch):
-    """推上去這條路徑必須真的寫 GitHub，否則下一次同步又會把它列出來。"""
+    """推上去必須真的在 GitHub 加星：清單處理完就記成首次同步完成，GitHub 上沒有 star 的話，
+    下一次同步會把它封存，跟使用者選的相反。"""
     from tests.test_star_push import FakeGitHub
 
     gh = FakeGitHub()

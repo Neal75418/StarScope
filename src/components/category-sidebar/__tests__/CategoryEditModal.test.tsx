@@ -175,7 +175,7 @@ describe("CategoryEditModal", () => {
 
   it("sends null for the fields it clears so the saved values are removed", async () => {
     // 送 undefined 的話 JSON 裡沒有這個欄位，後端當成沒改：清空後按儲存，舊的說明還在。
-    // 顏色是 type="color"，介面上清不掉，這裡不動它
+    // 清除顏色在下面「clearing the color」另外測
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(true);
     render(<CategoryEditModal {...defaultProps} onSubmit={onSubmit} />);

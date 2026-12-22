@@ -1446,8 +1446,6 @@ class TestBreakoutPrevWeeksRateUsesTheActualSpan:
     def test_a_missing_7_day_end_alone_leaves_the_repo_out(self, test_db, mock_repo, monkeypatch):
         """只少 7 日那一端時也不在預載裡，不拿 None 當端點。
 
-        正式環境也會只少這一端：清理每個 repo 保住的是 id 最大的一列，不一定是日期最新的。訊號算完之後回填補進的
-        舊日期快照 id 最大，這個 repo 之後一直沒抓成功又被清理時，7 日那一端可能被刪掉、那一列回填的留下來當 30 日那一端。
         30 日那一端單獨不見的情況見 test_falls_back_to_23_days_when_retention_removed_the_30_day_end
         """
         _breakout_history(test_db, mock_repo, monkeypatch, calculated_on=utc_today())

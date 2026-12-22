@@ -1,6 +1,7 @@
 /**
  * For You Feed E2E 測試。
- * 驗證 Discovery 預設顯示 feed（或空狀態）、Settings 興趣管理可操作、搜尋時 feed 隱藏。
+ * 驗證 Discovery 預設顯示 feed（或空狀態）、Settings 興趣管理可操作、送出搜尋後 feed 清單不在畫面上
+ * （驗不出搜尋有沒有作用，原因寫在那一條）。
  */
 import { test, expect } from "@playwright/test";
 import { removeInterestByTerm } from "./helpers";
@@ -19,8 +20,8 @@ test.describe("For You Feed", () => {
 
   test("discovery page defaults to the For You feed", async ({ page }) => {
     await page.locator('[data-testid="nav-discovery"]').click();
-    // 清單或載入中、空狀態、產生失敗都算：e2e 的資料庫沒有興趣，每次掛上都會產生一次，前面的測試在一分鐘內
-    // 進出探索頁好幾次，會碰到本機限流，這時畫面是產生失敗。讀不到不算：e2e 的 sidecar 一直是起來的
+    // 清單或載入中、空狀態、產生失敗都算。e2e 的資料庫平常沒有興趣，沒有興趣時前端不產生、停在空狀態；
+    // 別的測試加的興趣還在時才會產生。讀不到不算：e2e 的 sidecar 一直是起來的
     const feed = page.locator(
       '[data-testid="for-you-feed"], [data-testid="feed-empty-state"], ' +
         '[data-testid="feed-generate-error"]'
@@ -52,7 +53,8 @@ test.describe("For You Feed", () => {
 
   test("search still works from discovery search bar", async ({ page }) => {
     await page.locator('[data-testid="nav-discovery"]').click();
-    // 輸入關鍵字後應切回搜尋結果視圖（feed 隱藏）
+    // 只看送出關鍵字之後 feed 清單不在畫面上。e2e 的資料庫平常沒有興趣、停在空狀態，本來就沒有清單：
+    // 搜尋沒反應也會過；搜尋結果有沒有出現也不驗
     const searchInput = page.locator('[data-testid="discovery-search-input"]');
     await searchInput.fill("rust");
     await page.locator('[data-testid="discovery-search-submit"]').click();

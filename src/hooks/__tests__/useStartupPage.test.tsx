@@ -81,7 +81,7 @@ describe("resolveStartupPage", () => {
   });
 
   it("waits for a sidecar that is still starting before giving the digest its second", async () => {
-    // 發行版的 sidecar 冷啟動要好幾秒：一開始就計 1 秒的話永遠等不到，功能安靜地失效
+    // 發行版的 sidecar 啟動可能比 1 秒久（見 STARTUP_GRACE_MS）：一開始就計 1 秒的話，那時等不到 digest，功能安靜地失效
     vi.useFakeTimers();
     let probes = 0;
     const fetchDigest = vi.fn(async () => withTier("highlight"));

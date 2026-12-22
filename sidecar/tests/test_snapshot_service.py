@@ -133,11 +133,11 @@ class TestUpdateRepoFromGithub:
         mock_calc.assert_called_once_with(mock_repo.id, test_db)
 
     def test_commits_atomically(self, monkeypatch, test_db, mock_repo):
-        """應在最後提交所有變更。"""
+        """更新後同一個 session 讀得到新的 description。有沒有 commit 這裡沒有驗。"""
         monkeypatch.setattr("services.snapshot.calculate_signals", MagicMock())
         update_repo_from_github(mock_repo, SAMPLE_GITHUB_DATA, test_db)
 
-        # 驗證資料已持久化（不需手動 commit）
+        # 查的是同一個 session，拿回的是記憶體裡同一個物件
         refreshed = test_db.query(Repo).filter(Repo.id == mock_repo.id).first()
         assert refreshed is not None
         assert refreshed.description == "Updated description"

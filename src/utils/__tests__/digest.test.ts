@@ -37,7 +37,7 @@ describe("mergeDigest", () => {
 
     const merged = mergeDigest(prev, next);
 
-    // 重點在前，接著其他更新；同層新到舊
+    // 新的那一筆剛好也是重點：只照時間排也是這個順序，「重點在前」這裡沒有驗到
     expect(merged.items.map((i) => i.key)).toEqual(["release:2", "release:1"]);
     expect(merged.cursor.context_signal_id).toBe(2);
     // 「上次看過」要停在這次開 app 之前的那個時間，不能被剛剛自己推進的游標蓋掉

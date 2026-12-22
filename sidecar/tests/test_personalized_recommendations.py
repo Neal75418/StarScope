@@ -254,7 +254,8 @@ class TestPersonalizedRecommendations:
         assert "based_on_repos" in data
 
     def test_negative_velocity_no_boost(self, client, test_db):
-        """velocity 為負的 repo 沒有加成。"""
+        """velocity 為負的 repo 照基礎相似度排：相似度差距大於加成時，仍排在有加成的前面。
+        有沒有誤給加成這裡分不出來（給了 0.05 的加成順序也一樣）。"""
         source = _create_repo(test_db, "owner", "src")
         target_neg = _create_repo(test_db, "ext", "declining")
         target_pos = _create_repo(test_db, "ext", "growing")

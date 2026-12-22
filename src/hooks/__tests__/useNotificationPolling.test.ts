@@ -188,7 +188,7 @@ describe("useNotificationPolling", () => {
     // 卸載後把還沒跑的 microtask 跑完
     await act(async () => {});
 
-    // 卸載後不再讀取
+    // 卸載當下沒有多送一次讀取（輪詢間隔是 1 分鐘，之後的輪詢有沒有停這裡驗不到）
     expect(vi.mocked(apiClient.listTriggeredAlerts).mock.calls.length).toBe(1);
   });
 

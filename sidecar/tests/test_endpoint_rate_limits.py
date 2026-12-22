@@ -1,7 +1,7 @@
-"""個別端點的限流（@limiter.limit）真的會擋。
+"""/api/interests/trending/refresh 的限流（@limiter.limit）真的會擋。
 
-limiter 沒有全域預設值，保護全靠這些 decorator；少了一個不會有任何錯誤，
-只會讓連按更新把 GitHub 搜尋配額吃光，症狀出現在別的頁面。
+limiter 沒有全域預設值，每個端點的保護全靠自己的 decorator。這個端點少了它不會有任何錯誤，
+只會讓連按更新把 GitHub 搜尋配額吃光，症狀出現在別的頁面。其他有限流的端點這裡沒有驗。
 """
 from unittest.mock import AsyncMock, MagicMock, patch
 

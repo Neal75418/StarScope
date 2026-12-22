@@ -240,7 +240,7 @@ class TestCleanupOldBackups:
 
 class TestBackupDatabase:
     def test_creates_and_cleans(self, temp_db):
-        """便利函式應建立備份並清理舊備份。"""
+        """便利函式會建立備份。接著清舊備份這一步這裡沒有驗（cleanup_old_backups 本身在 TestCleanupOldBackups 測）。"""
         result = backup_database(str(temp_db), retention_days=7)
 
         assert result is not None

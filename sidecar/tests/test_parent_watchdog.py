@@ -1,4 +1,4 @@
-"""父行程看門：Tauri 當掉或被強制結束時，sidecar 要自己結束，不能佔著 port 讓下次開啟整片 403。"""
+"""父行程看門：Tauri 當掉或被強制結束時，sidecar 要自己結束。留著會佔住 port，下次開 app 啟動不了自己的 sidecar。"""
 
 import os
 import subprocess

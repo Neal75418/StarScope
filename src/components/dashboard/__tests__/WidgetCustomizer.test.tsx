@@ -120,10 +120,10 @@ describe("WidgetCustomizer", () => {
   });
 
   it("換過 storage key，舊偏好不影響新版面", () => {
-    // 版面的 widget 組成整個變了，寫在舊 key 底下的偏好對不上新版面，
-    // 讀到才是 bug——STORAGE_KEY 忘了跟著版面一起換版本就會在這裡露餡。
+    // 寫在沒有版本號的舊 key 底下的偏好不能被讀進來：它的 widget 組成跟目前的版面對不上。
+    // 這條只認這一把舊 key：版面再大改、STORAGE_KEY 忘了換下一版，這裡看不出來。
     // 先清空：前面「calls onChange when checkbox toggled」那條測試會透過真的
-    // saveWidgetVisibility 把切換後的值寫進新 key，不清掉會撞見上一條測試的殘留。
+    // saveWidgetVisibility 把切換後的值寫進目前的 key，不清掉會撞見上一條測試的殘留。
     localStorage.clear();
     localStorage.setItem("starscope-dashboard-widgets", JSON.stringify({ recentActivity: true }));
     expect(loadWidgetVisibility().recentActivity).toBe(false);

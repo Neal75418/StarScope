@@ -302,8 +302,7 @@ describe("ConfirmDialog", () => {
   });
 
   it("opens with focus on Cancel, not on the destructive button", () => {
-    // 刪掉一列之後焦點落到下一列的同一顆刪除鈕，按住 Enter 也只會在開框與取消之間來回、不會連刪：
-    // 前提是確認框打開時焦點在取消
+    // 確認框打開時焦點要在取消：開框之後多按到的一下 Enter 只會取消，不會直接刪掉
     render(
       <ConfirmDialog
         isOpen={true}

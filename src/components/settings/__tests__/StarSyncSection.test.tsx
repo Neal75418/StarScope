@@ -824,7 +824,7 @@ describe("StarSyncSection", () => {
       await waitFor(() => expect(client.resolveLocalOnly).toHaveBeenCalledTimes(1));
 
       resetAllData(qc);
-      // 清單動作還在跑不影響同步結果：兩個各看各的
+      // 重設之後待決清單跟著同步狀態清空；清單動作還在跑，之後失敗照樣要說
       await waitFor(() => {
         expect(screen.queryByTestId("star-sync-pending")).not.toBeInTheDocument();
       });

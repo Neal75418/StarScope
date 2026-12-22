@@ -1,5 +1,6 @@
 /**
- * 打包版的 sidecar 冷啟動要 8–14 秒。這段時間發出的查詢不能就此放棄：sidecar 一答得出 health，
+ * 打包版的 sidecar 平常約 1 秒就起來，但新檔案第一次執行時系統會先掃描，可能要幾十秒。
+ * 這段時間發出的查詢不能就此放棄：sidecar 一答得出 health，
  * 畫面要自己出現資料，不必等使用者點別頁或等 60 秒後的下一次 health。
  *
  * 用正式版的 queryClient（重試設定與 app 相同）和真的 AppStatusProvider，只替換 fetch。

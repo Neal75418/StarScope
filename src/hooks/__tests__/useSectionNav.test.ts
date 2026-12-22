@@ -622,7 +622,7 @@ describe("useSectionNav", () => {
   });
 
   it("follows the scroll when it stops short of the picked item", () => {
-    // 途中按方向鍵、拖捲軸：沒有專屬的事件，停下來才看得出沒有到
+    // 途中拖捲軸：沒有專屬的事件（滾輪、觸控與會捲頁面的鍵才有），停下來才看得出沒有到
     const nav = renderNav();
     nav.pick("e");
     scrollTo(docTop("b") - HEADER);

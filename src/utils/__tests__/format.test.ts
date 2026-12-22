@@ -209,8 +209,8 @@ describe("trendClass", () => {
 
 describe("formatRelativeTime 的未來時間 guard", () => {
   it("treats a future timestamp as just now rather than a negative age", () => {
-    // GitHub 偶爾回傳未來的 pushed_at（時鐘偏差）。少了 `diffMs < 0` 那個 guard
-    // 會一路算下去印出「-3m」之類的負數年齡——掃描時拿掉它全套測試依然綠。
+    // GitHub 偶爾回傳未來的 pushed_at（時鐘偏差）：顯示成剛剛，不能出現負數的年齡。
+    // 由 format.ts 的 `diffMs < 0` 擋下；拿掉它，後面的 `diffMins < 1` 也會回剛剛，這條守不住那一行。
     const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     expect(formatRelativeTime(future, { justNowText: "剛剛" })).toBe("剛剛");
   });

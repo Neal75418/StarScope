@@ -205,7 +205,7 @@ describe("Discovery focus after a batch add", () => {
   }
 
   it("moves to the results count once everything was added and the bar goes away", async () => {
-    // 不落到「選取」：按住 Enter 會再進入選取模式。結果數那時還在、內容不變（批次加入不改搜尋條件）
+    // 不落到「選取」：再按一下 Enter 就又進入選取模式。結果數那時還在、內容不變（批次加入不改搜尋條件）
     const user = userEvent.setup();
     const add = await batchAddTwo(user, {
       total: 2,

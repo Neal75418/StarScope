@@ -109,7 +109,7 @@ class TestMountedOnMainApp:
 
     @pytest.fixture
     def github(self, monkeypatch):
-        # 一定要換掉：守衛失效時這個請求會一路走到 GitHub，而本機跑測試讀得到 Keychain 裡的真 token
+        # 換成會記錄呼叫的假 GitHub：守衛失效時請求會一路走到取消 star，下面看得到有沒有呼叫
         gh = _RecordingGitHub()
         monkeypatch.setattr("routers.repos.get_github_service", lambda: gh)
         return gh

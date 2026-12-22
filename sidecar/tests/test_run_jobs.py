@@ -199,7 +199,7 @@ class TestHeartbeatHonesty:
         assert _run(m, backup_result=False) == "degraded (4/94 fetch failed; backup failed)"
 
     def test_failed_backup_while_the_app_was_fetching_reads_degraded(self):
-        """抓取由 App 負責不是失敗，但備份失敗仍要標出來。"""
+        """抓取這一輪沒做（同一個行程裡已經有一輪在抓）不算失敗，但備份失敗仍要標出來。"""
         order: list = []
         m = _mocks(order)
         m["fetch"] = AsyncMock(return_value=None)
@@ -269,7 +269,7 @@ class TestHeartbeatHonesty:
         )
 
     def test_lock_held_by_app_is_ok(self):
-        """None＝App 行程正在抓，資料由它負責——這不是失敗。"""
+        """None＝同一個行程裡已經有一輪在抓（fetch_all_lock 只擋行程內），這一輪沒做不算失敗。"""
         order: list = []
         m = _mocks(order)
         m["fetch"] = AsyncMock(return_value=None)

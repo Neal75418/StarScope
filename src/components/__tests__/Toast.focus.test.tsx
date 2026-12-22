@@ -89,7 +89,7 @@ describe("Toast focus after a toast goes away", () => {
 });
 
 describe("Toast countdown while focus is on a toast", () => {
-  // jsdom 的 :focus-visible 由最近的按鍵／滑鼠事件與焦點從哪裡來推斷：直接換成指定的結果，看整疊停不停。
+  // jsdom 的 :focus-visible 只看有沒有焦點，分不出是滑鼠還是鍵盤帶來的：直接換成指定的結果，看整疊停不停。
   // 結果放在變數裡，測試中途可以改（只 spy 一次：再 spy 一次的話「原本的 matches」會是 spy 自己）
   let focusVisible = false;
   function stubFocusVisible(visible: boolean) {

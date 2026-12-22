@@ -750,7 +750,8 @@ describe("Compare — 正規化與涵蓋天數", () => {
     render(<Compare />);
 
     expect(screen.getByText(/Only 2 days of snapshots/)).toBeInTheDocument();
-    // 範圍按鈕沒壞，不該被停用——「30 天」回傳的是「你有的那幾天」
+    // 這裡只驗到提示有說出來。範圍按鈕沒被停用這件事沒有驗到：頁面的範圍按鈕沒有 time-range-* 的 testid，
+    // 下面的迴圈找不到按鈕就跳過
     for (const label of ["7d", "30d", "90d", "all"]) {
       const btn = screen.queryByTestId(`time-range-${label}`);
       if (btn) expect(btn).toBeEnabled();

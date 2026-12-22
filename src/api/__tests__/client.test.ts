@@ -1218,8 +1218,8 @@ describe("API Client", () => {
 });
 
 describe("429 的兩種來源要能區分", () => {
-  // 這個 describe 是 "API Client" 的兄弟，不吃它的 beforeEach/afterEach——
-  // 沒有自己的 hooks 就會吃到上一個 describe 殘留的持久 mock。
+  // 這個 describe 是 "API Client" 的兄弟，不吃它的 beforeEach/afterEach：自己清掉呼叫紀錄。
+  // clearAllMocks 不清 mockResolvedValue 設的回應，每條測試要自己設。
   beforeEach(() => {
     vi.clearAllMocks();
   });

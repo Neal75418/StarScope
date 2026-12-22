@@ -1,6 +1,6 @@
 /**
- * 快照保留期限的存檔鈕：沒改成有效的新值、存檔中都標成不能按（aria-disabled，不用 disabled：停用正拿著焦點的按鈕，
- * 焦點會掉到 body），按了也不送。
+ * 快照保留期限的存檔鈕：還沒改、存檔中都標成不能按（aria-disabled，不用 disabled：停用正拿著焦點的按鈕，
+ * 焦點會掉到 body），按了也不送。超出範圍（30–730 天）的值這裡沒有驗。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
