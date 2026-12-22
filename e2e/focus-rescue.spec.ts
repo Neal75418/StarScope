@@ -1137,7 +1137,7 @@ test.describe("Toasts after one of them is dismissed", () => {
   test("closing a toast with the keyboard puts focus on the next one, which waits while focus is there", async ({
     page,
   }) => {
-    // 鍵盤看得到的焦點停在提示上時整疊不倒數：成功提示的 4 秒過了還在
+    // 看得到的焦點（:focus-visible）停在提示上時整疊不倒數：成功提示的 4 秒過了還在
     await raiseErrorThenSuccess(page);
     const success = page.locator(".toast-success");
 
@@ -1155,7 +1155,7 @@ test.describe("Toasts after one of them is dismissed", () => {
     page,
     browserName,
   }) => {
-    // 滑鼠按 × 之後救援把焦點移到鄰則，但那不是鍵盤看得到的焦點：滑鼠移開之後成功提示照樣到時間消失。
+    // 滑鼠按 × 之後焦點救援把焦點移到鄰則，但那不是看得到的焦點（:focus-visible）：滑鼠移開之後成功提示照樣到時間消失。
     // 螢幕鎖定時 WebKit 收不到滑鼠事件，只在 chromium 跑
     test.skip(browserName !== "chromium", "WebKit 的滑鼠結果在螢幕鎖定時不可信");
     await raiseErrorThenSuccess(page);

@@ -70,7 +70,7 @@ describe("Toast focus after a toast goes away", () => {
   });
 
   it("moves to the next toast when the focused one dismisses itself", async () => {
-    // 鍵盤看得到的焦點在某一則裡時整疊不倒數；視窗失去焦點（還看得到）時元素收到 focusout、恢復倒數，
+    // 看得到的焦點（:focus-visible）在某一則裡時整疊不倒數；視窗失去焦點（還看得到）時元素收到 focusout、恢復倒數，
     // 那一則到時間自己關掉時文件裡的焦點還在它的 × 上
     vi.useFakeTimers();
     renderToasts(["success", "Saved"], ["warning", "Still running"]);
