@@ -44,7 +44,7 @@ function clientWithAppStaleTime() {
 function discussion(id: number, title: string, score: number): ContextSignal {
   return {
     id,
-    signal_type: "hn",
+    signal_type: "hacker_news",
     external_id: String(id),
     title,
     url: `https://news.ycombinator.com/item?id=${id}`,
@@ -170,7 +170,7 @@ describe("ContextBadges", () => {
       signals: [
         {
           id: 1,
-          signal_type: "hn",
+          signal_type: "hacker_news",
           external_id: "123",
           title: "HN Discussion",
           url: "https://news.ycombinator.com/item?id=123",
@@ -189,7 +189,8 @@ describe("ContextBadges", () => {
     await user.click(screen.getByRole("button"));
 
     await waitFor(() => {
-      expect(mockGetContextSignals).toHaveBeenCalledWith(1, "hn");
+      // 送的是 signal_type，不是徽章的 type（"hn"）：送錯後端回 400
+      expect(mockGetContextSignals).toHaveBeenCalledWith(1, "hacker_news");
       expect(screen.getByText("HN Discussion")).toBeInTheDocument();
       expect(screen.getByText("▲ 100")).toBeInTheDocument();
       expect(screen.getByText("💬 50")).toBeInTheDocument();
@@ -558,7 +559,7 @@ describe("ContextBadges", () => {
       signals: [
         {
           id: 2,
-          signal_type: "hn",
+          signal_type: "hacker_news",
           external_id: "456",
           title: "",
           url: "https://news.ycombinator.com/item?id=456",
@@ -592,7 +593,7 @@ describe("ContextBadges", () => {
       signals: [
         {
           id: 3,
-          signal_type: "hn",
+          signal_type: "hacker_news",
           external_id: "789",
           title: "Old Discussion",
           url: "https://news.ycombinator.com/item?id=789",
@@ -621,7 +622,7 @@ describe("ContextBadges", () => {
       signals: [
         {
           id: 4,
-          signal_type: "hn",
+          signal_type: "hacker_news",
           external_id: "101",
           title: "Today Discussion",
           url: "https://example.com",
@@ -651,7 +652,7 @@ describe("ContextBadges", () => {
       signals: [
         {
           id: 5,
-          signal_type: "hn",
+          signal_type: "hacker_news",
           external_id: "102",
           title: "Yesterday",
           url: "https://example.com",
@@ -681,7 +682,7 @@ describe("ContextBadges", () => {
       signals: [
         {
           id: 6,
-          signal_type: "hn",
+          signal_type: "hacker_news",
           external_id: "103",
           title: "Old Signal",
           url: "https://example.com",
@@ -711,7 +712,7 @@ describe("ContextBadges", () => {
       signals: [
         {
           id: 7,
-          signal_type: "hn",
+          signal_type: "hacker_news",
           external_id: "104",
           title: "Ancient Signal",
           url: "https://example.com",

@@ -15,6 +15,7 @@ import {
   RETRY_DELAY_MS,
   API_ERROR_MESSAGES,
 } from "../constants/api";
+import type { ContextSignalType } from "../constants/contextSignalTypes";
 import { ERROR_CODES } from "../constants/errorCodes";
 import { RATE_LIMITED_EVENT } from "../constants/events";
 import { ApiError } from "./types";
@@ -410,11 +411,11 @@ export async function getContextBadgesBatch(
 }
 
 /**
- * 取得儲存庫的所有 context signal。
+ * 取得儲存庫的 context signal；給 signalType 就只要那一種。
  */
 export async function getContextSignals(
   repoId: number,
-  signalType?: string
+  signalType?: ContextSignalType
 ): Promise<ContextSignalsResponse> {
   const params = signalType ? `?signal_type=${encodeURIComponent(signalType)}` : "";
   return apiCall<ContextSignalsResponse>(`/context/${repoId}/signals${params}`);

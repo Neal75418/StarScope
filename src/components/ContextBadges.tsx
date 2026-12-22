@@ -8,6 +8,7 @@ import type { CSSProperties, MouseEvent } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { safeOpenUrl } from "../utils/url";
 import { getContextSignals } from "../api/client";
+import { CONTEXT_SIGNAL_TYPES } from "../constants/contextSignalTypes";
 import type { ContextBadge, ContextSignal } from "../api/client";
 import { useI18n, interpolate } from "../i18n";
 import { formatRelativeTime } from "../utils/format";
@@ -129,7 +130,7 @@ export function ContextBadges({ badges, repoId }: ContextBadgesProps) {
     queryFn:
       repoId === undefined
         ? skipToken
-        : async () => (await getContextSignals(repoId, "hn")).signals,
+        : async () => (await getContextSignals(repoId, CONTEXT_SIGNAL_TYPES.HACKER_NEWS)).signals,
     // 徽章沒了整塊不畫（見下方 return null），面板也看不到，不再跟著重讀
     enabled: expanded && badges.length > 0,
   });

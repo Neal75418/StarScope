@@ -409,9 +409,9 @@ describe("API Client", () => {
         json: async () => ({ signals: [], total: 0, repo_id: 1 }),
       });
 
-      await getContextSignals(1, "hn");
+      await getContextSignals(1, "hacker_news");
       expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining("signal_type=hn"),
+        expect.stringContaining("signal_type=hacker_news"),
         expect.any(Object)
       );
     });

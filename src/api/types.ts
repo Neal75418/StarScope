@@ -3,6 +3,7 @@
  * 所有與 Python sidecar 通訊的介面型別集中在此。
  */
 
+import type { ContextSignalType } from "../constants/contextSignalTypes";
 import type { ERROR_CODES, ErrorCode } from "../constants/errorCodes";
 
 // 基礎型別
@@ -97,7 +98,7 @@ export interface ContextBadgesResponse {
 
 export interface ContextSignal {
   id: number;
-  signal_type: string;
+  signal_type: ContextSignalType;
   external_id: string;
   title: string;
   url: string;
