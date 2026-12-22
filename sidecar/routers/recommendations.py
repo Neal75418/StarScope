@@ -84,9 +84,9 @@ def get_personalized(
     limit: Annotated[int, Query(ge=1, le=50, description="Maximum number of recommendations")] = 10,
 ) -> dict:
     """
-    取得基於 watchlist 的個人化推薦。
-    根據追蹤清單中所有 repo 的相似度，推薦尚未追蹤但值得關注的 repo。
-    加入 velocity boost，讓成長中的 repo 排名更高。
+    從追蹤清單裡挑出值得回頭看的 repo。
+    候選只有追蹤中的 repo（相似度只在它們之間算），不會推薦還沒追蹤的；
+    velocity 加成讓成長中的 repo 排名更高。
     """
     result = get_personalized_recommendations(db, limit)
 

@@ -60,7 +60,8 @@ jobs:
           # 只有 push 存快取：PR 不存（一份 Linux 的 Rust 快取在 1 GB 這個量級，repo 的快取額度是共用的）
           save-if: ${{ github.event_name == 'push' }}
 
-      # tauri 編譯時會嵌入前端（tauri.conf.json 的 frontendDist），沒有 dist/ 編不過
+      # 這個 job（clippy 與測試）用不到這一步：沒開 custom-protocol 的編譯是 dev 模式，tauri.conf.json 又設了 devUrl，
+      # tauri 不嵌入前端，沒有 dist/ 也編得過。要嵌入前端（frontendDist）的只有 tauri build
       - name: Build the frontend
         run: |
           npm ci

@@ -1,5 +1,6 @@
 /**
- * Watchlist Selector Hooks：精準訂閱 state 的一部分，避免不必要的 re-render。
+ * Watchlist Selector Hooks：從 WatchlistContext 的 state 取出頁面要用的片段（篩選排序後的清單、各種進行中旗標）。
+ * 底層是 useContext：state 任何一處變了，用到這些 hook 的元件都會重新渲染；省下的只有 useMemo 包住的篩選與排序計算。
  */
 
 import { useMemo } from "react";

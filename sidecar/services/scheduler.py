@@ -194,7 +194,7 @@ def _build_need_fetch_query(
 
         - ``need_fetch_query``: 需要抓取的 repo 查詢
         - ``total_count``: 監控清單中的 repo 總數
-        - ``skipped_count``: 因近期已抓取而跳過的 repo 數量
+        - ``skipped_count``: 固定是 0；跳過幾個由呼叫端從抓取結果反推（少一次 COUNT 查詢）
     """
     recent_threshold = utc_now() - timedelta(minutes=skip_recent_minutes)
 
@@ -775,7 +775,12 @@ def _register_fetch_job(scheduler, interval_minutes: int) -> None:
 
 
 def _register_alert_job(scheduler, interval_minutes: int) -> None:
-    """註冊警報檢查工作（抓取後 1 分鐘執行）。"""
+    """註冊警報檢查工作：間隔跟抓取相同，不等抓取做完。
+
+    start_date 是不帶時區的 UTC，APScheduler 把它當成本機時間，所以實際跟抓取錯開多久要看時區與間隔
+    （UTC+8、間隔 60 分鐘時是 1 分鐘）；UTC 以西的時區 start_date 落在未來，這個排程第一次跑要多等幾小時
+    （UTC-5 是 5 小時）。啟動時那一輪收集（run_collection_cycle）自己會檢查一次，不靠這個排程。
+    """
     scheduler.add_job(
         check_alerts_job,
         trigger=IntervalTrigger(

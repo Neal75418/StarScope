@@ -35,7 +35,7 @@ const TOOLTIP_STYLE = {
   borderRadius: "4px",
 };
 
-/** 從 CSS 變數讀取圖表顏色（Recharts 不支援 var()，需透過 JS 讀取）。 */
+/** 掛載時從 CSS 變數讀一次圖表顏色，之後變數變了不會跟著更新。 */
 function useChartColors() {
   const [colors, setColors] = useState({
     grid: "#333",

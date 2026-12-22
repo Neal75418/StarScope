@@ -47,7 +47,7 @@ export function FeedItemCard({
 }: FeedItemCardProps) {
   const { t } = useI18n();
   // 兩段鎖：starring 擋同一次請求的連點，isInWatchlist 擋「已經加成功之後再按」。
-  // 少了任何一段，第二次 addRepo 都會回 400「已在追蹤清單」變成泛用錯誤 toast。
+  // 都是為了不重複送出加入：已經在清單時後端回 400 ALREADY_TRACKED，畫面說已經在追蹤清單。
   // starring 時按鈕用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body；
   // 所以連點由 onClick 開頭擋
   const [starring, setStarring] = useState(false);

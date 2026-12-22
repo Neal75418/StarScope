@@ -128,8 +128,8 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
   useBackgroundStarSync(isConnected);
 
   // ── 合併 React Query 資料與 reducer UI 狀態 ──
-  // 追蹤清單讀到了沒。讀不到由頁面原地的「讀不到＋重試」說，不放進 error：那是操作失敗用的橫幅，
-  // 只有後端的原始訊息。拆成三個布林值進 useMemo 的依賴——loadStatus 每次回新的物件，
+  // 追蹤清單讀到了沒。讀不到由頁面原地的「讀不到＋重試」說，不放進 error：那是操作失敗用的橫幅。
+  // 拆成三個布林值進 useMemo 的依賴——loadStatus 每次回新的物件，
   // 整個放進去的話 state 每次 render 都換，所有讀 state 的元件跟著重畫
   const {
     ready: reposReady,

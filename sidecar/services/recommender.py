@@ -364,13 +364,13 @@ def _velocity_boost(velocity: float | None) -> float:
 
 def get_personalized_recommendations(db: Session, limit: int = 10) -> dict:
     """
-    根據用戶 watchlist 中的 repo 相似度與動量，推薦最值得關注的 repo。
+    依追蹤清單內的相似度與 velocity，排出最值得回頭看的 repo。候選也都是追蹤中的 repo：
+    similar_repos 只存追蹤清單內兩兩的配對。
 
     演算法：
-    1. 取得 watchlist 中所有 repo 的相似度配對
-    2. 聚合每個 repo 從不同來源 repo 獲得的相似度分數
-    3. 以 similarity_score × (1 + velocity_boost) 排序
-    4. 取 top N，附帶推薦理由（來源 repo 與共同 topic）
+    1. 取相似度最高的前 limit × 50 列配對（至少 100 列）
+    2. 每列的分數是 similarity_score × (1 + velocity 加成)；同一個 repo 只留分數最高的那個來源，不加總
+    3. 依分數取前 limit 個，附上來源 repo 與最多 3 個共同 topic
     """
     # 取得全部 watchlist repo
     all_repos: list[Repo] = db.query(Repo).all()
@@ -381,13 +381,11 @@ def get_personalized_recommendations(db: Session, limit: int = 10) -> dict:
     watchlist_ids: set[int] = {int(r.id) for r in all_repos}
     repo_name_map: dict[int, str] = {int(r.id): str(r.full_name) for r in all_repos}
 
-    # 只取候選，不撈整張表：similar_repos 隨 repo 數平方成長，
+    # 只取相似度最高的前 candidate_limit 列，不撈整張表：similar_repos 隨 repo 數平方成長，
     # 全撈進記憶體只為回傳 limit 筆，500 repos 時實測單次請求就要 ~500ms。
     #
-    # 上限的安全性可以證明：最終排序用 adjusted_score = similarity_score × (1 + boost)，
-    # 而 boost ∈ [0, 0.3]（見 _velocity_boost），所以任何一列最多被放大 1.3 倍。
-    # 依 similarity_score 由高到低取前 N 列時，被截掉的列其 adjusted_score
-    # 不可能超過「已取入的最低分 × 1.3」，取 limit × 50 遠超過這個界。
+    # 這是近似：排序用 adjusted_score = similarity_score × (1 + boost)，boost 最多 0.3（見 _velocity_boost），
+    # 被截掉的列加成後仍可能贏過已取入、加成較少的列。多取只是降低機會，不是保證。
     candidate_limit = max(limit * 50, 100)
     similar_entries = (
         db.query(SimilarRepo)

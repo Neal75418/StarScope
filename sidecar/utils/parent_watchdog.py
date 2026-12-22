@@ -1,8 +1,8 @@
 """父行程看門：Tauri（父行程）不在了，sidecar 就自己結束。
 
 Tauri 正常結束時會先收掉 sidecar（src-tauri/src/lib.rs 的 cleanup_sidecar）；這裡補的是
-它來不及的情況：app 當掉或被強制結束。留下來的 sidecar 會佔著 port，下次開 app 新的 sidecar
-綁不到 port，前端連到的是舊的那個——它拿的是上一次的 session secret，每個請求都 403。
+它來不及的情況：app 當掉或被強制結束。留下來的 sidecar 會佔著 port，下次開 app 等不到 port 放開
+就不啟動自己的 sidecar，畫面顯示 port 被佔用（見 lib.rs 的 start_sidecar_with_retry）。
 
 只在 STARSCOPE_PARENT_PID 有設時啟動：start-dev.sh、e2e、headless collector、pytest 都不設。
 """

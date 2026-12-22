@@ -213,9 +213,9 @@ export function useWindowedBatchRepoData(
     };
   }, []);
 
-  // 合併成最終的 dataMap（增量更新：只替換真正有變化的 entry，穩定 reference）
-  // 輸出所有已載入的資料（不侷限於 allRepoIds），讓 SummaryPanel 等全域消費者
-  // 即使在分類 / 搜尋過濾時仍能讀取先前載入的 repo signals
+  // 合併成最終的 dataMap（增量更新：只替換真正有變化的 entry，穩定 reference）。
+  // 輸出所有載入過的資料，不依 allRepoIds 篩掉；RepoGrid、RepoList 照 repo id 取。
+  // 只有載入過的（可見範圍附近的）才有，不能拿來數全部
   const prevDataMapRef = useRef<Record<number, BatchRepoData>>({});
 
   const dataMap = useMemo(() => {

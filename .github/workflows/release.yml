@@ -85,7 +85,8 @@ jobs:
           target: ${{ matrix.target }}
 
       # 預演才跑：Rust 測試裡 port 綁定這類行為只有在各平台真機上驗得到；--locked 擋住 Cargo.lock
-      # 與依賴對不上。正式發版不跑，免得拖慢。tauri 編譯時會嵌入前端，所以先 build 前端
+      # 與依賴對不上。正式發版不跑，免得拖慢。這裡的 npm run build 用不到：cargo test 是 dev 模式、不嵌入前端，
+      # 下一步的 tauri build 會照 tauri.conf.json 的 beforeBuildCommand 自己再跑一次
       - name: Rust tests (rehearsal only)
         if: github.ref_type != 'tag'
         shell: bash

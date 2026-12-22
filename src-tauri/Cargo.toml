@@ -34,8 +34,8 @@ serde = { version = "1", features = ["derive"] }
 dunce = "1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-# 第二次開啟時叫出現有視窗：兩個 app 同時跑，第二個的 sidecar 綁不到 port，
-# 它的前端會連到第一個的 sidecar、拿錯 session secret 而整片 403
+# 第二次開啟時叫出現有視窗：兩個 app 共用固定的 port，第二個啟動不了自己的 sidecar，
+# 只會顯示 port 被佔用
 tauri-plugin-single-instance = "2"
 
 [dev-dependencies]

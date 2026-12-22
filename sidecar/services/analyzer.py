@@ -174,7 +174,8 @@ def calculate_acceleration(
     this_span = _span_days(current_snapshot, week_ago_snapshot)
     last_span = _span_days(week_ago_snapshot, two_week_ago_snapshot)
     if this_span < 1 or last_span < 1:
-        # 兩端撞在同一筆快照上：比不出「週對週」，而除以零會讓整輪收集掛掉
+        # 照現在的回溯範圍兩端最近也隔 4 天，走不到這裡。防的是範圍改了之後兩端撞在同一筆快照上：
+        # 比不出「週對週」，除以零會丟例外，這個 repo 這次的更新寫不進去
         return None
 
     this_week_velocity = (current_snapshot.stars - week_ago_snapshot.stars) / this_span

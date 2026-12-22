@@ -527,8 +527,8 @@ def run_server() -> None:
         # 沒有人收——lifespan 啟動失敗的 traceback 就不會進 starscope.log。不讓 uvicorn 動 logging
         # 也保住 setup_logging 對 uvicorn.access 設的 WARNING（請求已由 LoggingMiddleware 記錄）
         server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_config=None))
-        # Tauri 會告訴我們它的 PID：它當掉或被強制結束時，sidecar 要自己走正常關閉，
-        # 不能佔著 port 讓下次開 app 整片 403（見 utils/parent_watchdog.py）
+        # Tauri 會告訴我們它的 PID：它當掉或被強制結束時，sidecar 要自己走正常關閉。
+        # 留著會佔住 port，下次開 app 啟動不了自己的 sidecar（見 utils/parent_watchdog.py）
         parent_pid = parent_pid_from_env(os.environ)
         if parent_pid is not None:
             start_parent_watchdog(parent_pid, lambda: setattr(server, "should_exit", True))

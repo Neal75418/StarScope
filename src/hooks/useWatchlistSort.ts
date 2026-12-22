@@ -30,7 +30,7 @@ const DEFAULT_SORT: WatchlistSortState = {
   direction: "desc",
 };
 
-// 這些欄位預設用升序（名稱是 A-Z、加入時間是最早優先）
+// 從別的欄位切到這些欄位時用升序（名稱 A-Z）；其餘欄位用降序
 const ASC_DEFAULT_KEYS: Set<WatchlistSortKey> = new Set(["full_name"]);
 
 function loadSort(): WatchlistSortState {

@@ -1,5 +1,5 @@
 /**
- * 只在掛載時執行一次的 effect，自動防護 StrictMode 雙重觸發。
+ * 只在掛載時執行的 effect，等同 useEffect(effect, [])：StrictMode 在開發模式卸載再掛載時會再跑一次。
  */
 
 import { useEffect, useRef } from "react";

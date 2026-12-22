@@ -1190,7 +1190,8 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("致命錯誤：無法啟動 Tauri 應用程式，請檢查 WebView 運行環境與連接埠可用性")
         // 關視窗之外的結束方式（Cmd+Q、系統列 Quit 的 app.exit）不會觸發 CloseRequested；
-        // 它們最後都會走到 Exit。沒收掉的 sidecar 會佔著 port，下次開 app 整片 403
+        // 它們最後都會走到 Exit。沒收掉的 sidecar 會佔著 port（到父行程看門發現 app 不在才結束），
+        // 這段時間重開 app 要等它放開 port，等不到就不啟動 sidecar
         .run(|app_handle, event| {
             if let RunEvent::Exit = event {
                 cleanup_sidecar(app_handle);

@@ -78,9 +78,8 @@ export function computeDailyStars(
     const prev = history[i - 1];
     const cur = history[i];
     const spanDays = daysBetween(prev.date, cur.date);
-    // 同一天有兩筆（或日期順序異常）時 spanDays 會是 0 或負數。下面的
-    // offset <= spanDays 本來就不會跑，長條不會壞；這行只是把「這種輸入
-    // 直接跳過」寫明，順便避免算出一個沒人用的 Infinity
+    // 同一天有兩筆（或日期順序異常）時 spanDays 會是 0 或負數，畫不出長條。整筆跳過：
+    // 不跳的話下面的 totalGained 會把它加進去，總增加量跟長條對不起來
     if (spanDays < 1) continue;
     // 後端只在第一個點給 null；中間出現（或 dev 模式下 sidecar 還是舊版、根本沒送這個欄位）
     // 表示那一段算不出來——畫成 0 等於謊稱沒成長

@@ -256,7 +256,8 @@ class HackerNewsService:
             HNStory 物件列表
 
         Raises:
-            HackerNewsAPIError: 僅在所有查詢皆失敗時拋出
+            HackerNewsAPIError: 兩個查詢過濾前合起來一筆都沒有、而且至少一個查詢失敗時。
+                一個查詢失敗、另一個只回不相關的結果時不拋，回空清單
         """
         stories: list[HNStory] = []
         seen_ids: set[str] = set()
@@ -271,7 +272,7 @@ class HackerNewsService:
             stories.extend(new_stories)
             errors.extend(new_errors)
 
-        # 僅在所有查詢失敗且無結果時拋出錯誤
+        # 過濾前一筆都沒有、又有查詢失敗才拋；有結果時，另一個查詢失敗也照樣往下過濾、回傳
         if not stories and errors:
             raise HackerNewsAPIError(f"All queries failed: {'; '.join(errors)}")
 

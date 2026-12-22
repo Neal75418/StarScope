@@ -24,8 +24,8 @@ interface ForYouFeedProps {
   onAddToWatchlist: (item: FeedItem) => Promise<boolean>;
   /** 取消追蹤（會取消 GitHub 上的 star）。確認框由本元件負責。 */
   onUnstar: (item: FeedItem) => Promise<boolean> | boolean;
-  /** 已在追蹤清單的 repo 全名（正規化後）。用來把已追蹤的卡片鎖起來，
-   *  否則使用者會對同一張卡按第二次 → 後端回 400「已在追蹤清單」→ 泛用錯誤 toast。 */
+  /** 已在追蹤清單的 repo 全名（正規化後）。卡片依它與下面的 GitHub id 決定按鈕是加入還是取消追蹤。
+   *  漏判的話會再送一次加入：後端回 400 ALREADY_TRACKED，畫面說已經在追蹤清單。 */
   watchlistFullNames: Set<string>;
   /** 追蹤清單的 GitHub id：卡片停在推薦產生時的名稱，之後改名的話跟本機那一列對不上，只比名稱會把它當成沒追蹤 */
   watchlistGithubIds?: Set<number>;

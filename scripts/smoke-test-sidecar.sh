@@ -72,7 +72,7 @@ trap cleanup EXIT
 cd "$DATA_DIR" || exit 1
 
 # 假的父行程：代表 Tauri。健康檢查通過後殺掉它，binary 要自己結束
-#（app 當掉或被強制結束時，留下來的 sidecar 會佔著 port，下次開 app 整片 403）
+#（app 當掉或被強制結束時，留下來的 sidecar 會佔著 port，下次開 app 啟動不了自己的 sidecar）
 # PID 由它自己印出來：Windows 的 Git Bash 裡 $! 是 MSYS 的 pid，而 /proc/$!/winpid 在背景
 # 行程 exec 完成前讀到的可能是 fork 出來那個暫時行程；原生 python 的 os.getpid() 在三個
 # 平台上都是 binary 看得到的那個 PID

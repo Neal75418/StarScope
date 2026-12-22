@@ -477,8 +477,9 @@ class AppSettingKey(StrEnum):
 
 class AppSetting(Base):
     """
-    儲存於資料庫的應用程式設定。
-    用於存放使用者偏好與憑證（如 GitHub OAuth token）。
+    存在資料庫的設定：使用者偏好，以及程式自己記的狀態與快取（有哪些見 AppSettingKey）。
+    GitHub token 不存這裡，存在 Keyring；資料庫裡只可能有舊版留下的，讀到時會搬進 Keyring 並從這裡刪掉
+    （見 services/settings.py）。
     """
     __tablename__ = "app_settings"
 

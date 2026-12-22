@@ -50,7 +50,8 @@ export function useTrendingTopics() {
 
   const isRefreshing = refreshMutation.isPending;
 
-  // 只在重算進行中輪詢；gcTime 0 讓結束後不留殘值，避免下次開始時閃到舊進度
+  // 只在重算進行中輪詢。gcTime 0 只在沒有元件用這個查詢時（例如離開頁面）清掉進度；
+  // 留在同一頁再按一次重算，新的進度回來之前 data 還是上一輪最後讀到的
   const progressQuery = useQuery({
     queryKey: [...queryKeys.interests.trending(), "progress"],
     queryFn: ({ signal }) => getTrendingProgress(signal),

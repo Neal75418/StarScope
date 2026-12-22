@@ -1,7 +1,7 @@
 /**
  * 啟動時落在哪一頁：有重點→Dashboard，否則回上次的頁面。
  *
- * 先等 digest 再決定，不先畫上次的頁再跳走。發行版的 sidecar 冷啟動要好幾秒，所以
+ * 先等 digest 再決定，不先畫上次的頁再跳走。發行版的 sidecar 啟動可能要幾十秒（見 STARTUP_GRACE_MS），所以
  * 先等它連上（每 500ms 看一次 sidecarConnection 的狀態，最多等到啟動時間結束），連上之後才給 digest 1 秒。
  * 等待期間每一頁本來也都拿不到資料；sidecar 起不來時 StatusBanner 照樣會顯示。
  * 抓到的結果放進與 useDigest 相同的 query key（也用 readDigest 記下當時的同步狀態），Dashboard 直接沿用；

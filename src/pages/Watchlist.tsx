@@ -57,7 +57,6 @@ export function Watchlist() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Selector hooks - 精準訂閱，減少 re-render
   const displayedRepos = useSortedFilteredRepos(sortKey, sortDirection);
   const loadingRepoId = useLoadingRepo();
   const isRefreshing = useIsRefreshing();

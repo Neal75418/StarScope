@@ -196,8 +196,8 @@ async function processSingleRepo(
   updateRepo(repo.fullName, { status: "importing", error: undefined });
 
   try {
-    // 不重試：主要配額要等到 GitHub 的重置時間（可能一小時）；次級限制被擋時後端不等，照 GitHub 給的時間
-    // （沒給時一分鐘）暫停加星、期間直接回限流。幾秒的退避都等不到
+    // 不重試：被限流時後端不等、直接回 429。主要配額要等到 GitHub 的重置時間（可能一小時），
+    // 次級限制要等 GitHub 說的時間（沒說時至少一分鐘）。幾秒的退避多半等不到
     await addRepo({ owner: repo.owner, name: repo.name });
 
     updateRepo(repo.fullName, { status: "success" });

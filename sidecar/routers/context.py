@@ -1,6 +1,6 @@
 """
 情境訊號 API 端點。
-提供 repo 為何趨勢上升的情境資訊（僅 HN）。
+提供 repo 為何趨勢上升的情境資訊：/signals 回 HN 討論與新版本，徽章只看 HN。
 """
 
 from datetime import datetime, timedelta
@@ -90,8 +90,8 @@ def get_context_signals(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict:
     """
-    取得 repo 的所有情境訊號。
-    僅支援 Hacker News 訊號。
+    取得 repo 的情境訊號（Hacker News 討論與新版本），新的在前，最多 limit 筆。
+    signal_type 只收 hacker_news 或 release，其他值回 400。
     """
     get_repo_or_404(repo_id, db)
 

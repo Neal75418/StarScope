@@ -50,7 +50,7 @@ MAX_PER_TERM = math.ceil(FEED_SIZE / 3)  # 同一 term 來源的多樣性上限�
 #      抓回來的正好是評分器想要的那一層。
 #
 # ⚠️ 調大這個值之前先確認供給量仍 < PER_QUERY_RESULTS，否則截斷與凍結會一起回來。
-#    test_feed_generator 有一條測試釘住這個關係。
+#    test_feed_generator 有一條測試擋住調大（超過 7 就紅）；調小 PER_QUERY_RESULTS 沒有測試擋。
 #
 # 註：GitHub 的 search API **不支援 sort=created**（無效值會被靜默忽略、
 #    退回 best match，實測 sort=created / sort=stars / 無 sort 回傳完全相同），

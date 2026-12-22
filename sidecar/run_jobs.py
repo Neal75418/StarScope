@@ -117,7 +117,7 @@ def _with_problem(outcome: str, problem: str) -> str:
         return f"degraded ({problem})"
     if outcome.startswith("degraded (") and outcome.endswith(")"):
         return f"{outcome[:-1]}; {problem})"
-    # 「ok (fetch busy elsewhere)」：抓取由 App 負責不是失敗，後面沒做成的仍要標出來
+    # 「ok (fetch busy elsewhere)」：同一個行程裡已經有一輪在抓、這一輪沒抓不算失敗，後面沒做成的仍要標出來
     detail = outcome[outcome.find("(") + 1:-1] if outcome.endswith(")") and "(" in outcome else outcome
     return f"degraded ({problem}; {detail})"
 
