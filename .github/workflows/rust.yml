@@ -36,16 +36,10 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy --component rustfmt --no-self-update
           rustup default stable
 
-      # 不用編譯，也不需要 Node、系統套件與 crate：排在安裝它們之前，格式不對時不必等裝完才失敗
+      # 不用編譯，也不需要系統套件與 crate：排在安裝它們之前，格式不對時不必等裝完才失敗
       - name: Rustfmt
         working-directory: src-tauri
         run: cargo fmt --check
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: '.nvmrc'
-          cache: 'npm'
 
       # 跟 release.yml 的 Linux 依賴同一份清單（sidecar/tests/test_github_workflows.py 守住兩邊一致）
       - name: Install dependencies (Ubuntu)
@@ -60,13 +54,8 @@ jobs:
           # 只有 push 存快取：PR 不存（一份 Linux 的 Rust 快取在 1 GB 這個量級，repo 的快取額度是共用的）
           save-if: ${{ github.event_name == 'push' }}
 
-      # 這個 job（clippy 與測試）用不到這一步：沒開 custom-protocol 的編譯是 dev 模式，tauri.conf.json 又設了 devUrl，
+      # 不裝 Node、不先建前端：沒開 custom-protocol 的編譯是 dev 模式，tauri.conf.json 又設了 devUrl，
       # tauri 不嵌入前端，沒有 dist/ 也編得過。要嵌入前端（frontendDist）的只有 tauri build
-      - name: Build the frontend
-        run: |
-          npm ci
-          npm run build
-
       # --locked：Cargo.lock 與依賴對不上就失敗
       - name: Clippy
         working-directory: src-tauri
