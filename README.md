@@ -274,7 +274,7 @@ JSON 端點成功時使用統一的 `ApiResponse[T]` 格式 `{success, data, mes
 | `trends`          | `/api/trends`          | 趨勢排行（velocity、7／30 天星數變化、acceleration、7 天 fork／issue 變化） |
 | `categories`      | `/api/categories`      | 分類管理、tree 結構、repo 歸類 |
 | `early_signals`   | `/api/early-signals`   | 早期訊號清單、單一 repo 的訊號、摘要、確認（單筆）、批次查詢多個 repo 的訊號 |
-| `context`         | `/api/context`         | HN 情境訊號、徽章（單一 repo 與批次查詢） |
+| `context`         | `/api/context`         | 情境訊號（HN 討論與新版本）、HN 徽章（單一 repo 與批次查詢） |
 | `charts`          | `/api/charts`          | Star 歷史圖表資料（7d／30d／90d） |
 | `recommendations` | `/api/recommendations` | 相似度全部重算、依追蹤清單的個人化推薦 |
 | `discovery`       | `/api/discovery`       | GitHub 搜尋（限速 30/min） |

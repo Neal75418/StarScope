@@ -154,14 +154,16 @@ paths:
   收集器在另一個行程抓取與偵測，`fetch_in_progress` 看不到）；掛上後、讀到一份掛上之後才讀的同步狀態為止，`last_snapshot_at`
   也比（在別頁開始並結束的抓取）。基準是讀到畫面上這份摘要時快取裡的同步狀態（`readDigest`，Dashboard 與啟動頁的預抓都用），
   以 QueryClient 為 key 放模組層級，離開再回來不歸零；讀的時候還不知道同步狀態就不更新基準（沒有基準時，讀到同步狀態時補一次）。
-- 啟動頁先等 sidecarConnection 連上（最多到 `STARTUP_GRACE_MS`）再給 digest 1 秒：發行版 sidecar 冷啟動要好幾秒
+- 啟動頁先等 sidecarConnection 連上（最多到 `STARTUP_GRACE_MS`）再給 digest 1 秒：發行版的 sidecar 啟動可能要幾十秒
 
 ## Watchlist Context + useReducer
 
 資料層由 React Query 管理，Context 只負責 UI 狀態（`repos` 由 Provider 從 React Query 併入，reducer 不寫）；
-`LoadingState` 用 Discriminated Unions 消除不可能狀態。Context 分層以優化
-re-render：`WatchlistStateContext`（只讀狀態）／`WatchlistActionsContext`（業務邏輯），selector hooks（`useSortedFilteredRepos()`、
-`useLoadingRepo()`、`useIsRefreshing()`、`useIsRecalculating()`）精準訂閱。測試策略是 mock `useWatchlistState`、`useWatchlistActions`。
+`LoadingState` 用 Discriminated Unions 消除不可能狀態。Context 分兩層：`WatchlistStateContext`（只讀狀態）／
+`WatchlistActionsContext`（業務邏輯），actions 的參照不跟著 state 換。selector hooks（`useSortedFilteredRepos()`、
+`useLoadingRepo()`、`useIsRefreshing()`、`useIsRecalculating()`、`useIsInitializing()`）從 state 取出頁面要用的片段，底層是同一個
+context：state 任何一處變了，用到它們的元件都會重新渲染，省下的只有 `useSortedFilteredRepos()` 裡 `useMemo` 包住的篩選與排序。
+測試策略是 mock `useWatchlistState`、`useWatchlistActions`。
 
 ## React-Window 虛擬滾動（v2 API，陷阱多）
 
