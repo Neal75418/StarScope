@@ -5,7 +5,7 @@
 import type { TranslationKeys, Language } from "../i18n";
 
 interface BackfillStatusBadgeProps {
-  /** 具名落點帶 repo id：同一頁可能有好幾個回填區塊，重試鈕不落到別塊的狀態 */
+  /** 放進 data-focus-name：離線的重試鈕拿掉時，焦點要移到同一個 repo 的這個徽章（見 BackfillControls）；同一頁可能有好幾個回填區塊 */
   repoId: number;
   status: {
     has_backfilled_data: boolean;

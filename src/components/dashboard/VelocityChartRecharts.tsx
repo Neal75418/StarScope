@@ -1,6 +1,5 @@
 /**
- * Velocity 分佈長條圖（Recharts）。
- * 支援 hover tooltip 與動畫效果。
+ * Velocity 分佈長條圖（Recharts），支援 hover tooltip。
  */
 
 import { memo, useMemo } from "react";
@@ -23,7 +22,6 @@ interface VelocityBarProps {
   data: { key: string; count: number }[];
 }
 
-// 依 velocity 等級對應顏色
 const VELOCITY_COLORS: Record<string, string> = {
   negative: "var(--danger-fg)",
   low: "var(--fg-muted)",

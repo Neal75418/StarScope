@@ -2,8 +2,8 @@
  * Dashboard 每週摘要元件。
  * 展示一週概覽：新版本與 HN 提及。
  *
- * 漲跌排行已移除——「在動」那一段用相對成長排序，在 1k 到 40 萬星的跨度上
- * 才比較得起來。兩者同頁時對「誰第二」會給出不同答案，而絕對值那個是錯的。
+ * 這裡不放漲跌排行：「在動」那一段（MoversPanel）用相對成長排序，在 1k 到 40 萬星的跨度上才比較得起來；
+ * 同頁再放一份照絕對值排的，兩邊的名次會互相矛盾。
  */
 
 import { memo, useCallback } from "react";
@@ -212,8 +212,7 @@ export const WeeklySummary = memo(function WeeklySummary({
         </h3>
         {/* 一個 repo 都比對不了時，總和不是 0，是還算不出來 */}
         <span className="weekly-total-stars" data-testid="weekly-total-stars">
-          {/* 只有「確定比對過至少一個 repo」才報總和。欄位缺席時（前端比後端新，
-              開發時常態）舊行為是走進有把握的那一支，把沒得比講成 0 —— 正是要消掉的東西 */}
+          {/* 確定比對過至少一個 repo 才報總和；欄位缺席（前端比後端新，開發時常見）也當成沒比對過 */}
           {(data.repos_compared ?? 0) > 0
             ? `${formatDelta(data.total_new_stars)} ${t.dashboard.weekly.starsThisWeek}`
             : t.dashboard.weekly.awaitingBaselineShort}

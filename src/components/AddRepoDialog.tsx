@@ -18,9 +18,9 @@ interface AddRepoDialogProps {
   isLoading?: boolean;
   /** 加入失敗的說明；逾時（不確定有沒有加入）是 warning */
   error?: WatchlistNotice | null;
-  /** 等不到回應之後清單重讀看到這次要加的已經在清單上了（只在那一次 render 是 true，見 WatchlistState.dialogAddedMeanwhile） */
+  /** 加入請求等不到回應之後，讀到的追蹤清單上已經有這次要加的 repo（只在那一次 render 是 true，見 WatchlistState.dialogAddedMeanwhile） */
   addedMeanwhile?: boolean;
-  /** addedMeanwhile 時輸入框還是那次送出的：照伺服器有回應時那樣處理（呼叫端關掉對話框並說明） */
+  /** addedMeanwhile 而且輸入框仍是那次送出的內容時呼叫：呼叫端關掉對話框並說明結果，跟伺服器有回應時一樣 */
   onAddedMeanwhile?: () => void;
 }
 
@@ -35,7 +35,7 @@ export function AddRepoDialog({
 }: AddRepoDialogProps) {
   const { t } = useI18n();
   const [input, setInput] = useState("");
-  // 最近一次送出的（去掉前後空白）：說明是那一次的
+  // 最近一次送出的內容（去掉前後空白）：error 那則說明講的是這一次送出的
   const [submitted, setSubmitted] = useState<string | null>(null);
   const focusTrapRef = useFocusTrap(isOpen, false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -51,12 +51,12 @@ export function AddRepoDialog({
     if (isOpen) setInput("");
   }, [isOpen]);
 
-  // 等不到回應之後清單重讀看到在清單上了：輸入框還是那次送出的就照有回應時那樣處理；改過輸入（要加別的）就不叫，說明照樣收起
+  // 加入請求等不到回應、之後讀到清單上已經有了：輸入框仍是那次送出的內容，才通知呼叫端關掉對話框。
+  // 使用者已經改成別的 repo 就不通知，對話框與打好的字留著，只清掉那則說明（reducer 的 SETTLE_DIALOG_ERROR）
   useLayoutEffect(() => {
     if (addedMeanwhile && input.trim() === submitted) onAddedMeanwhile?.();
   }, [addedMeanwhile, input, submitted, onAddedMeanwhile]);
 
-  // 按 ESC 關閉 dialog
   useEscapeKey(onClose, isOpen && !isLoading);
   const overlayDismiss = useOverlayDismiss(onClose, !isLoading);
 
@@ -142,7 +142,7 @@ export function AddRepoDialog({
             <button type="button" onClick={handleClose} className="btn" disabled={isLoading}>
               {t.common.cancel}
             </button>
-            {/* 沒填時維持原生 disabled：按下送出不會讓輸入變空，焦點不會在它被停用的當下拿在它上面 */}
+            {/* 沒填時可以用原生 disabled：送出不會清空輸入框，焦點在這顆按鈕上的時候它不會變成停用 */}
             <button
               type="submit"
               className="btn btn-primary"

@@ -10,9 +10,9 @@ import { logger } from "../utils/logger";
 import { focusRescueRef } from "../lib/focusRescue";
 import { pageTitleRef } from "./PageTitle";
 
-// 按「重試」恢復時錯誤畫面整個換成頁面：焦點若在按鈕上，落到頁面的標題（頁面還在載入時等它掛上）。
-// 又失敗時錯誤畫面是重建的、按下去的按鈕不在了，落到新的錯誤畫面的標題：它佔著整頁的位置，標記跟 PageTitle 一樣，
-// 頁面先掛上、標題接走焦點之後才出錯的，焦點也落得到它
+// 按「重試」之後錯誤畫面整個換成頁面：焦點若在按鈕上，移到頁面的標題（頁面還在載入就等它掛上）。
+// 重試後又出錯時，錯誤畫面是重新建立的、按下去的那顆按鈕不在了，焦點移到新的錯誤畫面的標題。錯誤畫面佔著整頁的位置，
+// 標題用跟 PageTitle 一樣的標記：頁面掛上、標題接走焦點之後才又出錯時，焦點也移得到它
 const toPageTitle = focusRescueRef({ to: ["page"] });
 
 interface Props {
@@ -27,7 +27,7 @@ interface State {
   error: Error | null;
 }
 
-// 錯誤 UI 獨立為元件以存取 context
+// 錯誤畫面。翻譯由 props 傳入：render 裡用 I18nContext.Consumer 取得，context 不在時改畫寫死文字的那一份
 function ErrorFallbackUI({
   error,
   onRetry,

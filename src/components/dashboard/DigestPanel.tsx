@@ -1,9 +1,9 @@
 /**
- * 段一：自上次以來。
+ * 儀表板的段一：自上次以來（各段的安排見 pages/Dashboard.tsx）。
  *
- * 必須經常是空的——每天都亮的東西等於壁紙，所以一般 release 收在「其他更新」。
- * 而空的時候不能只說「沒事」：這是整頁唯一「你可以不看」的承諾，
- * 載入中、release 從未抓過、API 失敗時都不能宣稱沒事。
+ * 大多時候應該是空的：每天都有的東西使用者會視而不見，所以一般 release 收在「其他更新」。
+ * 空的時候也不能隨便說「沒事」：這句是整頁唯一告訴使用者「可以不看」的地方，
+ * 載入中、讀不到、還有專案沒檢查過新版本／HN／訊號時都不能說。
  */
 import { memo, useState } from "react";
 import type { DigestItem, DigestResponse } from "../../api/client";
@@ -80,8 +80,8 @@ export const DigestPanel = memo(function DigestPanel({
   let status: string;
   if (!digest) status = "";
   else if (highlights.length > 0) status = interpolate(copy.title, { count: highlights.length });
-  // 新版本、HN、早期訊號都是摘要的項目：現在追蹤的每個都檢查過才說沒事。之後才加入的、或那種檢查還沒做完過時，
-  // 沒有東西不代表沒事
+  // 新版本、HN、早期訊號都是摘要的項目：現在追蹤的每個專案三種都檢查過才說沒事。有之後才加入的專案、
+  // 或其中一種檢查從來沒做完過時，沒有項目不代表沒事
   else if (uncheckedRepos === null) status = "";
   else if (uncheckedRepos > 0) status = interpolate(copy.unchecked, { count: uncheckedRepos });
   else status = hasAlertRules ? copy.none : `${copy.none} · ${copy.noAlertRules}`;

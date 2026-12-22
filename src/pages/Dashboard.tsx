@@ -399,8 +399,7 @@ export function Dashboard() {
         onRefresh={handleRefresh}
       />
 
-      {/* 四張卡的數字已各有去處（見上方 DigestPanel 與下方 MoversPanel 的標題），
-          預設關閉但保留——是否留著這一排是使用者的判斷，不是實作者能替他決定的事 */}
+      {/* 預設關閉：四個數字裡只有星星總數儀表板上別處沒有（其餘在哪裡見 WidgetCustomizer 的 DEFAULT_VISIBILITY） */}
       {widgetVisibility.statsGrid && (
         <FadeIn delay={0.1}>
           <StatsGrid stats={stats} hasAlertRules={hasAlertRules} onSetupRules={handleSetupRules} />

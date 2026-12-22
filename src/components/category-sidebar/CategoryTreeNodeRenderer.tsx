@@ -8,7 +8,8 @@ import { CategoryTreeNode } from "../../api/client";
 import { CategoryNodeItem } from "./CategoryNodeItem";
 import { focusRescueRef } from "../../lib/focusRescue";
 
-// 掛在整個節點（含子分類）上：刪掉展開中的父分類時，子分類跟著一起被移除，不會被當成鄰列
+// 掛在整個節點（含底下的子分類）上：刪掉展開中的父分類時，底下子分類的畫面節點跟著一起卸載（子分類本身沒有被刪，
+// 改掛到頂層），不會被當成鄰列
 const categoryNodeRef = focusRescueRef();
 
 interface CategoryTreeNodeRendererProps {

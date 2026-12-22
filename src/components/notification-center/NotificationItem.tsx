@@ -11,12 +11,15 @@ import type { Page } from "../../types/navigation";
 import { isHeldRepeat } from "../../lib/repeatKeyGuard";
 import { detachFocusRescue } from "../../lib/focusRescue";
 
-// 清除之後那一則消失：落到下一則（沒有就上一則）本身，不落在本體（Enter 會導頁）；清單空了落到下拉的標題。
-// 從通知導頁時整個下拉跟著收起來，沒有地方可落：不救，不然每次都記一筆找不到落點
+// 清除一則通知之後，焦點若在那一則裡：移到下一則（沒有就上一則）的整列，不移到列裡可以按的那一塊
+// （.notification-body，按 Enter 會導頁）；清單空了就移到下拉的標題。
+// 焦點還在通知上、整個下拉就收起來的時候（例如在下拉外面按下滑鼠）不移：鄰列與標題都跟著不在了，沒有下面的 when 的話會記一筆找不到落點。
+// 從通知導頁時焦點另有去處：換了頁由新頁的標題接手（App 的 handlePageChange）；要去的就是目前這一頁時，交回鈴鐺
+// （NotificationCenter 的 handleNavigate）
 function notificationItemRef(el: HTMLDivElement | null) {
   if (!el) return undefined;
   return () => {
-    // 這時那一則還在文件裡，找得到所在的下拉；要不要救等這一輪 commit 做完才看，那時再看下拉還在不在
+    // 這時那一則還在文件裡，找得到所在的下拉；要不要移焦點等這一輪 commit 做完才決定，那時再看下拉還在不在
     const dropdown = el.closest("[data-focus-region]");
     detachFocusRescue(el, { when: () => dropdown?.isConnected === true });
   };
@@ -99,7 +102,7 @@ export const NotificationItem = memo(function NotificationItem({
   };
 
   const handleKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    // 目標是按鈕時不處理，讓按鈕自行處理事件
+    // .notification-body 裡目前沒有按鈕（清除鈕在它外面）；之後加了的話，按鍵由按鈕自己處理
     if (isButtonTarget(e.target)) {
       return;
     }

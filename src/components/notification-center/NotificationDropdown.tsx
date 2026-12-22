@@ -9,7 +9,7 @@ import { LoadError } from "../LoadError";
 import type { Page } from "../../types/navigation";
 import { focusRescueRef } from "../../lib/focusRescue";
 
-// 全部已讀之後按鈕拿掉：落到下拉的標題。不落到第一則通知：按 Enter 會導頁
+// 按下「全部已讀」之後這顆按鈕會拿掉：焦點移到下拉的標題，不移到第一則通知可以按的那一塊（按 Enter 會導頁）
 const markAllRescueRef = focusRescueRef({ to: ["region"] });
 
 interface NotificationDropdownProps {

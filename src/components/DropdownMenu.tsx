@@ -64,9 +64,9 @@ export function DropdownMenu({
     if (!el) return undefined;
     return () => {
       menuRef.current = null;
-      // 開著時被呼叫端停用而收起（例如趨勢頁的結果被篩成 0 筆），焦點若在選項上：觸發鈕在同一次 render 被停用、
-      // 不能聚焦，它前面的是檢視切換之類可以按的按鈕，落到頁首。只在觸發鈕停用時救：在外面按下滑鼠而收起時，
-      // 救援會跑在瀏覽器照按到的地方移焦點之前，頁首會先拿到一下焦點
+      // 開著時被呼叫端停用而收起（例如趨勢頁的結果被篩成 0 筆）：焦點若在選項上，移到頁首標題。不還給觸發鈕
+      // （同一次 render 被停用、不能聚焦），也不移到它前面的控制項（檢視切換之類可以按的按鈕）。只在觸發鈕停用時才移：
+      // 在外面按下滑鼠而收起時，焦點救援會跑在瀏覽器照按到的地方移焦點之前，頁首標題會先拿到一下焦點
       detachFocusRescue(el, { to: ["page"], when: () => buttonRef.current?.disabled === true });
     };
   }, []);
@@ -85,8 +85,7 @@ export function DropdownMenu({
       >
         {label}
       </button>
-      {/* 同時看 disabled：只綁按鈕的話，展開中途變成 disabled（例如結果被篩成 0 筆）
-          選單仍留在畫面上且可點，等於繞過了 disabled 的意圖 */}
+      {/* 變成停用的那次 render 上面已經把 open 收掉，停用期間觸發鈕也按不了；這裡的 !disabled 只是保險 */}
       {open && !disabled && (
         <div
           ref={menuBodyRef}

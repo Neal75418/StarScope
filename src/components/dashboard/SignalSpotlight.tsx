@@ -16,7 +16,7 @@ const SEVERITY_CLASS: Record<string, string> = {
   low: "severity-low",
 };
 
-// 按了確認、重讀回來那一則消失：落到下一則（沒有就上一則）本身；都確認完了落到區塊標題。
+// 按了確認、重讀回來那一則消失：焦點移到下一則（沒有就上一則）本身；都確認完了移到區塊標題。
 // 有訊號與沒有訊號兩個分支的根元素與標題在同一個位置、同一個型別，React 沿用同一個節點，兩邊都要掛標記
 const signalItemRef = focusRescueRef();
 
@@ -99,7 +99,6 @@ export const SignalSpotlight = memo(function SignalSpotlight({
         <span className="signal-spotlight-count">{summary.total_active}</span>
       </div>
 
-      {/* 訊號類型摘要 */}
       <div className="signal-type-summary">
         {Object.entries(summary.by_type).map(([type, count]) => {
           const config = getSignalTypeConfig(type);
@@ -115,7 +114,6 @@ export const SignalSpotlight = memo(function SignalSpotlight({
         })}
       </div>
 
-      {/* 最新訊號列表 */}
       {signals.length > 0 && (
         <div className="signal-list">
           {signals.map((signal) => {

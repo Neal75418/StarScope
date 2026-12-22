@@ -19,7 +19,6 @@ interface StarHistoryBackfillProps {
 export function StarHistoryBackfill({ repoId, currentStars }: StarHistoryBackfillProps) {
   const { t, language } = useI18n();
 
-  // 依 star 數判斷是否需要顯示
   const exceedsStarLimit = currentStars !== null && currentStars > MAX_STARS_FOR_BACKFILL;
 
   const { status, loading, error, isOffline, lastUpdated, loadStatus, statusLoad } =
@@ -33,7 +32,6 @@ export function StarHistoryBackfill({ repoId, currentStars }: StarHistoryBackfil
       backfilledRows: status?.backfilled_rows ?? null,
     });
 
-  // star 數超過上限時不顯示
   if (exceedsStarLimit) {
     return null;
   }
@@ -48,7 +46,6 @@ export function StarHistoryBackfill({ repoId, currentStars }: StarHistoryBackfil
     );
   }
 
-  // 狀態顯示不符合資格時不渲染
   if (status && !status.can_backfill) {
     return null;
   }

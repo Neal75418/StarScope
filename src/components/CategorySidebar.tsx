@@ -1,5 +1,5 @@
 /**
- * 分類側邊欄元件，以樹狀結構組織 repo 並支援新增 / 編輯。
+ * 分類側邊欄：以樹狀列出分類，支援選取、新增、編輯、刪除與拖曳排序。
  */
 
 import { useState, useCallback, useEffect, useRef, memo } from "react";

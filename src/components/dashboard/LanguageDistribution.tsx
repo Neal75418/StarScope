@@ -48,8 +48,7 @@ export const LanguageDistribution = memo(function LanguageDistribution({ data }:
   const { t } = useI18n();
   const otherLabel = t.dashboard.languageDistribution.other;
 
-  // 面板高度隨語言數量長，寫死高度會讓十種語言擠成一團。
-  // 算法與旁邊的增長速度分佈共用，兩張圖的列距才會一致
+  // 面板的最小高度隨語言數量長，寫死的話十種語言會擠成一團。算法與旁邊的增長速度分佈共用（見 chartLayout）
   const height = useMemo(() => barChartMinHeight(data.length), [data.length]);
 
   if (data.length === 0) {

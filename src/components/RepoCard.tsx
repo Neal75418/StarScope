@@ -116,9 +116,12 @@ export const RepoCard = memo(function RepoCard({
     [isSelectionMode, onToggleSelection, repo.id]
   );
 
-  // 卡片從清單上拿掉時，焦點若在卡片裡：落到下一張（沒有就上一張）卡片。焦點在標了 data-focus-key 的按鈕（移除）上時
-  // 落到那張卡片的同一顆按鈕；其餘（移出分類）、或那顆按鈕停用時落到卡片本身（選取模式下卡片本身是切換選取的按鈕，
-  // Enter 會按到，不當落點）。找不到時落到清單的落點（清單空了才有：空狀態的標題），再不行落到頁首
+  // 卡片從清單上拿掉時，焦點若在卡片裡，依序移到：
+  // ① 下一張（沒有就上一張）卡片。焦點原本在標了 data-focus-key 的「移除」鈕上，就移到那張卡片的同一顆按鈕；原本在別的
+  //    控制項上（移出分類），或那張的「移除」鈕停用，就移到卡片本身。選取模式例外：卡片本身是切換選取的按鈕，
+  //    按 Enter 會按到，不當落點
+  // ② 清單的落點（清單空了才有：空狀態的標題）
+  // ③ 頁首標題
   const rescueRef = useFocusRescue<HTMLDivElement>({
     to: ["row", "region", "page"],
     when: () => !displayedIdsRef?.current.has(repo.id),

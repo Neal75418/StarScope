@@ -28,8 +28,9 @@ export type WidgetVisibility = Record<WidgetId, boolean>;
 const STORAGE_KEY = "starscope-dashboard-widgets-v2";
 
 const DEFAULT_VISIBILITY: WidgetVisibility = {
-  // 四張卡的數字已經各有去處（DigestPanel 的狀態列、MoversPanel 的標題），
-  // 所以這一排預設關閉；程式碼與開關都保留——留不留是使用者的判斷
+  // 這一排預設關閉，四個數字有三個別處看得到：追蹤數量在 DigestPanel 的狀態列；近 7 天的星數增量在 MoversPanel 的標題
+  // （窗口是 7 天時）與每週摘要的標題列；活躍警報數算的是沒確認的警報，鈴鐺的未讀數也是。
+  // 只有星星總數儀表板上別處沒有，要看的人自己打開
   statsGrid: false,
   signalSpotlight: true,
   weeklySummary: true,
@@ -102,7 +103,7 @@ export const WidgetCustomizer = memo(function WidgetCustomizer({ visibility, onC
     { id: "languageDistribution", label: t.dashboard.languageDistribution.title },
     { id: "categorySummary", label: t.dashboard.categorySummary.title },
     { id: "recentActivity", label: t.dashboard.recentActivity },
-    // 加在最後：StatsGrid 剛拿到 widget key，開關要看得到，但不必打亂既有排序
+    // 放在最後：不打亂其他小工具的順序
     { id: "statsGrid", label: t.dashboard.stats.title },
   ];
 

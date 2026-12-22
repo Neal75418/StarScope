@@ -63,7 +63,7 @@ export const DiscoverySearchBar = memo(function DiscoverySearchBar({
           data-testid="discovery-search-input"
         />
       </div>
-      {/* 沒填時維持原生 disabled：按下搜尋不會讓關鍵字變空，焦點不會在它被停用的當下拿在它上面 */}
+      {/* 沒填時可以用原生 disabled：按下搜尋不會清空關鍵字，焦點在這顆按鈕上的時候它不會變成停用 */}
       <button
         type="submit"
         className={styles.searchButton}

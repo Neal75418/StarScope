@@ -46,9 +46,9 @@ const AUTO_DISMISS_MS: Record<ToastType, number> = {
   error: 10_000,
 };
 
-// 關掉（按 ×、自己到時間、被同一句的新訊息換掉）時焦點若在裡面：落到下一則（沒有就上一則）toast 本身，
-// 不落到別則的 ×（Enter 會再關一則）；用鍵盤時落到的那則是鍵盤看得到的焦點，整疊暫停倒數。一則都不剩時落到頁首。
-// 被換掉時，換上來的那則在同一次 commit 才插進來、不是候選：落到別則，沒有別則時落到頁首
+// 一則 toast 消失（按 ×、自己到時間、被同一句的新訊息換掉）時焦點若在裡面：移到下一則（沒有就上一則）toast 本身，
+// 不移到那一則的 ×（按 Enter 會再關一則）。用鍵盤操作時，移過去的焦點看得到（:focus-visible），整疊因此暫停倒數。
+// 一則都不剩時移到頁首標題。被換掉時，換上來的那一則在同一次 commit 才插進來，不算鄰列：移到別則，沒有別則時移到頁首標題
 const toastRescueRef = focusRescueRef({ to: ["row", "page"] });
 
 export function Toast({ toast, onDismiss, paused = false }: ToastProps) {
@@ -128,11 +128,13 @@ function visibleFocusToastIdAt(target: EventTarget): string | null {
 }
 
 function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
-  // 滑鼠停在某一則上、或鍵盤看得到的焦點在某一則裡面時，整疊都不倒數：還在讀、或正要按關閉，
-  // 旁邊的自己消失會讓整疊跳動。滑鼠帶來的焦點不算（滑鼠按 × 之後救援把焦點移到鄰則、點提示的文字讓它拿到焦點）：
+  // 滑鼠停在某一則上、或看得到的焦點（:focus-visible）在某一則裡面時，整疊都不倒數：使用者還在讀、或正要按關閉，
+  // 旁邊的自己消失會讓整疊跳動。滑鼠帶來的焦點不算（滑鼠按 × 之後焦點救援把焦點移到鄰則、點提示的文字讓它拿到焦點）：
   // 畫面上看不出焦點在那裡，滑鼠移開之後整疊卻一直不走。
+  //
   // 焦點移進來時判斷一次，按鍵時再判斷一次：焦點由滑鼠帶來、之後按了鍵盤（例如方向鍵），瀏覽器這時才把它算成
-  // 看得到的焦點、畫出外框，卻不會再送 focus 事件
+  // 看得到的焦點、畫出外框，卻不會再送 focus 事件。
+  //
   // 記的是「哪一則」而不是一個布林值：被關掉的那則直接從 DOM 消失，不會有 blur／mouseleave，
   // 布林值會卡在 true，之後的 toast 永遠不倒數；記 id 的話，那一則不在了就自然不算數
   const [hoveredId, setHoveredId] = useState<string | null>(null);

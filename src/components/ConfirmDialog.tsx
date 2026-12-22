@@ -39,7 +39,6 @@ export function ConfirmDialog({
   const descId = useId();
   const focusTrapRef = useFocusTrap(isOpen);
 
-  // 按 ESC 關閉 dialog（processing 時停用）
   useEscapeKey(onCancel, isOpen && !isProcessing);
   const overlayDismiss = useOverlayDismiss(onCancel, !isProcessing);
 

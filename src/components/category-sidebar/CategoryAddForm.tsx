@@ -11,8 +11,9 @@ import { describeWriteFailure, failureTone, isRequestTimeout } from "../../utils
 import type { FailureNotice } from "../../utils/writeFailure";
 import { focusRescueRef } from "../../lib/focusRescue";
 
-// 表單關掉（建立成功、取消、稍後查到已建立而自己關）時落到標題列的「新增分類」，接著可以再開一次。
-// 「新增分類」只在建立送出中停用，表單不會在送出中關掉：成功要等送出結束、「取消」送出中停用、再送出時先清掉「稍後查到」的等待
+// 表單關掉（建立成功、取消、稍後查到已建立而自己關）時，焦點若在表單裡，移到標題列的「新增分類」鈕，接著可以再開一次。
+// 那顆鈕這時一定拿得到焦點：它只在建立送出中停用，而表單不會在送出中關掉（成功要等送出結束、「取消」送出中停用、
+// 再送出時先清掉「稍後查到」的等待）
 const addFormRescueRef = focusRescueRef({ to: ["@category-add-toggle"] });
 
 interface CategoryAddFormProps {
@@ -122,7 +123,8 @@ export function CategoryAddForm({ onSubmit, onCancel, tree }: CategoryAddFormPro
         readOnly={isSubmitting}
         aria-disabled={isSubmitting}
       />
-      {/* 沒填時維持原生 disabled：按下送出不會讓名稱變空，焦點不會在它被停用的當下拿在它上面 */}
+      {/* 沒填時可以用原生 disabled：字只會被使用者在輸入框裡刪掉、或由程式在關掉表單的同時清空，
+          焦點在這顆按鈕上的時候它不會變成停用 */}
       <button
         type="submit"
         className="btn btn-sm btn-primary"

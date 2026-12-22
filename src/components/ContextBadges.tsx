@@ -122,9 +122,9 @@ export function ContextBadges({ badges, repoId }: ContextBadgesProps) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
 
-  // 放在 repoCard 底下：invalidateTrackedRepos 會帶到（背景寫入 HN、抓取、全部重新整理之後徽章分數會變），
-  // 展開中跟著重讀，收著只標過期、下次展開才重讀；沒有變化時，在全域的 staleTime 內再展開用讀過的那份。
-  // 收起再展開沿用在途的那次；重讀打斷還沒回來的那次時，晚到的舊回應寫不進快取，只留最後送出的
+  // queryKey 放在 repoCard 底下，invalidateTrackedRepos 會一起標成過期（背景寫入 HN、抓取、全部重新整理之後徽章分數會變）：
+  // 面板展開著就重讀，收著的等下次展開才重讀；沒被標過期時，在全域的 staleTime 內再展開用讀過的那份。
+  // 請求還沒回來就收起再展開，用的是同一個請求；重讀取代還沒回來的請求時，晚到的舊回應寫不進快取，只留最後送出的
   const query = useQuery<ContextSignal[], Error>({
     queryKey: queryKeys.repoCard.hnDiscussions(repoId ?? 0),
     queryFn:
@@ -161,9 +161,8 @@ export function ContextBadges({ badges, repoId }: ContextBadgesProps) {
               type="button"
               className={`context-badge context-badge-${badge.type} ${badge.is_recent ? "recent" : ""} ${repoId ? "expandable" : ""}`}
               style={{ "--badge-color": config.color } as CSSProperties}
-              // badge.label 由後端組成，本身已含前綴（例如 "HN: 528 pts"）。
-              // 再前綴一次會得到 "Hacker News 討論分數: HN: 528 pts"，
-              // 而 aria-label 會變成 "HN: HN: 528 pts"——螢幕閱讀器唸兩遍
+              // badge.label 由後端組成，已經含前綴（例如 "HN: 528 pts"）：aria-label 直接用它，再加一次 "HN: " 報讀軟體會念兩遍；
+              // title 前面是完整名稱，label 收進括號
               title={interpolate(t.contextBadges.tooltipWithLabel, {
                 tooltip,
                 label: badge.label,

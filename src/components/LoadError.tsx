@@ -34,10 +34,10 @@ export function LoadError({
   const { t } = useI18n();
   const messageRef = useRef<HTMLSpanElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  // 使用者剛用過重試鈕（焦點在它上面，或剛按過）時，按鈕因為重試的結果（再試多半也不會好的原因）消失、焦點掉到 body，
-  // 就把焦點移到說明。焦點離開了按鈕，或這次按的已經有結果、按鈕還在而焦點不在它上面，就不算剛用過：之後沒有人按、
-  // 按鈕自己消失時（例如資料引擎重新連上後自動再產生）不搶焦點。焦點還在按鈕上的話仍算剛用過（chromium 用滑鼠按
-  // 也會給按鈕焦點），使用者可能已經捲到別處，所以移過去時不捲動頁面
+  // 重試鈕因為重試的結果而消失（原因換成再試多半也不會好的）、焦點掉到 body 時，把焦點移到說明。
+  // 只在使用者剛用過這顆按鈕時才移（記在 retryTouched）：焦點在按鈕上（chromium 用滑鼠按也會給按鈕焦點），或按了之後還沒有結果。
+  // 焦點已經離開按鈕，或按的那次有了結果、按鈕還在而焦點不在它上面，就不算：之後沒有人按、按鈕自己消失時
+  // （例如資料引擎重新連上後自動再產生）不搶焦點。移過去時不捲動頁面：使用者可能已經捲到別處
   const retryTouched = useRef(false);
   const canRetry = onRetry !== undefined;
   useLayoutEffect(() => {

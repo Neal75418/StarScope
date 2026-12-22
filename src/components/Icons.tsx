@@ -176,7 +176,7 @@ export function LawIcon({ size = 16, className, ariaLabel }: IconProps) {
   );
 }
 
-// 排序方向 icon（↑↓）
+// 排序方向 icon：三條橫線加一個朝下的箭頭。Asc 的橫線由上到下從長到短，Desc 從短到長
 export function SortAscIcon({ size = 16, className, ariaLabel }: IconProps) {
   return (
     <svg {...getSvgProps(size, className, ariaLabel)}>
@@ -202,7 +202,7 @@ export function BellIcon({ size = 16, className, ariaLabel }: IconProps) {
   );
 }
 
-// Grid 檢視 icon (3×3 格狀)
+// Grid 檢視 icon（2×2 格狀）
 export function GridIcon({ size = 16, className, ariaLabel }: IconProps) {
   return (
     <svg {...getSvgProps(size, className, ariaLabel)}>

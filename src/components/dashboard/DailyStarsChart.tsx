@@ -1,14 +1,9 @@
 /**
  * 每日新增星數長條圖。
  *
- * 畫增量而不是總星數：總星數的折線在 8.42M 的基數上一週只漲 1.28%——
- * 實測折線垂直跨度 1.3px、繪圖區 126px，永遠是一條水平線。
- * 增量的 Y 軸從 0 起算才有意義，同樣的資料就回到看得見的尺度。
- *
- * 換算規則（缺口攤平、今天未過完）在 utils/dailyStars.ts；清單成員變動在後端的
+ * 為什麼畫增量而不是總星數、換算規則（缺口攤平、今天未過完）都在 utils/dailyStars.ts；清單成員變動在後端的
  * stars_gained 就排除了。
- * 這裡只負責把那些標記畫出來——推估與未完成的長條用半透明區隔，
- * 並在圖下方寫明，讓人不用 hover 就知道哪幾根不能全信。
+ * 這裡只負責把那些標記畫出來：推估與未完成的長條用半透明區隔，並在圖下方寫明，讓人不用 hover 就知道哪幾根不能全信。
  */
 
 import { memo, useMemo } from "react";
@@ -177,7 +172,7 @@ export const DailyStarsChart = memo(function DailyStarsChart({ days, onChangeDay
                 content={<DailyStarsTooltip />}
                 cursor={{ fill: "var(--bg-muted)", opacity: 0.4 }}
               />
-              {/* maxBarSize 放寬到 48：只有 7 天資料時 28px 的長條會在寬面板裡顯得零星。
+              {/* maxBarSize 48：只有 7 天資料時，太細的長條在寬面板裡會顯得零星。
                   30 天時每個 band 約 40px，這個上限不會生效 */}
               <Bar
                 dataKey="stars"

@@ -56,13 +56,15 @@ export function GitHubConnection() {
     }
     if (flow.kind === "disconnecting") return <ConnectionLoading />;
     if (!load.ready) {
-      // 第一次就讀不到：說讀不到並給重試，重試中說明與按鈕留著。原因同趨勢頁：後端的原字不上畫面，
-      // 連不上資料引擎時重試在等它恢復。502 是後端確認不了 GitHub 那端（逾時、連不上、回了錯誤）：token 還在，
-      // 不給「連接 GitHub」，說是 GitHub 那端。其中 GitHub 拒絕（403）可能是短時間內請求太多，也可能是 token 已失效、
-      // 而 GitHub 暫時擋下這個帳號的所有驗證：擋的期間同一個帳號重新連結拿到的新 token 一樣被拒；解除之後檢查拿到 401 的話，
-      // 後端清掉 token，卡片就換成未連線。TOKEN_UNREADABLE 是讀不到存 token 的 Keyring（被鎖住、沒有允許存取）：
-      // 不等於沒連結，也不給「連接 GitHub」（重跑一次連結，存回 Keyring 時可能一樣失敗）。TOKEN_NOT_DELETED 是 GitHub
-      // 回 401、Keyring 裡的 token 卻刪不掉：token 還在，連結與斷開都碰同一個 Keyring，也都不給，解鎖或允許之後重試
+      // 第一次就讀不到：說讀不到並給重試，重試中說明與按鈕留著；後端的原字不上畫面（跟趨勢頁讀不到時一樣）。各種原因：
+      // - 連不上資料引擎：重試在等它恢復
+      // - 502：後端確認不了 GitHub 那端（逾時、連不上、回了錯誤）。token 還在，不給「連接 GitHub」，說是 GitHub 那端。
+      //   其中 GitHub 拒絕（403）可能是短時間內請求太多，也可能是 token 已失效、而 GitHub 暫時擋下這個帳號的所有驗證：
+      //   擋的期間同一個帳號重新連結拿到的新 token 一樣被拒；解除之後檢查拿到 401 的話，後端清掉 token，卡片就換成未連線
+      // - TOKEN_UNREADABLE：讀不到存 token 的 Keyring（被鎖住、沒有允許存取）。不等於沒連結，也不給「連接 GitHub」
+      //   （重跑一次連結，存回 Keyring 時可能一樣失敗）
+      // - TOKEN_NOT_DELETED：GitHub 回 401、Keyring 裡的 token 卻刪不掉。token 還在，連結與斷開都碰同一個 Keyring，
+      //   也都不給，解鎖或允許之後重試
       if (!load.failed) return <ConnectionLoading />;
       const sidecarDown = level === "sidecar-down";
       const upstream = loadError instanceof ApiError && loadError.status === 502;

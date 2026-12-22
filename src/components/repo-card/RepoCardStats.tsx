@@ -45,13 +45,11 @@ export const RepoCardStats = memo(function RepoCardStats({ repo }: RepoCardStats
         value={formatDelta(repo.stars_delta_7d)}
         className={deltaClass(repo.stars_delta_7d)}
       />
-      {/* 這一欄放相對變化而不是「趨勢」箭頭。趨勢是 velocity 過 ±0.5/day 門檻的
-          分桶，而那個門檻低到篩不掉東西：實測 94 個 repo 裡 82 個都是 ↑。
-          （別從 stars_delta_7d 反推 velocity——delta 是兩個快照之間的計數，而
-          velocity 除的是實際間隔，缺快照的日子兩者除不回去。）相對變化才是
-          獨立於前面兩欄的第三個資訊：這份清單從 1K 到 400K 星都有，
+      {/* 這一欄放相對變化，不放「趨勢」箭頭：趨勢的門檻（velocity ±0.5/day，另外看 acceleration）低到篩不掉東西，
+          實測 94 個 repo 裡 82 個都是 ↑。相對變化把前兩欄合成一個比例：這份清單從 1K 到 400K 星都有，
           +125 對 62K 星和對 1K 星不是同一件事。
-          （趨勢箭頭在「趨勢」頁仍在使用，那裡才是它的位置） */}
+          別從 stars_delta_7d 反推 velocity：delta 是兩個快照之間的計數，velocity 除的是實際間隔，
+          缺快照的日子兩者除不回去 */}
       <StatItem
         label={t.repo.relative7d}
         value={formatRelativeDelta(relative)}

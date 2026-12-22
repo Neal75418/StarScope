@@ -77,19 +77,15 @@ export function AppHeader({
 
   return (
     <>
-      {/* RustRover 會對下面這行報「Cannot resolve anchor #main-content」——那是誤報：
-          目標是 App.tsx 的 <main id="main-content">，IDE 只在單一檔案內解析錨點，
-          跨元件組合追不到。實測（headed 瀏覽器）Tab→Enter 後焦點導覽起點確實移到 main。
-
-          註解形式的抑制在這裡無效：noinspection 與 suppress 兩種都試過，警告照樣出現。
-          真要消掉只能在 IDE 端關掉 HtmlUnknownAnchorTarget（.idea 不進版控，屬個人設定）。
-          這條鏈結的正確性由 e2e/skip-link.spec.ts 保證，不是靠註解 */}
+      {/* RustRover 對下一行報的「Cannot resolve anchor #main-content」是誤報：目標 <main id="main-content"> 在 App.tsx，
+          IDE 只在同一個檔案裡找錨點。noinspection、suppress 兩種註解都壓不掉，要消掉只能在 IDE 裡關掉
+          HtmlUnknownAnchorTarget（.idea 不進版控，屬個人設定）。目標在不在由 e2e/skip-link.spec.ts 驗；
+          按下之後 Tab 從 main 裡開始，是在有畫面的瀏覽器手動驗的（headless Chromium 沒有這個行為，見該檔檔尾） */}
       <a className="skip-to-content" href="#main-content">
         {t.common.skipToContent}
       </a>
       <header className="app-header">
         <nav className={navClassName} aria-label={t.nav.mainNavigation}>
-          {/* 左側：Logo 與導覽 */}
           <div className="nav-left">
             {/* 離線又窄時會收起按鈕裡的文字，名稱不能只靠它 */}
             <button
@@ -121,19 +117,15 @@ export function AppHeader({
             </div>
           </div>
 
-          {/* 右側：通知、主題、語言、設定 */}
           <div className="nav-right">
-            {/* 離線指示器 */}
             {!isOnline && (
               <span className="offline-indicator" role="status">
                 <span aria-hidden="true">⚠</span> {t.common.offline}
               </span>
             )}
 
-            {/* 通知 */}
             <NotificationCenter onNavigate={onPageChange} currentPage={currentPage} />
 
-            {/* 語言切換 */}
             <button
               data-testid="lang-toggle"
               className="nav-action-btn"
@@ -145,7 +137,6 @@ export function AppHeader({
               <span className="nav-action-label">{isEnglish ? "EN" : "中"}</span>
             </button>
 
-            {/* 主題切換 */}
             <button
               data-testid="theme-toggle"
               className="nav-action-btn"
@@ -160,7 +151,6 @@ export function AppHeader({
               )}
             </button>
 
-            {/* 設定 */}
             <button
               data-testid="nav-settings"
               className={`nav-action-btn ${currentPage === "settings" ? "active" : ""}`}
