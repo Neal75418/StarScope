@@ -21,25 +21,7 @@ class HealthStatus(BaseModel):
 
 @router.get("/health", response_model=ApiResponse[HealthStatus])
 async def health_check() -> dict:
-    """
-    健康檢查端點。
-
-    前端可呼叫此端點確認 Python sidecar 是否正在執行。
-
-    Returns:
-        統一格式的 ApiResponse，包含健康狀態資訊
-
-    回應範例：
-        {
-            "success": true,
-            "data": {
-                "status": "ok",
-                "service": "starscope-engine",
-                "timestamp": "2024-02-21T10:30:00.123Z"
-            },
-            "message": "Service is healthy"
-        }
-    """
+    """健康檢查端點：前端呼叫它確認 Python sidecar 是否正在執行。"""
     health_data = HealthStatus(
         status="ok",
         service="starscope-engine",

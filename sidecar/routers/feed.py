@@ -134,7 +134,7 @@ def get_feed(db: Annotated[Session, Depends(get_db)],
 @router.post("/generate", response_model=ApiResponse[GenerateResult])
 @limiter.limit("6/minute")
 async def trigger_generate(request: Request, db: Annotated[Session, Depends(get_db)]) -> dict:
-    """觸發當日 feed 產生。
+    """產生今天的 feed。今天已經有推薦、或已經用同一組興趣與排除字詞搜完過時不再搜（回什麼見 generate_feed）。
 
     限流理由：本端點會對「每個興趣」各打一次 GitHub search，而前端在 feed 為空、這一天還沒產生過時
     每次掛載 Discovery 都會自動呼叫（產生失敗時也是，每個興趣都被 GitHub 拒收的除外），換頁來回幾次

@@ -131,7 +131,6 @@ def update_fetch_interval(body: FetchIntervalUpdate, db: Annotated[Session, Depe
     """更新資料抓取間隔，並立即套用至排程器。"""
     set_setting(AppSettingKey.FETCH_INTERVAL_MINUTES, str(body.interval_minutes), db)
 
-    # 立即更新排程器
     try:
         from services.scheduler import alert_check_trigger, get_scheduler
         from apscheduler.triggers.interval import IntervalTrigger
@@ -272,9 +271,8 @@ def _format_scheduler_health(health: dict) -> dict:
     # 當天 02:00 明明成功備份了、檔案就在目錄裡，畫面卻說沒有備份。
     # 檔案系統才是這個問題的答案來源。
     #
-    # 另外兩個欄位維持讀記憶體：last_fetch_success 由啟動時那一輪收集（services/collection.py）
-    # 一分鐘內就填上，last_alert_check 的 interval 也夠密——只有「一天一次」的
-    # 備份會長時間停在空值。
+    # 其餘欄位照樣讀記憶體：抓取與警報檢查在啟動時那一輪收集（services/collection.py）就會跑，
+    # 之後都照更新間隔重複；備份一天才一次。
     from sqlalchemy.engine import make_url
     from services.backup import find_latest_backup
     # noinspection PyBroadException
@@ -331,11 +329,11 @@ def get_recent_logs() -> dict:
 @router.post("/reset-data", response_model=ApiResponse[ResetDataResponse])
 def reset_all_data(body: ResetDataConfirmation, db: Annotated[Session, Depends(get_db)]) -> dict:
     """
-    刪除所有追蹤資料（repos、快照、訊號、警報等）。
-    保留 GitHub 憑證與應用程式設定。
+    刪除所有 repo（含封存的）與跟著它們的資料（快照、訊號、警報紀錄等），連同使用者建的警報規則與分類。
+    保留 GitHub 憑證、應用程式設定、興趣、排除字詞，以及已經產生的每日推薦與推薦過哪些 repo 的紀錄。
     需要 body {"confirm": "RESET"} 以防止意外呼叫。
     """
-    # 計算刪除前的 repo 數量
+    # 不含封存的（查詢預設排除）；下面的刪除連封存的一起刪
     repo_count = db.query(Repo).count()
 
     # 依外鍵相依順序刪除（避免外鍵約束衝突）

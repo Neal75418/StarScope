@@ -1,6 +1,6 @@
 """
 匯出 API 端點。
-支援 JSON 及 CSV 格式匯出追蹤清單。
+追蹤清單與趨勢榜，各有 JSON 與 CSV 兩種格式。
 """
 
 import codecs
@@ -147,7 +147,6 @@ def _get_repos_with_signals(repos: list["Repo"], db: Session) -> list[dict]:
 
     repo_ids = [r.id for r in repos]
 
-    # 以固定次數的查詢批次載入所有資料，不是每個 repo 各查一次
     snapshots_map = build_snapshot_map(db, repo_ids)
     observed_map = build_snapshot_map(db, repo_ids, observed_only=True)
     signals_map = build_signal_map(db, repo_ids)

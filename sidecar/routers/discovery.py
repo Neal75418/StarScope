@@ -91,7 +91,6 @@ async def search_repos(
             raise SearchQueryRejectedError() from e
         raise
 
-    # 將 GitHub API 回應轉換為我們的 schema
     repos = [
         DiscoveryRepo(
             id=item["id"],

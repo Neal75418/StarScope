@@ -60,10 +60,8 @@ class ComparisonRequest(BaseModel):
 
 class ChartDataPoint(BaseModel):
     date: date
-    # 正規化時基期為 0 的欄位算不出百分比，回 None 而不是 0——
-    # 0 讀起來是「完全沒變」，那是另一件事。真實資料裡有兩個 repo
-    # 的 open_issues 是 0（deepseek-harness、advanced-java），
-    # 回 0 的話會在 Issue 視圖上畫出一條假的 0 線
+    # None 有兩種：回填的列沒有當天的 forks、open_issues（見 RepoSnapshot.observed）；
+    # 正規化時基期是 0，算不出百分比（不回 0 的理由見 comparison_chart 裡的 _pct）
     stars: int | float | None
     forks: int | float | None
     open_issues: int | float | None
@@ -87,7 +85,7 @@ class ComparisonRepoData(BaseModel):
 class ComparisonChartResponse(BaseModel):
     repos: list[ComparisonRepoData]
     time_range: str
-    # 被略過的封存 repo。存好的比較組合裡有人被取消 star 時，回報而不是整批 404
+    # 被略過的封存 repo。存好的比較組合裡有 repo 被封存時列在這裡，不讓整批回 404
     skipped_archived: list[int] = []
 
 
@@ -113,7 +111,6 @@ def comparison_chart(
     if missing:
         raise HTTPException(status_code=404, detail=f"Repos not found: {missing}")
 
-    # 計算日期範圍
     days_map: dict[str, int] = {"7d": 7, "30d": 30, "90d": 90}
     today = utc_today()
     if req.time_range == TimeRange.ALL.value:
@@ -131,12 +128,10 @@ def comparison_chart(
     snapshot_query = snapshot_query.order_by(RepoSnapshot.snapshot_date.asc())
     all_snapshots = snapshot_query.all()
 
-    # 依 repo_id 分組
     snapshots_by_repo: dict[int, list[RepoSnapshot]] = {rid: [] for rid in req.repo_ids}
     for s in all_snapshots:
         snapshots_by_repo[s.repo_id].append(s)
 
-    # 預載信號與最新快照
     signal_map = build_signal_map(db, req.repo_ids)
     latest_map = build_snapshot_map(db, req.repo_ids)
 

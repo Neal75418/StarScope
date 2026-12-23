@@ -64,12 +64,12 @@ class SignalSummary(BaseModel):
     by_severity: dict
     repos_with_signals: int
     # 「沒有訊號」有兩種：檢查跑過但沒東西，以及某些檢查還沒有足夠歷史。
-    # breakout 需要 stars_delta_30d，而那需要 30 天前的快照——追蹤新專案的
-    # 頭一個月裡它永遠算不出來。少了這個數字，畫面無法區分這兩種情況。
+    # breakout 需要 stars_delta_30d，而那需要 30 天前的快照——剛加入、沒回填過 star 歷史的專案，
+    # 頭一個月算不出來。少了這個數字，畫面無法區分這兩種情況。
     snapshot_days_covered: int
     # 偵測做完（至少一個 repo 檢查完）、訊號也存進去過沒有。偵測在每一輪抓取全部 repo 的最後才跑（App 啟動、定時更新、
-    # 全部重新整理、launchd 收集器；追蹤清單空著時那一輪直接跳過、不偵測）：沒跑過時不能說「已檢查、沒有訊號」，
-    # 新安裝後加入第一批專案、還沒經過這幾種抓取，或偵測每次都失敗時就是這樣
+    # 全部重新整理、launchd 收集器），那一輪提早結束時不跑，例如追蹤清單空著，或背景的那一輪有 repo 要抓、開始時卻還在 GitHub 限流期間：
+    # 沒跑過時不能說「已檢查、沒有訊號」，新安裝後加入第一批專案、還沒經過這幾種抓取，或偵測每次都失敗時就是這樣
     detection_ran: bool
     # 上次偵測檢查了幾個 repo（沒做完過時是 0）。不用現在的追蹤數：偵測之後才加入的還沒檢查過、之後移除的檢查過
     repos_checked: int
@@ -191,9 +191,8 @@ def _snapshot_days_covered(db: Session) -> int:
     用最早而非筆數：抓取中斷過的話筆數會少於天數，而決定 30 天增量算不算得出來
     的是「有沒有那麼久以前的快照」，不是「累積了幾筆」。
     """
-    # scalar() 的回傳型別是 Any，不註記的話整個運算式都是 Any，mypy 會擋下
-    # 「宣告回 int 卻回 Any」——CI 的 mypy 步驟就是這樣紅的
-    # join：封存 repo 的舊快照還在資料庫裡，不 join 的話只有它夠久時提示會說歷史已經夠了
+    # scalar() 的回傳型別是 Any，不註記的話整個運算式都是 Any，mypy 會擋下「宣告回 int 卻回 Any」
+    # join 是為了排除封存 repo：它的舊快照還在資料庫裡，算進來的話，只有它的快照滿 30 天、追蹤中的都還沒滿時，畫面就不會提示快照還不夠
     earliest: date | None = db.query(func.min(RepoSnapshot.snapshot_date)).join(RepoSnapshot.repo).scalar()
     if earliest is None:
         return 0
@@ -218,7 +217,6 @@ def get_signal_summary(
 
     total_active = active_query.count()
 
-    # 依類型
     by_type = {}
     type_counts = active_query.with_entities(
         EarlySignal.signal_type,
@@ -227,7 +225,6 @@ def get_signal_summary(
     for signal_type, count in type_counts:
         by_type[signal_type] = count
 
-    # 依嚴重等級
     by_severity = {}
     severity_counts = active_query.with_entities(
         EarlySignal.severity,
@@ -236,7 +233,6 @@ def get_signal_summary(
     for severity, count in severity_counts:
         by_severity[severity] = count
 
-    # 有訊號的 repo
     repos_with_signals = active_query.with_entities(
         EarlySignal.repo_id
     ).distinct().count()
@@ -323,7 +319,6 @@ def get_repo_signals_batch(
         EarlySignal.detected_at.desc()
     ).all()
 
-    # 按 repo_id 分組
     grouped: dict[int, list[EarlySignalResponse]] = {}
     for s in signals:
         rid: int = s.repo_id
@@ -331,7 +326,7 @@ def get_repo_signals_batch(
             grouped[rid] = []
         grouped[rid].append(_signal_to_response(s))
 
-    # 組裝結果（含空結果 repo），每個 repo 用 EarlySignalListResponse 包裝
+    # 沒有訊號的 repo 也回一份空的
     results: dict[str, EarlySignalListResponse] = {}
     for rid in repo_ids:
         signal_list = grouped.get(rid, [])

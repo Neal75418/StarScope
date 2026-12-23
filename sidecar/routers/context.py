@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/context", tags=["context"])
 
 
 def _is_recent(published_at: datetime | None, recent_threshold: datetime) -> bool:
-    """檢查 datetime 是否為近期，處理無時區的 datetime。"""
+    """發表時間是否在 recent_threshold 之後；沒有發表時間算不是。"""
     if not published_at:
         return False
     # 統一為 naive datetime 比較（SQLite 儲存 naive UTC）
@@ -135,7 +135,6 @@ def get_context_badges(
     badges: list[ContextBadge] = []
     recent_threshold = utc_now() - timedelta(days=RECENT_THRESHOLD_DAYS)
 
-    # 取得分數最高的 HN 文章
     top_hn = (
         db.query(ContextSignal)
         .filter(
@@ -191,7 +190,7 @@ def get_context_badges_batch(
         ContextSignal.signal_type == ContextSignalType.HACKER_NEWS
     ).group_by(ContextSignal.repo_id).subquery()
 
-    # 第二步：在最高分的 rows 中，取最小 id 作為 tiebreaker
+    # 第二步：同分的取最小 id
     top_id_subq = db.query(
         func.min(ContextSignal.id).label("top_id"),
     ).join(
@@ -206,7 +205,6 @@ def get_context_badges_batch(
         ContextSignal.id.in_(db.query(top_id_subq.c.top_id))
     ).all()
 
-    # 組裝結果
     results: dict[str, ContextBadgesResponse] = {}
     for signal in top_signals:
         if signal.score and signal.score >= MIN_HN_SCORE_FOR_BADGE:

@@ -159,7 +159,6 @@ def _validate_parent_category(parent_id: int, category_id: int | None, db: Sessi
         raise HTTPException(status_code=404, detail=ERROR_PARENT_CATEGORY_NOT_FOUND)
     if not category_id:
         return
-    # 走訪祖先鏈，檢查直接與間接循環
     visited = {category_id}
     current_id: int | None = parent_id
     while current_id is not None:
@@ -239,11 +238,9 @@ def create_category(
     """
     建立新分類。
     """
-    # 驗證指定的父分類
     if request.parent_id:
         _validate_parent_category(request.parent_id, None, db)
 
-    # 取得下一個排序順序
     max_order = db.query(Category.sort_order).order_by(Category.sort_order.desc()).first()
     next_order = (max_order[0] + 1) if max_order else 0
 
@@ -280,7 +277,6 @@ def update_category(
     """
     category = _get_category_or_404(category_id, db)
 
-    # 變更父分類時進行驗證
     if "parent_id" in request.model_fields_set and request.parent_id != category.parent_id:
         if request.parent_id is not None:
             _validate_parent_category(request.parent_id, category_id, db)

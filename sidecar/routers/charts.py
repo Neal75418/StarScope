@@ -58,7 +58,6 @@ def get_stars_chart(
 
     start_date = utc_today() - timedelta(days=_DAYS[time_range])
 
-    # 抓取日期範圍內的快照
     snapshots = (
         db.query(RepoSnapshot)
         .filter(
@@ -80,7 +79,6 @@ def get_stars_chart(
         for s in snapshots
     ]
 
-    # 計算圖表縮放的最小/最大值
     if data_points:
         stars_values = [p.stars for p in data_points]
         min_stars = min(stars_values)

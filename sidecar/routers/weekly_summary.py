@@ -47,9 +47,10 @@ class WeeklySummaryResponse(BaseModel):
     period_end: str
     total_repos: int
     total_new_stars: int
-    # 這個 response_model 會濾掉沒宣告的欄位。少宣告一個不會有任何錯誤訊息，
-    # 前端只會收到「欄位不存在」——而 repos_compared 不存在時的預設行為
-    # 正好跟它為 0 一樣，所以整條鏈看起來是對的，實際上永遠停在同一個分支。
+    # 比對得了的 repo 數（今天有快照，days 天前或再往前幾天內也有，見 services/weekly_summary.py 的
+    # _fetch_snapshot_deltas）；0 代表總和與漲跌榜都還沒得比。一定要宣告在這裡：
+    # response_model 會濾掉沒宣告的欄位、不報錯，前端把缺這個欄位當成 0（WeeklySummary.tsx），
+    # 畫面就一直顯示「尚無可比對的基準」
     repos_compared: int
     top_gainers: list[RepoSummary]
     top_losers: list[RepoSummary]
@@ -68,17 +69,11 @@ def weekly_summary(
     days: Annotated[int, Query(ge=7, le=30)] = 7,
 ) -> dict:
     """
-    取得摘要，包含：
-    - 所有 repo 指定天數內新增 stars 總和
-    - Top gainers / losers
-    - 指定期間觸發的警報與早期信號
-    - HN 提及
-    - 本週發布的新版本
-    - 加速/減速 repo 統計
-
-    Args:
-        days: 摘要涵蓋的天數（預設 7 天，最多 30 天）
-        db: 資料庫 session（FastAPI 注入）
+    取得最近 days 天的摘要，包含：
+    - 新增 stars 總和與 Top gainers / losers（只算比對得了的 repo，數量在 repos_compared）
+    - 期間內觸發的警報與早期信號
+    - 期間內發表的 HN 提及與新版本（各最多 10 筆）
+    - 加速/減速的 repo 數（看目前的訊號，跟 days 無關）
     """
     data = get_weekly_summary(db, days=days)
     return success_response(data=data)

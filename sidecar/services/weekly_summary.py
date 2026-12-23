@@ -78,7 +78,7 @@ def _fetch_snapshot_deltas(
     latest_map: dict[int, int] = {s.repo_id: s.stars for s in latest_snapshots}
     old_map: dict[int, int] = {s.repo_id: s.stars for s in old_snapshots}
 
-    # 每個 repo 的星數差值。沒有今天快照或沒有 N 天前（days）快照的 repo 都不會出現在這裡——
+    # 每個 repo 的星數差值。沒有今天的快照，或 N 天前（days）與再往前 backtrack_limit 天內都沒有快照的 repo，不會出現在這裡——
     # 呼叫端要靠 len(repo_deltas) 才分得出「淨變化是 0」與「沒有東西可比」，
     # 光看 total_new_stars 兩者都是 0。
     repo_deltas: dict[int, int] = {}
@@ -314,7 +314,7 @@ def get_weekly_summary(db: Session, days: int = 7) -> dict[str, Any]:
         "period_end": period_end.isoformat(),
         "total_repos": total_repos,
         "total_new_stars": total_new_stars,
-        # 有幾個 repo 真的存在可比對的 N 天前（days）快照。0 代表 total_new_stars 與
+        # 有幾個 repo 算得出差值（條件見 _fetch_snapshot_deltas）。0 代表 total_new_stars 與
         # top_gainers/top_losers 全都不具意義——不是「這段期間沒動」，是還沒得比。
         "repos_compared": len(repo_deltas),
         "top_gainers": top_gainers,

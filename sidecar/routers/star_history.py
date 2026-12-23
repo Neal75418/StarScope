@@ -1,6 +1,6 @@
 """
-Star 歷史回填 API 端點。
-提供 ≤ 5000 stars 的 repo 歷史 star 資料回填。
+Star 歷史 API 端點。
+單一 repo 的歷史、所有追蹤 repo 的合計，以及從 GitHub 回填過去的星數（只限 ≤ 5000 stars 的 repo）。
 """
 
 from collections import defaultdict
@@ -97,8 +97,8 @@ def get_portfolio_history(
     days: Annotated[int, Query(ge=7, le=365)] = 30,
 ) -> dict:
     """
-    取得所有追蹤 repo 的聚合 star 歷史。
-    依日期分組加總 star 數，供 Dashboard Portfolio History 圖表使用。
+    取得所有追蹤 repo 的聚合 star 歷史：依日期加總。
+    儀表板的每日新增星數圖（DailyStarsChart）用其中的 stars_gained。
     """
     today = utc_now().date()
     cutoff = today - timedelta(days=days)
@@ -162,7 +162,6 @@ def _aggregate_stargazers_by_date(stargazers: list[dict]) -> dict[date, int]:
     Returns:
         日期對應累計 star 數的字典
     """
-    # 計算每日 star 數
     stars_per_day: dict[date, int] = defaultdict(int)
 
     for sg in stargazers:
@@ -174,7 +173,6 @@ def _aggregate_stargazers_by_date(stargazers: list[dict]) -> dict[date, int]:
     if not stars_per_day:
         return {}
 
-    # 排序日期並計算累計數量
     sorted_dates = sorted(stars_per_day.keys())
     cumulative: dict[date, int] = {}
     running_total = 0
@@ -247,7 +245,8 @@ def get_backfill_status(
     db: Annotated[Session, Depends(get_db)]
 ) -> dict:
     """
-    檢查 repo 是否符合 star 歷史回填條件。
+    回填狀態。can_backfill 只看本機最新快照的星數有沒有超過上限；有沒有連結 GitHub、GitHub 上現在的星數，
+    回填時才檢查。
     """
     repo = get_repo_or_404(repo_id, db)
 
@@ -258,7 +257,6 @@ def get_backfill_status(
 
     current_stars = latest_snapshot.stars if latest_snapshot else 0
 
-    # 計算既有快照數量
     snapshot_count = db.query(RepoSnapshot).filter(
         RepoSnapshot.repo_id == repo_id
     ).count()
@@ -267,7 +265,7 @@ def get_backfill_status(
     ).count()
 
     can_backfill = current_stars <= MAX_STARS_FOR_BACKFILL
-    has_data = snapshot_count > 1  # 不只有今天的快照
+    has_data = snapshot_count > 1  # 兩筆以上就算，不分抓取或回填寫下的；只算回填的看 backfilled_rows
 
     if can_backfill:
         message = "Repository is eligible for star history backfill."
@@ -356,7 +354,6 @@ async def backfill_star_history(
             message="No stargazers found.",
         ))
 
-    # 依日期彙總
     star_history = _aggregate_stargazers_by_date(stargazers)
 
     if not star_history:
@@ -371,12 +368,11 @@ async def backfill_star_history(
             message="Stargazers found but no valid dates.",
         ))
 
-    # 建立快照
     snapshots_created = _create_snapshots_from_history(db, repo_id, star_history)
 
     sorted_dates = sorted(star_history.keys())
 
-    # 處理未建立新快照的情況（所有既有快照的數量較高）
+    # 一筆都沒建也沒改：有快照的日期星數都不比回填的低，沒快照的只有今天（今天的不建）
     if snapshots_created == 0:
         return success_response(data=BackfillResult(
             repo_id=repo.id,
@@ -407,8 +403,7 @@ def get_star_history(
     db: Annotated[Session, Depends(get_db)]
 ) -> dict:
     """
-    取得 repo 的完整 star 歷史。
-    回傳依日期排序的所有可用快照。
+    取得 repo 的 star 歷史：全部快照（抓取與回填的都算），由舊到新，最多 MAX_HISTORY_SNAPSHOTS 筆。
     """
     repo = get_repo_or_404(repo_id, db)
 
@@ -422,7 +417,7 @@ def get_star_history(
         for s in snapshots
     ]
 
-    # 判斷資料是否已回填（有超過 30 天的資料）
+    # 只看最舊的一筆是不是在 30 天以前：App 自己抓了超過 30 天的 repo 也會是 True，不代表回填過
     is_backfilled = False
     if history:
         oldest = history[0].date

@@ -106,7 +106,7 @@ def update_interest(interest_id: int, payload: InterestCreate,
     row = db.get(Interest, interest_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Interest not found")
-    # Check for duplicate (term, kind) excluding self
+    # 找別筆有沒有同一組 term、kind。自己不算：不然只改權重也會回 409
     exists = db.query(Interest).filter(
         Interest.term == payload.term,
         Interest.kind == payload.kind,

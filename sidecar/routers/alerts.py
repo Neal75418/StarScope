@@ -21,10 +21,8 @@ from services.alerts import (
     dismiss_alert,
 )
 
-# 從 model 常數衍生的 Literal 型別 — Pydantic 自動驗證。
-# 注意：這是 SignalType 的子集（僅包含與 repo 相關的指標），
-# 刻意排除 forks_delta_7d/30d 與 issues_delta_7d/30d，因為這些指標
-# 目前不適合作為警報觸發條件。
+# 能拿來設警報的訊號類型，其他值由 Pydantic 擋下。手動列出的 SignalType 子集（SignalType 加了成員這裡不會跟著變）：
+# 沒收 stars_delta_1d、forks_delta_7d/30d、issues_delta_7d/30d
 ValidSignalType = Literal[
     "stars_delta_7d", "stars_delta_30d", "velocity", "acceleration", "trend"
 ]
@@ -224,14 +222,7 @@ def list_rules(
     skip: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> dict:
-    """
-    列出所有警報規則（含分頁）。
-
-    Args:
-        skip: 跳過的紀錄數（預設 0）
-        limit: 回傳的最大紀錄數（預設 100，上限 500）
-        db: 資料庫 session
-    """
+    """列出警報規則（分頁）；綁在封存 repo 上的不列，見 _visible_rules。"""
 
     # noinspection PyTypeChecker
     rules: list[AlertRule] = _visible_rules(db).offset(skip).limit(limit).all()
@@ -244,13 +235,11 @@ def create_rule(rule: AlertRuleCreate, db: Annotated[Session, Depends(get_db)]) 
     """建立新警報規則。
     signal_type 與 operator 由 Pydantic Literal 型別驗證。
     """
-    # 驗證指定的 repo 是否存在
     if rule.repo_id:
         repo = db.query(Repo).filter(Repo.id == rule.repo_id).first()
         if not repo:
             raise HTTPException(status_code=404, detail=f"Repo not found: {rule.repo_id}")
 
-    # 建立規則
     db_rule = AlertRule(
         name=rule.name,
         description=rule.description,
@@ -297,7 +286,6 @@ def update_rule(rule_id: int, update: AlertRuleUpdate, db: Annotated[Session, De
     # 規則還在、只是存檔失敗
     if "repo_id" in update.model_fields_set:
         if update.repo_id is not None:
-            # 驗證 repo 是否存在
             repo = db.query(Repo).filter(Repo.id == update.repo_id).first()
             if not repo:
                 raise HTTPException(status_code=404, detail=f"Repo not found: {update.repo_id}")

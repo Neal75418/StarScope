@@ -77,13 +77,10 @@ def get_trends(
     min_stars: Annotated[int | None, Query(ge=0, description="Minimum star count")] = None,
 ) -> dict:
     """
-    依趨勢指標排序取得 repo。
+    依趨勢指標排序取得 repo，可用的指標見 SortBy。
 
-    可用排序選項：
-    - velocity: 每日 star 數（7 天窗口；分母是兩個快照的實際間隔，缺快照時可到 8-10 天）
-    - stars_delta_7d: 7 天內增加的 star 數
-    - stars_delta_30d: 30 天內增加的 star 數
-    - acceleration: velocity 的變化率
+    velocity 是每日 star 數（7 天窗口；分母是兩個快照的實際間隔，缺快照時可到 8-10 天），
+    acceleration 是 velocity 的變化率。
     """
     results = query_trending_repos(db, sort_by.value, limit, language, min_stars)
 
@@ -122,8 +119,7 @@ def get_trends(
             acceleration=signals.get(SignalType.ACCELERATION),
             # trend 為 0 代表「持平」，不是「沒有資料」。用 `if trend_val` 會讓
             # 0.0 落入 falsy 分支變成 None，前端的 TrendArrow 就畫成「—」（無資料）
-            # 而不是「→」（持平）——實測 10 個 repo 會中招，同一個 repo
-            # 在追蹤清單 API 回 0、在這裡回 None
+            # 而不是「→」（持平）
             trend=int(trend_val) if trend_val is not None else None,
             forks_delta_7d=signals.get(SignalType.FORKS_DELTA_7D),
             forks_delta_30d=signals.get(SignalType.FORKS_DELTA_30D),

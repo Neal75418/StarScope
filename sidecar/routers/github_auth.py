@@ -86,8 +86,8 @@ async def poll_authorization(request: PollRequestModel) -> dict:
     """
     輪詢授權狀態。
 
-    定期呼叫此端點（遵守 device-code 回傳的 interval），
-    直到狀態為 "success" 或 "error"/"expired"。
+    定期呼叫此端點，直到狀態為 "success" 或 "error"/"expired"。
+    間隔用 device-code 回傳的 interval；回應帶 slow_down 時改用回應裡的 interval。
 
     狀態值：
     - "pending": 使用者尚未授權，繼續輪詢
@@ -114,7 +114,10 @@ async def get_connection_status() -> dict:
     取得目前的 GitHub 連線狀態。
 
     回傳是否已連線、使用者名稱及 API 速率限制資訊。
-    GitHub 不接受存著的 token（401）、Keyring 裡的卻刪不掉時回 503 TOKEN_NOT_DELETED（main.py），什麼都不清。
+    不是純讀取：GitHub 不接受存著的 token（401）時會清掉它與同步紀錄，回 connected false；
+    Keyring 裡的卻刪不掉時回 503 TOKEN_NOT_DELETED（main.py），什麼都不清。
+    確認不了（逾時、連不上、GitHub 回了其他狀態）時回 502，不回 connected false；
+    讀不到 Keyring，而且環境變數沒有 token、或 GitHub 回 401 時，回 503 TOKEN_UNREADABLE。細節見 GitHubAuthService.get_connection_status。
     """
     auth_service = get_github_auth_service()
     status = await auth_service.get_connection_status()
@@ -136,7 +139,7 @@ def disconnect() -> dict:
     移除已儲存的憑證以斷開 GitHub 連結。
 
     從 Keyring（與舊版留在資料庫的）移除 OAuth token。
-    使用者需重新驗證才能使用 GitHub 功能。
+    斷開之後 GitHub 服務改用環境變數的 token（有設的話），沒有就不帶 token。
     Keyring 裡的 token 刪不掉時回 503 TOKEN_NOT_DELETED（main.py），什麼都不清。
     """
     auth_service = get_github_auth_service()

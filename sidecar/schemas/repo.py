@@ -56,7 +56,7 @@ class RepoCreate(BaseModel):
         if v is None:
             return None
         v = v.strip()
-        # 接受各種 GitHub URL 格式
+        # 開頭要是 github.com/<owner>/<repo>（前面可以有 http:// 或 https://）；再往後的路徑段丟掉
         patterns = [
             r"https?://github\.com/([^/]+)/([^/]+)/?.*",
             r"github\.com/([^/]+)/([^/]+)/?.*",
@@ -106,7 +106,7 @@ class RepoResponse(BaseModel):
 
 class RepoWithSignals(RepoResponse):
     """Repo 含最新信號的回應 schema。"""
-    # 當前統計（來自最新快照）
+    # 目前的統計。stars 取最新快照；forks 取最新一次抓取寫下的快照（回填的列沒有 forks，見 RepoSnapshot.observed）
     stars: int | None = None
     forks: int | None = None
 
@@ -124,7 +124,7 @@ class RepoWithSignals(RepoResponse):
     issues_delta_7d: float | None = None
     issues_delta_30d: float | None = None
 
-    # 最新快照日期
+    # 上次從 GitHub 抓取的時間；沒有抓取寫下的快照（只有回填的，或一筆都沒有）時是 None
     last_fetched: UtcDateTime | None = None
 
     # 所屬分類（id 由小到大）：前端用它篩選分類，不另查分類成員
@@ -150,7 +150,8 @@ class BatchRepoCreate(BaseModel):
     repos: list[RepoCreate] = Field(..., max_length=100)
 
 
-# 沒加入的原因。GitHub 那端的四種跟單筆加入回應的 code 同名；GITHUB_UNAVAILABLE 是其餘的 GitHub 錯誤與連不上，
+# 沒加入的原因。GITHUB_NOT_FOUND、GITHUB_RATE_LIMIT、GITHUB_AUTH_FAILED、GITHUB_FORBIDDEN 與 NAME_HELD
+# （名稱被本機另一列佔著）跟單筆加入回應的 code 同名；GITHUB_UNAVAILABLE 是其餘的 GitHub 錯誤與連不上，
 # INVALID_NAME 是名稱不是合法的 GitHub 名稱，UNEXPECTED 是沒預期到的例外
 BatchFailureCode = Literal[
     "INVALID_NAME", "NAME_HELD", "GITHUB_NOT_FOUND", "GITHUB_RATE_LIMIT",
@@ -172,5 +173,5 @@ class BatchImportResult(BaseModel):
     failed: int
     # 原因用 code、不寫句子：畫面上的說法由前端依語系決定
     failures: list[BatchAddFailure] = []
-    # GitHub 說限流之後就停止送出：後面沒有送出的也算在 failed 裡
+    # GitHub 說限流之後就停止送出：後面已在追蹤的算 skipped，其餘算 failed
     rate_limited: bool = False

@@ -1,4 +1,4 @@
-"""共用路由依賴注入（驗證、取得 Repo 等）。"""
+"""各路由共用的查詢函式（端點裡直接呼叫，不走 Depends）：依 id 取得 repo，找不到回 404。"""
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -12,7 +12,7 @@ ERROR_REPO_NOT_FOUND = "Repository not found"
 def get_repo_or_404(repo_id: int, db: Session, allow_archived: bool = False) -> Repo:
     """依 ID 取得 repo，不存在則拋出 404。
 
-    allow_archived 供封存清單的檢視、復原與永久刪除，以及移出分類使用——預設過濾會讓封存的
+    allow_archived 供封存 repo 的復原、永久刪除，以及移出分類使用——預設過濾會讓封存的
     repo 一律 404。
     """
     query = db.query(Repo)
