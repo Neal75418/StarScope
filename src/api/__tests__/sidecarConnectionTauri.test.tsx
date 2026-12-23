@@ -26,7 +26,7 @@ let invokeFails = false;
 let listenDelay: Promise<void> = Promise.resolve();
 /** 目前還掛著的 sidecar 狀態監聽器 */
 const activeHandlers = new Set<(e: { payload: RustStatus }) => void>();
-/** 設了就讓下一次 health 掛著，直到呼叫它 */
+/** 設著的期間送出的請求會掛著，直到這個 Promise resolve */
 let holdHealth: Promise<void> | null = null;
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -161,7 +161,7 @@ describe("sidecar connection inside Tauri", () => {
   });
 
   it("does not let a probe that was already in flight undo an exit", async () => {
-    // 例行探測已拿到 ok、還沒處理完時 Rust 說 sidecar 結束了：不能又把狀態改回連上
+    // 例行探測還在途中時 Rust 說 sidecar 結束了：之後才到的 ok 不能又把狀態改回連上
     rustStatus = { kind: "running" };
     renderApp();
     await advance(100);
@@ -253,7 +253,7 @@ describe("sidecar connection inside Tauri", () => {
 
   it("does not probe on a manual retry while Rust has not said its sidecar is running", async () => {
     // 閘門關著時，連「立即重試」也不能探測：答話的可能是別人的 sidecar，會以為連上而整片 403。
-    // （實際時序裡 Rust 最慢約 30 秒就有結果，這裡用停在 starting 來單獨驗閘門）
+    // 這裡讓 Rust 一直停在 starting，單獨驗閘門
     const { probeSidecarNow } = await import("../sidecarConnection");
     renderApp();
     await advance(46_000);

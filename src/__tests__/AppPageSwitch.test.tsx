@@ -153,7 +153,7 @@ describe("App scroll position when switching pages", () => {
 
     fireEvent.click(screen.getByTestId("nav-watchlist"));
 
-    // 新頁還在載入時就已經捲了，不等它掛上；下一格再捲一次（平滑捲動還沒停的話會補上一段位移）
+    // 新頁還在載入時就已經捲了，不等它掛上；下一格再捲一次：換頁時平滑捲動還沒停的話，Chromium 會在第一次之後才補上最後一格的位移
     const toTop = [{ top: 0, behavior: "instant" }];
     expect(scrollTo.mock.calls).toEqual([toTop]);
     await screen.findByText("Watchlist", { selector: "h1" });

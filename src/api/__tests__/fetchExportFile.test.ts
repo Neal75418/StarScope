@@ -1,5 +1,5 @@
 /**
- * fetchExportFile：匯出改用帶 session secret 的 fetch。
+ * fetchExportFile：匯出用帶 session secret 的 fetch 取檔。
  *
  * 頁面導覽式的 `<a href download>` 不帶 X-Session-Secret，正式版的 sidecar 會回 403。
  * 獨立成一個檔案，是因為要把 getSessionSecret 換成回傳固定值；放進 client.test.ts
@@ -22,8 +22,8 @@ function response(body: string, init: ResponseInit & { headers?: Record<string, 
 }
 
 describe("fetchExportFile", () => {
-  // 一定要有大括號：箭頭函式會隱式回傳 mockReset() 的結果——mock 本身，而 vitest 把 hook
-  // 回傳的函式當成 teardown，在每條測試結束後呼叫它。那一下正好會觸發測試設定的錯誤
+  // 一定要有大括號：箭頭函式會隱式回傳 mockReset() 的結果——mock 本身，而 vitest 把 hook 回傳的函式當成 teardown，
+  // 每條測試結束後會呼叫它：測試用 mockRejectedValue 設的錯誤會再丟一次，那條就紅
   beforeEach(() => {
     mockFetch.mockReset();
   });

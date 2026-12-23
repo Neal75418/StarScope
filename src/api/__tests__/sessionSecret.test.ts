@@ -15,7 +15,7 @@ vi.mock("../../utils/logger", () => ({
 describe("sessionSecret", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // 每個測試重新載入模組，清除 cachedSecret
+    // secret 快取在模組層級的變數裡：每個測試重新載入模組，才不會拿到上一條的結果
     vi.resetModules();
   });
 

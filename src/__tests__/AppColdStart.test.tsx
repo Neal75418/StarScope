@@ -1,6 +1,6 @@
 /**
- * sidecar 還在啟動時不渲染頁面：查詢暫停中、還沒有資料時，頁面的 isLoading 是 false，
- * 會畫出「還沒追蹤任何專案」這類空狀態，老使用者會以為資料不見了。
+ * 這次開 app 還沒連上過 sidecar 時不渲染頁面（理由見 App）：啟動中顯示載入畫面，一直連不上就說資料引擎沒有回應。
+ * 連上過才斷線、Rust 也沒回報原因的，頁面留著（回報了的見 AppSidecarBlocked.test.tsx）。
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen, act, cleanup, fireEvent } from "@testing-library/react";
@@ -17,7 +17,7 @@ const sleep = (ms: number) =>
   act(async () => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
 beforeAll(async () => {
-  // 先把 lazy 載入的 Dashboard 抓進來：斷言靠的是 gate，不能靠 chunk 在時限內載完
+  // 先把 lazy 載入的 Dashboard 抓進來：這樣頁面沒出現就是因為 App 還沒連上 sidecar、不掛頁面，不是模組還沒載完
   await import("../pages/Dashboard");
   // 整套平行跑或冷啟動時，載入整個 Dashboard 可能超過 vitest 預設 10 秒的 hook 時限，整檔的測試被跳過、該檔記為失敗
 }, 30_000);
@@ -76,8 +76,8 @@ describe("App during a sidecar cold start", () => {
   }, 15_000);
 
   it("says the engine is not responding, not that there is no data, if it never answers", async () => {
-    // 開機時就起不來（DB migration 失敗、spawn 失敗）或冷啟動超過啟動時間：
-    // 過了啟動時間也不能掛上頁面，否則會在紅色橫幅下畫出「還沒追蹤任何專案」
+    // 一直連不上、Rust 也沒回報原因（例如冷啟動超過啟動時間）：
+    // 過了啟動時間也不掛頁面，改說「資料引擎沒有回應」
     vi.useFakeTimers();
     render(<App />);
     await act(async () => {
@@ -111,7 +111,7 @@ describe("App during a sidecar cold start", () => {
   });
 
   it("keeps the page mounted when a sidecar it once reached goes away", async () => {
-    // 中途斷線不換成「引擎沒在跑」的整頁卡片，也不卸掉頁面：紅色橫幅說明狀況
+    // 中途斷線不換成「資料引擎沒有回應」的整頁說明，也不卸掉頁面：由紅色橫幅說明狀況
     vi.useFakeTimers();
     sidecarUp = true;
     render(<App />);

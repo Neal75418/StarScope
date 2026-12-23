@@ -130,8 +130,8 @@ function nestedSelectors(css: string): string[] {
 }
 
 /**
- * 巢狀規則，加上藏東西、或帶 `:hover` 又不只一段而讓東西出現的規則裡，讀不懂的選擇器。
- * 只有一段的（`.btn:hover:not(:disabled)`）是元素自己被滑過，不是滑過別處才出現
+ * 讀不懂、要直接報出來的選擇器。寫在一般規則裡面的規則（nestedSelectors）一律算；其他規則只挑兩種：藏東西的，
+ * 以及讓東西出現、選擇器帶 `:hover` 又不只一段的。只有一段的（`.btn:hover:not(:disabled)`）是元素自己被滑過，不是滑過別處才出現
  */
 function unreadableSelectors(css: string): string[] {
   return [

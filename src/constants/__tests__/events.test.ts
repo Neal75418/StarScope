@@ -116,8 +116,9 @@ function rustStrConsts(sources: ReturnType<typeof rustSources>) {
 }
 
 /**
- * 送事件只認量到的寫法 `x.emit(CONST, …)`（CONST 是 `&str` const）。emit_to、emit_filter、Emitter::emit(&x, …)、turbofish
- * 一律列成問題：要用時照 tauri 的 Emitter 簽名（版本查 src-tauri/Cargo.lock）找出事件名在第幾個參數，再擴充這裡
+ * 送事件只認 `x.emit(CONST, …)`（CONST 是 `&str` const），src-tauri 目前只用這一種寫法。
+ * emit_to、emit_filter、Emitter::emit(&x, …)、turbofish 一律列成問題：要用時照 tauri 的 Emitter 簽名（版本查 src-tauri/Cargo.lock）
+ * 找出事件名在第幾個參數，再擴充這裡
  */
 function rustEmits(): RustEmit[] {
   const sources = rustSources();

@@ -1,7 +1,4 @@
-/**
- * API client 函式單元測試
- * （移除 Tags、Comparisons、Health Score 和 Webhooks 後的簡化版）
- */
+/** API client 函式的單元測試 */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
@@ -242,8 +239,7 @@ describe("API Client", () => {
   });
 
   describe("Error handling", () => {
-    // 這個 describe 內多用 generateFeed（retries: 0）：錯誤語意跟重試無關，
-    // 用零重試端點斷言可以精準到訊息內容，也不用吃退避延遲。
+    // 前三條用 generateFeed（retries: 0）：這三種錯誤換成會重試的端點，要等兩次退避才丟出來
     it("wraps network errors as ApiError(0) with the原始訊息", async () => {
       mockFetch.mockRejectedValue(new Error("Network failure"));
 
@@ -351,7 +347,7 @@ describe("API Client", () => {
       const controller = new AbortController();
       controller.abort();
 
-      // signal 必須真的傳進去，才會走 CANCELLED 分支而非 timeout 分支
+      // signal 必須真的傳進去，才會走 CANCELLED 分支；沒傳的話會被當成連不上 sidecar
       await expect(getRepos(controller.signal)).rejects.toMatchObject({
         status: 0,
         detail: "Request cancelled",
@@ -368,9 +364,8 @@ describe("API Client", () => {
 
       const controller = new AbortController();
 
-      // 在退避延遲期間 abort
       const promise = searchRepos("test", {}, 1, controller.signal);
-      // 立即 abort（退避 delay 中會檢查 signal）
+      // 10 毫秒後 abort：這時還在 429 的第一次退避（2 秒）裡
       setTimeout(() => controller.abort(), 10);
 
       await expect(promise).rejects.toThrow("Request cancelled");
@@ -734,8 +729,6 @@ describe("API Client", () => {
       expect(calledUrl).not.toContain("limit");
     });
   });
-
-  // ==================== 未覆蓋分支的新測試 ====================
 
   describe("searchRepos", () => {
     it("calls discovery/search endpoint with query and page", async () => {
@@ -1165,7 +1158,7 @@ describe("API Client", () => {
     });
   });
 
-  // ==================== Dashboard 新增 API ====================
+  // ==================== Dashboard API ====================
 
   describe("getWeeklySummary", () => {
     it("uses default days=7", async () => {
@@ -1348,7 +1341,7 @@ describe("retry policy: writes are sent once, reads retry", () => {
   });
 
   it("getGitHubConnectionStatus asks once when GitHub could not confirm the connection", async () => {
-    // 後端每次最多等 GitHub 10 秒：自動重試兩次的話要 30 秒以上才說讀不到
+    // GitHub 逾時時，後端每次都要等到逾時（連線、讀取各 10 秒）才回 502：自動重試兩次的話，要多等兩輪才說讀不到
     mockFetch.mockResolvedValue({
       ok: false,
       status: 502,
@@ -1439,7 +1432,7 @@ describe("retry policy: writes are sent once, reads retry", () => {
   });
 
   it("batchAddRepos keeps waiting for the server past the default 30-second timeout", async () => {
-    // 最多 100 筆、每筆先在 GitHub 加星：30 秒內做不完是常態。提早放棄只會顯示失敗，伺服器照樣把它做完
+    // 最多 100 筆，每筆先讀 GitHub 再加星：筆數多時 30 秒做不完。提早放棄的話畫面只能說還在新增中，伺服器照樣把它做完
     hangUntilAborted();
     const outcome = batchAddRepos([{ owner: "a", name: "b" }]).catch((e: unknown) => e);
 
@@ -1486,7 +1479,7 @@ describe("retry policy: writes are sent once, reads retry", () => {
   );
 
   it("resolveLocalOnly keeps waiting for the server past the default 30-second timeout", async () => {
-    // 清單沒有筆數上限，每筆先用 github_id 問 GitHub 現在的名稱再加星：30 秒內做不完是常態
+    // 一個請求最多 RESOLVE_LOCAL_ONLY_CHUNK 筆，每筆先用 github_id 問 GitHub 現在的名稱再加星：筆數多時 30 秒做不完
     hangUntilAborted();
     const outcome = resolveLocalOnly("star", ["a/b"]).catch((e: unknown) => e);
 

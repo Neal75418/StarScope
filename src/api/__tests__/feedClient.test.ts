@@ -1,7 +1,7 @@
 /**
  * Feed / Interests API client 測試。
- * 模式沿用同目錄既有 client 測試（client.test.ts）：mock global.fetch，
- * 驗證呼叫的 method、路徑與 body；回應採用統一 envelope {success, data}。
+ * 做法同 client.test.ts：mock global.fetch，看送出去的請求；回應用統一的 envelope {success, data, message}。
+ * method 只有寫入的幾條會看，讀取的三條（getInterests、getExclusions、getFeed）沒看。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {

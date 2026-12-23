@@ -1,6 +1,6 @@
 /**
  * Rust 回報探測不會好的原因時（port 被佔用、沒能啟動、已結束），不掛頁面，直接說原因與怎麼辦。
- * 不掛頁面：port 被舊版孤兒佔著時 health 答得出來，頁面會以為連上、每個請求都 403。
+ * 為什麼不掛頁面見 App 的 SidecarUnavailable。
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen, act, cleanup } from "@testing-library/react";
@@ -129,8 +129,8 @@ describe("App when Rust reports why the sidecar is unavailable", () => {
   });
 
   it("switches to the real reason when Rust reports it after the startup window", async () => {
-    // 原因晚於啟動時間才到時，畫面要從「沒有回應」換成真正的原因
-    // （實際時序裡 Rust 最慢約 30 秒就有結果，這裡把它拉長來驗「已經 down 還要通知」）
+    // 原因晚於啟動時間才到時（例如引擎卡了很久才自己結束），畫面要從「沒有回應」換成真正的原因：
+    // 連線階段本來就是 down、沒有變，仍要通知畫面
     render(<App />);
     await advance(46_000);
     expect(screen.getByTestId("sidecar-unavailable")).toHaveTextContent(
@@ -178,7 +178,7 @@ describe("App when Rust reports why the sidecar is unavailable", () => {
   });
 
   it("offers a retry only where retrying can help", async () => {
-    // 被佔用、沒能啟動、已結束都不會因為重試而好：只留「重新開啟」的指示
+    // 只有「沒有回應」重試才有用：Rust 已經說了原因的（這裡用 port 被佔用）不顯示重試鈕，只說該怎麼處理
     rustStatus = { kind: "port_in_use", holder: "other" };
     render(<App />);
     await advance(100);

@@ -609,7 +609,7 @@ describe("WatchlistContext actions", () => {
             else await result.current.actions.refreshAll();
           });
 
-          // 另外帶著之後怎麼確認做完了（見本檔「a write that got no response」那一組）
+          // 只比 message 與 tone：refreshAll 的說明另外帶著之後怎麼確認做完了（見本檔「a write that got no response」那一組）
           expect(result.current.state.error).toMatchObject({
             message: en.watchlist[copy].timedOut,
             tone: "warning",
@@ -903,7 +903,7 @@ describe("WatchlistContext 追蹤清單讀不到時", () => {
     mockAppStatus = { isSidecarUp: true, level: "online" };
   });
 
-  // 追蹤清單頁只在連上過資料引擎之後才掛上（見 App）：這裡沒連上就是之後沒有回應
+  // 追蹤清單頁在這次開 app 連上過資料引擎之後才掛上（見 App），所以這裡的「沒連上」都是連上過、後來才沒有回應
   it.each<[string, Record<string, unknown>]>([
     // 頁面說正在重新連線、給重試；當成初始化中的話一直轉圈
     ["there is no watchlist yet", { data: undefined }],
@@ -989,7 +989,7 @@ describe("WatchlistContext 追蹤清單讀不到時", () => {
   });
 
   it("stays on the page when everything is refreshed during the very first load", () => {
-    // 從系統匣按「全部重新整理」：頁面照樣顯示，工具列說正在重新整理
+    // 從系統匣按「全部重新整理」時照樣顯示頁面，不換成整頁的載入畫面
     mockFetchAllRepos.mockReturnValueOnce(new Promise(() => {}));
     mockReposQueryState = {
       data: undefined,
@@ -1115,7 +1115,7 @@ describe("WatchlistContext: a write that got no response, once reading the watch
     });
 
     it("keeps saying it did not go through when the repo leaves the watchlist some other way", async () => {
-      // 自己收起來的只有「不確定」：伺服器明說沒做成的那一次，就是沒做成
+      // 只有逾時的「不確定」會自己收掉；伺服器明確說沒做成的，清單之後怎麼變，說明都留著
       mockUnstarRepo.mockRejectedValue(new ApiError(502, "Upstream service unreachable"));
       listed(REPO, OTHER);
       const { result, rerender } = renderCtx();
@@ -1248,7 +1248,8 @@ describe("WatchlistContext: a write that got no response, once reading the watch
     }
 
     it("stops saying it is unclear once the repo is on the watchlist, keeping the dialog open", async () => {
-      // 名稱大小寫跟輸入的不同也算（GitHub 不分大小寫）；對話框照開著，輸入框裡打的字留著
+      // 名稱大小寫跟輸入的不同也算（GitHub 不分大小寫）。這裡只清說明、不關對話框：
+      // 輸入框還是送出的那個時，由 AddRepoDialog 的 onAddedMeanwhile 通知頁面關掉
       listed(OTHER);
       const { result, rerender } = renderCtx();
       await add(result, "O/N");
@@ -1285,7 +1286,7 @@ describe("WatchlistContext: a write that got no response, once reading the watch
     });
 
     it("keeps saying it did not go through when the repo shows up on the watchlist some other way", async () => {
-      // 自己收起來的只有「不確定」：伺服器明說沒做成的那一次，就是沒做成
+      // 只有逾時的「不確定」會自己收掉；伺服器明確說沒做成的，清單之後怎麼變，說明都留著
       mockAddRepo.mockRejectedValue(new ApiError(502, "Upstream service unreachable"));
       listed(OTHER);
       const { result, rerender } = renderCtx();
@@ -1338,8 +1339,8 @@ describe("WatchlistContext: a write that got no response, once reading the watch
     });
 
     describe("with the dialog", () => {
-      // 接到頁面上的樣子（頁面測試把對話框換掉了）：那一次 render 的值要讓對話框接得到，說明在同一次 commit 裡清掉。
-      // 對話框叫的時候交出那一次 render 的值（頁面照它決定說加入了還是已在追蹤）
+      // 照追蹤清單頁的方式接上真的 AddRepoDialog（頁面測試用的是假對話框）。state.dialogAddedMeanwhile 只在清掉說明之前的
+      // 那一次 render 有值，對話框要在那一次就呼叫 onAddedMeanwhile；這裡把當時的值交出來，頁面照它決定說「加入了」還是「已在追蹤」
       function DialogOnPage({
         onAddedMeanwhile,
       }: {
@@ -1388,11 +1389,12 @@ describe("WatchlistContext: a write that got no response, once reading the watch
       });
 
       it("gets to treat it as added when the watchlist read again showed it before the add gave up", async () => {
-        // 說明根本沒畫出來的那一種：不能只是轉圈停了、什麼都沒發生。按下去時不在清單上，等回應的這段時間重讀到的
-        // 是這一次加進去的，要說加入了、不是已在追蹤。mock 裡的 listed() 要在第一個 await 之前：mock 的清單變了不會
-        // 自己讓 provider 重畫，擺到 await 之後的話，失敗之前沒有 render 讀到新清單，失敗時才算 wasListed 也照樣綠
+        // 加入逾時之前，清單就已經重讀到它，逾時的說明沒有機會畫出來：也要當成加入了，不能只是轉圈停掉。
+        // 按下去時不在清單上，所以說加入了、不說已在追蹤
         listed(OTHER);
         mockAddRepo.mockImplementation(async () => {
+          // listed() 要在第一個 await 之前：mock 的清單變了不會觸發 render，要趁逾時之前還有一次 render 時換好。
+          // 太晚換的話，wasListed（按下去時在不在清單上）誤改成逾時的時候才算，這條也抓不到
           listed(REPO, OTHER);
           throw timedOut();
         });

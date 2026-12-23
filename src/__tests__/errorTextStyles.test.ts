@@ -82,7 +82,8 @@ interface Rule {
 
 /**
  * App.css 最上層的區塊。包在 @media 裡、寫在別的規則裡面（CSS nesting）的規則不在最上層，不會出現在這裡；
- * @media、@keyframes 本身的 prelude 過不了 lastCompoundClasses，宣告區裡的子規則也過不了 setsColor
+ * @media、@keyframes 本身的 prelude 過不了 lastCompoundClasses。宣告區裡的子規則沒有另外處理：它的第一個宣告過不了 setsColor，
+ * 排在後面的 color 會被當成外層規則的，那時會漏報
  */
 function topLevelRules(css: string): Rule[] {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");

@@ -54,9 +54,10 @@ const toPageTitle = focusRescueRef({ to: ["page"] });
 const toUnavailableTitle = focusRescueRef({ to: ["@sidecar-unavailable-title"] });
 
 /**
- * 資料引擎用不了時取代頁面的說明：頁面這時會以為沒有資料（查詢暫停），或在 port 被別人佔著時
- * 連到別人的 sidecar 而整片 403。block 是 Rust 回報的原因；null 是這次開 app 一直沒有回應——
- * 只有這種情況重試有用（探測仍在背景重試，按鈕只是不必等下一輪），其餘都要重新開啟 app。
+ * 資料引擎用不了時取代頁面的說明。留著頁面的話：查詢暫停，讀不到新資料；寫入卻不暫停，
+ * port 被另一個 StarScope 佔著時會送到它的 sidecar。
+ * block 是 Rust 回報的原因：不會自己好，已經掛上的頁面也換掉，要照說明處理（例如重新開啟或重新安裝 app）。
+ * null 是這次開 app 一直沒有回應：只有這種情況重試有用（探測仍在背景重試，按鈕只是不必等下一輪）。
  */
 function SidecarUnavailable({ block }: { block: SidecarBlock | null }) {
   const { t } = useI18n();
@@ -129,9 +130,9 @@ export function App() {
   const startupPage = useStartupPage(savedPage);
   const [chosenPage, setChosenPage] = useState<Page | null>(null);
   const currentPage = chosenPage ?? startupPage;
-  // 這次開 app 還沒連上過 sidecar 就先不渲染頁面：查詢暫停中、還沒有資料時 isLoading 是 false，
-  // 頁面會畫出「還沒追蹤任何專案」之類的空狀態（見 api/sidecarConnection.ts）。
-  // 啟動中顯示載入；過了啟動時間仍連不上，說引擎沒在跑。連上過之後才中途斷線的話照常顯示頁面
+  // 這次開 app 還沒連上過 sidecar 就先不渲染頁面：查詢暫停著（見 api/sidecarConnection.ts），
+  // 頁面沒有資料可以畫。
+  // 啟動中顯示載入；過了啟動時間仍連不上，說「資料引擎沒有回應」。連上過之後才中途斷線的話照常顯示頁面
   const sidecarPhase = useSidecarPhase();
   const sidecarEverUp = useSidecarEverUp();
   // Rust 回報的原因（port 被佔用、沒能啟動、已結束）：探測不會好，頁面也不能掛

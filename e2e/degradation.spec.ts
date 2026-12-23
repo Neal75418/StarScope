@@ -40,7 +40,7 @@ test.describe("Degradation", () => {
     await page.clock.fastForward(STARTUP_GRACE_MS + 1_000);
 
     await expect(banner).toContainText(/not responding|沒有回應/);
-    // 從沒連上過：不掛頁面（頁面會以為沒有資料、畫出「還沒追蹤任何專案」），改說引擎沒在跑
+    // 從沒連上過：不掛頁面（查詢暫停著，頁面沒有資料可以畫），改說「資料引擎沒有回應」
     await expect(page.getByTestId("sidecar-unavailable")).toBeVisible();
     await expect(page.getByTestId("dashboard-onboard")).toHaveCount(0);
   });

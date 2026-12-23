@@ -237,7 +237,7 @@ describe("App focus when switching to another page", () => {
   );
 
   it("does not move focus to the new page's title when focus was on nothing", async () => {
-    // macOS 的 WebKit 滑鼠點按鈕不給焦點：接手的話，滑鼠點完導覽標題可能冒出外框
+    // macOS 的 WebKit 用滑鼠點按鈕不給焦點：這時還把焦點移到新頁標題的話，標題可能冒出焦點外框
     startOn("dashboard");
     await screen.findByText("Overview of your tracked repositories", {}, { timeout: 10_000 });
     expect(document.body).toHaveFocus();
