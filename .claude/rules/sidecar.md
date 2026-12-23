@@ -76,16 +76,19 @@ conftest 沒拿到 `STARSCOPE_DATA_DIR` 時會自己指到暫存目錄（`tests/
 **加欄位不需要登記在任何地方**（以前是手工清單：漏登記時開發者的空資料庫一切正常，只有既有使用者會炸「no such column」，
 本機重現不出來，所以改成從 model 推導）。
 
-**它只做兩件事：加「可為空（或有 server_default）的欄位」、把非唯一索引對齊 model**（`CREATE INDEX IF NOT EXISTS`，新欄位與
-既有欄位都算）。原則：能安全補的加法一律補，補了會炸資料的一律拒絕。偵測得到的差異——新欄位 NOT NULL 又沒有 server_default、
-新欄位帶外鍵／`unique=True`／唯一索引／表級約束——會拋 `SchemaNeedsMigration` 讓啟動當場失敗；其他差異**偵測不到**，會靜默
-留著，不要指望啟動失敗來提醒你。
+**它只做兩件事：加「可為空（或有常數 server_default）的欄位」、把非唯一索引對齊 model**（缺的建立，同名但欄位不同的先 DROP 再建；
+新欄位與既有欄位都算；不支援 partial 與 expression index）。偵測得到的差異——新欄位 NOT NULL 又沒有 server_default、
+新欄位帶外鍵／`unique=True`／唯一索引／表級約束（用文字寫的 CheckConstraint 除外）、同名的索引在資料庫裡是唯一而 model 是非唯一——
+會拋 `SchemaNeedsMigration` 讓啟動當場失敗；其他差異**偵測不到**，會靜默留著，不要指望啟動失敗來提醒你（改名的新名字會被當成
+新欄位：補得上就補，補不上就拋錯；舊欄位留著）。新欄位的 server_default 不是常數（例如 `func.now()`）時是另一種：表裡有資料就
+啟動失敗（SQLite 丟 `OperationalError`），表是空的卻補得上，所以空的資料庫測不出來。
 
 ⚠️ **下列任一成立就該正式引入 alembic，不要憑感覺**：
 
 - 改欄位型別、改名、刪欄位
 - 在**既有欄位**上加唯一約束或唯一索引（非唯一索引 `ensure_columns()` 會補；唯一的偵測不到：有 upsert 的表會在
-  `ON CONFLICT` 炸，沒有的會靜默收下重複資料）
+  `ON CONFLICT` 炸，沒有的會靜默收下重複資料），或拿掉它們（只有同名索引由唯一改成非唯一會讓啟動失敗；其他拿法偵測不到，
+  資料庫裡那個唯一索引還在、繼續擋重複值）
 - 需要回填或轉換既有資料
 - 需要辨識並拒絕不相容的資料庫
 
