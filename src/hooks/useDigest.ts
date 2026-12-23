@@ -98,9 +98,10 @@ export function useDigest({ isFetchInProgress, canMarkSeen }: UseDigestOptions) 
   // - HN 與新版本由另外的排程寫、不持有抓取的鎖：抓取結束那一刻它們還沒寫進去，上面的轉換接不到，
   //   情境訊號的寫入時間跟基準不同就附加。警報檢查也不持有抓取的鎖（抓取之後才跑），看最晚觸發的時間
   // - 收集器在另一個行程抓取、偵測，不會讓 fetch_in_progress 變 true：偵測出的早期訊號看偵測完成的時間
-  // - 掛上後、讀到一份掛上之後才讀的同步狀態為止：快照時間也比。在別頁開始並結束的抓取，上面的轉換看不到
-  //   （它只看得到掛著時的變化）；掛上當下快取裡的可能還是離開前讀的，要等下一次輪詢才知道。
-  //   之後不比快照時間：抓取逐筆寫快照，每次輪詢都會變；抓取的結果由抓取結束的轉換與偵測完成的時間接
+  // - 快照時間只在剛掛上時比，比到掛上之後第一次讀成功的同步狀態為止（含那一次）。在別頁時開始又結束的抓取，
+  //   上面的轉換看不到（它只看得到掛著時的變化），要靠快照時間發現；而掛上當下快取裡的同步狀態可能還是離開前讀的，
+  //   所以要比到掛上之後讀的那一份。之後不比：抓取逐筆寫快照，每次輪詢都會變；抓取的結果由抓取結束的轉換
+  //   與偵測完成的時間接手
   const status = useQuery({
     queryKey: SYNC_STATUS_KEY,
     queryFn: ({ signal }) => getSyncStatus(signal),
@@ -111,7 +112,8 @@ export function useDigest({ isFetchInProgress, canMarkSeen }: UseDigestOptions) 
   const contextAt = status.data?.contextAt;
   const detectionAt = status.data?.detectionAt;
   const alertAt = status.data?.alertAt;
-  // 讀失敗也算 isFetchedAfterMount：只認讀成功的，否則一次失敗的輪詢就讓第一次比用在離開前的舊值上
+  // 失敗的讀取也會讓 isFetchedAfterMount 變 true，所以再看 isSuccess：不然掛上後第一次輪詢失敗時，比的還是離開前讀到的
+  // 舊值，之後就不再比快照時間了
   const statusReadAfterMount = status.isFetchedAfterMount && status.isSuccess;
   const comparedRef = useRef(false);
   useEffect(() => {

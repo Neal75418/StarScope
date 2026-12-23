@@ -23,12 +23,10 @@ function useFilteredRepos(): RepoWithSignals[] {
   return useMemo(() => {
     let result = state.repos;
 
-    // 套用分類篩選
     if (selectedCategoryId !== null) {
       result = result.filter((r) => r.category_ids.includes(selectedCategoryId));
     }
 
-    // 套用搜尋篩選
     const trimmedQuery = searchQuery.trim();
     if (trimmedQuery) {
       const lowerQuery = trimmedQuery.toLowerCase();
@@ -89,8 +87,9 @@ const ALL_SORT_KEYS: WatchlistSortKey[] = [
  * 找出每一筆都沒有值的排序鍵。
  *
  * 按這種鍵排序，順序一個都不會動（null 全部排到最後），但按鈕會亮起方向箭頭，
- * 看起來像生效了。acceleration 需要 14 天前的快照、30 天增量需要 30 天前的——
- * 新裝的資料庫在累積夠歷史之前這些鍵是空的，補齊後這個清單會自己變空。
+ * 看起來像生效了。acceleration 需要 14 天前的快照，velocity 與兩種 7 天增量需要 7 天前的：
+ * 例如剛裝好的資料庫，累積夠歷史之前這些鍵是空的。歷史夠了也可能空著：每一筆都算不出比例時
+ * （相對增量：7 天前是零顆星；acceleration：上週星數沒變、本週有變）。
  *
  * 刻意共用 getSortValue：換一份寫法的話，「排序看到的值」和「判斷有沒有值」
  * 會各自漂移，然後某個鍵明明排得動卻被停用。

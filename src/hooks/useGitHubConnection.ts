@@ -30,7 +30,10 @@ export type ConnectionFlow =
 
 const IDLE: ConnectionFlow = { kind: "idle" };
 
-/** 寫入失敗的說明。逾時（不確定有沒有做完）用 warning */
+/**
+ * 連結、中斷連結失敗或等不到回應時的說明與語氣。只有中斷連結逾時（不確定有沒有斷開）用 warning，
+ * 其餘都用 error，開始連結逾時也是
+ */
 export type ConnectionBanner = FailureNotice;
 
 /** 中斷連結逾時的說明另外記著：之後讀到已經未連線就清掉 */

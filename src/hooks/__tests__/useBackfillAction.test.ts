@@ -158,8 +158,8 @@ describe("useBackfillAction", () => {
     queryKeys.repos.lists(),
     queryKeys.trends.list({ sortBy: "velocity", language: undefined, minStars: null }),
     queryKeys.recommendations.personalized(10),
-    // 儀表板的週報與每日新增星數也從觀測列算（回填調高的可能是窗口內任何一天）：總星數（repos 清單）變了、
-    // 這兩樣不變的話同一頁對不起來
+    // 儀表板的近 7 天摘要（比今天與 7 天前兩端的快照）與每日新增星數（只看觀測列）也可能跟著變：
+    // 總星數（repos 清單）變了、這兩樣還是舊的話，同一頁對不起來
     queryKeys.dashboard.weeklySummary(),
     queryKeys.dashboard.portfolioHistory(),
   ];
@@ -200,7 +200,8 @@ describe("useBackfillAction", () => {
   it.each(latestStarsLists.map((key) => [key[0], key] as const))(
     "restarts a %s load that is still on its first request when backfill comes back",
     async (_prefix, key) => {
-      // 第一次讀取在回填寫入前送出、回填回來時還在途中：只失效的話會併進它、帶回寫入前的星數，這裡也沒有背景偵測補
+      // 第一次讀取在回填寫入前送出、回填回來時還在途中：只失效的話會併進它、帶回寫入前的星數；
+      // 只調高既有的列時，也沒有背景偵測補
       vi.mocked(apiClient.backfillStarHistory).mockResolvedValue({
         ...refused(null),
         success: true,

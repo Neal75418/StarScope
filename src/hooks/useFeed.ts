@@ -59,7 +59,7 @@ export function useFeed() {
   });
 
   const rereadFeed = useCallback(() => {
-    // feed.all 而非 today：這個操作同時改動 stats（shown/opened/starred）
+    // feed.all 而非 today：回饋也改動 stats 的 starred、dismissed
     void queryClient.invalidateQueries({ queryKey: queryKeys.feed.all });
   }, [queryClient]);
 

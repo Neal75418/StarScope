@@ -121,7 +121,6 @@ export function useDashboard() {
   const handleAcknowledgeSignal = useCallback(
     async (signalId: number, detectedAt: string) => {
       const rereadSignals = () => {
-        // 重新取得 signals 和 summary
         void qc.invalidateQueries({ queryKey: queryKeys.signals.all });
         // 追蹤清單卡片自己快取的訊號（批次失敗、卡片改走自己抓時用的就是它）裡還有剛確認的這筆：不標過期的話，
         // 5 分鐘內回到追蹤清單還把它算成活躍。儀表板上沒有卡片，失效只標過期、不重抓；確認前送出、之後才回來的
@@ -153,7 +152,6 @@ export function useDashboard() {
     [qc, showToast, t]
   );
 
-  // 從 repos 資料計算統計數值
   const stats: DashboardStats = useMemo(() => {
     const totalRepos = repos.length;
     const totalStars = repos.reduce((sum: number, r: RepoWithSignals) => sum + (r.stars ?? 0), 0);
@@ -168,7 +166,7 @@ export function useDashboard() {
     return { totalRepos, totalStars, weeklyStars, activeAlerts };
   }, [repos, alerts]);
 
-  // 從 repos、alerts 與 earlySignals 產生近期活動（top 10）
+  // 近期活動（最新 10 筆）：加入追蹤的 repo 與觸發的警報
   const recentActivity: RecentActivity[] = useMemo(() => {
     const sources: Array<{ ts: string; build: () => RecentActivity }> = [];
 
@@ -231,7 +229,7 @@ export function useDashboard() {
     return unknown > 0 ? [...buckets, { key: "unknown", count: unknown }] : buckets;
   }, [repos]);
 
-  // 語言分佈（合計 10 片：前 9 種具名語言 + Other，null 統一歸 Other）
+  // 語言分佈，最多 10 片：超過 10 種（Other 也算一種）時留前 9 種具名語言，其餘併進 Other。沒有語言（null）的一律算 Other
   const languageDistribution: LanguageSlice[] = useMemo(() => {
     const langMap: Record<string, number> = {};
     for (const repo of repos) {
@@ -244,7 +242,6 @@ export function useDashboard() {
       return sorted.map(([language, count]) => ({ language, count }));
     }
 
-    // 超過 10 種時：前 9 筆保留，第 10 筆起全部合併為「其他」
     const otherLabel = t.dashboard.languageDistribution.other;
     const top9Named = sorted.filter(([lang]) => lang !== otherLabel).slice(0, 9);
     const explicitOther = langMap[otherLabel] ?? 0;
@@ -267,7 +264,7 @@ export function useDashboard() {
   // 講出來，而不是讓沒有規則看起來跟「規則都沒觸發」一樣。
   const hasAlertRules = alertRules.length > 0;
 
-  // 新鮮度標籤要的是「後端最後一次真的跟 GitHub 對過的時間」，不是 React Query 的
+  // 新鮮度標籤要的是後端上次抓完的時間（見下面回傳的 lastFetchAt），不是 React Query 的
   // dataUpdatedAt——後者只是前端最後一次收到 HTTP 回應的時刻，重讀一次本機 DB 它就
   // 變「剛剛」，跟資料有多新無關。實測：後端上次真的抓取是 6 分鐘前，
   // 畫面仍顯示「剛剛」。key 與 DiagnosticsSection 共用，兩處不會各抓一次。
@@ -284,7 +281,6 @@ export function useDashboard() {
   const fetchStatusLoad = loadStatus(diagnosticsQuery);
   const lastReadFetchInProgress = diagnosticsQuery.data?.fetch_in_progress ?? false;
 
-  // Signal Spotlight 用的 earlySignals（取前 5 筆）
   const spotlightSignals = useMemo(() => earlySignals.slice(0, 5), [earlySignals]);
 
   const refresh = useCallback(() => {
@@ -306,7 +302,10 @@ export function useDashboard() {
     movers,
     hasAlertRules,
     acknowledgeSignal: handleAcknowledgeSignal,
-    /** 後端最後一次成功從 GitHub 抓取的時間；從未抓過時為 null */
+    /**
+     * sidecar 這次啟動以來，最後一次全量抓取跑完、而且沒有任何 repo 失敗的時間（剛抓過而跳過的不算失敗；
+     * 收集器是另一個行程，它抓的不算在內）。還沒有這樣的一輪，或還沒讀到 diagnostics 時是 null
+     */
     lastFetchAt: diagnosticsQuery.data?.last_fetch_success ?? null,
     /**
      * 後端此刻正在跑全量抓取（含排程觸發的，不只使用者按的那次），給畫面用。讀不到、或連不上資料引擎而暫停讀取時不算：
@@ -319,8 +318,8 @@ export function useDashboard() {
     /** 上一次讀到時有沒有在抓取，給摘要判斷抓完了沒（見 useDigest）：讀不到時不變，不會把讀不到當成抓完 */
     lastReadFetchInProgress,
     /**
-     * diagnostics 的讀取狀態，給「上次抓取」標籤用：讀到過就顯示讀到的時間（之後重讀失敗也是）；沒讀到過時分讀取中
-     * 與讀不到——lastFetchAt 在還沒讀到時也是 null，跟「從未抓過」是兩回事
+     * diagnostics 的讀取狀態，給新鮮度標籤用：讀到過就顯示讀到的時間（之後重讀失敗也是）；沒讀到過時分讀取中
+     * 與讀不到——lastFetchAt 在還沒讀到時也是 null，跟「還沒抓完過一輪」是兩回事
      */
     fetchStatusLoad,
     /** 五份資料的讀取狀態：還沒全部讀到過就失敗時整頁說讀不到，讀到過之後重讀失敗時畫面照常、另外說沒有更新成功 */

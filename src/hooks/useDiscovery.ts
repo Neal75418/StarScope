@@ -45,15 +45,13 @@ export function useDiscovery() {
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  // Debounce timer ref — 延遲新搜尋的 API 呼叫，避免每次按鍵都發請求
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  // 清除 debounce timer（unmount 時）
   useEffect(() => {
     return () => clearTimeout(searchTimerRef.current);
   }, []);
 
-  // 觸發新搜尋（重設頁碼為 1），以 debounce 延遲 API 呼叫
+  // 搜尋一組新條件：畫面上的條件馬上換，請求延遲送出
   const search = useCallback(
     (kw: string, p: TrendingPeriod | undefined, f: SearchFilters) => {
       setState({ keyword: kw, period: p, filters: f, hasSearched: true });
@@ -65,7 +63,7 @@ export function useDiscovery() {
     [executeSearch]
   );
 
-  // 統一的參數更新函數（透過 stateRef 讀取最新值，避免 stale closure）
+  // 各個 setter 共用：沒給的欄位沿用目前的值（從 stateRef 讀，避免 stale closure）
   const updateSearchParams = useCallback(
     (updates: {
       keyword?: string;
@@ -130,7 +128,7 @@ export function useDiscovery() {
     setFilters({ ...stateRef.current.filters, hideArchived: undefined });
   }, [setFilters]);
 
-  // 從 URL 恢復狀態（跳過 debounce 直接觸發搜尋）
+  // 用一整組條件直接搜尋，不等 debounce
   const restoreState = useCallback(
     (restored: { keyword: string; period: TrendingPeriod | undefined; filters: SearchFilters }) => {
       setState({ ...restored, hasSearched: true });

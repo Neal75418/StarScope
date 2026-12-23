@@ -27,7 +27,10 @@ interface BackfillReading {
   readAt: Date | null;
 }
 
-/** 最後一次讀取連不上引擎。讀不到時快取裡還是前一次的內容，所以要看 status：那不是離線，說明由 statusLoad 給 */
+/**
+ * 最後一次讀取是不是連不上引擎。伺服器錯誤與逾時（query.status 是 "error"）不算離線，說明由 statusLoad 給：
+ * 那時快取裡還是更早那次的內容，offline 可能還是 true，所以要先看 query.status
+ */
 function endedOffline(query: { status: string; data?: BackfillReading }): boolean {
   return query.status !== "error" && query.data?.offline === true;
 }

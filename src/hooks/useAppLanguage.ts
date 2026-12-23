@@ -37,7 +37,6 @@ export function useAppLanguage(): UseAppLanguageReturn {
 
   const t = getTranslations(language);
 
-  // 記憶化回傳物件，避免消費端無限迴圈
   return useMemo(
     () => ({ language, setLanguage, toggleLanguage, t }),
     [language, setLanguage, toggleLanguage, t]

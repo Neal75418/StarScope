@@ -32,7 +32,6 @@ export function useCategoryReorder(
       const newIndex = tree.findIndex((n) => n.id === overId);
       if (oldIndex === -1 || newIndex === -1) return;
 
-      // 計算新排序順序
       const reordered = [...tree];
       const [moved] = reordered.splice(oldIndex, 1);
       reordered.splice(newIndex, 0, moved);

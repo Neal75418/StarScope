@@ -17,10 +17,14 @@ import { logger } from "../utils/logger";
 import { isRequestTimeout } from "../utils/writeFailure";
 
 /**
- * 回填的累計數比某天抓到的大時會調高那天的觀測列，但不動寫入時間（portfolio 靠它分辨觀測列與回填列），背景偵測看不到。
- * 被調高的是最新那一列時，追蹤清單、趨勢列表、推薦卡片的星數會變；儀表板的週報與每日新增星數也從觀測列算，
- * 窗口內任何一天被調高都會變。這些由這裡重讀；名單沒變，不必走 invalidateTrackedRepos。理由同 invalidateTrackedRepos，
- * 先中止再失效：第一次讀取還在途中時只失效會併進寫入前送出的請求，這裡也沒有背景偵測兜底
+ * 回填的累計數比某天的快照大時會調高那一列，但不動寫入時間（每日新增星數靠它分辨觀測列與回填列），背景偵測看不到；
+ * 回填新建的列背景偵測看得到，但要等它每分鐘那一次。所以都由這裡重讀：
+ * - 最新那一列被調高，或回填新建了日期更晚的一列時，追蹤清單、趨勢列表、推薦卡片的星數會變
+ * - 儀表板的每日新增星數只看觀測列，範圍內任何一天的觀測列被調高都會變
+ * - 儀表板的近 7 天摘要比今天與 7 天前（沒有就再往前找）兩端的快照，不分觀測列或回填列：任一端被調高，
+ *   或 7 天前那一端由回填補上時會變
+ * 名單沒變，不必走 invalidateTrackedRepos。先中止再失效的理由同 invalidateTrackedRepos：第一次讀取還在途中時，
+ * 只失效會併進寫入前送出的請求
  */
 function invalidateLatestStars(queryClient: QueryClient): void {
   for (const queryKey of [
@@ -34,7 +38,7 @@ function invalidateLatestStars(queryClient: QueryClient): void {
   }
 }
 
-/** 後端拒絕回填（success=false）時的說明：只認得的 code 有自己的說法，其餘說沒有回填、請再試一次 */
+/** 後端拒絕回填（success=false）時的說明：認得的 code 各有說法，其餘說沒有回填、請再試一次 */
 function describeRefusal(result: BackfillResult, t: TranslationKeys): string {
   if (result.code === ERROR_CODES.TOO_MANY_STARS) {
     return interpolate(t.starHistory.backfillTooManyStars, { count: MAX_STARS_FOR_BACKFILL });
@@ -89,7 +93,6 @@ export function useBackfillAction({
   const handleBackfill = useCallback(async () => {
     const rowsBefore = backfilledRows;
     setUnclear(null);
-    // 離線時不允許回填
     if (isOffline) {
       setErrorMessage(t.starHistory.offlineNoBackfill);
       return;

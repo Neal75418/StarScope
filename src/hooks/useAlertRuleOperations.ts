@@ -83,7 +83,8 @@ export function useAlertRuleOperations({
 
   /**
    * 失敗後重讀：失敗也可能是伺服器其實做完了。逾時的話伺服器可能還在做，接下來一陣子定期重讀，
-   * 清單才會跟上做完的結果（loadRules 走 queryClient：設定頁卸載後只把清單標成過期，回到設定頁時會重抓）
+   * 清單才會跟上做完的結果。loadRules 走 queryClient，設定頁卸載後照樣有效：儀表板開著就當場重讀，在其他頁則標成過期、
+   * 下次用到時重讀
    */
   const reloadAfterFailure = useCallback(
     (error: unknown) => {
@@ -206,14 +207,13 @@ export function useAlertRuleOperations({
 
   const handleToggle = useCallback(
     async (id: number) => {
-      if (togglingRef.current.has(id)) return; // 已有 in-flight toggle
+      if (togglingRef.current.has(id)) return;
       const rule = rulesRef.current.find((r) => r.id === id);
       if (!rule) return;
 
       const newEnabled = !rule.enabled;
       togglingRef.current.add(id);
 
-      // 樂觀更新 UI
       setRules((prev) => prev.map((r) => (r.id === id ? { ...r, enabled: newEnabled } : r)));
 
       try {

@@ -11,7 +11,7 @@ import { loadStatus, queryKeys } from "../lib/react-query";
 import type { LoadStatus } from "../lib/react-query";
 
 interface UseConnectionStatusResult {
-  /** 讀到的連線狀態；中斷連結成功後是 null（同未連線） */
+  /** 讀到的連線狀態。null 有兩種：中斷連結成功後（同未連線），或還沒讀到過；用 load.ready 分辨 */
   status: GitHubConnectionStatus | null;
   /** 讀取狀態（見 loadStatus）。中斷連結成功後設成 null 也算讀到了 */
   load: LoadStatus;

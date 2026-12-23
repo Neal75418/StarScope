@@ -30,11 +30,10 @@ export function useAppTheme(): UseAppThemeReturn {
     });
   }, []);
 
-  // 掛載時套用主題
+  // 掛載時把初始主題套到畫面。之後換主題也會跑，結果一樣（setTheme、toggleTheme 已經套過）
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
 
-  // 記憶化回傳物件，避免不必要的 re-render
   return useMemo(() => ({ theme, setTheme, toggleTheme }), [theme, setTheme, toggleTheme]);
 }

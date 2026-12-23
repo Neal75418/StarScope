@@ -20,7 +20,7 @@ function renderWatcher(enabled = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // 代表追蹤名單的快取：被標成過期＝watcher 要求重取了
   client.setQueryData(queryKeys.repos.lists(), []);
-  // 儀表板「最後更新」標籤讀的那份
+  // 儀表板的新鮮度標籤讀的那份
   client.setQueryData(queryKeys.connection.diagnostics(), {});
   // 儀表板的週摘要：也是從快照算的
   client.setQueryData(queryKeys.dashboard.weeklySummary(), {});

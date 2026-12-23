@@ -14,7 +14,8 @@ export function useCategoryTreeQuery() {
   return useQuery({
     queryKey: queryKeys.repos.categoryTree(),
     queryFn: ({ signal }) => getCategoryTree(signal),
-    // 背景的星標同步不會通知前端：每次打開 Watchlist 或 Dashboard 都重讀，才不會停在舊數量
+    // 背景的星標同步要等 useBackgroundStarSync 每分鐘那一次才發現：打開 Watchlist 或 Dashboard 時一律重讀，
+    // 這段空檔裡的變化也看得到
     refetchOnMount: "always",
   });
 }

@@ -10,7 +10,7 @@ export function useCollapsible(storageKey: string, defaultCollapsed = false) {
       const stored = localStorage.getItem(storageKey);
       if (stored === "true" || stored === "false") return stored === "true";
     } catch {
-      // 忽略
+      // 讀不到就用預設值
     }
     return defaultCollapsed;
   });
@@ -21,7 +21,7 @@ export function useCollapsible(storageKey: string, defaultCollapsed = false) {
       try {
         localStorage.setItem(storageKey, String(next));
       } catch {
-        // 忽略
+        // 存不進去只是下次打開不記得，現在照樣收合或展開
       }
       return next;
     });

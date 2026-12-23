@@ -109,7 +109,7 @@ export function useDiscoverySearch() {
     getNextPageParam: (lastPage, allPages) => (lastPage.hasMore ? allPages.length + 1 : undefined),
     initialPageParam: 1,
     enabled: !!searchParams?.query.trim(),
-    staleTime: 2 * 60 * 1000, // 2 分鐘內視為新鮮
+    staleTime: 2 * 60 * 1000,
   });
   const {
     data,
@@ -124,13 +124,12 @@ export function useDiscoverySearch() {
     refetch,
   } = query;
 
-  // 將 infinite pages 展平為單一陣列
   const repos = useMemo<DiscoveryRepo[]>(
     () => (searchParams ? (data?.pages.flatMap((p) => p.repos) ?? []) : []),
     [data?.pages, searchParams]
   );
 
-  // 從第一頁取得 totalCount（避免後續頁面錯誤覆蓋正確值）
+  // 每一頁都帶 totalCount，一律用第一頁的：載入更多時總數不會跟著跳
   const firstPage = searchParams ? data?.pages[0] : undefined;
   const totalCount = firstPage?.totalCount ?? 0;
 
@@ -184,7 +183,8 @@ export function useDiscoverySearch() {
   }, [failure, ready, inProgress, t, refetch, fetchNextPage]);
 
   /**
-   * 觸發新搜尋（page 參數保留向後相容；page > 1 由 loadMore 處理）。
+   * 搜尋一組條件。跟目前同一組時不重送，只有上次失敗的才重試失敗的那一段。
+   * _page 沒有作用：後面的頁由 loadMore 載入。
    */
   const executeSearch = useCallback(
     (

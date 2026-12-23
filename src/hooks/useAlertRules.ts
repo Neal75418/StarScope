@@ -61,7 +61,6 @@ export function useAlertRules(toast: Toast) {
     // 失敗時保留 dialog 開啟，讓使用者可以重試
   }, [deleteConfirm, handleDelete]);
 
-  // 將 AlertRule 轉為 AlertRuleCreate 供表單使用
   const editingRuleData: AlertRuleCreate | null = editingRule
     ? {
         name: editingRule.name,

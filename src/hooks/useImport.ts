@@ -6,7 +6,6 @@ import { useState, useCallback } from "react";
 import { parseRepositories, removeDuplicates } from "../utils/importHelpers";
 import type { ParsedRepo } from "../utils/importHelpers";
 
-// 重新匯出型別供外部使用
 export type { ParsedRepo, ImportResult } from "../utils/importHelpers";
 import { useImportExecutor } from "./useImportExecutor";
 import { useI18n } from "../i18n";
