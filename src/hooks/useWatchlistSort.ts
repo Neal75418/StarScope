@@ -44,7 +44,7 @@ function loadSort(): WatchlistSortState {
       if (key && (direction === "asc" || direction === "desc")) return { key, direction };
     }
   } catch {
-    // 忽略
+    // 讀不到或內容壞了就用預設排序
   }
   return DEFAULT_SORT;
 }
@@ -53,7 +53,7 @@ function saveSort(state: WatchlistSortState): void {
   try {
     localStorage.setItem(STORAGE_KEYS.WATCHLIST_SORT, JSON.stringify(state));
   } catch {
-    // 忽略
+    // 存不進去只是下次打開這一頁不記得，現在照樣排
   }
 }
 
@@ -64,10 +64,8 @@ export function useWatchlistSort() {
     setSortState((prev) => {
       let next: WatchlistSortState;
       if (prev.key === key) {
-        // 同一欄位：切換方向
         next = { key, direction: prev.direction === "asc" ? "desc" : "asc" };
       } else {
-        // 不同欄位：使用該欄位的預設方向
         next = { key, direction: ASC_DEFAULT_KEYS.has(key) ? "asc" : "desc" };
       }
       saveSort(next);

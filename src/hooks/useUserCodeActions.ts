@@ -19,7 +19,7 @@ export function useUserCodeActions(
   const [copied, setCopied] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  // 元件卸載時清除 timeout 防止記憶體洩漏
+  // 卸載後不讓計時器再更新 state
   useEffect(() => {
     return () => {
       if (timeoutRef.current) {
@@ -32,7 +32,7 @@ export function useUserCodeActions(
     if (deviceCode?.user_code) {
       void navigator.clipboard.writeText(deviceCode.user_code);
       setCopied(true);
-      // 清除先前的 timeout
+      // 連按時重新計時，不讓前一次的計時器提早收掉「已複製」
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
       }

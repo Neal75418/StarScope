@@ -24,26 +24,7 @@ interface UseOSNotificationResult {
   sendOSNotification: (options: OSNotificationOptions) => Promise<void>;
 }
 
-/**
- * OS 通知 Hook
- *
- * 功能：
- * - 檢查通知權限狀態
- * - 請求通知權限
- * - 發送 OS 層級通知
- *
- * 使用範例：
- * ```ts
- * const { isGranted, sendOSNotification } = useOSNotification();
- *
- * if (isGranted) {
- *   await sendOSNotification({
- *     title: "Star 增速異常",
- *     body: "torvalds/linux 的 velocity 達到 125.5",
- *   });
- * }
- * ```
- */
+/** 系統通知的權限狀態、請求權限與發送。沒有權限時 sendOSNotification 只記 log、不發送 */
 export function useOSNotification(): UseOSNotificationResult {
   const [isGranted, setIsGranted] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -72,7 +53,6 @@ export function useOSNotification(): UseOSNotificationResult {
     void checkPermission();
   }, []);
 
-  // 請求通知權限
   const requestNotificationPermission = useCallback(async (): Promise<boolean> => {
     try {
       const permission = await requestPermission();
@@ -90,10 +70,8 @@ export function useOSNotification(): UseOSNotificationResult {
     }
   }, []);
 
-  // 發送 OS 通知
   const sendOSNotification = useCallback(
     async (options: OSNotificationOptions): Promise<void> => {
-      // 如果沒有權限，不發送通知
       if (!isGranted) {
         logger.warn("[OS Notification] 未授予通知權限，跳過發送");
         return;

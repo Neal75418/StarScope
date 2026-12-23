@@ -17,7 +17,10 @@ const SETTLE_FRAMES = 5;
 /** 量到的位置與捲動距離帶小數，差這麼多以內當成同一個位置 */
 const TOLERANCE_PX = 2;
 
-/** 會捲動頁面的鍵。焦點在按鈕或欄位上時頁面不一定會捲：停下來時點的那一項在定位就改回它 */
+/**
+ * 會捲動頁面的鍵：按下去就當成使用者自己捲（見 onUserScroll）。焦點在按鈕或欄位上時頁面不一定真的捲：
+ * 停下來時點選的那一區在定位的話，反白會改回那一項
+ */
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 /** 還能往下捲多少 */
@@ -149,7 +152,8 @@ export function useSectionNav(ids: readonly string[]) {
       if (!item.touched && !isSame(now.pageHeight, item.rest.pageHeight)) aimAgain(item, el);
       else followScroll();
     };
-    // 還沒捲到就自己捲：反白當下就跟著走，不等它停下來。碰一下觸控板、頁面照樣捲到點的那一項時，停下來再改回去
+    // 還沒捲到點選的那一區，使用者就自己捲了：反白當下就跟著走，不等停下來。只是碰了一下觸控板、頁面照樣捲到那一區的話，
+    // 停下來後反白會改回點選的那一項
     const onUserScroll = () => {
       const item = picked.current;
       if (!item) return;

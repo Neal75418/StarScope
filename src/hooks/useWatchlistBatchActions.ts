@@ -1,7 +1,7 @@
 /**
  * Watchlist 批次操作：加入分類、批次刷新、批次移除。
  * 逐一操作 + 收集結果，避免 Promise.all fast-fail。
- * 刷新與移除會打 GitHub：GitHub 說限流之後，後面的不再送出（繼續送可能讓整合被封鎖），算沒有做成
+ * 刷新與移除會打 GitHub：碰到限流、讀不到 token、token 被拒就停，後面的算沒有做成（見 sendEach）
  */
 
 import { useState, useCallback } from "react";
@@ -56,12 +56,10 @@ function reasonOf(err: unknown): keyof BatchFailures {
 }
 
 /**
- * 逐一送出會打 GitHub 的請求（重新整理、取消追蹤）。GitHub 說限流之後不再送：後面的算配額、留在選取裡。
- * 讀不到存 token 的 Keyring 之後也不再送：每送一個伺服器就再讀一次（可能各跳一次授權視窗），結果也一樣；
- * GitHub 不接受存著的 token 之後也是：後面帶的是同一個 token，一樣被拒，無效的驗證送多了 GitHub 會暫時連正確的 token 也拒絕。
- * 這兩種的後面算同一個原因、留在選取裡。
- * 本機已經沒有這一列＝不在追蹤清單上了，算完成：重新整理沒有要更新的（同單一重新整理說的已經不在），
- * 取消追蹤的結果就是使用者要的（同確認對話框的取消追蹤）；重讀之後它就不見了
+ * 逐一送出會打 GitHub 的請求（重新整理、取消追蹤）。碰到 GitHub 限流、讀不到 Keyring、GitHub 不接受 token 就停，
+ * 後面沒送的算同一個原因、留在選取裡（為什麼要停見 utils/writeFailure 的 isGitHubQuotaExhausted、isTokenUnreadable、
+ * isGitHubAuthRejected）。
+ * 本機已經沒有這一列＝不在追蹤清單上了，算完成：沒有東西要重新整理，取消追蹤也已經是使用者要的結果；重讀之後它就不見了
  */
 async function sendEach(
   ids: number[],
@@ -156,7 +154,7 @@ export function useWatchlistBatchActions(selectedIds: Set<number>, actions: Watc
     [selectedIds, actions, rereadAfter]
   );
 
-  // 重新整理與取消追蹤：沒有選取的不清說明、不顯示處理中；做完重讀
+  // 重新整理與取消追蹤共用：做完重讀追蹤清單。一個都沒選時直接回空的結果，不清錯誤橫幅、不顯示處理中
   const runGitHubBatch = useCallback(
     async (send: (repoId: number) => Promise<unknown>): Promise<GitHubBatchResult> => {
       const ids = Array.from(selectedIds);

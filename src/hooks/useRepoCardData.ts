@@ -18,8 +18,8 @@ interface UseRepoCardDataResult {
    * 讀不到的由清單上方的說明講（useRepoCardLoadProblems），卡片不另外說
    */
   badgesLoading: boolean;
-  /** 原始 signals 陣列，供需要直接存取的消費端使用（RepoCard 僅用 activeSignalCount）。 */
   signals: EarlySignal[];
+  /** signals 裡還沒確認的有幾個 */
   activeSignalCount: number;
 }
 
@@ -41,8 +41,8 @@ function pickItems<T>(data: Sequenced<T>): T {
 }
 
 /**
- * 父層這批比卡片查詢最後一次被 invalidateTrackedRepos 失效還早送出（寫入前讀的）：當初始值或寫進快取時記成過期（dataUpdatedAt 0），
- * 其餘照 React Query 預設用現在的時間。
+ * 批次資料當初始值或寫進快取時的 dataUpdatedAt。比卡片查詢最後一次失效（invalidateTrackedRepos）還早送出的批次可能是寫入前讀的，
+ * 記成 0＝過期，退路期間卡片才會自己重讀（見 repoCardsInvalidatedAt）；其餘照 React Query 預設用現在的時間。
  */
 function batchUpdatedAt(client: QueryClient, requestSeq: number): number | undefined {
   return requestSeq < repoCardsInvalidatedAt(client) ? 0 : undefined;
@@ -61,23 +61,20 @@ function heldByLaterRequest<T>(
 /**
  * 單一 repo 卡片的 context badges 與 early signals。
  *
- * deferToBatch 由「擁有批次載入的父層」設為 true。設定後，卡片在批次負責
- * 期間不自行發請求——批次有 150ms debounce，個別請求會搶先跑掉，實測 200 個
- * repo 的 Grid 檢視因此發出 348 個請求（正確值是 8 個）。後端的批次端點對沒有
- * 資料的 repo 也會回空陣列，所以批次一到貨 preloaded 必為 defined，個別請求
- * 從來不是必要的；批次失敗時父層會把此旗標設回 false 當退路。退路不看手上有沒有批次資料：
- * 批次失敗時父層留著失敗前那批，要求「沒有批次資料才自己抓」的話，有過批次資料的卡片從此停在失敗前的值，
- * 追蹤清單重讀時的失效對它們也沒效。同理，父層那批若比卡片查詢最後一次失效（invalidateTrackedRepos）還早送出，
- * 不論當初始值還是之後寫進快取都算過期（見 repoCardsInvalidatedAt），退路期間才會自己讀。
+ * deferToBatch 由擁有批次載入的父層設為 true，批次負責期間卡片不自己發請求：批次有 150ms debounce，
+ * 個別請求會搶先跑掉，實測 200 個 repo 的 Grid 檢視因此發出 348 個請求（正確值是 8 個）。
+ * 批次端點對沒有資料的 repo 也回空陣列，批次到貨後 preloaded 必有值，用不到個別請求。
  *
- * 代價：退路期間，卡片在這些時候各自讀一次 badges 與 signals：每次 invalidateTrackedRepos（抓取、全部重新整理、
- * 背景偵測到新資料等），掛著的不管資料新不新鮮都讀，包括讓批次恢復的那一次；切進退路的當下、網路重連時，以及
- * 新掛上的（列表捲動、切換檢視），資料已過期的那些。格狀檢視沒有虛擬化，清單上的卡片全部掛著；列表檢視只掛
- * 畫面附近那幾列。卡片自己的請求也失敗時，每個還會再重試。
+ * 批次失敗時父層把它設回 false，卡片改走自己讀。這條退路不看手上有沒有批次資料：父層留著失敗前那批，
+ * 有資料就不讀的話，那些卡片會停在失敗前的值，追蹤清單重讀時的失效對它們也沒效。
  *
- * 快取有兩個來源（父層的批次、卡片自己抓），兩邊都可能先送出的晚回來：含這張卡的那批還在途中、
- * 另一批失敗讓卡片改走自己抓；或卡片自己那次還在途中、批次已經恢復。所以父層換來的一批與卡片自己抓到的
- * 寫進快取前都比送出的先後，只留晚送出的那份。initialData 只在快取還沒有資料時才寫，不必比。
+ * 代價是退路期間每張掛著的卡片各讀一次 badges 與 signals：
+ * - 每次 invalidateTrackedRepos（不管資料新不新鮮，包括讓批次恢復的那一次）
+ * - 切進退路、重新連上 sidecar、新掛上時，資料已過期的那些
+ * 格狀檢視沒有虛擬化，等於清單上的全部卡片；列表檢視只有畫面附近那幾列。這些請求也失敗時，每個還會再重試。
+ *
+ * 批次與卡片自己的請求都可能先送出的晚回來：寫進快取前比送出的先後，只留晚送出的。
+ * initialData 只在快取還沒有資料時才寫，不必比。
  */
 export function useRepoCardData(
   repoId: number,
@@ -162,7 +159,6 @@ export function useRepoCardData(
   const badges = badgesQuery.data ?? [];
   const signals = signalsQuery.data ?? [];
 
-  // 計算未確認的活躍 signals 數量
   const activeSignalCount = signals.filter((s) => !s.acknowledged).length;
 
   return {

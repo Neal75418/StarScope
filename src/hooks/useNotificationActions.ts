@@ -124,7 +124,6 @@ export function useNotificationActions(
     async (notificationId: string) => {
       const target = alertTarget(notificationsRef.current.find((n) => n.id === notificationId));
 
-      // 樂觀更新 UI
       setNotifications((prev) =>
         prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n))
       );
@@ -175,11 +174,9 @@ export function useNotificationActions(
       if (target !== null) unreadAlerts.push({ notifId: n.id, ...target });
     }
 
-    // 樂觀更新 UI
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
     if (unreadAlerts.length === 0) return;
 
-    // 警報：逐一 ack
     for (const { notifId } of unreadAlerts) claimRead(notifId);
     const results = await Promise.allSettled(
       unreadAlerts.map(({ alertId, triggeredAt }) =>
@@ -238,7 +235,6 @@ export function useNotificationActions(
       const notification = notificationsRef.current.find((n) => n.id === notificationId);
       const target = alertTarget(notification);
 
-      // 樂觀更新 UI
       setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
       if (target === null) return;
 

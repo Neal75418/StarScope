@@ -13,7 +13,7 @@ function loadViewMode(storageKey: string): ViewMode {
     const stored = localStorage.getItem(storageKey);
     if (stored === "grid" || stored === "list") return stored;
   } catch {
-    // 忽略
+    // 讀不到就用預設的 list
   }
   return "list";
 }
@@ -27,7 +27,7 @@ export function useViewMode(storageKey: string = STORAGE_KEYS.VIEW_MODE) {
       try {
         localStorage.setItem(storageKey, mode);
       } catch {
-        // 忽略
+        // 存不進去只是下次打開這一頁不記得，現在照樣換過去
       }
     },
     [storageKey]

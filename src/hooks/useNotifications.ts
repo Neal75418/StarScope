@@ -40,24 +40,20 @@ export function useNotifications() {
   // 這次開 app 標成已讀、清除過的通知（見 notificationHelpers）：輪詢合併與操作共用
   const localMarksRef = useRef<LocalMarks>({ reads: new Set(), dismissals: new Set() });
 
-  // data-reset 事件：清空通知列表
   useEffect(() => {
     const handler = () => setNotifications([]);
     window.addEventListener(DATA_RESET_EVENT, handler);
     return () => window.removeEventListener(DATA_RESET_EVENT, handler);
   }, []);
 
-  // OS 通知功能
   const osNotification = useOSNotification();
 
-  // 輪詢邏輯（整合 OS 通知）
   const { isLoading, loadFailed, loadInProgress, refresh } = useNotificationPolling(
     setNotifications,
     localMarksRef,
     osNotification
   );
 
-  // 操作邏輯
   const { markAsRead, markAllAsRead, clearNotification } = useNotificationActions(
     notifications,
     setNotifications,
@@ -80,7 +76,6 @@ export function useNotifications() {
     markAllAsRead,
     clearNotification,
     refresh,
-    // 暴露 OS 通知相關功能
     osNotification: {
       isGranted: osNotification.isGranted,
       isLoading: osNotification.isLoading,

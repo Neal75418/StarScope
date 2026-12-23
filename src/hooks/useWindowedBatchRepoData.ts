@@ -38,11 +38,13 @@ interface VisibleRange {
 }
 
 interface UseWindowedBatchRepoDataOptions {
+  /** 可見範圍上下各多載入幾個（預設 10） */
   bufferSize?: number;
+  /** 可見範圍變動後等多久才載入（毫秒，預設 150） */
   debounceMs?: number;
   /**
    * 資料版本（例如追蹤清單查詢的 dataUpdatedAt）。變了就把畫面上看得到的重新抓，抓到之前先顯示舊的：
-   * 卡片上的抓取、全部重新整理、背景抓取之後追蹤清單會重讀，這裡的元件 state 碰不到 invalidate
+   * 卡片上的抓取、全部重新整理、背景抓取之後追蹤清單會重讀，而這裡的資料放在元件 state，invalidate 碰不到
    */
   dataVersion?: number;
 }
@@ -56,15 +58,7 @@ interface UseWindowedBatchRepoDataResult {
   batchOwnsData: boolean;
 }
 
-/**
- * 視窗化批次載入 hook
- *
- * @param allRepoIds - 所有 repo IDs（完整列表）
- * @param options - 配置選項
- * @param options.bufferSize - 視窗上下額外載入的項目數（預設 10）
- * @param options.debounceMs - 資料載入 debounce 延遲（毫秒，預設 150）
- * @returns dataMap, loading, error, setVisibleRange
- */
+/** @param allRepoIds - 目前清單上的 repo id，照顯示順序：可見範圍是用位置算的 */
 export function useWindowedBatchRepoData(
   allRepoIds: number[],
   options: UseWindowedBatchRepoDataOptions = {}
@@ -89,10 +83,9 @@ export function useWindowedBatchRepoData(
   // 世代計數：error 同時是 batchOwnsData（=false 時整頁掉回每卡自抓的 N+1 模式），
   // 只允許「最新一批」的失敗寫入，否則被取代批次的暫時性失敗會蓋掉當前視窗的健康狀態
   const generationRef = useRef(0);
-  // 被取代的批次失敗時，那批的 id 從 loadingIdsRef 拿掉了，但 ref 變了不會重畫，下面的 missingIds 不會重算、不會再抓。
-  // 只有「沒有別的批次在路上、最新一批也沒失敗」時才加一讓它重算：還有批次在路上的話，交給它回來時處理（成功換資料會重算、
-  // 最新一批失敗設 error、被取代的失敗再走一次這個判斷）——兩批都一直失敗時在這裡加，每一批失敗當下都已被另一批取代，
-  // 會互相重送、永遠設不了 error；最新一批失敗過的話，error 已經讓卡片改走自己讀，再抓會把 error 清掉、卡片又改回等批次
+  // 被取代的批次失敗時加一，讓 missingIds 重算、還要的 id 再抓一次（loadingIdsRef 是 ref，變了不會重畫）。兩種情況不加：
+  // - 還有別的批次在路上：等它回來時處理。這時就加的話，兩批都一直失敗時會互相重送、永遠設不了 error
+  // - 最新一批失敗過：卡片已經改走自己讀，再抓會清掉 error、卡片又改回等批次
   const [supersededFailures, setSupersededFailures] = useState(0);
   const latestFailedRef = useRef(false);
   // 每個 id 是在哪個資料版本送出時讀到的：跟目前版本不同就算沒載入、會重抓，抓到之前先顯示舊的
@@ -109,8 +102,7 @@ export function useWindowedBatchRepoData(
     return () => clearTimeout(timer);
   }, [visibleRange, debounceMs]);
 
-  // 計算需要載入的 repo IDs（視窗範圍 + buffer）
-  // 使用 debouncedVisibleRange 避免快速滾動時過多請求
+  // 要載入的 repo：可見範圍加上下 buffer
   const targetIds = useMemo(() => {
     const start = Math.max(0, debouncedVisibleRange.start - bufferSize);
     const stop = Math.min(allRepoIds.length, debouncedVisibleRange.stop + bufferSize);
@@ -133,7 +125,6 @@ export function useWindowedBatchRepoData(
   // 缺的 id 跟那批送出時一模一樣，只看 id 不會再抓
   const missingIdsKey = `${dataVersion}|${missingIds.join(",")}`;
 
-  // 批次載入缺失的資料
   useEffect(() => {
     if (missingIds.length === 0) return;
 
@@ -146,7 +137,6 @@ export function useWindowedBatchRepoData(
     const loadingSet = loadingIdsRef.current;
     const ownedIds = new Set(missingIds);
 
-    // 標記這些 IDs 為正在載入
     missingIds.forEach((id) => loadingSet.add(id));
     inFlightCountRef.current += 1;
 
@@ -198,9 +188,8 @@ export function useWindowedBatchRepoData(
         if (inFlightCountRef.current === 0) setLoading(false);
       });
 
-    // 刻意沒有 cleanup abort：被新視窗「取代」的批次讓它跑完落入快取即可。
-    // 若在這裡 abort，loadingSet 清掉後不會有任何 re-render 重算 missingIds，
-    // 這些 id 會卡在「未載入也不再載入」直到下次互動（死鎖）。abort 只在 unmount 做。
+    // 刻意不在 cleanup 中止：被新視窗取代的批次讓它跑完、把資料存起來。在這裡中止的話，剛好沒有新的 id 要抓時，
+    // 沒有東西讓 missingIds 重算，被中止的 id 會停在「沒載入、也不再載入」，直到可見範圍變動或清單更新。只在 unmount 中止。
     // 用 missingIdsKey（版本＋逗號串接的 id）代替 missingIds 陣列，避免引用變化觸發重複請求
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [missingIdsKey]);
@@ -223,7 +212,6 @@ export function useWindowedBatchRepoData(
     let changed = false;
     const result: Record<number, BatchRepoData> = {};
 
-    // 收集所有已載入資料的 keys
     const loadedKeys = new Set<string>();
     for (const key of Object.keys(badgesMap)) loadedKeys.add(key);
     for (const key of Object.keys(signalsMap)) loadedKeys.add(key);
@@ -251,7 +239,6 @@ export function useWindowedBatchRepoData(
     return result;
   }, [badgesMap, signalsMap]);
 
-  // 包裝 setVisibleRange 以確保穩定引用
   const handleSetVisibleRange = useCallback((range: VisibleRange) => {
     setVisibleRange(range);
   }, []);

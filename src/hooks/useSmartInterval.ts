@@ -21,11 +21,7 @@ function usePageVisible(): boolean {
   return visible;
 }
 
-/**
- * 回傳 visibility + online aware 的 refetchInterval 函式。
- * 頁面隱藏或離線時暫停輪詢。
- * 用於 React Query 的 refetchInterval 參數。
- */
+/** 回傳給 React Query refetchInterval 用的函式：頁面隱藏或離線時回 false（暫停輪詢） */
 export function useSmartInterval(intervalMs: number): () => number | false {
   const isOnline = useOnlineStatus();
   const isVisible = usePageVisible();

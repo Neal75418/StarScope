@@ -26,7 +26,7 @@ export function useInterests() {
     invalidate();
     void queryClient.invalidateQueries({ queryKey: queryKeys.feed.today() });
   };
-  // 失敗也重讀：409／404 代表清單在別處變了；逾時時伺服器可能晚一點才做完，接下來一陣子定期重讀
+  // 失敗也重讀：409／404 時清單可能在別處變了；逾時時伺服器可能晚一點才做完，接下來一陣子定期重讀
   const rereadAfterFailure = (reread: () => void) => (err: unknown) => {
     reread();
     if (isRequestTimeout(err)) keepRefetchingAfterTimeout(reread);

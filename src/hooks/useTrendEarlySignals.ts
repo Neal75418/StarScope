@@ -1,7 +1,7 @@
 /**
- * 批次取得趨勢 repo 的 Early Signal，並衍生出 breakout repo Set。
+ * 批次取得一組 repo 的早期訊號，並整理出有未確認訊號的 repo（reposWithBreakouts：哪一種訊號都算，不只 breakout）。
  *
- * 讀不到時 reposWithBreakouts 是空的，跟「沒有突破」一樣：呼叫端要看 load 說出來（徽章與篩選鈕不會出現）。
+ * 讀不到時兩份都是空的，畫面看起來跟沒有訊號一樣：呼叫端要看 load 說出來。
  */
 
 import { useMemo } from "react";
@@ -21,7 +21,7 @@ export function useTrendEarlySignals(repoIds: number[]) {
     queryKey: queryKeys.signals.batch(stableKey),
     queryFn: () => getRepoSignalsBatch(stableKey),
     enabled: stableKey.length > 0,
-    staleTime: 2 * 60 * 1000, // 2 min — 訊號不常更新，避免過度 fetch
+    staleTime: 2 * 60 * 1000, // 比全域的 5 分鐘短：離開頁面再回來，超過 2 分鐘就重讀
   });
 
   const data = query.data;

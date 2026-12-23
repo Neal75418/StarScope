@@ -35,7 +35,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export async function resolveStartupPage(
   saved: Page,
   { fetchDigest, sidecarReachable }: StartupDeps,
-  // 等 sidecar 的上限與啟動時間一致：比它短的話，第 30–45 秒才連上時就不看 digest 了
+  // 等 sidecar 的上限跟啟動時間一致：比它短的話，過了上限、啟動時間結束前才連上時就不看 digest 了
   {
     answerTimeoutMs = 1000,
     sidecarWaitMs = STARTUP_GRACE_MS,

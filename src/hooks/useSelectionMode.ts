@@ -1,5 +1,5 @@
 /**
- * Selection Mode 管理：支援多選搜尋結果並批次加入 watchlist。
+ * 多選模式的狀態，兩頁共用：探索頁批次加入追蹤清單，追蹤清單頁批次加入分類、重新整理、取消追蹤。
  */
 
 import { useState, useCallback } from "react";
@@ -54,8 +54,8 @@ export function useSelectionMode() {
     setState((prev) => ({ ...prev, selectedIds: new Set(ids) }));
   }, []);
 
-  // deselect 與 finish 只動取得它們時那一段選取：批次按下時抓住的是當時的這兩個函式，處理中使用者離開又重新進入的話，
-  // 新的選取不是這一批的（就算又勾了同一個也一樣），做完時不動它。同一段裡又選的照樣留著
+  // deselect 與 finish 記住建立當下的 session，批次按下時拿到的就是那時的兩個函式。處理中使用者離開又重新進入的話
+  // session 已經不同，做完時不動新的選取（就算又勾了同一個也一樣）；同一個 session 裡又選的照樣留著
 
   /**
    * 從當下的選取拿掉這幾個（批次做完的）。不用按下時的那一份整組換掉：處理中使用者可能又選了別的、或離開了選取模式

@@ -1,6 +1,6 @@
 /**
  * 通知輪詢邏輯，定時取得已觸發警報。
- * 使用 React Query + useSmartInterval 管理輪詢（visibility + online aware）。
+ * 用 React Query 輪詢，頁面隱藏或離線時暫停（見 useSmartInterval）。
  */
 
 import { useCallback, useEffect, useRef } from "react";
@@ -45,14 +45,14 @@ export function useNotificationPolling(
   const { t } = useI18n();
   const queryClient = useQueryClient();
 
-  // 判斷新通知的基準（null＝還沒讀回過，第一次讀回只當基準）：這次開 app 讀回過的通知，與看過的最新觸發時間。
-  // 新通知＝沒讀回過、觸發時間不比看過的最新還舊的未讀。只看「讀回過沒有」的話，清除後滑進 50 則窗口、或重新追蹤的
-  // repo 帶回的舊警報都會被當成新的；看「清單空不空」的話，清空之後的新警報會被當成第一次載入。
-  // 看過的最新至少是第一次讀取送出的時間：只看讀回的內容的話，第一次讀回是空的、或封存前觸發（封存期間不列）的警報比
-  // 讀回的都新時，重新追蹤帶回的舊警報仍會被當成新的。用送出的時間而不是讀回的時間：送出之後才觸發、那次沒讀到的要算新的。
-  // 前提是新警報的觸發時間不比之前的舊：伺服器時鐘往回調、兩個程序同時寫入時可能漏發系統通知（警報照樣列在鈴鐺裡）；
-  // 第一次讀取送出時已經取了觸發時間、還沒寫進資料庫的那一筆也會漏發：通常是毫秒，其他寫入正在進行時要等它寫完
-  // （鎖等待最多 30 秒）。之後的讀取不拿送出的時間墊高：每一輪都會有這個空檔
+  // 判斷哪些是新通知的基準；null＝還沒讀回過，第一次讀回只當基準。
+  // 新通知＝未讀、這次開 app 沒讀回過（ids）、觸發時間不比 newest 舊。
+  // 只看 ids 的話，清除後滑進 50 則窗口的、重新追蹤的 repo 帶回的舊警報會被當成新的。改看清單空不空的話，清空之後的
+  // 新警報會被當成第一次載入。
+  // newest 從第一次讀取「送出」的時間起算：更早觸發、那次沒讀到的（例如 repo 封存中不列）之後才出現也不算新的，
+  // 送出之後才觸發的仍算。
+  // 可能漏發系統通知的（鈴鐺照列）：時鐘往回調；兩個程序同時寫入，觸發時間早的晚寫完；第一次讀取送出時已經取了觸發時間、
+  // 還沒寫進資料庫（通常是毫秒，等別的寫入時最多 30 秒）。之後的讀取不拿送出的時間墊高 newest：每一輪都會多出最後這種空檔
   const seenRef = useRef<{ ids: Set<string>; newest: number } | null>(null);
   // 穩定的 ref 追蹤最新的 setter 和 sender
   const setNotificationsRef = useRef(setNotifications);
@@ -79,14 +79,14 @@ export function useNotificationPolling(
         requestedAt,
       };
     },
-    // 智慧輪詢：visibility + online aware
     refetchInterval: smartInterval,
-    // 資料立即視為過期，確保每次 interval 都觸發 refetch
+    // 重新連上 sidecar 時一律重讀：照全域的設定，5 分鐘內讀過的不會重讀。輪詢不看這個值
     staleTime: 0,
-    // 不使用 refetchOnWindowFocus（改用 smartInterval 管理）
+    // 視窗聚焦時不重讀，靠輪詢更新
     refetchOnWindowFocus: false,
-    // 每次讀回都給新物件，下面的 effect 才會每次重套「後端狀態＋本機標記」：讀回的和上一輪一樣時共用同一個物件，
-    // effect 不跑，畫面就停在本機改過的樣子（例如標已讀與清除都失敗後加回的那則，直到清單有別的變化前都顯示已讀）
+    // 每次讀回都要是新物件，下面的 effect 才會重套「後端狀態＋本機標記」：讀回的跟上一輪一樣就不重套的話，
+    // 畫面會停在本機改過的樣子（例如清除失敗加回的那則一直排在最後）。
+    // requestedAt 每次不同已經做得到；關掉 structuralSharing 是不依賴它
     structuralSharing: false,
   });
 
@@ -95,7 +95,7 @@ export function useNotificationPolling(
     if (!query.data) return;
     const { notifications: newNotifications, requestedAt } = query.data;
 
-    // 發送 OS 通知（對比新增的）
+    // 挑出要發系統通知的（條件見 seenRef）
     const sender = osNotificationSenderRef.current;
     const seen = seenRef.current;
     const triggeredAt = newNotifications.map((n) => Date.parse(n.timestamp));
@@ -105,15 +105,14 @@ export function useNotificationPolling(
         : newNotifications.filter(
             (n, i) => !n.read && !seen.ids.has(n.id) && triggeredAt[i] >= seen.newest
           );
-    // 讀到這次開 app 沒讀回過的：儀表板那份不輪詢（掛著時不會自己重讀），跟著鈴鐺重讀。背景排程與收集器觸發的新警報，
-    // 會定時讀到的只有這裡；app 裡的寫入另外會兩份一起重讀（見 invalidateTriggeredAlerts），讀回沒看過的時這裡會再讀一次。
-    // 有讀取還在路上時，它可能是新警報之前送的（分不出來就一律重讀）。畫面上掛著、而且已經有資料時，invalidate 自己會換成
-    // 新的讀取，等著的人（invalidateTriggeredAlerts）照樣等到新的讀完，所以不取消。其餘先取消再重讀：還沒有資料時
-    // invalidate 會併進那個請求；沒掛著時 invalidate 不重讀，那次讀取回來會把「要重讀」清掉，5 分鐘內再掛上都是舊的。
+    // 讀到這次開 app 沒讀回過的警報：儀表板那份不輪詢，由這裡帶它重讀（例如背景排程與收集器觸發的）。
     // 鈴鐺第一次讀回只當基準：第一次讀取失敗、下一輪才讀到的話，中間觸發的不會帶動儀表板
     if (seen !== null && newNotifications.some((n) => !seen.ids.has(n.id))) {
       const dashboardAlerts = { queryKey: queryKeys.alerts.triggered() };
       const dashboardQuery = queryClient.getQueryCache().find({ ...dashboardAlerts, exact: true });
+      // 還在路上的讀取可能是新警報之前送的，要換成新的。儀表板掛著、而且已經有資料時 invalidate 自己會換，不先取消：
+      // 取消的話，等著它重讀的人（invalidateTriggeredAlerts）會提早等完。其餘先取消：還沒有資料時 invalidate 會併進那個請求；
+      // 沒掛著時 invalidate 不重讀，那次讀取回來會清掉「要重讀」的標記，5 分鐘內再掛上都是舊的
       if (dashboardQuery?.state.data === undefined || !dashboardQuery.isActive()) {
         void queryClient.cancelQueries(dashboardAlerts);
       }

@@ -8,11 +8,11 @@ import { useRef, useEffect, useState } from "react";
 interface UseIntersectionObserverOptions {
   /** 進入視窗時觸發的回呼 */
   onIntersect: () => void;
-  /** IntersectionObserver threshold (default 0) */
+  /** 露出多少比例才觸發（預設 0） */
   threshold?: number;
-  /** 提前觸發的邊距 (default "200px") */
+  /** 提前觸發的邊距（預設 "200px"） */
   rootMargin?: string;
-  /** 是否啟用觀察 (default true) */
+  /** 是否啟用觀察（預設 true） */
   enabled?: boolean;
 }
 

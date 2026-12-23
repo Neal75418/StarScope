@@ -1,8 +1,8 @@
 /**
  * Star 同步：讀狀態 + 手動觸發。
  *
- * 不在這裡自動觸發：sidecar 啟動時已經同步過一次（見 main.py 的 lifespan），
- * 前端再自動打一次只會拿到 already_running。這顆按鈕是給「剛在 github.com 上
+ * 不在這裡自動觸發：sidecar 啟動時就會同步一次（見 main.py 的 lifespan），開設定頁時再打，
+ * 不是撞上還在跑的那輪（already_running），就是多半沒有新的可同步。這顆按鈕是給「剛在 github.com 上
  * 改了 star、不想關掉 app」的情況用的。
  */
 import { useEffect, useLayoutEffect, useState } from "react";
@@ -97,20 +97,19 @@ export function useStarSync() {
     };
   }, [queryClient, syncKey, resolveKey, resetSync, resetResolve]);
 
-  // 逾時之後重讀，確認伺服器後來做完了：「不確定有沒有做完」清掉。在畫上去之前清；清掉之後狀態再變也不會又冒出來。
-  // 同步：有上次同步時間、而且跟按下去時不一樣（背景同步做完也算，畫面上已經是同步後的樣子）。按下去時還沒讀到狀態、
-  // 首次同步列出了待決清單時（清單處理完才寫時間）確認不了，照舊；時間變成沒有是後端刪了同步紀錄（檢查 GitHub 連線拿到 401；
-  // 換了帳號、或從舊版升級後的首次同步列出待決清單時也會清掉），不是同步做完。清單動作：記上了首次同步完成。待決清單只在首次同步時有（那時沒有上次同步時間），畫面送出的是整份，
-  // 清單處理到空了後端才記上（處理清單時，或之後的同步沒有再列出待決的：沒有了，或 starred 清單被截斷而不列）；
-  // 同步紀錄被刪時清單也會變空，但不會記上。
-  // GitHub 上找不到、改了名的會留在清單上，分批時後面幾批沒送的也還在，這些都記不上，照舊說不確定
+  // 逾時的動作後來在伺服器做完了：清掉「不確定有沒有做完」。在畫上去之前清；清掉之後狀態再變也不會又冒出來。
+  // 兩種動作都看上次同步時間。沒有時間就確認不了，照舊說不確定：還沒同步完過、待決清單還沒處理完，或後端刪了
+  // 同步紀錄（例如檢查 GitHub 連線時 token 被拒）
   const status = statusQuery.data;
+  // 跟按下去時不一樣就算做完（背景同步做完的也算：畫面上已經是同步後的樣子）。按下去時還沒讀到狀態的比不出來，照舊
   const syncDone =
     isRequestTimeout(mutation.error) &&
     mutation.variables !== undefined &&
     status !== undefined &&
     status.last_sync_at !== null &&
     status.last_sync_at !== mutation.variables;
+  // 有待決清單時後端不留上次同步時間，所以有時間就是清單空了：處理完了，或之後的同步沒再列出來（starred 清單被截斷時
+  // 也列不出來）。GitHub 上找不到、改了名的，以及後面幾批沒送的還留在清單上，沒有時間、照舊說不確定
   const resolveDone =
     isRequestTimeout(resolve.error) && status !== undefined && status.last_sync_at !== null;
   useLayoutEffect(() => {

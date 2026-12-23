@@ -1,5 +1,6 @@
 /**
- * 送出中的動作：同一個 key 還沒回來時再按不重送（連點、按住 Enter 時第二次只會說已經在、已經不在）。
+ * 送出中的動作：同一個 key 的請求還沒回來時再按（連點、按住 Enter），不重送。
+ * 不擋的話，例如加入興趣時第二次會收到 409：畫面剛說加好了，又說已經在清單裡。
  * 畫面用 isBusy 標成 aria-disabled，不用 disabled：停用正拿著焦點的按鈕，焦點會掉到 body。
  */
 import { useCallback, useRef, useState } from "react";

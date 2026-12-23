@@ -59,7 +59,6 @@ export function useImportExecutor({ parsedRepos, setParsedRepos }: UseImportExec
     );
   }, [addedSince, setParsedRepos, setResult]);
 
-  // 依 fullName 更新特定 repo 狀態
   const updateRepo = useCallback(
     (fullName: string, updates: Partial<ParsedRepo>) => {
       setParsedRepos((prev) =>
@@ -74,11 +73,10 @@ export function useImportExecutor({ parsedRepos, setParsedRepos }: UseImportExec
 
     const controller = reset();
 
-    // 執行完整匯入流程
     const outcome = await executeImportFlow(parsedRepos, controller, updateRepo, t);
 
-    // repos query 掛在 app 層永不卸載且 refetchOnWindowFocus 關閉，
-    // 不主動 invalidate 的話，匯入的 repo 要等 staleTime 過期才會出現在清單。
+    // 追蹤清單的查詢掛在 app 層，切到那一頁、視窗聚焦都不會重讀。不主動 invalidate 的話，匯入的 repo 要等別的重讀才出現在清單
+    // （例如每分鐘一次的背景偵測看到新快照）。
     // 取消也要做：取消前已成功的那些一樣進了後端。失敗、不確定之後也重讀：清單可能其實已經變了
     if (outcome.success > 0 || outcome.failed > 0 || outcome.uncertain > 0) {
       invalidateRepos();
