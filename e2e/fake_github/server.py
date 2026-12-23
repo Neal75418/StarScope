@@ -8,7 +8,7 @@ e2e 的 sidecar 用 STARSCOPE_GITHUB_API_BASE 改連這裡，不打真的 GitHub
 - 其他端點與任何別的方法：回 501，並在 stderr 印一行 `fake-github: unexpected request …`，不會默默去連真的
   GitHub。呼叫端把錯誤往外拋時 spec 會紅；被吞掉的（例如抓 release）由 CI 的
   「Check fake GitHub got only expected requests」看 log 判紅。要支援就在這裡加，資料錄真實回應
-- 只綁 127.0.0.1，只用標準函式庫（用 sidecar 的 venv 跑）
+- 只綁 127.0.0.1，只用標準函式庫（本機用 sidecar 的 venv 跑，CI 用 runner 的 python）
 
 用法：python e2e/fake_github/server.py --port 8010
 """
@@ -23,9 +23,9 @@ from pathlib import Path
 
 REPOS_DIR = Path(__file__).resolve().parent / "repos"
 HEALTH_PATH = "/__fake_github/health"
-# owner 不含 .，repo 名稱可以有（octocat.github.io）；檔名把 / 換成 __，不會跳出 REPOS_DIR
+# owner 不含 .，repo 名稱可以有（octocat.github.io）
 REPO_PATH = re.compile(r"^/repos/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)$")
-# 小寫的 "owner__repo" → 錄下來的檔案
+# 小寫的 "owner__repo"（檔名把 / 換成 __）→ 錄下來的檔案
 RECORDED = {path.stem.lower(): path for path in REPOS_DIR.glob("*.json")}
 
 

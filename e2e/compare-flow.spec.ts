@@ -14,9 +14,8 @@ import { FIXTURES, addRepoViaApi, isRepoTracked, removeRepoByFullName } from "./
 const [REPO_A, REPO_B] = FIXTURES.compare;
 
 test.describe("Compare Flow", () => {
-  // 本 spec 由 playwright.config 的 db-mutating project 獨佔執行
-  // （chromium、串行、排在其他 project 之後）——describe 級的 browserName skip
-  // 擋不住 beforeAll/afterAll，播種與清理仍會與平行 project 互撞，故用 project 隔離。
+  // 收在 playwright.config 的 db-mutating project（只跑 chromium、串行、排在其他 project 之後）：
+  // 這裡會在共用的 DB 播種與刪除 repo，跟別的 spec 同時跑會互撞
   let api: APIRequestContext;
 
   test.beforeAll(async ({ playwright }) => {
@@ -26,16 +25,15 @@ test.describe("Compare Flow", () => {
         expect(await addRepoViaApi(api, fullName), `seed ${fullName} 失敗`).toBe(true);
       }
     }
-    // 播種後驗最終狀態：add 回 200 不代表 repo 真的在清單裡
+    // 播種後驗最終狀態：新增回成功不代表 repo 真的在清單裡
     for (const fullName of FIXTURES.compare) {
       expect(await isRepoTracked(api, fullName), `${fullName} 播種後不在清單`).toBe(true);
     }
   });
 
   test.afterAll(async () => {
-    // 無條件清掉兩個 fixture（不只這次播種的）：選 octocat 的理由就是「沒有人會
-    // 真的追蹤它們」，所以刪掉一定安全；只刪這次播種的話，重試前那次中斷留下的殘留
-    // 會因為「已 tracked 所以不播種」而沒有人收，留給同一輪後面的 spec。
+    // 無條件清掉兩個 fixture，不只這次播種的：重試前那次中斷留下的，這次會因為已經在清單裡而不播種，
+    // 只刪這次播種的話就留給同一輪後面的 spec
     for (const fullName of FIXTURES.compare) {
       await removeRepoByFullName(api, fullName);
     }
@@ -49,7 +47,7 @@ test.describe("Compare Flow", () => {
     await expect(page.locator('[data-testid="page-title"]')).toBeVisible({ timeout: 10000 });
   });
 
-  /** 依名稱點選 fixture chip——不能用 nth(0/1)：真實 DB 可能還有使用者自己的 repo。 */
+  /** 依名稱點選 fixture chip，不用 nth(0/1)：清單裡多出別的 repo 時，位置可能對不上 */
   async function selectFixtureRepos(page: import("@playwright/test").Page) {
     for (const fullName of [REPO_A, REPO_B]) {
       const chip = page.locator(".compare-repo-chip", { hasText: fullName.split("/")[1] });
@@ -70,8 +68,6 @@ test.describe("Compare Flow", () => {
   test("selecting repos shows chart and metrics", async ({ page }) => {
     await selectFixtureRepos(page);
 
-    // 實際的圖表容器 class 是 compare-chart-section（.compare-chart-area 從不存在——
-    // 本測試長年被條件 skip，selector 從未被真正執行驗證過）
     const chart = page.locator(".compare-chart-section");
     await expect(chart).toBeVisible({ timeout: 15000 });
 

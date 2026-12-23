@@ -118,17 +118,15 @@ test.describe("Discovery Flow", () => {
   });
 
   test("filter-only search (language, no keyword) shows results", async ({ page }) => {
-    // 清除預設的 trending filter
+    // 剛進探索頁沒有搜尋條件，「清除全部」不會出現，下面的 if 平常不會進去
     const clearBtn = page.locator("button", { hasText: /清除全部|Clear all/i });
     if (await clearBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
       await clearBtn.click();
     }
 
-    // 只選語言（不輸入關鍵字）
     const langSelect = page.locator('[data-testid="filter-language"]');
     await langSelect.selectOption("Python");
 
-    // 等待搜尋結果出現
     await expect(page.locator('[data-testid^="discovery-result-"]').first()).toBeVisible({
       timeout: 15000,
     });

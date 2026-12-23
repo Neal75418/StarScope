@@ -52,7 +52,7 @@ test.describe("Alert Rules", () => {
     const form = page.locator(".alert-rule-form");
     await expect(form).toBeVisible({ timeout: 5000 });
 
-    // 名稱 input、訊號類型/運算子 select、門檻 input、送出按鈕——逐一驗證
+    // 第一個輸入欄位與送出鈕看得到；下拉至少兩個（訊號類型、運算子），input 至少兩個
     await expect(form.locator("input").first()).toBeVisible();
     expect(await form.locator("select").count()).toBeGreaterThanOrEqual(2);
     expect(await form.locator("input").count()).toBeGreaterThanOrEqual(2);

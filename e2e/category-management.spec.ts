@@ -24,11 +24,9 @@ test.describe("Category Management", () => {
     const sidebar = page.locator(".category-sidebar");
     await expect(sidebar).toBeVisible({ timeout: 10000 });
 
-    // 點擊 + 按鈕
     const addBtn = sidebar.locator(".category-sidebar-header button");
     await addBtn.click();
 
-    // 表單應出現
     const form = page.locator(".category-add-form");
     await expect(form).toBeVisible();
   });
@@ -41,24 +39,21 @@ test.describe("Category Management", () => {
     const sidebar = page.locator(".category-sidebar");
     await expect(sidebar).toBeVisible({ timeout: 10000 });
 
-    // 打開新增表單
     const addBtn = sidebar.locator(".category-sidebar-header button");
     await addBtn.click();
 
     const form = page.locator(".category-add-form");
     await expect(form).toBeVisible();
 
-    // 填入名稱並送出
     const uniqueName = `E2E-Test-${browserName}-${Date.now()}`;
     const input = form.locator("input");
     await input.fill(uniqueName);
     try {
       await form.locator('button[type="submit"]').click();
 
-      // 新分類應出現在側邊欄
       await expect(sidebar.locator(`text=${uniqueName}`)).toBeVisible({ timeout: 10000 });
     } finally {
-      // 斷言失敗也要清：不能把測試分類留在（可能是真實的）DB 裡
+      // 斷言失敗也要清：不能把測試分類留給同一輪的其他 spec
       await removeCategoryByName(request, uniqueName);
     }
   });
@@ -206,7 +201,7 @@ test.describe("Category Management", () => {
       expect(Math.abs(gapAfterEdit ?? Infinity)).toBeLessThan(1);
 
       await editBtn.focus();
-      // WebKit 的 Tab 預設只停在文字欄位，Option+Tab 才會停在按鈕上
+      // WebKit 的 Tab 預設不停在按鈕上，要用 Option+Tab
       await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
       await expect(deleteBtn).toBeFocused();
       expect(await deleteShown()).toBe(true);

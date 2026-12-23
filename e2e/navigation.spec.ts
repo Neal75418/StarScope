@@ -23,7 +23,6 @@ test.describe("App Navigation", () => {
   });
 
   test("theme toggle switches between light and dark", async ({ page }) => {
-    // 還原放 finally：中途斷言失敗不能把使用者的主題留在切過的狀態
     const themeToggle = page.locator('[data-testid="theme-toggle"]');
     const initialTheme = await page.evaluate(() =>
       document.documentElement.getAttribute("data-theme")
@@ -63,11 +62,9 @@ test.describe("App Navigation", () => {
   });
 
   test("page remembers last visited page after reload", async ({ page }) => {
-    // 導航至 Trends
     await page.locator('[data-testid="nav-trends"]').click();
     await expect(page.locator('[data-testid="page-title"]')).toBeVisible({ timeout: 10000 });
 
-    // 重新載入
     await page.reload();
     await page.waitForSelector('[data-testid="page-title"]', { timeout: 15000 });
 
@@ -152,9 +149,9 @@ test.describe("Settings side menu", () => {
     expect(await sections.count()).toBe(count);
 
     for (let i = 0; i < count; i++) {
-      // 選單與區塊的順序相同。最後幾區捲到頁尾就停，不會貼到頂部列；其餘的要真的捲到頂部列下面，
-      // 標題本來就在畫面中間的不算。每次重量都重新點：點了之後上面的區塊才載入完、高度變了的話，
-      // 捲到的位置會被推開，只點一次就一直量同一個推開之後的位置
+      // 選單與區塊的順序相同。有的區塊捲到頁尾了還貼不到頂部列，就停在那裡；其餘的要真的捲到頂部列下面，
+      // 標題本來就在畫面中間的不算。每次重量都重新點：這裡只驗點了會捲到，上面的區塊晚載入、
+      // 把它推走之後 app 會不會重新對準，由下面 lands on and highlights 那幾條驗
       await expect
         .poll(
           async () => {
@@ -237,7 +234,8 @@ test.describe("Settings side menu", () => {
     const count = await items.count();
     expect(count).toBeGreaterThan(3);
 
-    // 每一項都點，最後三項再倒著點一次：它們都停在頁尾，捲動位置分不出點的是哪一個
+    // 每一項都點，再從倒數第三項往下點一遍、退回倒數第二項：倒數第二項停的位置離頁尾很近，
+    // 照捲動位置會算成最後一項
     const order = Array.from({ length: count }, (_, i) => i);
     for (const i of [...order, count - 3, count - 2, count - 1, count - 2]) {
       await items.nth(i).click();
@@ -251,7 +249,7 @@ test.describe("Settings side menu", () => {
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const items = page.locator(".settings-nav-item");
-    // 倒數第二項：它停在頁尾，反白要是改成跟著捲動位置走，會落在最後一項
+    // 倒數第二項：它停的位置離頁尾很近，反白要是改成跟著捲動位置走，會落在最後一項
     const picked = (await items.count()) - 2;
     const frozen = await page.evaluateHandle(() => {
       const state = { at: -1 };
@@ -311,7 +309,7 @@ test.describe("Settings side menu", () => {
   });
 
   // 興趣區塊先停在骨架，點了它下面的項目才讀到：區塊長高，把要去的地方推走。
-  // 「關於」的前一項捲到定位時下面剩不到一個畫面，多推開一點、照捲動位置就會算成「關於」
+  // 「關於」的前一項停的位置離頁尾很近，照捲動位置會算成「關於」
   for (const [when, index, id] of [
     ["on the way", 7, "import"],
     ["after the scroll got there", 7, "import"],
@@ -358,7 +356,7 @@ test.describe("Settings side menu", () => {
             window.scrollY >= document.documentElement.scrollHeight - window.innerHeight - 1,
         }));
         expect(gap).toBeGreaterThanOrEqual(0);
-        // 最後幾區捲到頁尾就停，不會貼到頂部列；這時整區要看得到
+        // 這一區捲到頁尾了還貼不到頂部列時，整區要看得到
         if (atBottom) await expect(section).toBeInViewport({ ratio: 0.99 });
         else expect(gap).toBeLessThanOrEqual(40);
       } finally {

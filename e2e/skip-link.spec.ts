@@ -1,12 +1,8 @@
 import { test, expect } from "@playwright/test";
 
 /**
- * 跳至主要內容（skip link）——鍵盤使用者略過整排導覽列的唯一入口。
- *
- * 這條鏈結平時是隱形的（clip-path 藏起來，只有 :focus 才顯示），所以它壞掉
- * 不會有任何人發現：畫面看起來完全正常，只有靠鍵盤操作的人會突然發現每次
- * 進頁面都要按十幾次 Tab 才到得了內容。
- *
+ * 跳至主要內容的連結（skip link）：讓用鍵盤的人略過整排導覽列。
+ * 平時隱形、拿到焦點才顯示，壞了從畫面看不出來，靠這支守住。
  * 只讀不寫，不需要進 DB_MUTATING_SPECS。
  */
 test.describe("Skip to content", () => {

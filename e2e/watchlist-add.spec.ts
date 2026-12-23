@@ -34,7 +34,7 @@ test.describe("Watchlist Add Flow", () => {
     try {
       await expect(page.locator(`text=${REPO}`).first()).toBeVisible({ timeout: 15000 });
     } finally {
-      await removeRepoByFullName(page.request, REPO); // 不留資料在（可能是真實的）DB 裡
+      await removeRepoByFullName(page.request, REPO); // 斷言失敗也要清：不能留給同一輪的其他 spec
     }
   });
 });

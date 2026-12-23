@@ -18,7 +18,8 @@ test.describe("Dashboard", () => {
     await expect(page.locator('[data-testid="dashboard-onboard"]')).toBeVisible({
       timeout: 10000,
     });
-    // 空狀態不渲染統計卡與任何 widget——六個模組各自喊「沒資料」正是這張卡要取代的東西
+    // 空狀態只有引導卡，取代各區塊各自喊「沒資料」：抽查近 7 天摘要沒有畫出來。
+    // 統計卡預設就沒開，有沒有引導卡都不會畫
     expect(await page.locator(".stat-card").count()).toBe(0);
     expect(await page.locator(".weekly-summary").count()).toBe(0);
   });
@@ -54,7 +55,6 @@ test.describe("Dashboard", () => {
       );
       expect(themeAfterReload).toBe(themeAfterToggle);
     } finally {
-      // 還原放 finally：斷言失敗也不能把使用者主題留在切過的狀態
       const current = await page.evaluate(() =>
         document.documentElement.getAttribute("data-theme")
       );

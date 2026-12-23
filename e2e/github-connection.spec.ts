@@ -15,7 +15,7 @@ test.describe("GitHub Connection", () => {
     const githubSection = page.locator("#github");
     await expect(githubSection).toBeVisible({ timeout: 5000 });
 
-    // 應顯示 GitHub 連線區塊（已連接或 Device Flow 按鈕）
+    // 區塊裡第一顆按鈕看得到，不分辨是連接、重新整理（已連線時），還是讀取失敗的重試
     await expect(githubSection.locator("button").first()).toBeVisible({ timeout: 5000 });
   });
 
@@ -59,9 +59,7 @@ test.describe("GitHub Connection", () => {
     const diagnostics = page.locator('[data-testid="diagnostics-section"]');
     await expect(diagnostics).toBeVisible({ timeout: 5000 });
 
-    // 應顯示版本號
     await expect(diagnostics.locator("text=/\\d+\\.\\d+\\.\\d+/")).toBeVisible({ timeout: 5000 });
-    // 應顯示資料庫大小
     await expect(diagnostics.locator("text=/MB/")).toBeVisible({ timeout: 5000 });
   });
 });

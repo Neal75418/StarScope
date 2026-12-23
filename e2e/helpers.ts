@@ -14,18 +14,14 @@
 
 import type { APIRequestContext, Page } from "@playwright/test";
 
-/**
- * e2e 專屬的 sidecar（見 playwright.config 的 webServer）。
- * 刻意不是開發用的 8008：測試永遠跑在自己的 port + 自己的資料目錄上，
- * 不會接管開發者正在跑的 sidecar、也就碰不到真實資料庫。
- */
+/** e2e 專屬的 sidecar，不是開發用的 8008（理由見檔頭） */
 export const SIDECAR = "http://127.0.0.1:8009";
 
 /**
  * 測試用 repo 一律取自 GitHub 官方 fixture 帳號 octocat。
  * e2e 的 sidecar 連的是本機的假 GitHub（e2e/fake_github），它只認 repos/ 裡錄下來的這幾個：
  * 新增 fixture 要先錄那個 repo 的真實回應（sidecar/tests/test_e2e_fake_github.py 會檢查）。
- * fullyParallel 之下各 spec 平行跑，fixture 不得跨 spec 共用，撞名會互刪。
+ * 各 spec 用不同的 repo，理由同檔頭第 1 條。
  */
 export const FIXTURES = {
   watchlistFlow: "octocat/Hello-World",
@@ -40,8 +36,8 @@ export async function isRepoTracked(request: APIRequestContext, fullName: string
 }
 
 /**
- * 透過 API 新增 repo（會觸發 sidecar 向 GitHub 抓 metadata）。冪等：
- * 「已存在」也算成功——平行 worker 同時播種同一 fixture 時後到者拿 400。
+ * 透過 API 新增 repo（sidecar 會向假 GitHub 抓 metadata）。
+ * 已經在追蹤清單（後端回 400）也算成功。
  */
 export async function addRepoViaApi(request: APIRequestContext, fullName: string) {
   const [owner, name] = fullName.split("/");

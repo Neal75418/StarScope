@@ -11,7 +11,6 @@ const STARTUP_GRACE_MS = 45_000;
 
 test.describe("Degradation", () => {
   test.beforeEach(async ({ page }) => {
-    // 攔截 health check 並回傳錯誤
     await page.route("**/api/health", (route) =>
       route.fulfill({
         status: 503,

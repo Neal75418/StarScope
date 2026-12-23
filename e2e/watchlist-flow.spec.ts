@@ -1,8 +1,9 @@
 import { test, expect, type Locator } from "@playwright/test";
 import { SIDECAR } from "./helpers";
 
-// 會播種 repo 的「新增」流程已移到 watchlist-add.spec.ts（由 db-mutating project
-// 串行獨佔）——本檔只剩唯讀的 UI 檢查，可安全地跨瀏覽器平行執行。
+// 本檔不新增也不刪除 repo，可以跨瀏覽器平行跑。送到 sidecar 的寫入請求只有批次操作那幾條的 digest/seen
+// （推進摘要的游標，逐欄取最大值，重送無害）。會播種 repo 的新增流程在 watchlist-add.spec.ts
+// （db-mutating project）
 
 test.describe("Watchlist Flow", () => {
   test.beforeEach(async ({ page }) => {

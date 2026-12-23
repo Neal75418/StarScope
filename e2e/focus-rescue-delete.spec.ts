@@ -42,7 +42,7 @@ test.describe("Focus after deleting through a confirmation dialog", () => {
         .map((n) => n.name);
       const dialog = page.locator('div[role="alertdialog"]');
 
-      // 刪除鈕上按住：第一下打開確認框、焦點在「取消」，之後的重複什麼都不做
+      // 刪除鈕上按住：打開確認框之後的重複不能按到確認，三個分類都還在
       await deleteOf(first).focus();
       const openGap = await holdKey(page, "Enter", 5);
       for (const name of NAMES) {

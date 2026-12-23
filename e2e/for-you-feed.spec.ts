@@ -6,10 +6,8 @@
 import { test, expect } from "@playwright/test";
 import { removeInterestByTerm } from "./helpers";
 
-// sentinel：絕不與使用者真實興趣撞名；就算清理前恰好觸發 feed 產生，
-// 這個 topic 在 GitHub 上也搜不到任何結果，不會污染 feed。
-// 必須帶 browserName——三個 browser project 平行跑同一條測試，共用同一個詞
-// 會互刪（一邊的 pre-clean 刪掉另一邊剛新增的），見 helpers.ts 檔頭紀律第 1 條。
+// 名稱帶 browserName：三個瀏覽器 project 平行跑同一條測試，共用同一個詞會互刪
+// （一邊開跑前的清理刪掉另一邊剛新增的）
 const probeTerm = (browserName: string) => `e2e-probe-interest-${browserName}`;
 
 test.describe("For You Feed", () => {
@@ -47,7 +45,7 @@ test.describe("For You Feed", () => {
         timeout: 10000,
       });
     } finally {
-      await removeInterestByTerm(request, PROBE_TERM); // 斷言失敗也不能留在真實 DB
+      await removeInterestByTerm(request, PROBE_TERM); // 斷言失敗也要清：不能留給同一輪的其他 spec
     }
   });
 

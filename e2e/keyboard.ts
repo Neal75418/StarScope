@@ -11,7 +11,7 @@ import { expect, type Page } from "@playwright/test";
  */
 const HOLD_GAP_LIMIT_MS = 2000;
 
-/** WebKit 預設只有文字欄位吃 Tab，要用 Option+Tab 才會走到按鈕（同 skip-link.spec.ts） */
+/** WebKit 的 Tab 預設不停在按鈕與連結上，要用 Option+Tab（同 skip-link.spec.ts） */
 export const tabKey = (browserName: string) => (browserName === "webkit" ? "Alt+Tab" : "Tab");
 
 /**

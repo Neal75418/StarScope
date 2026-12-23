@@ -502,7 +502,7 @@ test.describe("Focus ring on list rows inside clipping containers", () => {
       const cards = page.locator('.repo-card[tabindex="0"]');
       await expect(cards).toHaveCount(watchlistRepos.length);
 
-      // 外緣（選取畫的）與焦點外框各在距卡片上緣多遠的地方；兩圈之間要留縫，不然黏成一條看不出是兩圈
+      // gap：卡片邊框（選取時是強調色）與焦點外框之間的縫有多寬。沒有縫的話兩圈黏成一條，看不出是兩圈
       const look = (card: Locator) =>
         card.evaluate((el) => {
           const accent = document.createElement("i");
@@ -612,7 +612,7 @@ test.describe("Focus stays clear of the fixed app header", () => {
 
   /**
    * 用 Shift+Tab 回到 target，要露在頂部列下面。按之前先捲到它的上緣離視窗上緣約 top：
-   * 瀏覽器不知道有固定的頂部列，在那裡的控制項對它來說已經看得到，不會再捲
+   * 瀏覽器不知道有固定的頂部列，沒有 App.css 的 scroll-margin-top 時會當它已經看得到，不再捲
    */
   async function stepBackOnto(page: Page, browserName: string, target: Locator, top: number) {
     /** 上緣比頂部列的下緣低多少：負的就是被蓋住 */
