@@ -1,6 +1,6 @@
 """同步流程的守則。網路以 fake GitHub 取代。
 
-三道守則的共同點：它們保護的是「不要在資訊不足時執行移除」。封存雖然可復原，
+這些守則的共同點：它們保護的是「不要在資訊不足時執行移除」。封存雖然可復原，
 但一次誤封存整份追蹤清單仍是這個功能最貴的誤動作。
 """
 from datetime import datetime
@@ -554,7 +554,7 @@ def _archived(db, github_id: int, full_name: str) -> Repo:
 async def test_a_stale_row_holding_a_new_stars_name_moves_aside(test_db):
     """封存的列名稱過期、佔著一個新加星的 repo 的名稱：問 GitHub 它現在叫什麼、改過去讓位，新的照常加入。
 
-    沒有讓位的話 INSERT 撞 full_name 唯一鍵，每一輪都回 race_lost、同步時間永遠不更新"""
+    沒有讓位的話新的 star 每一輪都加不進來"""
     holder = _archived(test_db, 5, "a/new")
     gh = FakeGitHub(stars=[_star(2, "a/new")], current_names={5: "a/renamed"})
 
