@@ -80,7 +80,7 @@ def _delete_stored_token() -> bool:
     """刪掉存著的 token（Keyring 裡的，與 Keyring 之前的舊版留在資料庫的），回傳有沒有刪到。
 
     Raises:
-        TokenDeleteError: Keyring 裡的 token 刪不掉，或確認不了刪掉沒有。原樣往上丟，service 不換：token 還在，
+        TokenDeleteError: Keyring 裡的 token 刪不掉，或確認不了刪掉沒有。原樣往上丟，service 不換：當成 token 還在，
             跟設定卡說的「還連著」一致
         其他例外：都來自刪資料庫那一份，Keyring 那一步已經過了（刪掉了、確認沒有，或沒有可用的密碼儲存）。
             先讓 service 換成現在讀得到的再往上丟（讀到沒有就是沒有 token）：不換的話 app 一直帶著已經刪掉的 token

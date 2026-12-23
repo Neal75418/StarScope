@@ -126,9 +126,9 @@ function splitCSVRecords(content: string): string[][] {
 }
 
 /**
- * 標題列：第一欄是欄名（owner、repo、full_name）而且有一欄含 name 或 repo，或是趨勢匯出的 rank,full_name。
- * 是不是標題列由第一欄決定：沒有標題列的檔，第一列就是資料，後面的欄有 repo 擁有者寫的說明。第一欄是
- * owner、repo、full_name 時其他欄（含說明）也會看，看錯的結果只是略過那一列、之後不再照趨勢匯出讀，不會多加儲存庫。
+ * 標題列：趨勢匯出的 rank,full_name，或第一欄是 owner、repo、full_name 而且有一欄含 name 或 repo。
+ * 第一欄不符就不是，不能只憑後面的欄判斷：沒有標題列的檔第一列就是資料，後面的欄有 repo 擁有者寫的說明，什麼字都可能出現。
+ * 第一欄是 owner、repo、full_name 的資料列被認成標題時，只會略過那一列、之後不再照趨勢匯出讀，不會多加儲存庫。
  */
 function isHeaderRow(lowerCells: string[]): boolean {
   if (lowerCells[0] === "rank") return lowerCells[1] === "full_name";
@@ -185,7 +185,7 @@ export function parseCSV(content: string): ParsedRepo[] {
 }
 
 /**
- * 嘗試將單一 JSON 項目解析為 ParsedRepo。
+ * 從一個 JSON 項目取出 owner 與 name；取不出來回 null。
  */
 function parseRepoItem(item: unknown): { owner: string; name: string } | null {
   if (typeof item === "string") {
@@ -256,7 +256,6 @@ export function parseRepositories(content: string, filename?: string): ParsedRep
   const trimmed = content.trim();
   if (!trimmed) return [];
 
-  // 依副檔名嘗試解析
   if (filename) {
     if (filename.endsWith(".json")) {
       return parseJSON(content);
@@ -265,7 +264,6 @@ export function parseRepositories(content: string, filename?: string): ParsedRep
     }
   }
 
-  // 自動偵測格式
   if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
     return parseJSON(content);
   } else {

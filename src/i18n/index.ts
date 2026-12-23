@@ -8,13 +8,11 @@ import { STORAGE_KEYS } from "../constants/storage";
 
 /** 從 localStorage 或瀏覽器偏好取得初始語言。 */
 export function getInitialLanguage(): Language {
-  // 優先檢查 localStorage
   const stored = localStorage.getItem(STORAGE_KEYS.LANGUAGE);
   if (stored === "en" || stored === "zh-TW") {
     return stored;
   }
 
-  // 退回使用瀏覽器語言
   const browserLang = navigator.language;
   if (browserLang.startsWith("zh")) {
     return "zh-TW";

@@ -34,7 +34,7 @@ export async function saveFile(
   const bytes = typeof contents === "string" ? new TextEncoder().encode(contents) : contents;
 
   if (isTauri()) {
-    // 明寫成數字陣列（Rust 端是 Vec<u8>）：Tauri 2.11 的 IPC 目前也會自動轉，但那是它的內部實作
+    // 明寫成數字陣列（Rust 端是 Vec<u8>）：Tauri 的 IPC 也會自動轉，但那是它的內部實作
     const saved = await invoke<boolean>("save_file", {
       defaultName: name,
       contents: Array.from(bytes),

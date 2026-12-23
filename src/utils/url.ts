@@ -25,7 +25,7 @@ const PRIVATE_IP_PATTERNS = [
 const PRIVATE_IPV6_PATTERNS = [
   /^::1$/, // loopback
   /^fe80:/i, // link-local
-  /^fc/i, // unique local (fc00::/7 = fc00-fdff)
+  /^fc/i, // unique local (fc00::/8，跟下一條合起來是 fc00::/7)
   /^fd/i, // unique local (fd00::/8)
   /^::ffff:7f/i, // IPv4-mapped 127.x (hex: 7f00-7fff)
   /^::ffff:a[0-9a-f]{2}:/i, // IPv4-mapped 10.x (hex: a00-aff)

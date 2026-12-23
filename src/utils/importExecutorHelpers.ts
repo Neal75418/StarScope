@@ -182,10 +182,8 @@ async function processSingleRepo(
   updateRepo: (fullName: string, updates: Partial<ParsedRepo>) => void,
   t: TranslationKeys
 ): Promise<RepoOutcome | ApiError> {
-  // 檢查是否已取消
   if (signal.aborted) return "failed";
 
-  // 檢查是否重複
   if (existingSet.has(normalizeRepoName(repo.fullName))) {
     // 重試整份清單時，上一輪的說明（例如等不到回應）不能留在這一列
     updateRepo(repo.fullName, { status: "skipped", error: undefined });

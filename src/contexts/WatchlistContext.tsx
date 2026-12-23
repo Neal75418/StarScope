@@ -1,7 +1,7 @@
 /**
  * Watchlist Context：集中化的狀態管理。
  *
- * 資料層由 React Query 管理（repos 快取、請求去重、自動重試），
+ * 資料層由 React Query 管理（repos 快取、請求去重；讀取的重試在 apiCall，見 lib/react-query），
  * Context + useReducer 只負責 UI 狀態（dialog、filters、loadingState）；toast 交給 app 層的 ToastProvider。
  */
 
@@ -72,9 +72,9 @@ export interface WatchlistState extends WatchlistReducerState {
    */
   reposLoad: LoadStatus;
   /**
-   * 加入對話框等不到回應之後，讀到的清單上有那個 repo 了（之後重讀到，或按下去時就在）：按下去時就在清單上的是 alreadyTracked
-   * （伺服器有回應的話會這樣說），其餘是 added。只在清掉說明之前的那一次 render 不是 null（在畫上去之前就清掉）：
-   * 對話框在那一次決定要不要當成做完了
+   * 加入請求逾時之後，讀到的清單上有那個 repo 了。added：按下「新增」時它還不在清單上；alreadyTracked：那時就在了
+   * （伺服器有回應時也會說已在追蹤）。只有一次 render 不是 null：逾時的說明在畫面更新之前就清掉，
+   * 對話框要在那一次決定要不要當成做完了
    */
   dialogAddedMeanwhile: "added" | "alreadyTracked" | null;
 }
@@ -111,7 +111,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
   const qc = useQueryClient();
   const [reducerState, dispatch] = useReducer(watchlistReducer, initialState);
 
-  // ── data-reset 事件：Settings 全域重置後清除 in-memory 篩選狀態 ──
+  // ── data-reset 事件：Settings 全域重置後清除 in-memory 篩選與失敗說明 ──
   useEffect(() => {
     const handler = () => dispatch({ type: "RESET_FILTERS" });
     window.addEventListener(DATA_RESET_EVENT, handler);
@@ -147,10 +147,11 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
   const dialogAddedMeanwhile =
     dialogSettles?.kind !== "added" ? null : dialogSettles.wasListed ? "alreadyTracked" : "added";
   const state: WatchlistState = useMemo(() => {
-    // 判斷載入狀態：連上了、清單第一次讀取還在跑。失敗之後的重試不算——還沒有資料時重試一開始 isLoading 又是 true，
-    // 當成初始化中的話整頁換成載入畫面，頁面上的「讀不到＋重試」跟著消失。沒連上也不算：追蹤清單頁只在這次開 app
-    // 連上過資料引擎之後才掛上（見 App），之後沒有回應時，讀到過的清單照樣顯示、由全域橫幅說，還沒讀到時頁面說正在重新連線、給重試
-    // 有動作在跑時也不算：它的進度顯示在頁面上，整頁換成載入畫面就看不到
+    // 只有「連上了、清單第一次讀取還在跑」才算初始化中（整頁換成載入畫面）。不算的：
+    // - 讀取失敗後的重試：還沒有資料時 isLoading 又是 true，整頁換掉的話頁面上的「讀不到＋重試」跟著消失
+    // - 沒連上：開 app 時等連線的載入畫面由 App 顯示；之後資料引擎沒有回應時，讀到過的清單照樣顯示（全域橫幅會說），
+    //   還沒讀到的顯示 ConnectionError
+    // - 有動作在跑：它的進度顯示在頁面上，整頁換掉就看不到
     const isInitializing =
       isConnected &&
       reposQuery.isLoading &&
@@ -233,8 +234,8 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
     [t]
   );
 
-  // 改動追蹤清單的寫入失敗之後一律重讀：可能已經寫了一部分、別處改過，或逾時後伺服器做完了；
-  // 逾時的說明是清單會自己更新，接下來一陣子定期重讀
+  // 改動追蹤清單的寫入失敗之後一律重讀：可能已經寫了一部分、別處改過，或逾時後伺服器做完了。
+  // 逾時時畫面告訴使用者清單會自己更新，所以接下來一陣子定期重讀
   const rereadAfterFailure = useCallback(
     (err: unknown) => {
       invalidateRepos();
@@ -257,8 +258,8 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
         }
 
         const fullName = `${parsed.owner}/${parsed.name}`;
-        // 按下去時就在清單上的，逾時之後看到它時照伺服器會回的說已在追蹤，不說加入了。要在等回應之前算：
-        // 等的這段時間清單可能已經重讀到它，那要當成這一次加進去的
+        // 按下「新增」時它是不是已經在清單上。是的話，逾時之後在清單上看到它要說已經在追蹤（跟伺服器有回應時一樣），
+        // 不說加入了。要在送出之前算：等回應的期間清單可能重讀到它，那要當成這一次加進去的
         const wasListed = stateRef.current.repos.some(
           (repo) => normalizeRepoName(repo.full_name) === normalizeRepoName(fullName)
         );
@@ -344,7 +345,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
         } catch (err) {
           // 409 = 後端已經在抓（排程觸發的，或另一個視窗按的）。使用者要的結果
           // 正在發生，這不是失敗——報錯會讓他再按一次，而那次同樣會撞到鎖。
-          // 進行中的狀態由 diagnostics 的 fetch_in_progress 接手顯示。
+          // 從儀表板按的，進行中的狀態由 diagnostics 的 fetch_in_progress 接手顯示；追蹤清單頁的按鈕直接恢復。
           if (err instanceof ApiError && err.status === 409) {
             dispatch({ type: "REFRESH_ALL_SUCCESS" });
             invalidateRepos();
@@ -456,7 +457,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
       // 輕量同步 — 僅 invalidate React Query cache，不重抓 GitHub
       invalidateRepos,
 
-      // 連線重試 — invalidate React Query cache 觸發重新取得
+      // 連線重試 — 立刻探測一次 sidecar。沒連上時 repos 查詢是停用的，連上之後才會自己讀
       retry: async () => {
         dispatch({ type: "CLEAR_ERROR" });
         probeSidecarNow();

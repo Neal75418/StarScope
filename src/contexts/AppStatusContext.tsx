@@ -76,7 +76,7 @@ export function AppStatusProvider({ children }: { children: ReactNode }) {
   const sidecarBlock = useSidecarBlock();
   const isSidecarUp = sidecarPhase === "up";
 
-  // 監聽 rate-limited 事件（由 apiCall 在 429 重試耗盡時廣播）
+  // 監聽 rate-limited 事件：apiCall 因為 429 放棄時廣播，本機節流（LOCAL_RATE_LIMIT）的除外
   const [isRateLimited, setRateLimited] = useState(false);
   const rateLimitTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {

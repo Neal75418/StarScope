@@ -37,8 +37,8 @@ export function formatDelta(num: number | null): string {
 }
 
 /**
- * 格式化時間戳為緊湊的相對時間（例如 "3h"、"2d"）。
- * 用於 Dashboard 訊號與活動列表。
+ * 格式化時間戳為緊湊的相對時間（例如 "3h"、"2d"）；不到一小時回 justNowText，滿 7 天改顯示日期。
+ * 用於 Dashboard 的訊號。
  */
 export function formatCompactRelativeTime(timestamp: string, justNowText: string): string {
   const date = new Date(timestamp);
@@ -128,10 +128,7 @@ export function trendClass(value: number | null | undefined): "trend-up" | "tren
 }
 
 /**
- * 格式化增長速度（每日星數）。
- */
-/**
- * 格式化相對變化（0.6 -> "+60.3%"）。
+ * 格式化相對變化（0.603 -> "+60.3%"）。
  *
  * 小數位數取到「非零的值不會顯示成零」為止：eugenp/tutorials 這週 +1 顆星，
  * 期初 37,324，相對變化是 0.003%——固定兩位小數會印成 "+0.00%"，
@@ -146,6 +143,9 @@ export function formatRelativeDelta(ratio: number | null): string {
   return (pct > 0 ? "+" : "") + pct.toFixed(digits) + "%";
 }
 
+/**
+ * 格式化增長速度（每日星數）。
+ */
 export function formatVelocity(num: number | null): string {
   if (num === null) return "—";
   return num.toFixed(1) + "/day";

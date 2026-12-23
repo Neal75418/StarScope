@@ -121,7 +121,7 @@ describe("WatchlistContext actions", () => {
   describe("refreshAll", () => {
     it("treats 409 as in progress, not as a failure", async () => {
       // 後端撞到排程中的抓取時回 409。使用者要的結果正在發生——報錯只會讓他
-      // 再按一次，而那次同樣會撞到鎖。進行中的顯示由 diagnostics 的
+      // 再按一次，而那次同樣會撞到鎖。儀表板上進行中的顯示由 diagnostics 的
       // fetch_in_progress 接手。
       mockFetchAllRepos.mockRejectedValue(new ApiError(409, "Fetch already in progress"));
       const { result } = renderCtx();

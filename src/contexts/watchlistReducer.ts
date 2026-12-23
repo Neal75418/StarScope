@@ -110,7 +110,7 @@ export type WatchlistAction =
   /** 同 SETTLE_ERROR，清的是加入對話框裡的說明；這裡不關對話框（要不要關由對話框看輸入框決定，見 WatchlistState.dialogAddedMeanwhile） */
   | { type: "SETTLE_DIALOG_ERROR"; payload: { error: WatchlistNotice } }
 
-  // 全域重置（data reset 後清除 in-memory 篩選狀態）
+  // 全域重置（data reset 後清除 in-memory 篩選與失敗說明）
   | { type: "RESET_FILTERS" };
 
 /**
@@ -128,7 +128,7 @@ export interface WatchlistActions {
   refreshAll: () => Promise<void>;
   recalculateAll: () => Promise<void>;
 
-  // 輕量同步（僅 invalidate React Query cache + 刷新分類快照，不重抓 GitHub）
+  // 輕量同步（讓 React Query 重讀追蹤清單與跟著它變的資料，不重抓 GitHub）
   invalidateRepos: () => void;
 
   // UI 操作
@@ -265,7 +265,6 @@ export function watchlistReducer(
         error: action.payload.error,
         // 對話框必須關閉：錯誤是頁面上的 ErrorBanner，而 .dialog-overlay 是
         // position:fixed inset:0，不關的話訊息被整片蓋住，看起來像什麼都沒發生。
-        // 取消追蹤現在會打 GitHub，失敗是真的會發生的事。
         ui: {
           ...state.ui,
           removeConfirm: { isOpen: false, repoId: null, repoName: "" },
@@ -422,7 +421,7 @@ export function watchlistReducer(
         ? { ...state, ui: { ...state.ui, dialog: { ...state.ui.dialog, error: null } } }
         : state;
 
-    // 全域重置 — data reset 後清除 in-memory 篩選與 UI 狀態
+    // 全域重置 — data reset 後清除 in-memory 篩選與失敗說明；對話框的狀態不動
     case "RESET_FILTERS":
       return {
         ...state,
@@ -436,10 +435,11 @@ export function watchlistReducer(
 }
 
 /**
- * 讀到的追蹤清單看得出逾時的那次寫入要的結果已經成立了。還沒讀到清單、說明沒記怎麼確認的，都不算。
- * 重新整理看的是上次抓取時間：排程、收集器的背景抓取做完也算（畫面上的已經是抓過的），回填星數歷史不會換這個時間。
- * 按下去時讀到的值可能已經過期（上一次逾時的在重讀之前做完了），那時讀到上一次的結果也會收起來，畫面上的同樣
- * 已經是新的。一直抓不到的（例如 GitHub 上已經刪掉、還沒被同步封存）時間不會變，全部重新整理的說明就一直留著
+ * 從讀到的追蹤清單判斷：逾時的那次寫入要的結果是不是已經成立。還沒讀到清單、或說明沒記 settlesWhen 的，回 false。
+ * 重新整理比的是上次抓取時間：排程、收集器抓的也算（畫面上已經是抓過的資料），回填星數歷史不會改這個時間。
+ * 重新整理有兩個已知的誤差：
+ * - 按下去時，清單還沒重讀到上一次逾時的結果：之後讀到會當成這一次做完了，畫面上的同樣已經是新的
+ * - 有 repo 一直抓不到（例如 GitHub 上已經刪掉、還沒被同步封存）：它的時間不會變，全部重新整理的說明不會自己收掉
  */
 export function isNoticeSettled(
   notice: WatchlistNotice | null,

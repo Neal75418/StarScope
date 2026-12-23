@@ -1,8 +1,8 @@
 /**
- * GitHub 的 spdx_id 有兩個不是授權名稱的哨兵值。
+ * SPDX 有兩個不是授權名稱的哨兵值：NOASSERTION 與 NONE。
  *
  * 實測：搜尋「rust game engine」的 30 筆結果裡，26 個有授權的
- * 當中 4 個是 NOASSERTION（15%），畫面上直接印出這個字串。
+ * 當中 4 個是 NOASSERTION（15%），不另外處理的話畫面上會直接印出這個字串。
  */
 
 import { describe, it, expect } from "vitest";

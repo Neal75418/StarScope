@@ -21,7 +21,7 @@ export interface MoversResult {
   window: MoverWindow | null;
   risers: Mover[];
   fallers: Mover[];
-  /** 中位數 ×10。null = 中位數為 0，沒有東西稱得上顯著，不畫線 */
+  /** 中位數 ×10。中位數不大於 0（或沒有資料）時是 null：沒有東西稱得上顯著，不畫線 */
   threshold: number | null;
   totalDelta: number | null;
 }

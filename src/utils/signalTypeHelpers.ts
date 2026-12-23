@@ -13,18 +13,16 @@ export function getSignalTypeLabel(
   signalTypes: SignalTypeInfo[],
   i18nConditions: Record<string, string>
 ): string {
-  // 優先使用 i18n 翻譯
   const conditionKey = type as keyof typeof i18nConditions;
   if (i18nConditions[conditionKey]) {
     return i18nConditions[conditionKey];
   }
 
-  // 回退到 API 提供的名稱
   const signalType = signalTypes.find((s) => s.type === type);
   return signalType?.name ?? type;
 }
 
-/** Signal type key → 翻譯 label 的快速對映表。 */
+/** signal_type → 翻譯表裡的 key */
 const SIGNAL_TYPE_KEY_MAP: Record<string, string> = {
   rising_star: "risingStar",
   sudden_spike: "suddenSpike",
@@ -32,7 +30,7 @@ const SIGNAL_TYPE_KEY_MAP: Record<string, string> = {
   viral_hn: "viralHn",
 };
 
-/** 從 signal_type 取得翻譯名稱（用於通知、活動、週報）。 */
+/** 從 signal_type 取得翻譯名稱（用於通知、近期活動、「自上次以來」摘要）；沒有翻譯時把底線換成空白。 */
 export function getSignalDisplayName(
   signalType: string,
   signalLabels: Record<string, string>

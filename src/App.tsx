@@ -50,7 +50,7 @@ function PageLoader({ text }: { text?: string }) {
 
 // 重試成功時整個說明換成頁面：焦點若在「立即重試」上，等新頁的標題掛上時接手（中間會先經過載入畫面）
 const toPageTitle = focusRescueRef({ to: ["page"] });
-// 原因比「沒有回應」晚到時說明留著、只有「立即重試」不見：焦點若在它上面，落到說明的標題
+// 先顯示「沒有回應」、之後 Rust 才回報原因時，說明留著、只有「立即重試」按鈕消失：焦點若在按鈕上，落到說明的標題
 const toUnavailableTitle = focusRescueRef({ to: ["@sidecar-unavailable-title"] });
 
 /**
@@ -149,8 +149,8 @@ export function App() {
   }, [currentPage]);
 
   const handlePageChange = useCallback((page: Page) => {
-    // 焦點在頁面裡的控制項上時，換頁之後落到新頁的標題（舊頁連同那個控制項一起不在了）。焦點在 body 時不要：
-    // WebKit 用滑鼠點按鈕不給焦點，接手的話滑鼠點完標題可能冒出外框
+    // 焦點不在 body 就先登記，接不接由新頁的標題決定（見 PageTitle）：在舊頁控制項上的跟著舊頁消失，標題接手；
+    // 在導覽鈕上的還在，不搶。焦點在 body 時不登記：WebKit 用滑鼠點按鈕不給焦點，接手的話滑鼠點完標題可能冒出外框
     const active = document.activeElement;
     if (active !== null && active !== document.body) requestPageLanding();
     setChosenPage(page);

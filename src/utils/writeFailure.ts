@@ -45,7 +45,7 @@ export function isTokenUnreadable(err: unknown): boolean {
   return err instanceof ApiError && err.status === 503 && err.code === ERROR_CODES.TOKEN_UNREADABLE;
 }
 
-/** Keyring 裡的 token 刪不掉（被鎖住、沒有允許存取），或確認不了刪掉沒有：後端什麼都沒清，token 還在 */
+/** Keyring 裡的 token 刪不掉（被鎖住、沒有允許存取），或確認不了刪掉沒有：後端什麼都沒清，要當成 token 還在 */
 export function isTokenNotDeleted(err: unknown): boolean {
   return (
     err instanceof ApiError && err.status === 503 && err.code === ERROR_CODES.TOKEN_NOT_DELETED
@@ -83,8 +83,8 @@ export function isGoneLocally(error: unknown): boolean {
 }
 
 /**
- * 連不上資料引擎：請求根本沒送到（apiCall 把 fetch 失敗包成 status 0 的 Network error）。
- * 逾時（引擎慢）與伺服器回的錯誤都不算——引擎連得到，說成離線會叫使用者等網路，而問題不在網路
+ * 連不上資料引擎（doFetch 把 fetch 失敗包成 status 0 的 Network error）。多半是請求沒送到，但送到之後、
+ * 還沒開始回應就斷線也是這個，那時寫入可能已經做了。逾時（引擎慢）與伺服器回的錯誤都不算——引擎連得到，說成離線會叫使用者等網路，而問題不在網路
  */
 export function isEngineUnreachable(error: unknown): boolean {
   return (
@@ -110,8 +110,8 @@ export function retryWontHelp(error: unknown): boolean {
 }
 
 /**
- * 原因與下一步。只認後端用狀態碼與 code 分得出來的幾種，其餘回 null——後端的原始訊息是英文內部用語，
- * 不直接給使用者看。
+ * 原因與下一步。只認後端用狀態碼與 code 分得出來的幾種，加上連不上資料引擎；其餘回 null——後端的原始訊息是
+ * 英文內部用語，不直接給使用者看。
  */
 function knownCause(error: ApiError, t: TranslationKeys): string | null {
   if (error.status === 429) {
@@ -152,7 +152,7 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
   if (isTokenUnreadable(error)) {
     return t.failure.tokenUnreadable;
   }
-  // Keyring 裡的 token 刪不掉（中斷連結時）：token 還在，解鎖或允許之後再試
+  // Keyring 裡的 token 刪不掉或確認不了（中斷連結時）：要當成 token 還在，解鎖或允許之後再試
   if (isTokenNotDeleted(error)) {
     return t.failure.tokenNotDeleted;
   }
@@ -160,7 +160,7 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
   if (error.code === ERROR_CODES.TOKEN_STORE_MISSING) {
     return t.failure.tokenStoreMissing;
   }
-  // 星標同步（可能是背景收集器那個行程的）拿著鎖：等它跑完再試就好
+  // 星標同步（可能是背景收集器那個行程的）或上一次的清單處理拿著鎖：等它跑完再試就好
   if (error.status === 409 && error.code === ERROR_CODES.STAR_SYNC_RUNNING) {
     return t.failure.starSyncRunning;
   }

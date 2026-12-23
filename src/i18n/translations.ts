@@ -1166,8 +1166,7 @@ export const translations = {
     },
     // 共用
     common: {
-      /** 「前往探索」的共用 CTA：趨勢/對比/追蹤清單的空狀態都用它，
-       *  分散在各命名空間會讓改一處文案時無聲改動其他頁 */
+      /** 「前往探索」的共用 CTA：儀表板、趨勢、對比、追蹤清單都用它，改這裡四頁一起變 */
       goDiscover: "Go to Discover",
       loading: "Loading...",
       error: "Error",
@@ -1235,7 +1234,7 @@ export const translations = {
       // 讀不到存 token 的 Keyring：帳號可能還連著，不能說成沒連結
       tokenUnreadable:
         "Couldn't read the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, or StarScope may not be allowed to access it. Unlock it or allow access, then try again.",
-      // Keyring 裡的 token 刪不掉：token 還在，不能說成已經中斷
+      // Keyring 裡的 token 刪不掉，或確認不了刪掉沒有：不能說成已經中斷
       tokenNotDeleted:
         "Couldn't remove the GitHub token from the system's credential store (such as the macOS Keychain): it may be locked, or StarScope may not be allowed to access it. Unlock it or allow access, then try again.",
       tokenStoreMissing:

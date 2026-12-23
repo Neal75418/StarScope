@@ -102,7 +102,7 @@ export const DISCOVERY_PERIOD_MIN_STARS = {
 export const API_ERROR_MESSAGES = {
   CANCELLED: "Request cancelled",
   TIMED_OUT: "Request timed out",
-  /** 請求沒送到 sidecar 時 detail 的開頭，後面接瀏覽器給的原因 */
+  /** 連不上 sidecar（多半是請求沒送到，見 isEngineUnreachable）時 detail 的開頭，後面接瀏覽器給的原因 */
   NETWORK_ERROR: "Network error",
   UNKNOWN_ERROR: "Unknown error",
   REQUEST_FAILED: "API request failed",

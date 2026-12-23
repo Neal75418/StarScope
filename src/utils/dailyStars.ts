@@ -111,13 +111,7 @@ export function computeDailyStars(
   };
 }
 
-/**
- * 算出「整齊」的 Y 軸刻度。
- *
- * 交給 Recharts 自動決定的話，最大值 17,958 會被切成 0 / 4,500 / 9,000 /
- * 13,500 / 18,000，標成 K 之後是 0 / 5K / 9K / 14K / 18K——間距看起來忽大忽小。
- * 這裡先把刻度單位收斂到 1／2／5 乘 10 的次方，再往外取整。
- */
+/** 刻度的間距：收斂到 1／2／5 乘 10 的次方 */
 function niceStep(range: number, targetTicks: number): number {
   if (range <= 0) return 1;
   const rough = range / targetTicks;
@@ -127,6 +121,13 @@ function niceStep(range: number, targetTicks: number): number {
   return step * magnitude;
 }
 
+/**
+ * 算出「整齊」的 Y 軸刻度。
+ *
+ * 交給 Recharts 自動決定的話，最大值 17,958 會被切成 0 / 4,500 / 9,000 /
+ * 13,500 / 18,000，標籤是 4.5K、13.5K 這種不整齊的數字。
+ * 這裡先算出整齊的間距（niceStep），再把上下限往外取整到間距的倍數。
+ */
 export function starAxisTicks(bars: DailyStarBar[], targetTicks = 4): number[] {
   const values = bars.map((b) => b.stars);
   // 一律包含 0：增量圖的基準線就是零，沒有它看不出正負

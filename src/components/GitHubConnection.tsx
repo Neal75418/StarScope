@@ -63,8 +63,8 @@ export function GitHubConnection() {
       //   擋的期間同一個帳號重新連結拿到的新 token 一樣被拒；解除之後檢查拿到 401 的話，後端清掉 token，卡片就換成未連線
       // - TOKEN_UNREADABLE：讀不到存 token 的 Keyring（被鎖住、沒有允許存取）。不等於沒連結，也不給「連接 GitHub」
       //   （重跑一次連結，存回 Keyring 時可能一樣失敗）
-      // - TOKEN_NOT_DELETED：GitHub 回 401、Keyring 裡的 token 卻刪不掉。token 還在，連結與斷開都碰同一個 Keyring，
-      //   也都不給，解鎖或允許之後重試
+      // - TOKEN_NOT_DELETED：GitHub 回 401、Keyring 裡的 token 卻刪不掉，或確認不了刪掉沒有。當成 token 還在，
+      //   連結與斷開都碰同一個 Keyring，也都不給，解鎖或允許之後重試
       if (!load.failed) return <ConnectionLoading />;
       const sidecarDown = level === "sidecar-down";
       const upstream = loadError instanceof ApiError && loadError.status === 502;
