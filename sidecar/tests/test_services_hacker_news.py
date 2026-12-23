@@ -24,7 +24,7 @@ def _service_answering(handler) -> HackerNewsService:
     """裝上真的 httpx.AsyncClient，只把傳輸層換成 MockTransport。
 
     不用 MagicMock 假冒 client：它的 .json() 是樁，回應想長什麼樣就長什麼樣，
-    測不出真實回應的形狀（例如 204 空 body 的解析錯誤）。
+    測不出真實回應的形狀（例如 body 不是 JSON 時 .json() 會丟例外）。
     """
     service = HackerNewsService()
     service._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -202,7 +202,7 @@ class TestExecuteHnQuery:
     @pytest.mark.asyncio
     async def test_a_reset_connection_still_has_a_reason(self, caplog):
         """連線被重設時 httpx 丟的 ReadError，str() 是空字串：日誌那一行與錯誤清單都要寫出例外型別。
-        錯誤清單會併進每個查詢都失敗時的 HackerNewsAPIError 訊息"""
+        錯誤清單會併進 search_repo 丟的 HackerNewsAPIError 訊息"""
         import logging
 
         mock_client = AsyncMock()
@@ -220,7 +220,7 @@ class TestExecuteHnQuery:
 class TestHackerNewsService:
     """HackerNewsService 類別的測試。"""
 
-    # 名字都用有識別度的 ripgrep：像 "repo" 這種四個字元的通用字，關聯判定會要求
+    # 名字用有識別度的（ripgrep、myrepo）：像 "repo" 這種 4 個字元以內的名字，關聯判定會要求
     # 故事同時提到 owner（規則見 test_hn_relevance.py），那不是這一組要測的東西。
     @pytest.mark.asyncio
     async def test_search_repo_success(self):
@@ -295,7 +295,7 @@ class TestGetHnService:
 
     @pytest.mark.asyncio
     async def test_close_hn_service_closes_the_client(self):
-        """client 現在活過單次呼叫，所以關機時得有人負責關掉它。"""
+        """client 是各次呼叫共用的，關機時要有人負責關掉它。"""
         service = get_hn_service()
         client = service.client
 
@@ -306,15 +306,11 @@ class TestGetHnService:
 
 
 class TestSharedClient:
-    """client 的生命週期：整批掃描的成本主要在這裡。"""
+    """client 的生命週期：各次呼叫共用一個，關掉之後能重建。"""
 
     @pytest.mark.asyncio
     async def test_one_client_is_reused_across_calls(self):
-        """每次呼叫開新 client 等於每次重跑 TLS 握手。
-
-        94 個 repo × 2 次查詢實測：每次開新 client 104 秒，共用連線 80 秒——這條守的是
-        共用連線。
-        """
+        """每次呼叫都開新 client 等於每次都重跑一次 TLS 握手，慢多少見 HackerNewsService.client。"""
         service = HackerNewsService()
         seen: list[httpx.AsyncClient] = []
 
@@ -371,7 +367,7 @@ class TestFetchHnMentions:
 
     @pytest.mark.asyncio
     async def test_returns_none_on_unexpected_error(self):
-        """發生非預期錯誤（例如資料解析失敗）時回傳 None。"""
+        """search_repo 丟 ValueError（例如回應不是 JSON）時也回傳 None。"""
         with patch.object(HackerNewsService, 'search_repo', new_callable=AsyncMock) as mock_search:
             mock_search.side_effect = ValueError("Unexpected data format")
 

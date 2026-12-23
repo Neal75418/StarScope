@@ -141,9 +141,7 @@ class TestFetchAllReposJob:
             assert call_args[0][1] == mock_fetch.return_value
             assert call_args[0][2] is test_db
 
-        # 儀表板的新鮮度標籤與診斷頁都直接讀這個值。少了這段斷言，把
-        # _update_health(last_fetch_success=...) 整行刪掉不會有任何測試變紅，
-        # 而畫面會永遠顯示「尚未抓取」。
+        # 儀表板的新鮮度標籤與設定頁的診斷區塊都讀 last_fetch_success：沒記的話，儀表板會一直顯示「尚未抓取」
         health = get_scheduler_health()
         assert health["last_fetch_success"] is not None
         assert health["last_fetch_error"] is None
@@ -180,12 +178,9 @@ class TestFetchAllReposJob:
 
     @pytest.mark.asyncio
     async def test_fetches_repos_concurrently_not_serially(self, test_db, mock_multiple_repos):
-        """抓取必須併發：序列化時整輪耗時 = repo 數 × 單次往返，會把 event loop 佔住。
+        """抓取必須併發：一個一個抓的話，整輪耗時 = repo 數 × 單次往返。
 
-        量的是「同時在飛的抓取數」而不是總耗時。用牆鐘時間當代理指標分不出
-        「序列執行」與「機器很慢」——CI 上實測拿到 341ms，序列與併發加負載都解釋
-        得通，於是那個門檻只是在賭 runner 的速度（實測本機併發 100ms、序列 300ms，
-        而 CI 兩者都可能落在門檻外）。改量並行度後與機器速度無關。
+        量的是「同時在飛的抓取數」，不是總耗時：耗時變長時，分不出是一個一個抓、還是機器很慢。
         """
         import asyncio
 
@@ -290,9 +285,7 @@ class TestFetchAllReposJob:
     async def test_job_level_failure_is_recorded_with_the_reason(self, test_db, clean_health):
         """整輪失敗（不是單一 repo 失敗）要把原因記進 health。
 
-        少了這條，實測把 _update_health 那行刪掉，750 個測試
-        全綠。而設定頁的診斷區塊顯示的就是 last_fetch_error，使用者會看到
-        一片空白，以為排程一切正常。
+        設定頁的診斷區塊把 last_fetch_error 顯示成「最近錯誤」：沒記的話，那裡不會說這一輪失敗了。
         """
         from sqlalchemy.exc import SQLAlchemyError
 
@@ -314,7 +307,7 @@ class TestFetchRoundFailureHandling:
 
     @pytest.mark.asyncio
     async def test_stops_asking_github_after_a_rate_limit(self, test_db, mock_multiple_repos, clean_health):
-        """配額用完時剩下的 repo 只會拿到同一個錯誤：繼續打只是提前用掉重置後的配額，每筆再印一次 traceback。"""
+        """配額用完時剩下的 repo 只會拿到同一個錯誤，限流期間繼續送請求還可能讓 GitHub 封鎖這個整合：碰到就停。"""
         from services.github import GitHubRateLimitError
 
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
@@ -850,7 +843,7 @@ class TestTrackRepoFailure:
     """_track_repo_failure 函式的測試（計數隔離由模組級 autouse fixture 保證）。"""
 
     def test_increments_count(self):
-        """失敗次數會累加。"""
+        """第一次失敗記成 1。"""
         import services.scheduler as scheduler_module
         _track_repo_failure(1, "owner/repo", "API error")
         assert scheduler_module._repo_failure_counts[1] == 1
@@ -904,7 +897,7 @@ class TestCleanupOldSnapshots:
             assert deleted == 0
 
     def test_cleanup_with_old_snapshots(self, test_db, mock_repo):
-        """清理會刪掉舊快照，但每個 repo 留下最新一筆。"""
+        """超過保留天數的快照會刪掉，今天的留著。"""
         from db.models import RepoSnapshot
 
         now = datetime.now(timezone.utc)
@@ -921,7 +914,7 @@ class TestCleanupOldSnapshots:
         )
         test_db.add(old_snapshot)
 
-        # 最新一筆快照不能被刪
+        # 今天的快照，沒超過保留天數
         recent_snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=now.date(),
@@ -1275,7 +1268,7 @@ class TestBackgroundJobsReportWhatTheyMissed:
              patch('services.context_fetcher.cleanup_old_context_signals',
                    return_value={"deleted_by_age": 0, "deleted_by_limit": 0}) as cleanup:
             assert await fetch_context_signals_job() == expected
-        # 有 repo 沒抓到時照樣清理：None 算失敗之後，每輪都有查不到的 repo 很常見，跳過清理就永遠不清
+        # 有 repo 沒抓到時照樣清理：有失敗就不清的話，每輪都有幾個查不到時會一直清不到
         cleanup.assert_called_once()
 
     @pytest.mark.asyncio
@@ -1375,11 +1368,8 @@ class TestFeedJob:
 
     @pytest.mark.asyncio
     async def test_generate_feed_job_keys_by_local_date_not_utc(self, test_db):
-        """generate_feed_job 必須用 local_today() 當 feed_date，而非 utc_now().date()。
-
-        Cron 觸發時區是本機時區（AsyncIOScheduler 預設），若 feed_date 用
-        UTC 日期，會在時區偏移的時段把批次寫進「錯的一天」（見 finding: cron
-        本地時區 x feed_date UTC 日期錯配）。
+        """feed_date 要用 local_today()，不能用 utc_now().date()：排程照本機時區在 07:30 觸發，
+        在台灣那時 UTC 還是前一天，批次會記到錯的日期。
         """
         from datetime import date
         sentinel_local_date = date(2099, 1, 1)
@@ -1412,7 +1402,7 @@ class TestFeedJob:
         assert not any(r.levelname == "CRITICAL" for r in caplog.records)
 
     def test_feed_job_registered(self):
-        """_register_feed_job 註冊名為 "daily_feed" 的 cron job。"""
+        """_register_feed_job 註冊 id 是 "daily_feed" 的工作。"""
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
         from services.scheduler import _register_feed_job
         scheduler = AsyncIOScheduler()
@@ -1425,13 +1415,13 @@ class TestEarlySignalDetectionRunsAfterFetch:
     """
     早期訊號偵測必須真的被呼叫。
 
-    run_detection 沒有呼叫端的話（不在排程的任何一個任務裡、也不在任何路由裡），
-    early_signals 表永遠是 0 筆，儀表板的訊號區塊永遠不出現，設定頁那四個門檻
-    調了也完全沒作用。直接呼叫 run_detection 的測試照樣會綠。
+    正式程式裡只有 fetch_all_repos_holding_lock 的尾端會呼叫 run_detection。沒有呼叫的話不會再有新的訊號，設定頁那四個門檻
+    調了也沒作用；既有的訊號過期之後，儀表板只會說目前沒有訊號、或還沒檢查過，看不出偵測停了。
+    直接呼叫 run_detection 的測試照樣會綠。
 
-    掛在 fetch_all_repos_job 之後而不是自己一個排程任務，理由是：
-    偵測吃的正是抓取剛寫進去的資料；而且這個 job 在 App 啟動時那一輪收集
-    （services/collection.py）裡就會跑，IntervalTrigger 不會。
+    掛在抓取的尾端而不是自己一個排程任務，理由是：
+    偵測吃的正是抓取剛寫進去的資料；而且抓取在 App 啟動時那一輪收集
+    （services/collection.py）裡就會跑，IntervalTrigger 要等第一個間隔過完。
     """
 
     @pytest.mark.asyncio
@@ -1676,7 +1666,7 @@ class TestJobLogLinesCarryTheJobId:
 
 class TestJobLoggerKeepsTheLoggingArguments:
     """_JobLogger 只在訊息前加標記：exc_info、stack_info 要原樣交給 logging，record 上帶著這一輪的 job_id。
-    五種 job 的未預期錯誤都靠 exception() 或 exc_info 留下 traceback，漏帶的話只剩一行訊息"""
+    各種 job 的未預期錯誤都靠 exception() 或 exc_info 留下 traceback，漏帶的話只剩一行訊息"""
 
     def test_the_exception_and_its_traceback_reach_the_record(self, caplog):
         import logging

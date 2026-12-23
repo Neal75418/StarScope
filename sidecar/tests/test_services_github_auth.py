@@ -365,7 +365,7 @@ class TestGetUsername:
 
     @pytest.mark.asyncio
     async def test_returns_none_on_failure(self):
-        """請求失敗時回傳 None。"""
+        """GitHub 回 200 以外的狀態（這裡用 401）時回傳 None。"""
         mock_response = MagicMock()
         mock_response.status_code = 401
 
@@ -384,22 +384,14 @@ class TestGetConnectionStatus:
 
     @pytest.fixture(autouse=True)
     def _no_real_credentials(self, monkeypatch):
-        """把真實憑證從環境中移除：Keyring/DB 查詢回 None、GITHUB_TOKEN 環境變數拿掉。
-
-        本機有真 token 時，忘了 patch token 來源的測試會靠它意外通過——
-        本地全綠、CI 紅。這裡讓兩邊的前提一致；需要 token 的測試自行 patch
-        services.github_auth.resolve_github_token。
-        """
+        """這個 class 的測試預設沒有任何 token：resolve_github_token 查 Keyring／DB 得到 None，也沒有 GITHUB_TOKEN 環境變數。
+        要有 token 的測試自己 patch services.github_auth.resolve_github_token，或設環境變數。"""
         monkeypatch.setattr("services.settings.get_setting", lambda *a, **k: None)
         monkeypatch.delenv("GITHUB_TOKEN", raising=False)
 
     @pytest.mark.asyncio
     async def test_returns_disconnected_without_token(self):
-        """沒有存著的 token 時回傳未連線。
-
-        必須連 resolve_github_token 一起 patch：只 patch get_setting 的話，
-        解析鏈會回退去讀開發者真實的 Keyring / GITHUB_TOKEN 環境變數。
-        """
+        """沒有任何 token 時回傳未連線。"""
         with patch('services.github_auth.resolve_github_token', return_value=None), \
              patch('services.github_auth.get_setting', return_value=None):
             result = await GitHubAuthService.get_connection_status()
@@ -485,12 +477,10 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_env_only_token_reports_connected_and_backfills_username(self):
-        """只在環境變數設 token（沒跑過 Device Flow）時的連線狀態。
+        """只在環境變數設 token（沒跑過 Device Flow）時也算已連線，並補抓 username。
 
-        這是真正會壞的那條路徑：get_connection_status 若只查 Keyring/DB，
-        env token 使用者會拿到 connected=False —— API 明明打得通、啟動日誌也說
-        「GitHub token 已設定」，設定頁卻顯示未連接、username 永遠補不到。
-        故意不 mock resolve_github_token，讓解析鏈（Keyring/DB → env）真的跑一次。
+        get_connection_status 只查 Keyring/DB 的話，API 打得通、啟動日誌也說「GitHub token 已設定」，設定頁卻顯示未連線。
+        不 mock resolve_github_token：Keyring/DB 沒有時退到環境變數的那一段要真的跑。
         """
         rate_response = MagicMock()
         rate_response.status_code = 200
@@ -514,7 +504,7 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_backfills_username_for_db_token_without_username(self):
-        """Device Flow 早期版本可能只存了 token 沒存 username——status 應補抓一次並快取。"""
+        """連結時沒抓到帳號名稱的話，只會存下 token：連線檢查要補抓一次並存起來。"""
         rate_response = MagicMock()
         rate_response.status_code = 200
         rate_response.json.return_value = {"resources": {"core": {"remaining": 4500, "limit": 5000}}}

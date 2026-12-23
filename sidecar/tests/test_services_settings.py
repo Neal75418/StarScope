@@ -215,7 +215,7 @@ class TestGetSettingToken:
 
     @pytest.mark.parametrize("failure", [
         pytest.param(KeyringError("locked"), id="keyring-error"),
-        # keyring 25.7.0 的 macOS backend：鑰匙圈鎖著、拒絕存取（-128）時丟這個
+        # keyring 25.7.0 的 macOS backend：拒絕存取（狀態碼 -128）時丟這個
         pytest.param(KeyringLocked("Can't get password from keychain: (-128, 'Keychain Access Denied')"),
                      id="macos-denied"),
         pytest.param(OSError("unexpected"), id="unexpected"),
@@ -859,8 +859,9 @@ class TestDeleteSettingTokenThatFails:
 
 
 class TestNoCredentialStore:
-    """token 從來存不進去：讀不到就是沒有，不當成讀不到。當成讀不到的話，用環境變數的 token 連過、存過 username 或
-    同步結果之後拿掉環境變數，要寫 GitHub 的操作一直回讀不到，解鎖也解不了（見 test_token_unreadable_writes）"""
+    """這台電腦沒有可用的密碼儲存（keyring 丟 NoKeyringError）：當成沒有 token，不丟 TokenUnreadableError。
+    丟這個例外的話，用環境變數的 token 連過、存過 username 或同步結果之後拿掉環境變數，要寫 GitHub 的操作會一直回「讀不到」
+    （503），而這台電腦沒有鑰匙圈可以解鎖（見 test_token_unreadable_writes）"""
 
     def test_the_backend_raises_no_keyring_error(self, no_credential_store):
         """前提：這種電腦上讀取丟的是 NoKeyringError（它也是 KeyringError）"""

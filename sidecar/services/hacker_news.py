@@ -229,8 +229,8 @@ class HackerNewsService:
     def client(self) -> httpx.AsyncClient:
         """取得共用的 httpx.AsyncClient（連線池復用）。
 
-        每次呼叫都開新 client 等於每次都重跑一次 TLS 握手。整批掃描時這是主要成本：
-        94 個 repo × 2 次查詢實測 104 秒，光是改成共用連線就降到 80 秒。
+        每次呼叫都開新 client 等於每次都重跑一次 TLS 握手：94 個 repo 一個一個查（每個 2 次查詢），
+        實測每個 repo 各開一個 client 要 104 秒，共用連線 80 秒。
         """
         client = self._client
         if client is None or client.is_closed:

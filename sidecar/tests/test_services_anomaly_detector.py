@@ -243,8 +243,8 @@ class TestDetectSuddenSpike:
 
         assert result is not None
         assert result.signal_type == EarlySignalType.SUDDEN_SPIKE
-        # 模板參數：velocity_value=今日增量、baseline_value=歷史平均——
-        # 前端據此渲染各語系文案，description 只是 fallback
+        # 模板參數：velocity_value 是最近兩筆快照之間平均每天增加幾顆，baseline_value 是更早那幾段的平均。
+        # 前端用它們套各語系的文案，description 只是備援
         assert result.velocity_value == pytest.approx(500)
         assert result.baseline_value == pytest.approx(50)
 
@@ -505,7 +505,7 @@ class TestRunDetection:
     """run_detection 方法與同名便利函式的測試。"""
 
     def test_scans_all_repos(self, test_db, mock_multiple_repos):
-        """掃過資料庫裡的每個 repo。"""
+        """摘要的 repos_scanned 是 repo 總數，不代表每個都偵測過；另外兩個欄位也在。"""
         detector = AnomalyDetector()
         result = detector.run_detection(test_db)
 
@@ -531,7 +531,7 @@ class TestDetectAllBatchPath:
 
         today = utc_today()
         stars = 1000
-        # 10 天平緩成長（每日 +10），最後一天暴增 +500（> 平均 3 倍且 >= 100）
+        # 連續 10 天各一筆快照：前 9 筆逐日 +10，最後一天 +500（超過平均的 3 倍，也 >= 100）
         for i in range(10, 0, -1):
             stars += 500 if i == 1 else 10
             test_db.add(RepoSnapshot(
@@ -557,7 +557,7 @@ class TestDetectAllBatchPath:
         return mock_repo
 
     def test_batch_path_detects_the_spike_and_the_viral_hn(self, test_db, spiking_repo):
-        """同一份資料，批次路徑偵測出暴漲與 HN 爆紅兩種，沒有別的。"""
+        """spiking_repo 的資料只偵測出暴漲與 HN 爆紅兩種。"""
         batch_types = {(s.repo_id, s.signal_type) for s in AnomalyDetector().detect_all(test_db)}
 
         assert batch_types == {
@@ -578,9 +578,9 @@ class TestDetectAllBatchPath:
         assert viral[0].context_title is not None
 
 
-    # ── 每種型別都要帶齊自己的模板參數 ──
-    # 前端依 signal_type 用結構化參數渲染文案，缺參數就退回英文 description——而那個
-    # 退路是靜默的。所以每一種型別建構出來的訊號都必須帶齊參數，缺一個就是 bug。
+    # ── 每種型別各自要帶的模板參數 ──
+    # 前端依 signal_type 用這些參數套文案，缺一個就退回英文的 description，畫面上沒有任何標記。
+    # 用到這張表的測試只餵 spiking_repo，只偵測得出 sudden_spike 與 viral_hn：rising_star、breakout 那兩列沒有用到
     REQUIRED_TEMPLATE_PARAMS = {
         EarlySignalType.RISING_STAR: ("velocity_value", "star_count"),
         EarlySignalType.SUDDEN_SPIKE: ("velocity_value", "baseline_value"),
@@ -817,11 +817,10 @@ class TestViralHnUsesPublishTimeNotFetchTime:
 
 
 class TestSeverityAndPercentileAreNotJustPlausibleNumbers:
-    """三個「壞掉會安靜」的計算：嚴重度分級、百分位、velocity 比率。
+    """三個算錯了多半不會丟例外的計算：嚴重度分級、百分位、velocity 比率。
 
-    掃描時這三個各自的突變（high/medium 門檻對調、百分位算成 100-x、
-    比率的分子分母顛倒）全部通過 750 個測試——它們都只是把一個合理的
-    數字換成另一個合理的數字，畫面上看不出異常。
+    high 與 medium 的門檻對調、百分位算成 100-x、比率的分子分母顛倒，通常只是算成另一個值，所以各用知道答案的例子驗。
+    嚴重度只驗 _determine_severity 本身：sudden_spike、breakout、viral_hn 呼叫它時把兩個門檻傳反，這裡不會紅。
     """
 
     def test_severity_bands_are_not_interchangeable(self):
@@ -846,11 +845,7 @@ class TestSeverityAndPercentileAreNotJustPlausibleNumbers:
         assert _calculate_velocity_percentile(5.0, values) == pytest.approx(100.0)
 
     def test_ratio_path_fires_for_a_small_repo_the_absolute_threshold_would_miss(self, test_db):
-        """velocity/stars 這條路存在的理由：小專案的絕對速度永遠達不到門檻。
-
-        分子分母顛倒的話這條路等於失效，rising star 就退化成「只看絕對速度」，
-        而那正是這個產品刻意要避免的偏誤。
-        """
+        """velocity/stars 這條路存在的理由：小專案的絕對速度可能達不到門檻，只看絕對速度會漏掉它們。"""
         from db.models import Repo, RepoSnapshot, Signal
         from constants import SignalType
         from utils.time import utc_now, utc_today
@@ -876,9 +871,8 @@ class TestSeverityAndPercentileAreNotJustPlausibleNumbers:
     def test_ratio_does_not_fire_for_a_bigger_repo_at_the_same_absolute_speed(self, test_db):
         """同樣每天 +5，4000 顆星的專案不該被當成 rising star。
 
-        這條是上一條的鑑別對照：只有「該觸發」那一條的話，分子分母顛倒
-        （stars/velocity = 800）一樣會觸發，測試照樣綠。要同時有一條
-        「不該觸發」的案例，顛倒才會被抓出來——800 遠大於 0.01。
+        上一條的對照：分子分母顛倒時，上一條照樣會觸發、照樣綠。這一條顛倒後是 4000/5 = 800，遠大於 0.01，
+        會觸發，就紅了。
         """
         from db.models import Repo, RepoSnapshot, Signal
         from constants import SignalType
@@ -903,9 +897,8 @@ class TestSeverityAndPercentileAreNotJustPlausibleNumbers:
 class TestDeltasAreNormalisedByActualDaySpan:
     """快照序列有缺口時，每一對的增量要除以實際相隔天數。
 
-    抓取只在 App 執行時進行，所以缺口是常態而非例外。把跨三天的增量當成單日，
-    數字直接膨脹三倍——而連續日期的資料 span 恆為 1，歸一化是 no-op，
-    用這種資料的測試對這個缺陷完全不敏感。
+    快照只在 App 開著或背景收集器執行時抓（關機、睡眠時沒有），本來就會有缺口。把跨三天的增量當成單日，
+    數字會變成三倍；每天都有快照的資料除不除都一樣，用那種資料測，看不出有沒有除。
 
     真實資料裡的誤報：tensorflow/tensorflow 相隔三天的兩筆快照之間增加 266 顆星，
     不歸一化的偵測器報「今天 +266，平均 65」而觸發暴增。
@@ -937,10 +930,7 @@ class TestDeltasAreNormalisedByActualDaySpan:
         assert not (latest > avg * SUDDEN_SPIKE_MULTIPLIER and latest >= SUDDEN_SPIKE_MIN_ABSOLUTE)
 
     def test_a_genuine_single_day_spike_still_fires(self):
-        """對照組：真的在一天內暴增，仍然要觸發。
-
-        少了這條，把 _calculate_star_deltas 改成永遠回 (0, 0) 也會讓上一條通過。
-        """
+        """對照組：真的在一天內暴增時，算出來的兩個值要讓暴漲的兩個條件（倍數、最低增量）都成立。"""
         from services.anomaly_detector import (
             AnomalyDetector, SUDDEN_SPIKE_MULTIPLIER, SUDDEN_SPIKE_MIN_ABSOLUTE,
         )
@@ -1086,10 +1076,7 @@ class TestBreakoutUsesTheNormalisedVelocitySignal:
         assert _breakout(test_db, mock_repo) is None
 
     def test_gate_uses_the_raw_delta_difference_not_a_nominal_rate(self, test_db, mock_repo):
-        """閘門是正負號測試，不該依賴任何假分母。
-
-        前幾週剛好持平（差值為 0）仍算「停滯」，要觸發。
-        """
+        """前幾週剛好持平（差值為 0）也算停滯，要觸發：條件是 <= 0，不是 < 0。"""
         self._signals(test_db, mock_repo.id, delta_7d=35, delta_30d=35, velocity=5.0)
 
         assert _breakout(test_db, mock_repo) is not None
@@ -1428,8 +1415,8 @@ class TestBreakoutPrevWeeksRateUsesTheActualSpan:
             "before": datetime.combine(yesterday, time(23, 59, 59, 999999)),
             "after": datetime.combine(utc_today(), time(0, 0, 0, 1)),
         }
-        # 7 日那筆不是這個 repo 最早寫入的訊號（往前 1 天有快照，1 日差值先寫）：預載用的 join 少了訊號種類的條件時，
-        # 不論 SQLite 照什麼順序列出，每個 repo 的第一列都不一定是 7 日那筆
+        # 多放一筆往前 1 天的快照，1 日差值就算得出來、排在 7 日那筆之前寫入。預載只用每個 repo 第一列帶的訊號時間：
+        # 7 日那個 join 漏了訊號種類的條件、又剛好照寫入順序列出時，少了這筆的話第一列就是 7 日那筆，漏了也看不出來
         test_db.add(RepoSnapshot(repo_id=mock_repo.id, snapshot_date=yesterday - timedelta(days=1), stars=981,
                                  forks=0, watchers=0, open_issues=0,
                                  fetched_at=datetime.combine(yesterday - timedelta(days=1), time(12))))

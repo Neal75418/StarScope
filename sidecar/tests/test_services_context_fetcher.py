@@ -1,6 +1,6 @@
 """
 services/context_fetcher.py（情境訊號抓取服務）的測試。
-情境訊號只從 Hacker News 抓，所以只測 HN 訊號。
+這個模組只抓 Hacker News；新版本也存成情境訊號，由 services/release_fetcher.py 抓，測試在 test_release_fetcher.py。
 """
 
 import asyncio
@@ -57,7 +57,6 @@ class TestStoreHnSignals:
         count = context_fetcher_module._store_hn_signals(mock_repo.id, stories, test_db)  # type: ignore[arg-type]
 
         assert count == 2
-        # 紀錄加進了 session（先 flush 才查得到）
         test_db.flush()
         stored = test_db.query(ContextSignal).filter(
             ContextSignal.repo_id == mock_repo.id
@@ -77,7 +76,7 @@ class TestFetchAllContextSignals:
 
     @pytest.mark.asyncio
     async def test_processes_all_repos(self, test_db, mock_multiple_repos):
-        """處理追蹤清單裡的每個 repo。"""
+        """摘要的 repos_processed 是追蹤清單的 repo 數；都沒失敗時 errors 是 0。"""
         with patch(
             'services.context_fetcher.fetch_hn_mentions', new_callable=AsyncMock
         ) as mock_hn:
@@ -111,10 +110,9 @@ class TestFetchAllContextSignals:
     async def test_one_repos_failure_does_not_stop_the_others(
         self, test_db, mock_multiple_repos
     ):
-        """安全網要真的只攔住那一個 repo。
+        """一個 repo（vue）丟出非預期的例外時只算它失敗，其他的照樣會去 HN 查。
 
-        整批只用一個 mock 的話，三個 repo 全部失敗時也會 errors == 1，
-        看不出隔離有沒有生效。這裡只讓中間那個炸掉。
+        其他 repo 查到的有沒有存下來，這裡不驗。
         """
         attempted: list[str] = []
 

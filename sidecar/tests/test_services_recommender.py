@@ -96,20 +96,16 @@ class TestStarMagnitudeSimilarity:
     def test_beyond_the_cutoff_clamps_to_zero_never_negative(self):
         """截止門檻要真的截止，否則相似度會變成負數往下拖總分。
 
-        既有的 test_different_orders_of_magnitude 用 100 vs 100000，log 差
-        剛好是 3——正好落在 `if diff >= 3` 的邊界上，截止回 0.0、不截止算
-        1-3/3 也是 0.0，斷言 `< 0.1` 兩邊都過。實測把門檻改成 30，765 個
-        測試全綠。
+        test_different_orders_of_magnitude 的 log 差剛好是 3，截止與不截止都算出 0，看不出來；這裡用 log 差 5。
         """
         # log 差 = 5：截止回 0.0；少了截止會算出 1 - 5/3 = -0.667
         result = recommender_module._star_magnitude_similarity(10, 1_000_000)
         assert result == pytest.approx(0.0)
 
     def test_similarity_is_never_negative_at_any_magnitude(self):
-        """性質檢查：相似度是 [0,1] 的分數，負值沒有意義。
+        """相似度是 0 到 1 的分數，不能是負的：1 到 10^7 之間 10 的整數次方兩兩都算一次（log 差是 0 到 7 的整數）。
 
-        點狀案例只能守住挑到的那幾個值；這條掃過整個量級範圍，
-        任何「截止失效」的寫法都會在某個點被抓到。
+        log 差不是整數的沒有掃到：截止門檻放寬到 4 的話，差 3 到 4 之間會算出負數，這裡不會紅。
         """
         for exp in range(0, 8):
             for other in range(0, 8):
@@ -167,7 +163,8 @@ class TestRecommenderServiceCalculateSimilarity:
     """RecommenderService.calculate_similarity 的測試。"""
 
     def test_calculates_weighted_score(self):
-        """算出加權後的相似度分數。"""
+        """回傳 0 到 1 的分數、共同的 topic 與是否同語言。加權算得對不對這裡不驗：主題與語言那兩項見
+        test_stores_each_similar_pair_both_ways（星等那一項少加了，那裡也不會紅）。"""
         repo1 = MagicMock()
         repo1.language = "Python"
 
@@ -247,7 +244,7 @@ class TestRecalculateAll:
     """recalculate_all 方法的測試。"""
 
     def test_processes_all_repos(self, test_db, mock_multiple_repos):
-        """處理每個 repo。"""
+        """摘要的 total_repos 與 processed 都是 repo 數。"""
         recommender = RecommenderService()
         result = recommender.recalculate_all(test_db)
 
@@ -314,7 +311,7 @@ class TestConvenienceFunctions:
     """模組層級便利函式的測試。"""
 
     def test_recalculate_all_similarities_function(self, test_db, mock_repo):
-        """recalculate_all_similarities 會處理每個 repo。"""
+        """便利函式回傳 recalculate_all 的摘要；這裡只有一個 repo，沒有配對可算。"""
         result = recalculate_all_similarities(test_db)
         assert result["total_repos"] == 1
         assert result["processed"] == 1
