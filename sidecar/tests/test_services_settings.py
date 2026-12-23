@@ -233,36 +233,39 @@ class TestGetSettingToken:
 
             assert get_setting(AppSettingKey.GITHUB_TOKEN, test_db) is None
 
-    def test_a_token_still_in_the_database_is_returned_when_the_keyring_read_fails(self, test_db):
-        """Keyring 讀一次失敗、資料庫還有舊版留下的 token：有 token 就不是讀不到，遷移成功時照常回它"""
-        test_db.add(AppSetting(key="github_token", value="ghp_db_token"))
-        test_db.commit()
-
-        with patch('services.settings.keyring') as mock_keyring:
-            mock_keyring.get_password.side_effect = [KeyringError("locked"), "ghp_db_token"]
-
-            assert get_setting(AppSettingKey.GITHUB_TOKEN, test_db) == "ghp_db_token"
-            mock_keyring.set_password.assert_called_once_with("starscope", "github_token", "ghp_db_token")
-
-    @pytest.mark.parametrize("migration_failure", [
-        pytest.param(KeyringError("locked"), id="keyring-error"),
+    @pytest.mark.parametrize("failure", [
+        pytest.param(KeyringLocked("locked"), id="keyring-error"),
         pytest.param(OSError("unexpected"), id="unexpected"),
     ])
-    def test_a_database_token_that_cannot_be_moved_while_the_keyring_is_unreadable_is_unreadable(
-            self, test_db, migration_failure):
-        """Keyring 讀不到、資料庫還有 Keyring 之前的舊版留下的 token、搬進 Keyring 也失敗：跟資料庫沒有 token 時一樣是
-        讀不到。丟一般的 RuntimeError 的話，resolve_github_token 把它當成一般的錯誤、回 None，連線狀態說未連線"""
+    @pytest.mark.parametrize("in_the_keyring", ["ghp_new_token", None], ids=["linked-again", "never-moved"])
+    def test_a_token_left_in_the_database_is_not_used_while_the_keyring_is_unreadable(
+            self, test_db, test_session_local, in_the_keyring, failure):
+        """Keyring 一時讀不到、資料庫還有 Keyring 之前的舊版留下的 token：Keyring 裡可能是之後重新連結的，搬進去會蓋掉它。
+        當成讀不到，兩邊都不動；讀得到之後，Keyring 有就用它、把留著的刪掉，沒有才搬"""
         test_db.add(AppSetting(key="github_token", value="ghp_db_token"))
         test_db.commit()
+        store: dict[tuple[str, str], str] = {_TOKEN_SLOT: in_the_keyring} if in_the_keyring else {}
+        before = dict(store)
+        failures = [failure]
 
-        with patch('services.settings.keyring') as mock_keyring:
-            mock_keyring.get_password.side_effect = KeyringError("locked")
-            mock_keyring.set_password.side_effect = migration_failure
+        def _fails_once(service: str, key: str) -> str | None:
+            if failures:
+                raise failures.pop()
+            return store.get((service, key))
+
+        with _keyring_holding(store) as mock_keyring, patch('services.settings.SessionLocal', test_session_local):
+            mock_keyring.get_password.side_effect = _fails_once
 
             with pytest.raises(TokenUnreadableError):
-                get_setting(AppSettingKey.GITHUB_TOKEN, test_db)
+                get_setting(AppSettingKey.GITHUB_TOKEN)
+            assert store == before
+            assert _tokens_in_the_database(test_db) == ["ghp_db_token"]
 
-        assert test_db.query(AppSetting).filter(AppSetting.key == "github_token").one().value == "ghp_db_token"
+            expected = in_the_keyring or "ghp_db_token"
+            assert get_setting(AppSettingKey.GITHUB_TOKEN) == expected
+
+        assert store == {_TOKEN_SLOT: expected}
+        assert _tokens_in_the_database(test_db) == []
 
     @pytest.mark.parametrize("migration_failure", [
         pytest.param(KeyringError("cannot store"), id="keyring-error"),
@@ -282,7 +285,7 @@ class TestGetSettingToken:
 
         assert not isinstance(raised.value, TokenUnreadableError)
 
-    def test_a_database_token_that_cannot_be_moved_resolves_as_unreadable(self, test_db, test_session_local):
+    def test_a_database_token_behind_an_unreadable_keyring_resolves_as_unreadable(self, test_db, test_session_local):
         """接到 resolve_github_token：沒有環境變數的 token 時說讀不到，不是沒有 token"""
         from services.github import resolve_github_token
 
@@ -292,7 +295,6 @@ class TestGetSettingToken:
         with patch('services.settings.SessionLocal', test_session_local), \
              patch('services.settings.keyring') as mock_keyring:
             mock_keyring.get_password.side_effect = KeyringError("locked")
-            mock_keyring.set_password.side_effect = KeyringError("locked")
 
             with pytest.raises(TokenUnreadableError):
                 resolve_github_token()
@@ -334,12 +336,12 @@ _TOKEN_SLOT = ("starscope", "github_token")
 
 
 @contextmanager
-def _keyring_holding(store: dict[tuple[str, str], str]) -> Generator[None, None, None]:
-    """services.settings 的 keyring 換成讀寫 store 的假貨"""
+def _keyring_holding(store: dict[tuple[str, str], str]) -> Generator[MagicMock, None, None]:
+    """services.settings 的 keyring 換成讀寫 store 的假貨；區塊拿到的是那個 mock"""
     with patch('services.settings.keyring') as mock_keyring:
         mock_keyring.get_password.side_effect = lambda service, key: store.get((service, key))
         mock_keyring.set_password.side_effect = lambda service, key, value: store.__setitem__((service, key), value)
-        yield
+        yield mock_keyring
 
 
 def _database_locked() -> OperationalError:

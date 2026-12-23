@@ -123,7 +123,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     _record_app_version()
 
     # 檢查有沒有 GitHub token（連結 GitHub 時存進 Keyring 的，或環境變數）。必須在 init_db() 之後：
-    # 讀 token 都會查 app_settings（Keyring 裡沒有時找舊版留下的，有的話確認資料庫沒有還留著一份），
+    # 讀得到 Keyring 時都會查 app_settings（裡面沒有時找舊版留下的，有的話確認資料庫沒有還留著一份），
     # 全新安裝時那張表還不存在，放前面每次首次啟動都會記一條「no such table」的 WARNING
     github_token = os.getenv(GITHUB_TOKEN_ENV_VAR)
     has_oauth_token = False

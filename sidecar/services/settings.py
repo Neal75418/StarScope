@@ -21,7 +21,6 @@ SERVICE_NAME = "starscope"
 
 class TokenUnreadableError(RuntimeError):
     """存放 GitHub token 的鑰匙圈讀不到（被鎖住、沒有允許存取，或讀取出錯）：分不出有沒有 token。
-    資料庫裡沒有 token，或只有 Keyring 之前的舊版留下、這次又搬不進鑰匙圈的 token 時丟出。
     沒有可用的密碼儲存（或 sidecar 啟動時偵測不到）時不算讀不到（見 get_setting）。"""
 
 
@@ -72,15 +71,14 @@ def _is_token_key(key: str) -> bool:
 def get_setting(key: str, db: Session | None = None) -> str | None:
     """
     依 key 取得設定值。
-    GITHUB_TOKEN 優先從 Keyring 取得，再從 DB 取得（若找到則自動遷移）。
+    GITHUB_TOKEN 優先從 Keyring 取得，Keyring 裡沒有才從 DB 取得（若找到則自動遷移）。
     Keyring 有的時候不是純讀取：資料庫裡要是還留著一份，會刪掉（見 _drop_token_left_in_db）。
 
     Raises:
-        TokenUnreadableError: GITHUB_TOKEN 在 Keyring 讀不到，DB 裡沒有、或有舊版留下的 token 卻搬不進 Keyring
+        TokenUnreadableError: GITHUB_TOKEN 在 Keyring 讀不到，不論 DB 裡有沒有
         RuntimeError: Keyring 不算讀不到（裡面沒有 GITHUB_TOKEN，或沒有可用的密碼儲存），
             而 DB 裡舊版留下的 token 搬不進 Keyring
     """
-    keyring_failure: Exception | None = None
     # GITHUB_TOKEN 使用 Keyring 特殊處理
     if _is_token_key(key):
         try:
@@ -93,12 +91,14 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
             # 啟動時偵測不到（例如 Linux 的 Secret Service 還沒起來；keyring 偵測一次就固定，之後不再偵測）。
             # 整個 process 都當成沒有 token，不當成讀不到。鑰匙圈鎖著、拒絕存取時 backend 丟的是別的 KeyringError
             logger.debug(f"[設定] 沒有可用的密碼儲存，{key} 當成沒有")
+        # 讀不到不等於沒有，不往下看資料庫：那裡只可能有舊版留下的，Keyring 裡可能是之後重新連結的，搬進去會蓋掉它。
+        # 也不能回 None：會被當成沒連結 GitHub
         except KeyringError as e:
             logger.warning(f"[設定] 存取 keyring 失敗 ({key}): {e}")
-            keyring_failure = e
+            raise TokenUnreadableError(f"Keyring 讀不到 {key}") from e
         except Exception as e:
             logger.critical(f"[設定] 存取 keyring 未預期錯誤 ({key}): {e}", exc_info=True)
-            keyring_failure = e
+            raise TokenUnreadableError(f"Keyring 讀不到 {key}") from e
 
     # 回退至 DB（或非 token 設定）
     with _ensure_db(db) as session:
@@ -124,21 +124,12 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
             except (KeyringError, SQLAlchemyError, ValueError) as e:
                 session.rollback()
                 logger.exception(f"[設定] Token 遷移失敗: {e}")
-                if keyring_failure is not None:
-                    # 一開始就讀不到 Keyring：跟資料庫沒有 token 時一樣是讀不到。丟一般的錯誤的話，
-                    # resolve_github_token 把它當成沒有 token
-                    raise TokenUnreadableError(f"Keyring 讀不到 {key}，資料庫裡的也搬不進去: {e}") from e
                 raise RuntimeError(f"Token 遷移失敗: {e}") from e
             except Exception as e:
                 session.rollback()
                 logger.critical(f"[設定] Token 遷移未預期錯誤: {e}", exc_info=True)
-                if keyring_failure is not None:
-                    raise TokenUnreadableError(f"Keyring 讀不到 {key}，資料庫裡的也搬不進去: {e}") from e
                 raise RuntimeError(f"Token 遷移未預期錯誤: {e}") from e
 
-        if not value and keyring_failure is not None:
-            # 遷移過的 token 只在 Keyring 裡：讀不到時回 None 的話，會被當成沒連結 GitHub
-            raise TokenUnreadableError(f"Keyring 讀不到 {key}") from keyring_failure
         return value
 
 

@@ -959,8 +959,7 @@ def resolve_github_token() -> str | None:
     否則會出現「API 打得通但設定頁顯示未連接」這種不一致（env token 情境）。
 
     Raises:
-        TokenUnreadableError: Keyring 讀不到，資料庫裡沒有（或有舊版留下的、卻搬不進 Keyring），環境變數也沒有：
-            不能當成沒連結 GitHub
+        TokenUnreadableError: Keyring 讀不到，環境變數也沒有：不能當成沒連結 GitHub
     """
     from services.settings import TokenUnreadableError, get_setting
 
