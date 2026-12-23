@@ -1,7 +1,7 @@
 """首次同步的差異是歷史遺留，不是使用者的決定。
 
-之後的差異才代表「使用者取消了 star」。用同一套邏輯處理，會把 app 用了七個月
-累積下來、從未推上 GitHub 的那些 repo 當成使用者剛剛決定不要的。
+之後的差異才代表「使用者取消了 star」。用同一套邏輯處理，會把本來就只在 app 裡、
+從沒在 GitHub 加星的 repo 當成使用者剛剛決定不要的。
 """
 
 import pytest
@@ -49,7 +49,7 @@ async def test_first_sync_lists_local_only_repos_instead_of_archiving_them(test_
 
 
 async def test_first_sync_still_adds_what_is_new(test_db):
-    """不封存是唯一的差別；新增照常。"""
+    """首次同步照樣加入新的。"""
     result = await sync_starred_repos(test_db, FakeGitHub(stars=[_star(2, "a/remote")]))
 
     assert result.added == 1
@@ -110,7 +110,7 @@ def test_resolve_star_pushes_to_github_and_keeps_the_repo(client, test_db, monke
 
 
 async def test_a_first_sync_with_repos_to_decide_is_not_done_yet(test_db, _has_token_but_never_synced):
-    """首次同步有「app 有、GitHub 沒有」的待決定時不算完成，再同步幾次都一樣（不管背景還是手動）：記成完成的話下一輪
+    """首次同步有「app 有、GitHub 沒有」的待決定時不算完成，再同步幾次都一樣：記成完成的話下一輪
     就把它們封存。加入照做；使用者處理完待決清單（resolve 端點）才算完成，見 test_star_sync_outcome"""
     store = _has_token_but_never_synced
     _tracked(test_db, 1, "a/local-only")

@@ -83,8 +83,8 @@ def _not_first_sync(db) -> None:
 
 @pytest.fixture(autouse=True)
 def _has_token_and_not_first_sync(test_db, monkeypatch):
-    """預設情境：不是首次同步（首次同步的規則見 Task 5）。token 看傳進去的 service（FakeGitHub 預設有），
-    設定裡刻意不放：同步改回只看 keyring／資料庫的話，依賴有 token 的測試都會紅"""
+    """預設情境：不是首次同步（首次同步見 test_star_sync_first_run.py）。token 看傳進去的 service（FakeGitHub 預設有），
+    設定裡刻意不放：同步要是只看 keyring／資料庫，就會當成沒有 token"""
     monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({
         **NOT_FIRST_SYNC,
     }))
@@ -179,7 +179,7 @@ async def test_a_normal_sync_adds_and_archives(test_db):
 
 
 async def test_added_repo_carries_the_star_date(test_db):
-    """starred_at 錯過同步當下就補不回來。"""
+    """新增的列帶著 GitHub 給的加星日期，不是同步當下的時間。"""
     await sync_starred_repos(test_db, FakeGitHub(stars=[_star(1, "a/new")]))
 
     row = test_db.query(Repo).filter(Repo.full_name == "a/new").one()
@@ -192,7 +192,7 @@ async def test_a_second_sync_is_refused_while_one_is_running(test_db, monkeypatc
 
     monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({
         **NOT_FIRST_SYNC,
-        # 鎖記的是開始時間；剛開始的鎖才算有效（陳舊的鎖見下一條測試）
+        # 鎖記的是開始時間；剛開始的鎖才算有效（陳舊的鎖見 test_a_killed_sync_does_not_wedge_every_future_sync）
         AppSettingKey.STAR_SYNC_RUNNING: utc_now().isoformat(),
     }))
 
@@ -217,8 +217,8 @@ async def test_rename_updates_the_row_instead_of_creating_one(test_db):
 async def test_restarring_an_archived_repo_restores_it_instead_of_inserting(test_db):
     """取本機集合時必須含封存的列。
 
-    不含的話，重新 star 會被判成「新增」而 INSERT，撞上 full_name 唯一鍵回 500——
-    而這正是使用者最可能做的事：取消 star 之後又反悔。
+    不含的話，取消 star 之後又加回來的 repo 會被判成「新增」而 INSERT，撞上 full_name 唯一鍵，
+    這一輪整個放棄（race_lost）；再同步也一樣。
     """
     repo = _tracked(test_db, 1, "a/one")
     repo.unstarred_at = datetime(2026, 8, 1)
@@ -415,7 +415,7 @@ async def test_truncated_fetch_never_archives(test_db):
 
 @pytest.mark.asyncio
 async def test_truncated_fetch_still_adds_new_stars(test_db):
-    """截斷只該癱瘓「移除」這一翼——新增照常，否則大戶使用者的同步整個失能。"""
+    """清單被截斷（加星數達到抓取上限）時只跳過移除，新增照常：這種帳號每一輪都被截斷，新增也跳過的話，等不到沒被截斷的那一輪來補。"""
     _not_first_sync(test_db)
 
     result = await sync_starred_repos(
@@ -688,7 +688,7 @@ async def test_a_rejected_token_while_asking_stops_asking(test_db):
 
 
 async def test_another_error_while_asking_moves_on_to_the_next(test_db):
-    """GitHub 回錯誤（不是限流）只代表問不到這一個：下一個照樣問"""
+    """GitHub 回 502 這類錯誤（不是限流、也不是 401）只代表問不到這一個：下一個照樣問"""
     from services.github import GitHubAPIError
 
     _archived(test_db, 5, "a/one")
@@ -950,7 +950,7 @@ class TestANewConnectionStartsWithAFirstSync:
 
     @pytest.mark.asyncio
     async def test_the_sync_record_and_the_token_change_in_a_safe_order(self, monkeypatch):
-        """連結先清紀錄再存 token：存 token 失敗時留下的是「沒有紀錄」（安全的方向），不是「新 token、舊紀錄」。
+        """連結先清基準帳號與上次同步時間再存 token：存 token 失敗時留下的是「沒有紀錄」（安全的方向），不是「新 token、舊紀錄」。
         斷開先刪 token 再清紀錄與 username：Keyring 裡的 token 刪不掉時什麼都不清，紀錄跟著還在的 token 留著；
         先清的話留下「token 還在、沒有紀錄」，讀不到的期間要寫 GitHub 的操作會當成沒連結、只改本機"""
         import os

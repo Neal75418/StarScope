@@ -142,7 +142,7 @@ async def test_a_first_sync_that_fails_after_writing_leaves_no_record_behind(tes
 
 
 async def test_a_list_without_its_account_never_finishes_the_first_sync(test_db):
-    """沒有待決的也不記：記成做完的話，之後同樣不知道帳號的同步就自動封存"""
+    """清單沒帶帳號時一律當成首次同步：就算上一輪沒有待決的，這一輪也只列出來、不封存"""
     _tracked(test_db, 1, "a/both")
     await sync_starred_repos(test_db, FakeGitHub(stars=[_star(1, "a/both")], account_id=None))
 

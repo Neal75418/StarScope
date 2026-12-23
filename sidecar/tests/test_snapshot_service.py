@@ -63,7 +63,6 @@ class TestCreateOrUpdateSnapshot:
 
         assert _today_snapshot(test_db, mock_repo.id).stars == 6000
 
-        # 確認只有一筆快照
         count = (
             test_db.query(RepoSnapshot)
             .filter(
@@ -89,7 +88,6 @@ class TestCreateOrUpdateSnapshot:
         data = {"subscribers_count": 999, "watchers_count": 111}
         create_or_update_snapshot(mock_repo, data, test_db)
 
-        # 應使用 subscribers_count 而非 watchers_count
         assert _today_snapshot(test_db, mock_repo.id).watchers == 999
 
 
@@ -146,9 +144,7 @@ class TestUpdateRepoFromGithub:
 class TestUpsertSurvivesCrossProcessRace:
     def test_double_insert_same_day_does_not_raise(self, test_db, mock_repo):
         """模擬跨行程 race 的落地形狀：兩個「都以為今天還沒有快照」的寫入接連
-        到達。舊的 check-then-act 會讓第二個撞 uq_snapshot_repo_date 炸
-        IntegrityError、把該 repo 整輪更新 rollback 沖銷；upsert 之後第二個
-        寫入安靜地變成更新。"""
+        到達，第二個要變成更新。只 INSERT 的話，第二個會撞 uq_snapshot_repo_date。"""
         create_or_update_snapshot(mock_repo, {"stargazers_count": 100}, test_db)
         # 不 commit、不查詢——直接再寫一次，等同對方行程先落地的效果
         create_or_update_snapshot(mock_repo, {"stargazers_count": 105}, test_db)

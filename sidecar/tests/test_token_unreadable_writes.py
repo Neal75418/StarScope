@@ -264,7 +264,7 @@ def test_without_a_connection_stopping_tracking_stays_local(client, test_db, not
 
 
 def test_backfill_says_the_token_is_unreadable(client, test_db, keyring):
-    """回填要登入後的請求：讀不到時說讀不到，不說要先連結（做完過首次同步沒有都一樣）"""
+    """回填要登入後的請求：讀不到時說讀不到，不說要先連結"""
     repo = _tracked(test_db, 1, "a/one")
 
     with patch("routers.star_history.get_github_service", return_value=_unreadable()):

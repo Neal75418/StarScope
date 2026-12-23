@@ -40,7 +40,7 @@ def _repo(db, full_name: str, *, snapshot: bool = True) -> None:
 
 
 def _each_repo_detects(monkeypatch, detect) -> None:
-    """換掉逐個 repo 的偵測：detect(repo) 回傳訊號清單或丟例外（detect_all 逐個接住、記一行就繼續）"""
+    """換掉逐個 repo 的偵測：detect(repo) 回傳訊號清單或丟例外（detect_all_counting_checked 逐個接住、寫進日誌就繼續）"""
     monkeypatch.setattr(anomaly_detector.AnomalyDetector, "detect_all_for_repo",
                         staticmethod(lambda repo, **_kwargs: detect(repo)))
 
@@ -71,7 +71,7 @@ def test_records_when_detection_finished(client, test_db, monkeypatch):
 
 
 def test_not_recorded_when_no_repo_could_be_checked(client, test_db, monkeypatch):
-    # 偵測器有 bug、每個 repo 都丟例外：detect_all 逐個接住，回來的是空的，看起來跟「檢查過、沒有」一樣
+    # 偵測器有 bug、每個 repo 都丟例外：detect_all_counting_checked 逐個接住，回來的訊號清單是空的，看起來跟「檢查過、沒有」一樣
     _repo(test_db, "a/one")
     _repo(test_db, "a/two")
 
@@ -85,7 +85,7 @@ def test_not_recorded_when_no_repo_could_be_checked(client, test_db, monkeypatch
 
 
 def test_recorded_when_some_repos_could_be_checked(client, test_db, monkeypatch):
-    # 不要求全部成功：一個資料壞掉的 repo 會讓畫面一直說還沒檢查過
+    # 不要求每個 repo 都檢查成功：要求的話，只要有一個 repo 資料壞掉，就一直記不下完成時間
     _repo(test_db, "a/one")
     _repo(test_db, "a/broken")
 
@@ -165,7 +165,8 @@ def test_not_recorded_when_no_repo_has_snapshots(client, test_db, monkeypatch):
                   AppSettingKey.LAST_SIGNAL_DETECTION_CHECKED: chr(0xB3)}, id="count-superscript-digit"),
 ])
 def test_ran_only_when_both_the_time_and_the_count_were_recorded(client, test_db, keys):
-    # 兩個鍵分開寫（各自 commit）：只記下一個時不知道上次檢查了幾個
+    # 檢查數與完成時間各自 commit，可能只記下一個：沒有完成時間就不知道有沒有做完，
+    # 沒有檢查數（或不是數字）就說不出檢查了幾個，兩種都當成還沒檢查過
     for key, value in keys.items():
         set_setting(key, value, test_db)
 
@@ -193,7 +194,7 @@ def test_not_recorded_when_the_signals_could_not_be_saved(client, test_db, monke
 
 
 def test_not_recorded_when_detection_failed(client, test_db, monkeypatch):
-    # 偵測本身丟例外（逐個 repo 偵測之前的預載查詢失敗；排程那邊接住、只記一行）：沒有檢查完，一樣不能說檢查過
+    # 偵測本身丟例外（逐個 repo 偵測之前的預載查詢失敗；排程接住、記進日誌，不讓整輪抓取算失敗）：沒有檢查完，一樣不能說檢查過
     _repo(test_db, "a/one")
 
     def boom(*_args, **_kwargs):

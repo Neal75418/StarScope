@@ -74,7 +74,7 @@ def test_there_is_only_one_tauri_api_in_node_modules():
 
 
 def test_the_tauri_crate_is_held_to_the_same_minor_as_the_npm_api():
-    """Cargo.toml 只寫 "2" 的話，cargo update 會悄悄把 tauri 升到下一個 minor，npm 那邊卻還是 ~2.12。"""
+    """Cargo.toml 只寫 "2" 的話，cargo update 會悄悄把 tauri 升到下一個 minor，npm 那邊卻還鎖在原來的 minor。"""
     cargo = tomllib.loads((REPO / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8"))
     tauri = cargo["dependencies"]["tauri"]
     crate_range = tauri["version"] if isinstance(tauri, dict) else tauri

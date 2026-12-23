@@ -11,12 +11,11 @@ class TestTrendsEndpoints:
         response = client.get("/api/trends/")
         assert response.status_code == 200
         data = response.json()
-        # 驗證統一的 API 回應格式
         assert data["success"] is True
         assert data["data"]["repos"] == []
         assert data["data"]["total"] == 0
         assert data["data"]["sort_by"] == "velocity"
-        assert "velocity" in data["message"]  # message 包含 sort_by 資訊
+        assert "velocity" in data["message"]
 
     def test_get_trends_with_sort(self, client, test_db):
         """sort_by 參數會改變結果的排序。"""
@@ -130,7 +129,7 @@ class TestTrendsOnlyRanksReposThatHaveTheMetric:
 
         repos = client.get("/api/trends/?sort_by=stars_delta_30d").json()["data"]["repos"]
 
-        # 缺 30 天資料的兩個 velocity 高得多，coalesce 版本會把它們混進榜單
+        # 缺 30 天資料的兩個不能上榜：沒資料不能當成 0（見 services/queries.py 的 INNER JOIN 說明）
         assert [r["full_name"] for r in repos] == ["a/has-30d"]
 
     def test_metric_with_no_data_at_all_returns_an_empty_ranking(self, client, test_db):
@@ -217,7 +216,7 @@ class TestTrendStableIsNotMissing:
         assert repos[0]["trend"] is not None
 
     def test_missing_trend_is_still_none(self, client, test_db):
-        """真的沒有 trend 訊號時仍然回 None——修法不能把兩者反過來混淆。"""
+        """真的沒有 trend 訊號時回 None：沒有資料也不能說成持平。"""
         from db.models import Repo, Signal
         from utils.time import utc_now
         from constants import SignalType

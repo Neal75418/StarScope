@@ -146,7 +146,7 @@ def test_resetting_the_data_drops_the_stored_lists(client, test_db):
     ],
 )
 def test_an_unreadable_stored_outcome_reads_as_empty(client, test_db, stored, pending):
-    """只是顯示用：讀不懂的部分當成沒有，同步狀態照樣讀得到"""
+    """讀不懂的部分當成沒有，同步狀態照樣讀得到（處理待決清單的端點也讀它：空的就不記首次同步完成）"""
     set_setting(AppSettingKey.STAR_SYNC_OUTCOME, stored, test_db)
 
     status = _status(client)
@@ -165,8 +165,8 @@ def test_an_unreadable_stored_outcome_reads_as_empty(client, test_db, stored, pe
     ],
 )
 def test_handling_a_list_the_backend_does_not_have_does_not_finish_the_first_sync(client, test_db, stored):
-    """畫面上留著的舊清單（例如在同一頁重新連結了另一個帳號）被按下去：後端沒有存待決清單，不能因此記成完成，
-    否則新帳號的首次同步一次都沒跑，下一輪就把它沒加星的整批封存"""
+    """畫面上留著的舊清單（例如在同一頁重新連結了另一個帳號）被按下去：後端沒有存待決清單（或讀不懂），
+    不能因此記上次同步時間——新帳號還沒同步過"""
     _tracked(test_db, 1, "a/one")
     if stored is not None:
         set_setting(AppSettingKey.STAR_SYNC_OUTCOME, stored, test_db)
@@ -321,14 +321,13 @@ def test_handling_the_list_while_a_sync_runs_is_refused(client, test_db):
 
 
 def test_a_resolve_request_fits_in_the_sync_lock():
-    """處理清單時拿著同步的鎖，鎖 STALE_LOCK_MINUTES 就算過期：一個請求做太久的話同步插進來，把剛加星的封存。
+    """處理清單時拿著同步的鎖，鎖 STALE_LOCK_MINUTES 就算過期：一個請求做太久、鎖被接手時本機什麼都不寫、回 409
+    （見 test_handling_that_outlived_its_lock_writes_nothing_and_leaves_the_next_holder_alone）。
 
     加星一筆最多兩次 GitHub 請求：用 github_id 問現在的名稱、加星。寫入間隔從上一筆寫入結束算起，問名稱那次跟它重疊，
     所以一筆約是「寫入間隔＋一次請求」。這裡假設網路慢時一次請求 1 秒，滿額的一批要在鎖期限的一半之內做完。
     沒涵蓋：請求平均超過約 2 秒（每筆 4 秒時 150 筆正好用完整個期限）、同一個行程裡其他加星流程跟它搶寫入間隔、
     SQLite 等鎖（每次 commit 最多 30 秒）、中途系統睡眠（鎖用牆上時間算，睡著時照樣過期）。
-    超過了也要剛好是清空清單的那一批（做完不替接手的人放鎖，下一批拿不到：見 test_handling_that_outlived_its_lock_…），
-    在插進來的同步開始拿 starred 之後、讀「是不是首次同步」之前記下完成，才會封存
     """
     from services.github import STAR_WRITE_MIN_INTERVAL_SECONDS
     from services.star_sync import RESOLVE_MAX_NAMES_PER_REQUEST, STALE_LOCK_MINUTES
@@ -338,7 +337,7 @@ def test_a_resolve_request_fits_in_the_sync_lock():
 
 
 def test_a_longer_list_in_one_request_is_refused(client, test_db):
-    """一個請求超過上限就整個拒絕、什麼都不動（也不拿鎖）：長清單由前端分批送"""
+    """一個請求超過上限就整個拒絕、什麼都不動（鎖也沒留著）：長清單由前端分批送"""
     from services.star_sync import RESOLVE_MAX_NAMES_PER_REQUEST
 
     _tracked(test_db, 1, "a/one")

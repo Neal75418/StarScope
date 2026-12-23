@@ -30,7 +30,7 @@ class TestWeeklySummaryEndpoint:
         today = utc_today()
         now = utc_now()
 
-        # 8 天前的舊快照，剛好在窗口外
+        # 8 天前的快照：沒有剛好 7 天前的，往回找到它當基準
         old_snap = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=today - timedelta(days=8),
@@ -57,9 +57,8 @@ class TestWeeklySummaryEndpoint:
     def test_total_is_the_sum_across_repos_not_an_average(self, client, mock_repo, test_db):
         """兩個 repo 才分得出加總與平均。
 
-        既有的 test_with_repo_and_snapshots 只有一個 repo，sum 與 sum//count
-        給出同一個答案——實測把 total_new_stars 改成除以 repo 數，760 個測試
-        全綠。加總 300 與平均 150 都是合理的數字，畫面上看不出哪個是對的。
+        test_with_repo_and_snapshots 只有一個 repo，除不除以 repo 數答案都一樣。
+        加總 300 與平均 150 都是合理的數字，畫面上看不出哪個是對的。
         """
         from db.models import Repo
 
@@ -181,10 +180,9 @@ class TestWeeklySummaryEndpoint:
         assert "breakout" not in data["early_signals_by_type"]
 
     def test_hn_mentions(self, client, mock_repo, test_db):
-        """週摘要裡的 HN 提及。
+        """近 7 天發表的 HN 故事會列出來。
 
-        只設 fetched_at 就期待故事出現，等於把 bug 寫成規格：
-        「本週」看的必須是故事何時發表，不是我們何時抓到它。
+        看的是發表時間（published_at），不是抓到的時間：見下一條。
         """
         now = utc_now()
 
@@ -246,7 +244,7 @@ class TestWeeklySummaryEndpoint:
         )
 
     def test_accelerating_decelerating(self, client, mock_repo, test_db):
-        """加速與減速的 repo 數。"""
+        """acceleration 為正的算進加速、不算進減速。"""
         from db.models import Signal
 
         signals = [
@@ -282,11 +280,8 @@ class TestWeeklySummaryEndpoint:
 
 
 class TestReposComparedDistinguishesNoDataFromNoChange:
-    """total_new_stars 是 0 有兩種完全不同的原因，回應必須分得出來。
-
-    實測時使用者的快照只有兩天，7 天前那一端撈不到任何東西，repo_deltas 是空的，
-    sum({}) 就是 0——畫面因此顯示「0 近 7 天新增星數」「近 7 天無變動」，
-    而同一個畫面的健康分數已經改口說「快照累積中」。
+    """total_new_stars 是 0 有兩種完全不同的原因，回應必須分得出來：淨變化真的是 0，
+    或一個 repo 都比不了（repo_deltas 是空的，加總也是 0）。
     """
 
     def test_no_baseline_reports_nothing_compared(self, test_db):
@@ -539,7 +534,7 @@ class TestEventWindowBoundary:
     """事件窗口從 period_start 當天 00:00（含）起算，不是 now − N×24h。
 
     兩種算法對 now−1d、now−10d 這種樣本給一樣的答案，測試資料只落在那裡的話分不出來；
-    只有「起點前一天的最後一秒」與「起點當天的 00:00」分得出來。
+    要用邊界上的兩筆：起點前一天的最後一秒不算，起點當天的 00:00 要算。
     """
 
     def test_midnight_of_period_start_counts_and_the_second_before_does_not(

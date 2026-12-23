@@ -136,7 +136,8 @@ def test_refuses_the_repo_source_folder_as_destination(tmp_path):
 
 def test_refuses_the_source_itself_as_destination(tmp_path):
     src = tmp_path / "sidecar"
-    _onedir(tmp_path).rename(src)  # 名字對、內容也像 stage 的產物：只剩「同一個」這道守衛
+    # 名字取成 sidecar 才過得了名稱那道守衛。訊息要說是同一個資料夾，不是「目的地在來源裡面」（路徑相同時那道也成立）
+    _onedir(tmp_path).rename(src)
 
     with pytest.raises(stage_sidecar.StageError, match="同一個"):
         stage_sidecar.stage(src, src)
@@ -161,7 +162,7 @@ def test_refuses_a_destination_that_contains_the_source(tmp_path):
 
 
 def test_replaces_a_previous_stage_but_not_anything_else(tmp_path):
-    # 上一次 stage 的產物（執行檔＋_internal）可以清；多了別的東西就不能碰
+    # 上一次 stage 的產物裡多了別的東西就不能清（只有產物時可以，見 test_clears_what_a_previous_stage_left）
     src = _onedir(tmp_path)
     dest = tmp_path / "out" / "sidecar"
     stage_sidecar.stage(src, dest)

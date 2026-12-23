@@ -102,7 +102,7 @@ class TestCandidateSelection:
     def test_truncation_keeps_the_most_sampled_candidates_not_the_least(self, test_db):
         """候選超過 MAX_CANDIDATES 時，留下的必須是取樣數最多的那批。
 
-        本檔前面幾條測試的候選都只有兩三個，遠低於上限 30——截斷根本不會
+        本檔前面幾條測試的候選都只有一兩個，遠低於上限 30——截斷根本不會
         發生，所以「候選排序寫反」對它們是隱形的（實測那個突變在只有這幾條
         時仍然全綠）。要看得見截斷，樣本數就得超過上限。
         """
@@ -116,7 +116,7 @@ class TestCandidateSelection:
 
         # 取樣最多的 t00 必須活下來；排序寫反的話它會第一個被截掉
         assert topics[0] == "t00"
-        # 取樣最少的那幾個不該擠進來
+        # 取樣最少的 t34 不在結果裡。候選排序寫反時這行照樣成立，抓得到寫反的是上一行
         assert "t34" not in topics
 
     def test_no_overlap_between_facets_yields_nothing_rather_than_guessing(self, test_db):

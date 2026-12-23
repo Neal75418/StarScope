@@ -1,7 +1,8 @@
-"""建立 repo 的每一條路徑都必須先 star，且 GitHub 失敗時本機不得改變。
+"""有 GitHub token 時，建立 repo 的每一條路徑都必須先 star，且 GitHub 失敗時本機不得改變。
 
-為什麼每一條都要：鏡像模型下，任何一條建立出未 star 的列，下一次同步都會把它
-判成「使用者取消了 star」而封存——加進去的東西自己消失。
+為什麼每一條都要：加進來卻沒在 GitHub 加星的列，首次同步之後的同步（清單沒被截斷時）會把它
+判成「使用者取消了 star」而封存——加進去的東西自己消失。沒有 token 時只改本機，
+見 test_add_still_works_without_a_token。
 """
 from datetime import datetime
 
@@ -24,8 +25,8 @@ class FakeGitHub:
         self.starred: list[tuple[str, str]] = []
         self.unstarred: list[tuple[str, str]] = []
         self.fail_star = fail_star
-        # GitHub 上同一個名稱就是同一個 id。用到這個替身的測試建的本機列都是 a/one、github_id 1：
-        # 對不上的話，加入時會把那一列當成名稱被佔走的另一個 repo。其他名稱用雜湊，代表別的 repo
+        # GitHub 上同一個名稱就是同一個 id。預設只認得 a/one（github_id 1）；本機列是別的名稱、又會被問到時，
+        # 測試要自己改 ids：對不上的話，加入時會把那一列當成名稱被佔走的另一個 repo。沒列在 ids 的名稱用雜湊，代表別的 repo
         self.ids: dict[str, int] = {"a/one": 1}
 
     async def star_repo(self, owner: str, name: str) -> None:
@@ -151,8 +152,8 @@ def test_add_still_works_without_a_token(client, test_db, monkeypatch):
 def test_adding_an_archived_repo_restores_it(client, test_db, fake_github):
     """取消追蹤過的 repo 必須能再次追蹤。
 
-    封存的列還在（那是刻意的，快照要保留），存在性檢查也看得到它——但那時回 400
-    等於告訴使用者「已經在清單裡」，而畫面上根本沒有它。使用者被永久擋住。
+    封存的列還在（快照要保留），存在性檢查也看得到它。看到就回「已經在追蹤清單」（400）的話，
+    追蹤清單上沒有它、從加入這邊又加不回來，所以加入時要復原那一列。
     """
     from datetime import datetime
 
@@ -226,7 +227,7 @@ def _rows(test_db, full_name: str) -> list[Repo]:
 def test_batch_adding_an_archived_repo_restores_it(client, test_db, fake_github):
     """探索頁把封存的 repo 當成沒追蹤、可以勾選，批次加入要跟單筆一樣復原它。
 
-    只看「列存不存在」就略過的話，畫面顯示部分成功（Added 1/2），那個 repo 仍封存、
+    只看「列存不存在」就略過的話，畫面會說它本來就在追蹤清單，那個 repo 卻仍封存、
     看不到，重試也一樣。復原的必須是同一列：舊快照、分類、警報規則都還在。刪掉重建的話
     這些會被 cascade 帶走，而 id 可能被重用，只比 id 看不出來。
     """

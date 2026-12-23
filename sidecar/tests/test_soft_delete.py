@@ -29,7 +29,7 @@ def test_archived_repo_is_absent_by_default(test_db):
 
 
 def test_lookup_by_full_name_misses_archived_by_default(test_db):
-    """這正是新增 repo 時的存在性檢查會踩到的行為。"""
+    """依名稱查也看不到封存的。新增 repo 前的存在性檢查因此要用 include_archived：封存的列還佔著 full_name 的唯一鍵"""
     _seed(test_db)
     assert test_db.query(Repo).filter(Repo.full_name == "a/gone").first() is None
 
