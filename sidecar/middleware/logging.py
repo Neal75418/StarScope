@@ -66,8 +66,7 @@ class LoggingMiddleware(BaseHTTPMiddleware):
 
         # 不包 try：UnhandledErrorMiddleware 在內層（順序在 main.py，tests/test_cors_on_error_responses.py 守住），
         # 回應開始送出前丟的例外都由它換成 500 回應；開始送出之後才丟的，BaseHTTPMiddleware 在 dispatch 回傳之後
-        # 才往外丟，這裡本來就接不到。剩下的只有它自己的 except 區塊出錯，而那裡只記 log、回固定的 JSON：
-        # stdlib 的 handler 在 emit 裡自己接住寫入錯誤，正式的 logging 設定也沒有 filter
+        # 才往外丟，這裡本來就接不到
         response = await call_next(request)
         duration_ms = (time.perf_counter() - start_time) * 1000
 
@@ -104,7 +103,6 @@ class LoggingMiddleware(BaseHTTPMiddleware):
         else:
             log_level = logging.INFO
 
-        # 建立含慢請求標記的日誌訊息
         slow_indicator = " [慢請求]" if is_slow else ""
         log_message = (
             f"[{request_id}] <-- {request.method} {request.url.path} "

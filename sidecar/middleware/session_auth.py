@@ -28,7 +28,8 @@ logger = logging.getLogger("starscope.middleware")
 # 環境變數名稱
 _SECRET_ENV_VAR = "STARSCOPE_SESSION_SECRET"
 
-# 免驗證路徑（健康檢查供外部監控使用）
+# 免驗證路徑：拿不到 secret 的人也要問得到 /api/health。app 啟動時靠它分辨佔著 port 的是不是 StarScope
+# （src-tauri/src/lib.rs 的 port_holder）
 _EXEMPT_PATHS = frozenset({"/api/health", "/"})
 
 # 請求 header 名稱

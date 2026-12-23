@@ -1,10 +1,5 @@
 """
 StarScope 的 SQLAlchemy ORM 模型。
-
-Tables:
-- repos: 被追蹤的 GitHub repo
-- repo_snapshots: repo 統計數據的歷史快照
-- signals: 計算後的訊號（velocity、delta 等）
 """
 
 from datetime import datetime, date
@@ -16,7 +11,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from utils.time import utc_now  # noqa: F401 — 用於 mapped_column default/onupdate callable
 
-# 避免程式碼重複警告的常數
+# 外鍵目標與 cascade 設定的字串抽成常數（這種字串在同一個檔寫到三次，SonarLint 會報 S1192）
 CASCADE_DELETE_ORPHAN = "all, delete-orphan"
 FK_REPOS_ID = "repos.id"
 FK_CATEGORIES_ID = "categories.id"
@@ -53,7 +48,7 @@ class Repo(Base):
     unstarred_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # 最近一次從封存放回追蹤清單的時間（見 db/soft_delete.restore）。added_at 沿用第一次加入的，封存期間的
     # 版本、HN 抓取與偵測都看不到它：畫面分哪些專案還沒檢查過時要看這個（見 services/check_coverage）。
-    # 只有新版會寫：舊版復原的列這裡留著舊值或 NULL
+    # v1.2.0 起才寫這一欄：更早的版本復原的列，這裡留著舊值或 NULL
     restored_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # GitHub 上 star 的時間。added_at 在批次同步後全部是同一天，表達不了收藏時長，
     # 而「star 很久＝有價值」是判斷去留的依據。
@@ -175,7 +170,7 @@ class AlertRule(Base):
     threshold: Mapped[float] = mapped_column(Float, nullable=False)
 
     # 狀態
-    enabled: Mapped[bool] = mapped_column(Integer, default=True)  # SQLite 無 bool 型別，使用 int
+    enabled: Mapped[bool] = mapped_column(Integer, default=True)  # 欄位型別是 Integer：讀出來是 0／1，不是 True／False
 
     # 時間戳記
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
@@ -289,7 +284,7 @@ class SimilarRepo(Base):
     # 相似度指標
     similarity_score: Mapped[float] = mapped_column(Float, nullable=False)  # 0.0-1.0
     shared_topics: Mapped[str | None] = mapped_column(String(2048), nullable=True)  # 共同 topics 的 JSON 陣列
-    same_language: Mapped[bool] = mapped_column(Integer, nullable=False, default=False)  # SQLite 布林值
+    same_language: Mapped[bool] = mapped_column(Integer, nullable=False, default=False)  # 讀出來是 0／1（欄位型別是 Integer）
 
     # 時間戳記
     calculated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
@@ -385,7 +380,7 @@ class EarlySignal(Base):
     star_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     percentile_rank: Mapped[float | None] = mapped_column(Float, nullable=True)  # 0-100
     # 描述模板的結構化參數（顯示文案由前端依語系渲染，description 是 fallback）：
-    # baseline_value＝比較基準（sudden_spike 的平均日增、breakout 的前週 velocity）
+    # baseline_value＝比較基準（sudden_spike 是之前的平均日增，breakout 是前幾週的日均）
     # context_title＝viral_hn 的 HN 標題（內容非文案，不翻譯）
     baseline_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     context_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -395,7 +390,7 @@ class EarlySignal(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # 使用者互動
-    acknowledged: Mapped[bool] = mapped_column(Integer, default=False)  # SQLite 布林值
+    acknowledged: Mapped[bool] = mapped_column(Integer, default=False)  # 讀出來是 0／1（欄位型別是 Integer）
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # 關聯
@@ -430,7 +425,6 @@ class AppSettingKey(StrEnum):
     SIGNAL_SUDDEN_SPIKE_MULTIPLIER = "signal_sudden_spike_multiplier"
     SIGNAL_BREAKOUT_VELOCITY_THRESHOLD = "signal_breakout_velocity_threshold"
     SIGNAL_VIRAL_HN_MIN_SCORE = "signal_viral_hn_min_score"
-    # 熱門主題建議（手動更新，見 services/trending_topics.py）
     # 最近一次星標同步做完的時間：設定頁的「上次同步」。首次同步列出待決清單時清掉、處理完才寫上
     # （前端靠它判斷逾時的清單動作做完了沒）
     LAST_STAR_SYNC_AT = "last_star_sync_at"
@@ -468,6 +462,7 @@ class AppSettingKey(StrEnum):
     STAR_SYNC_RUNNING = "star_sync_running"
     # 最近一次同步留給設定頁的清單（首次同步待決定的、名稱被擋住沒加入的），JSON；見 star_sync.read_star_sync_outcome
     STAR_SYNC_OUTCOME = "star_sync_outcome"
+    # 熱門主題建議（手動更新，見 services/trending_topics.py）
     TRENDING_TOPICS_CACHE = "trending_topics_cache"
     TRENDING_GLOBAL_COUNTS = "trending_global_counts"
     TRENDING_PROGRESS = "trending_progress"
@@ -584,7 +579,7 @@ class FeedItem(Base):
 
 
 class SeenRepo(Base):
-    """已在 feed 出現過的 repo；推過不再推，dismissed 者永不回鍋。"""
+    """已在 feed 出現過的 repo：在這張表裡的不會再進 feed。dismissed 只記使用者在 feed 按過「不感興趣」，產生 feed 時不讀它。"""
     __tablename__ = "seen_repos"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

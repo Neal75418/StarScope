@@ -89,7 +89,7 @@ def _record_app_version() -> None:
 
     純診斷：外部使用者沒有任何遙測，回報問題時「這個 DB 上次是哪一版開的」
     是唯一能還原升級路徑的線索。刻意不做成手工維護的 schema 版本號——
-    那種數字靠人記得 bump，忘了就是錯的，而這個永遠等於事實。
+    那種數字靠人記得 bump，忘了就是錯的；這個由啟動流程自己寫。
 
     失敗不擋啟動：它只是線索，不是功能。
     """
@@ -122,8 +122,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     init_db()
     _record_app_version()
 
-    # 檢查 GitHub token（從 DB 的 OAuth 或環境變數）。必須在 init_db() 之後：
-    # 全新安裝時 app_settings 表還不存在，放前面每次首次啟動都會記一條
+    # 檢查有沒有 GitHub token（連結 GitHub 時存進 Keyring 的，或環境變數）。必須在 init_db() 之後：
+    # Keyring 裡沒有時會改查 app_settings，全新安裝時那張表還不存在，放前面每次首次啟動都會記一條
     # 「no such table」的 WARNING
     github_token = os.getenv(GITHUB_TOKEN_ENV_VAR)
     has_oauth_token = False
@@ -209,21 +209,17 @@ app = FastAPI(
     """,
     version=APP_VERSION,
     lifespan=lifespan,
-    # OpenAPI 配置（正式環境停用）
     docs_url=None if _IS_PRODUCTION else "/api/docs",
     redoc_url=None if _IS_PRODUCTION else "/api/redoc",
     openapi_url=None if _IS_PRODUCTION else "/api/openapi.json",
-    # 聯絡資訊
     contact={
         "name": "StarScope Team",
         "url": "https://github.com/Neal75418/StarScope",
     },
-    # 授權資訊
     license_info={
         "name": "MIT License",
         "url": "https://opensource.org/licenses/MIT",
     },
-    # 伺服器資訊
     servers=[
         {
             "url": "http://localhost:8008",
@@ -234,7 +230,6 @@ app = FastAPI(
             "description": "本地環境"
         }
     ],
-    # 標籤元數據
     openapi_tags=[
         {
             "name": "health",
@@ -454,8 +449,9 @@ ALLOWED_ORIGINS = get_allowed_origins()
 
 # ⚠️ 後 add 的在外層。由外到內：CORS → Logging → UnhandledError → LocalRequestGuard → SessionAuth。
 # CORS 一定要最外層：內層 middleware 自己回的 403／500 不帶 CORS header 的話，前端讀不到，
-# 只會顯示「Network error」。tests/test_cors_on_error_responses.py 守住 CORS 在其他層外面、
-# UnhandledError 在 Logging 內層；其餘三層的相對順序沒有測試。
+# 只會顯示「Network error」。有測試守住的順序：CORS 在會自己回錯誤的三層（UnhandledError、LocalRequestGuard、
+# SessionAuth）外面、UnhandledError 在 Logging 內層（tests/test_cors_on_error_responses.py），LocalRequestGuard 在
+# Logging 內層（tests/test_local_request_guard.py）。其他幾對的先後沒有測試。
 
 # Per-session secret 驗證 middleware（preflight 由外層的 CORS 直接回應，到不了這裡）
 app.add_middleware(SessionAuthMiddleware)
@@ -515,9 +511,8 @@ def run_server() -> None:
             host=host,
             port=port,
             reload=True,
-            # 測試產物與虛擬環境不該觸發重啟：pytest --cov 會在 sidecar/ 底下寫出
-            # .coverage 與 coverage.xml，htmlcov/ 更是好幾百個檔案。它們都在
-            # .gitignore 裡，但 watchfiles 不看 .gitignore。
+            # uvicorn 只在 *.py 變動時重啟（沒傳 reload_includes），.coverage、coverage.xml、htmlcov/ 這些測試產物
+            # 本來就不會觸發。`.venv/*` 只擋得到 .venv 正下方的檔，擋不到 .venv/lib/… 底下的 .py
             reload_excludes=[".coverage", "coverage.xml", "htmlcov/*", ".venv/*", "*.pyc"],
         )
     else:

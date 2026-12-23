@@ -1,6 +1,6 @@
 """
 應用程式常數。
-集中管理 magic numbers 與設定值。
+不是每個門檻都在這裡：只有一個服務用的，有些放在那個服務裡（例如 services/anomaly_detector.py）。
 """
 
 from enum import StrEnum
@@ -18,7 +18,7 @@ ALERT_COOLDOWN_SECONDS = 3600  # 重複警報間隔 1 小時
 # 背景收集器的警報檢查排在同步與抓取之後，前後兩輪抓取的耗時差也要蓋過
 ALERT_COOLDOWN_GRACE_SECONDS = 300
 
-# API 限制
+# GET /api/repos 的 per_page 上限（自己的端點，不是 GitHub 的每頁上限）
 MAX_REPOS_PER_PAGE = 100
 
 # 推薦引擎批量寫入大小
@@ -34,15 +34,15 @@ MAX_SNAPSHOT_RETENTION_DAYS = 730
 GITHUB_STATUS_CHECK_TIMEOUT_SECONDS = 10.0
 
 # 情境訊號清理
-CONTEXT_SIGNAL_MAX_AGE_DAYS = 90  # 超過此天數的訊號將被移除
-CONTEXT_SIGNAL_MAX_PER_REPO = 100  # 每個 repo 最多保留的訊號數
+CONTEXT_SIGNAL_MAX_AGE_DAYS = 90  # 這麼多天沒再抓到的訊號會被清掉（看 fetched_at，不是發表時間）
+CONTEXT_SIGNAL_MAX_PER_REPO = 100
 
 # 警報查詢上限
 MAX_ALERTS_PER_QUERY = 500
 
 # GitHub 設定
 GITHUB_API_TIMEOUT_SECONDS = 30.0
-GITHUB_TOKEN_ENV_VAR = "GITHUB_TOKEN"  # GitHub token 的環境變數名稱
+GITHUB_TOKEN_ENV_VAR = "GITHUB_TOKEN"
 # GitHub REST 改連的網址（只給 e2e 連本機的假 GitHub 用），見 services/github.resolve_github_api_base
 GITHUB_API_BASE_ENV_VAR = "STARSCOPE_GITHUB_API_BASE"
 
@@ -78,10 +78,10 @@ class SignalType(StrEnum):
     VELOCITY = "velocity"  # 每日 star 數
     ACCELERATION = "acceleration"  # velocity 的變化率
     TREND = "trend"  # -1, 0, 1（下降、穩定、上升）
-    FORKS_DELTA_7D = "forks_delta_7d"  # 7 天 fork 變化量
-    FORKS_DELTA_30D = "forks_delta_30d"  # 30 天 fork 變化量
-    ISSUES_DELTA_7D = "issues_delta_7d"  # 7 天 issue 變化量
-    ISSUES_DELTA_30D = "issues_delta_30d"  # 30 天 issue 變化量
+    FORKS_DELTA_7D = "forks_delta_7d"
+    FORKS_DELTA_30D = "forks_delta_30d"
+    ISSUES_DELTA_7D = "issues_delta_7d"
+    ISSUES_DELTA_30D = "issues_delta_30d"
 
 
 class AlertOperator(StrEnum):
@@ -120,8 +120,8 @@ RELEASE_FETCH_INTERVAL_MINUTES = 180
 class EarlySignalType(StrEnum):
     """Early Signal 類型常數。"""
     RISING_STAR = "rising_star"      # 高 velocity + 低 star 數
-    SUDDEN_SPIKE = "sudden_spike"    # 單日異常成長
-    BREAKOUT = "breakout"            # 加速度轉正
+    SUDDEN_SPIKE = "sudden_spike"    # 最新兩筆快照之間的日均增量遠高於之前的平均
+    BREAKOUT = "breakout"            # 前幾週停滯或下滑，本週 velocity 達到門檻
     VIRAL_HN = "viral_hn"            # Hacker News 熱門
 
 

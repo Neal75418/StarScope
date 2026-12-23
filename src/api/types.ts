@@ -292,7 +292,7 @@ export interface EarlySignal {
   velocity_value: number | null;
   star_count: number | null;
   percentile_rank: number | null;
-  /** 描述模板的比較基準（sudden_spike 平均日增、breakout 前週 velocity）；舊列為 null */
+  /** 描述模板的比較基準（sudden_spike 是之前的平均日增、breakout 是前幾週的日均）；其他類型與舊列為 null */
   baseline_value: number | null;
   /** viral_hn 的 HN 標題（內容非文案，不翻譯）；舊列為 null */
   context_title: string | null;

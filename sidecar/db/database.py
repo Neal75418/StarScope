@@ -61,9 +61,11 @@ DATABASE_URL = sqlite_url(DATABASE_PATH)
 
 def set_sqlite_pragma(dbapi_connection, _connection_record):
     """
-    設定 SQLite 優化參數（每條新連線都執行一次）。
-    WAL 模式提升併發讀寫效能。cache_size 是單一連線的快取；engine 用 NullPool，
-    所以只在同一個 session 內有效。
+    每條新連線都執行一次的 PRAGMA。
+    - foreign_keys 不是效能設定：SQLite 預設不執行外鍵，沒開的話 ON DELETE CASCADE 不會發生
+      （哪些表的刪除只靠它，見 .claude/rules/sidecar.md）
+    - WAL 模式提升併發讀寫效能
+    - cache_size 是單一連線的快取：engine 用 NullPool，連線在交易結束時就關掉，快取跟著沒了
     """
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
@@ -75,11 +77,11 @@ def set_sqlite_pragma(dbapi_connection, _connection_record):
 def create_app_engine(url: str) -> Engine:
     """建立 sidecar 用的 SQLite engine。
 
-    NullPool：每個 session 各開一條連線、用完就關，沒有「等連線」這回事。
+    NullPool：session 每個交易各開一條連線，commit、rollback 或關掉 session 時就關，沒有「等連線」這回事。
     有上限的連線池（SQLAlchemy 2.0 對 SQLite 檔案的預設 QueuePool 5+10）在同時進行中的
     請求超過上限時會排隊；在 event loop 上排隊的話整個 sidecar 卡死到 pool timeout。
-    加大池子沒用——連線從查詢一路佔到 get_db 收尾，佔用數跟著進行中的請求數走。
-    代價是每個 session 都要重開連線、重跑 PRAGMA、從空的 page cache 開始：
+    加大池子沒用——連線從查詢一路佔到交易結束（沒有 commit 的請求就是到 get_db 收尾），佔用數跟著進行中的請求數走。
+    代價是每個交易都要重開連線、重跑 PRAGMA、從空的 page cache 開始（迴圈裡逐筆 commit 就逐筆重開）：
     e2e 實測（小資料庫）median 多約 1ms、p90 多約 10ms。
 
     hide_parameters：SQLAlchemy 的錯誤字串預設附上 SQL 參數的值（`[parameters: ...]`），存 GitHub 帳號時碰到
@@ -182,13 +184,15 @@ def ensure_columns(target_engine: Engine | None = None, metadata: MetaData | Non
     create_all() 只建新表、對已存在的表完全不動，所以這一步不可省。
 
     能力邊界——做兩件事：對既有表 ADD COLUMN，以及把**非唯一索引**對齊 model
-    （CREATE INDEX IF NOT EXISTS；新欄位、既有欄位都算；對既有資料不會失敗、冪等）。
-    原則：能安全補的加法一律補，補了會炸資料的一律拒絕。
+    （缺的建立，同名但欄位不同或是 partial 的先 DROP 再建；新欄位、既有欄位都算；對既有資料不會失敗、冪等）。
+    原則：能安全補的一律補，補了會炸資料的一律拒絕。
     下列差異**偵測得到**，會拋 SchemaNeedsMigration 讓啟動當場失敗而不是默默跳過：
       - 新欄位 NOT NULL 且沒有 server_default（既有列沒有值可填）
       - 新欄位帶 FOREIGN KEY、unique=True／唯一索引，或被任何表級約束涵蓋
-    下列差異**偵測不到**，會靜默留著：改型別、改名、刪欄位、既有欄位上的唯一約束
-    或唯一索引、文字型 CheckConstraint、需要回填的資料。這些只能靠人判斷——
+      - 同名的索引在資料庫裡是唯一、在 model 是非唯一
+    下列差異**偵測不到**，會靜默留著（不只這些）：改型別、改名（新名字被當成新欄位：補得上就補，補不上就拋錯；
+    舊欄位留著）、刪欄位、在既有欄位上加唯一約束或唯一索引、拿掉它們（上面那種同名索引除外）、
+    文字型 CheckConstraint、需要回填的資料。這些只能靠人判斷——
     `.claude/rules/sidecar.md` 的「schema 變更」一節列了該引入 alembic 的條件。
 
     NOT NULL + server_default 會補成 `DEFAULT <常數> NOT NULL`（SQLite 接受常數
@@ -249,8 +253,8 @@ def ensure_columns(target_engine: Engine | None = None, metadata: MetaData | Non
     #   - 同名但欄位組合不同、或是 partial index → 非唯一索引可以安全重建（DROP + CREATE）。
     #     只靠 IF NOT EXISTS 會因為同名而無聲跳過，還記一條假的「已補上」
     #   - 同名但資料庫側是唯一索引 → 拒絕：拿掉唯一約束是 migration 的決定，不該在啟動時默默做
-    # 比對不到 partial index 的 WHERE 條件與 expression index（PRAGMA index_info 對運算式回 None），
-    # model 裡沒有這兩種；若出現，前者會被當成不對齊而重建、後者會被當成缺少而建立。
+    # 比對不到 partial index 的 WHERE 條件與 expression index（PRAGMA index_info 對運算式回 None）。
+    # model 裡沒有這兩種，這段也不支援：加了的話，有的情況每次啟動都被重建（DROP 再 CREATE），有的情況一直不會建。
     from sqlalchemy.schema import CreateIndex
 
     def _quoted(ident: str) -> str:

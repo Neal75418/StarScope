@@ -32,7 +32,6 @@ def setup_query_logging(engine: Engine) -> None:
     @event.listens_for(engine, "before_cursor_execute")
     def before_cursor_execute(conn, _cursor, statement, _parameters, _context, _executemany):
         """查詢執行前的事件處理器"""
-        # 在連線上儲存開始時間
         conn.info.setdefault("query_start_time", []).append(time.perf_counter())
 
         # 記錄查詢（DEBUG 級別，不記錄參數避免洩漏敏感資料）
@@ -42,7 +41,6 @@ def setup_query_logging(engine: Engine) -> None:
     @event.listens_for(engine, "after_cursor_execute")
     def after_cursor_execute(conn, _cursor, statement, _parameters, _context, _executemany):
         """查詢執行後的事件處理器"""
-        # 計算執行時間
         start_time = conn.info["query_start_time"].pop(-1)
         elapsed: float = time.perf_counter() - start_time
 
@@ -70,7 +68,5 @@ def setup_query_logging(engine: Engine) -> None:
         # 記錄正常查詢時間（DEBUG 級別，避免 INFO 刷屏）
         elif logger.isEnabledFor(logging.DEBUG):
             logger.debug(f"[查詢日誌] 查詢完成 ({elapsed:.3f}s)")
-
-    # PRAGMA 由 database.py set_sqlite_pragma 統一管理，勿在此重複設定
 
     logger.info(f"[查詢日誌] 資料庫查詢日誌已啟用（慢查詢閾值: {SLOW_QUERY_THRESHOLD:.1f}s）")

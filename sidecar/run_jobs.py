@@ -1,7 +1,7 @@
 """
 無頭收集器：不開 GUI 也能收資料。
 
-launchd 每小時執行一次（睡眠期間跳過，開蓋後補跑一次）。跑的是跟 App 啟動時同一輪收集
+launchd 每小時執行一次（睡眠期間跳過）。跑的是跟 App 啟動時同一輪收集
 （services/collection.py 的 run_collection_cycle：星標同步 → 抓取 → 警報 → HN → 新版本 → 快照清理），
 另外補跑超過 24 小時的備份（App 的 02:00 排程備份只在 App 恰好開著時跑）。
 
@@ -13,14 +13,14 @@ core_rate_limited_until）。
 fetch_all_lock 只擋行程內同時，跨行程極端同時的最壞情況是重複抓一輪相同的
 值，寫入冪等。
 
-離線時在預檢就退出（exit 0）：不對 94 個 repo 各失敗一次灌爆失敗計數器，
+離線時在預檢就退出（exit 0）：不讓每個 repo 各失敗一次，
 下一個小時 launchd 自然重試——節奏本身就是重試機制。
 
 日誌：INFO 以上只寫 stdout（setup_logging 不帶 log_dir），不寫 App 的 starscope.log——兩個行程各自輪替同一個檔會
 互相干擾。launchd 把 stdout 與 stderr 都寫進 ~/.starscope/jobs.log（見 scripts/launchd/ 的 plist），這個檔沒有輪替：
 一輪寫的 INFO 行數要跟追蹤幾個 repo 無關，逐 repo 的只記發生時才有的事（抓取失敗、觸發警報、改名）。
 一般情況下每輪最後一行是心跳，用 print 寫、格式固定：`[collector] <開始時間> <結果> in <秒數>s`，丟出例外時是
-`[collector] <開始時間> FAILED after <秒數>s: <例外>`。整輪逾時當下警報檢查還在執行緒裡跑、又過了 asyncio.run
+`[collector] <開始時間> FAILED after <秒數>s: <例外>`。整輪逾時當下警報檢查或快照清理還在執行緒裡跑、又過了 asyncio.run
 收尾等執行緒的上限（300 秒）還沒做完的話，它做完時寫的日誌會落在 FAILED 之後。
 """
 import asyncio
@@ -72,8 +72,8 @@ async def run_once() -> str:
         backup_ok = _backup_if_stale()
 
         # 心跳不能對抓取失敗說「ok」：job 把可恢復錯誤吞掉是為了不讓排程中斷，
-        # 但 launchd 這邊每輪的結果摘要只有這一行——94/94 失敗還寫 ok 的話，
-        # 「心跳正常、資料黑洞」的盲區就回來了。警報有規則沒檢查完、HN 與版本沒抓完、快照沒清成、補跑的備份失敗也一樣：
+        # 但 launchd 這邊每輪的結果摘要只有這一行——全部失敗還寫 ok 的話，
+        # 看心跳會以為一切正常，其實一筆資料都沒收到。警報有規則沒檢查完、HN 與版本沒抓完、快照沒清成、補跑的備份失敗也一樣：
         # 同目錄的備份是本機資料唯一的保護
         outcome = _describe_fetch(result.fetch_counts)
         for problem in (result.alert_problem, result.context_problem, result.release_problem, result.cleanup_problem):
@@ -88,9 +88,8 @@ async def run_once() -> str:
 def _describe_fetch(counts: "dict[str, int | str] | None") -> str:
     """把抓取結果翻成心跳字串。
 
-    None＝同一行程內已有一輪抓取在跑（`fetch_all_lock` 是 asyncio.Lock，
-    只擋行程內；App 內嵌 sidecar 的排程路徑會發生，collector 行程單獨
-    執行時這個分支不可達）。
+    None＝同一個行程裡已有一輪抓取在跑（`fetch_all_lock` 是 asyncio.Lock，只擋同一個行程）。
+    App 的排程會碰到；collector 自己一個行程跑時走不到這個分支。
     """
     if counts is None:
         return "ok (fetch busy elsewhere)"

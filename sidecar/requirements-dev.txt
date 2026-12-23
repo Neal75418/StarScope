@@ -5,7 +5,7 @@
 # 沒有執行期消費者，只為了讓 alembic/ 目錄在編輯器裡解析得出來；見 alembic/README.md
 alembic>=1.18.4,<2.0.0
 
-# Testing
+# 測試工具
 # 測試讀 .github 底下的 workflow（tests/test_github_workflows.py）
 pyyaml>=6.0,<7.0
 pytest>=8.3.3,<10.0.0

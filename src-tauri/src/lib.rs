@@ -35,8 +35,9 @@ struct SidecarState {
 const SIDECAR_PORT: u16 = 8008;
 /// 檢查 port 被誰佔著的總時間上限（連線加讀回應）：對方慢慢回也不能拖住 sidecar 的啟動
 const PORT_PROBE_BUDGET: Duration = Duration::from_secs(1);
-/// 佔著 port 的是 StarScope 時，等它放開的上限：上一個 app 剛關或剛當掉時，它的 sidecar
-/// 最慢要 cleanup 的 3 秒＋看門的 2 秒才開始關閉（關閉時先放開 port）
+/// 佔著 port 的是 StarScope 時，等它放開的上限。上一個 app 剛關：cleanup_sidecar 在 Unix 送 SIGTERM，
+/// 沒結束的話 SIDECAR_STOP_TIMEOUT（3 秒）後 SIGKILL（Windows 直接 kill）；
+/// 剛當掉：它的 sidecar 靠看門發現，最晚約 2 秒才開始關閉（關閉時先放開 port）
 const STARSCOPE_RELEASE_WAIT: Duration = Duration::from_secs(6);
 const STARSCOPE_RELEASE_POLL: Duration = Duration::from_millis(250);
 // 送給前端的事件：前端在 src/constants/events.ts 的 TAURI_EVENTS 有同值的名稱，emit 一律用這裡的 const、不寫字面量
@@ -94,14 +95,7 @@ fn generate_session_secret() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// 匯出與下載：在 Rust 端開原生「另存新檔」並寫檔，回傳是否已儲存（取消為 false）。
-///
-/// 不用 fs plugin 讓前端寫檔：那樣 dialog 選過的檔、以及拖進視窗的檔案與資料夾（遞迴）
-/// 都會留在 fs scope 直到 app 關閉，前端一旦被注入腳本就能不經對話框寫進去。
-/// 這裡前端只交出內容與建議檔名，永遠拿不到可寫的路徑。
-///
-/// 也不用 `<a download>`：wry 在沒有 download handler 時會直接取消 WKWebView 的下載，
-/// macOS 上按了沒有任何反應。
+/// 匯出會用到的副檔名；檔名是別的副檔名或沒有副檔名時一律用 .txt（見 sanitize_save_file_name）
 const SAVE_FILE_EXTENSIONS: [&str; 4] = ["json", "csv", "txt", "png"];
 
 /// 前端給的建議檔名只留最後一段、換掉保留字元，副檔名限定在匯出會用到的幾種。
@@ -133,6 +127,14 @@ fn sanitize_save_file_name(requested: &str) -> String {
     }
 }
 
+/// 匯出與下載：在 Rust 端開原生「另存新檔」並寫檔，回傳是否已儲存（取消為 false）。
+///
+/// 不用 fs plugin 讓前端寫檔：那樣 dialog 選過的檔、以及拖進視窗的檔案與資料夾（遞迴）
+/// 都會留在 fs scope 直到 app 關閉，前端一旦被注入腳本就能不經對話框寫進去。
+/// 這裡前端只交出內容與建議檔名，永遠拿不到可寫的路徑。
+///
+/// 也不用 `<a download>`：wry 在沒有 download handler 時會直接取消 WKWebView 的下載，
+/// macOS 上按了沒有任何反應。
 #[tauri::command]
 async fn save_file(
     window: tauri::WebviewWindow,
@@ -206,12 +208,11 @@ const MAX_RETRIES: u32 = 3;
 const INITIAL_DELAY_MS: u64 = 500;
 
 /// 計算第 n 次重試的 exponential backoff delay（毫秒）。
-/// 使用 `saturating_mul` 防止大 attempt 值溢出。
 fn retry_delay_ms(attempt: u32, initial_delay_ms: u64) -> u64 {
     initial_delay_ms.saturating_mul(2u64.pow(attempt))
 }
 
-/// 啟動 Python sidecar，失敗時以 exponential backoff 重試，最終優雅降級。
+/// 啟動 Python sidecar。spawn 失敗就重試，每次等的時間加倍；重試用完或找不到執行檔就回報 SpawnFailed：app 照開，前端顯示資料引擎無法啟動。
 /// session secret 透過 `Command::env()` 傳給 sidecar，避免在多執行緒環境呼叫 `std::env::set_var`。
 /// 在背景執行緒中執行，避免阻塞 UI 主執行緒。
 fn start_sidecar(app: &App) {
@@ -427,7 +428,7 @@ mod tests {
 
     #[test]
     fn retry_delay_saturates_on_overflow() {
-        // 2^63 * 2 would overflow u64; saturating_mul clamps to u64::MAX
+        // 2^63 × 2 超過 u64：saturating_mul 停在 u64::MAX
         assert_eq!(retry_delay_ms(63, 2), u64::MAX);
     }
 
@@ -539,7 +540,7 @@ mod tests {
     }
 
     /// 在一個空的 port 上回一次 HTTP 回應，回傳那個 port。
-    /// 請求必須是打 health 的 HTTP/1.1 且帶 Host：真的 sidecar 對沒有 Host 的請求回 400
+    /// 請求必須是打 health 的 HTTP/1.1 且帶 Host：真的 sidecar 會拒絕沒有 Host 的請求
     fn serve_once(body: &'static str) -> u16 {
         use std::io::{Read, Write};
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -878,7 +879,6 @@ fn setup_tray(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show_item, &refresh_item, &quit_item])?;
 
-    // 安全取得預設視窗圖示，未設定時回傳錯誤
     // 需要 clone — TrayIconBuilder::icon() 會取得所有權
     let icon = app
         .default_window_icon()

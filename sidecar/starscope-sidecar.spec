@@ -1,6 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller spec file for StarScope sidecar
-# Build with: pyinstaller starscope-sidecar.spec
+# StarScope sidecar 的 PyInstaller 打包設定
+# 打包：pyinstaller starscope-sidecar.spec
 
 block_cipher = None
 
