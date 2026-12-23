@@ -193,7 +193,8 @@ class TestPersonalizedRecommendations:
         assert rec["trend"] == 1
 
     def test_structured_same_language(self, client, test_db):
-        """語言相同時 same_language 為 true。"""
+        """SimilarRepo 記的 same_language 是 true 時，回應也是 true（沒有驗 false）。
+        語言怎麼比對在 test_services_recommender 守。"""
         source = _create_repo(test_db, "owner", "py-proj", "Python")
         target = _create_repo(test_db, "ext", "py-lib", "Python")
 

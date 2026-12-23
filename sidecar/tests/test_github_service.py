@@ -524,7 +524,6 @@ class TestGitHubService:
         """get_github_service 從環境變數讀 token。"""
         from services.github import get_github_service, reset_github_service
 
-        # 先重設，確保從乾淨的狀態開始
         reset_github_service()
 
         with patch('services.settings.get_setting', return_value=None):
@@ -537,10 +536,9 @@ class TestGitHubService:
         reset_github_service()
 
     def test_get_github_service_no_token(self):
-        """沒有 token 時服務照樣能用（會受限流）。"""
+        """沒有 token 時照樣建得出 service，標頭不帶 Authorization。"""
         from services.github import get_github_service, reset_github_service
 
-        # 先重設，確保從乾淨的狀態開始
         reset_github_service()
 
         with patch('services.settings.get_setting', return_value=None):
@@ -555,7 +553,6 @@ class TestGitHubService:
         """get_github_service 每次回傳同一個實例。"""
         from services.github import get_github_service, reset_github_service
 
-        # 先重設，確保從乾淨的狀態開始
         reset_github_service()
 
         # patch 掉 token 讀取：不得碰真實 Keychain / 真實 DB 檔
@@ -773,13 +770,10 @@ class TestStargazersUseTheRepoFoundById:
 
 
 class TestStarWrites:
-    """star 寫入的真實 HTTP 行為。
+    """star 寫入的 HTTP 行為。
 
-    這裡刻意用真的 httpx.Response 與 MockTransport，不用 MagicMock：star 端點回的是
-    204 No Content（body 為空），而 MagicMock 的 .json() 是假造的，永遠不會像真的
-    一樣拋 JSONDecodeError——本檔其餘測試都用 MagicMock，所以完全測不到這個形狀。
-    實際發生過：star 送達 GitHub、回應 204、解析炸掉，端點回 500，本機沒建列，
-    使用者看到「加了又自己消失」。
+    刻意用真的 httpx.Response 與 MockTransport：star 端點回 204 No Content、body 是空的，解析它會丟 JSONDecodeError，
+    MagicMock 的 .json() 不會。程式去解析的話，star 已經送達 GitHub，加入的端點卻回 500、本機沒建列。
     """
 
     @staticmethod
@@ -1452,11 +1446,10 @@ class TestGetRepoByNameOrId:
 
 
 class TestRedirects:
-    """GitHub 對改名或轉移過的 repo 回 301。
+    """GitHub 對改名或轉移過的 repo 回 301（例如 facebook/react → /repositories/10270250），httpx 預設不跟隨導向。
 
-    httpx 預設不跟隨導向，所以那種 repo 的抓取會直接失敗——而且是無聲的：
-    排程抓取記一筆錯誤就跳過，那個 repo 從此不再更新，畫面上看不出來。
-    實測 facebook/react 就是 301 → /repositories/10270250。
+    沒設 follow_redirects 的話，用舊名稱抓會失敗。星標同步沒把名稱換成新的（例如沒連結 GitHub、或沒在 GitHub 加星）時，
+    那個 repo 就停止更新；設定頁的系統診斷只說有幾個 repo 抓取失敗，是哪一個要看日誌。
     """
 
     def test_the_real_client_follows_redirects(self):
@@ -1561,13 +1554,7 @@ class TestARejectedTokenIsRemembered:
 
 
 class TestGetLatestReleaseHandlesNeverReleased:
-    """`/releases/latest` 對「從沒發過版」的 repo 回 404，那不是錯誤。
-
-    少了這條，實測把 `if response.status_code == 404: return None`
-    拿掉，767 個測試全綠。而該函式的 docstring 自己就記著——94 個追蹤中的
-    repo 有 34 個從沒發過版，全部走這條路。少了這個分支，每次版本檢查都會
-    對三分之一的清單拋 GitHubNotFoundError。
-    """
+    """`/releases/latest` 對從沒發過版的 repo 回 404：那不是錯誤，要回 None。"""
 
     @pytest.mark.asyncio
     async def test_never_released_returns_none_instead_of_raising(self):

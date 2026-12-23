@@ -1,8 +1,8 @@
 """使用者環境裡的 OTEL_* 不能讓資料引擎起不來。
 
 fastapi 會帶進 opentelemetry-api，它照這些變數找外掛：propagator 沒安裝時 import 就拋錯，provider 沒安裝時每個請求都 500。
-這些變數多半是使用者在 shell 裡替別的專案設的。都在子行程裡帶著它們真的 import 進入點：讀取的時機在 import 當下，
-直接呼叫清理的函式看不出它是不是排在 fastapi 之前。
+這些變數多半是使用者在 shell 裡替別的專案設的。都在子行程裡帶著它們真的 import 進入點，main 的再打一個請求：
+propagator 在 import fastapi 時就讀，直接呼叫清理的函式看不出它是不是排在那之前；provider 到處理請求時才讀。
 """
 
 import os

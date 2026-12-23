@@ -102,7 +102,8 @@ def _release_step(job: str, name: str) -> dict[str, Any]:
 
 
 def test_release_builds_do_not_restore_the_rust_cache():
-    """快取裡是編好的依賴，cargo 不驗內容，而 default branch 上其他 workflow 寫的快取 tag 的 run 讀得到。"""
+    """正式發版不還原 Rust 快取：裡面是編好的依賴，cargo 不驗內容，而 tag 的 run 讀得到其他 workflow 在 default branch
+    上寫的快取。"""
     assert "github.ref_type != 'tag'" in _release_step("build", "Cache Rust dependencies").get("if", "")
 
 

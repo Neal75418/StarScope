@@ -1,4 +1,4 @@
-"""main.py 啟動序列裡「不擋啟動、但也不能無聲」的步驟。"""
+"""main.py 的啟動：lifespan 的步驟、run_server 的各種模式與父行程看門、.env 什麼時候讀、啟動失敗要進日誌。"""
 import logging
 import os
 import sqlite3
@@ -297,7 +297,7 @@ async def test_release_mode_startup_failure_reaches_the_app_log(
 
 
 def test_the_startup_runs_one_collection_cycle(client, inert_lifespan):
-    """啟動時跑一輪收集（第一步是星標同步，見 test_collection；首次同步待決定的存在後端，設定頁讀得到，不用分背景或手動）"""
+    """啟動時跑一輪收集，標記是「啟動」（那一輪做什麼在 test_collection 守）"""
     import time
 
     deadline = time.monotonic() + 5

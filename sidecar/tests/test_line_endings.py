@@ -42,7 +42,8 @@ def _tracked_shell_scripts() -> list[str]:
 
 def test_shell_scripts_check_out_with_lf_line_endings():
     scripts = _tracked_shell_scripts()
-    # 推導寫錯（shebang 比不到、副檔名漏掉）時清單會變少，下面的檢查就空過了：每一類各點名一個
+    # 推導寫錯而清單變少時，下面的檢查會空過：先點名幾個一定要在的。這四個都有兩種認法（shebang，加上 .sh 或 .husky），
+    # 兩種都壞掉這裡才會紅；只壞 shebang 或 .husky 那一種由下面三條守，只壞 .sh 那一種沒有測試會紅
     assert {"start-dev.sh", "scripts/check-staged-secrets.sh", ".husky/pre-commit", ".husky/pre-merge-commit"} <= set(
         scripts
     )

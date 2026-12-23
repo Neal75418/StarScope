@@ -8,7 +8,7 @@ import pytest
 
 @pytest.fixture
 def mock_lifecycle():
-    """模擬 lifespan 內的所有依賴。"""
+    """換掉 lifespan 裡的資料庫初始化、排程器啟停、關 GitHub client 與啟動那一輪收集；其他步驟照真的跑。"""
     with (
         patch("main.init_db") as init_db,
         patch("main.start_scheduler") as start_sched,
@@ -26,11 +26,12 @@ def mock_lifecycle():
 
 
 class TestShutdownOrder:
-    """shutdown 順序：stop_scheduler → await task → close_github。"""
+    """關閉時：排程器先停、GitHub client 後關；還在跑的啟動 task 收得到取消。
+    有沒有等那個 task 結束才往下、HN client 的關閉，這裡都沒有驗。"""
 
     @pytest.mark.asyncio
     async def test_scheduler_stops_before_client_closes(self, mock_lifecycle):
-        """排程器應在 HTTP client 之前停止。"""
+        """排程器在 GitHub client 關閉之前停止。"""
         call_order: list[str] = []
         async def track_stop():
             call_order.append("stop_scheduler")
@@ -52,7 +53,7 @@ class TestShutdownOrder:
 
     @pytest.mark.asyncio
     async def test_startup_task_cancel_is_awaited(self, mock_lifecycle):
-        """取消的 startup task 應被 await（無 unhandled exception）。"""
+        """還在跑的啟動 task 收得到取消。"""
         cancel_observed = False
         started = asyncio.Event()
 
@@ -94,11 +95,11 @@ class TestStartupRunsTheCollectionCycle:
 
 
 class TestStartupResilience:
-    """startup fetch 失敗不應阻止應用啟動。"""
+    """啟動那一輪收集失敗，不擋 App 啟動。"""
 
     @pytest.mark.asyncio
     async def test_startup_fetch_error_does_not_crash(self, mock_lifecycle):
-        """startup fetch 拋出例外時應用仍能啟動，shutdown 也不拋出。"""
+        """啟動那一輪收集拋出例外時 App 仍能啟動，關閉時也不拋出。"""
         mock_lifecycle["collection_cycle"].side_effect = Exception("GitHub API down")
 
         from main import lifespan, app
@@ -112,7 +113,7 @@ class TestStartupResilience:
 class TestStartupRoundCleansSnapshots:
     """App 啟動那一輪收集的最後清快照，不看上次什麼時候清過：App 的 24 小時排程每次啟動都從「現在＋24 小時」重新計時，
     App 沒連續開滿 24 小時就輪不到它，常關的 App 靠的是這一步。那一輪本身在 test_collection 守，這裡讓真的那一輪與真的清理
-    跑在測試資料庫上，其他四步換掉"""
+    跑在測試資料庫上，其他五步換掉"""
 
     @pytest.mark.asyncio
     async def test_reopening_within_a_day_still_cleans(self, test_db, mock_repo):

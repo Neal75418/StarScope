@@ -54,7 +54,7 @@ def test_a_newly_added_repo_does_not_count_as_growth(client, test_db):
     assert [p["stars_gained"] for p in history] == [None, 10, 15]
     # 圖表標題的「N 個 repo」取最後一個點：要是當天的數量，不是前一天的
     assert [p["repo_count"] for p in history] == [1, 2, 2]
-    # 總星數照舊反映清單內容，只是不再拿來當增量
+    # 總星數是當天有快照的 repo 加總，新加入的也算在內：兩天相減不是成長
     assert history[1]["total_stars"] == 80_110
 
 
@@ -63,7 +63,8 @@ def test_a_repo_that_stops_being_tracked_does_not_count_as_loss(client, test_db)
     gone = _repo(test_db, "gone")
     _snap(test_db, kept, 1, 100)
     _snap(test_db, kept, 0, 104)
-    _snap(test_db, gone, 1, 9_000)   # 今天起沒有快照（取消追蹤後不再抓）
+    # 今天沒有快照（例如抓取失敗）。不是取消追蹤：那種 repo 查詢時整個排除，連昨天這筆都不算
+    _snap(test_db, gone, 1, 9_000)
     test_db.commit()
 
     history = _history(client)
@@ -85,9 +86,9 @@ def test_gain_spans_a_gap_between_snapshot_days(client, test_db):
 
 
 def test_backfilled_snapshots_do_not_create_a_sparse_day(client, test_db):
-    """回填只在有人 star 的日子寫快照。App 沒開的那天若剛好有人 star 那個 repo，
-    那天就只有它一個 repo——拿它跟前後兩天取交集，整個清單的成長會被算成 0，
-    而且畫出來是看起來像實測的長條。只算 App 實際觀測到的快照。"""
+    """回填只在有人 star 的日子寫快照。App 沒開的那天若剛好有人 star 那個 repo，那天就只有它一個 repo：
+    算進來的話，前後兩段的增量都只剩它一個的（這裡合計 10，不是 30），圖上看起來還像實測的，不會註明是日均。
+    所以只算 App 實際觀測到的快照。"""
     repos = [_repo(test_db, n) for n in ("a", "b", "c")]
     for i, repo in enumerate(repos):
         _snap(test_db, repo, 2, 100 * (i + 1))

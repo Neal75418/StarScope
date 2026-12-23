@@ -55,8 +55,8 @@ def test_a_fresh_process_logs_to_the_file_in_the_data_dir(tmp_path):
 def test_an_already_configured_root_is_left_alone_and_no_file_is_opened(tmp_path):
     """測試裡匯入 main 時就是這樣：pytest 已經在 root 掛了自己的 handler，basicConfig 不會做任何事。
     先開好的 log 檔沒有人掛上、也沒有人關，一離開 setup_logging 就被釋放、發出 ResourceWarning。
-    少了這個判斷的話，DEBUG 沒開的環境（main.py 才會傳 log 目錄，例如沒有 .env 的 CI）每次都會紅在
-    第一個匯入 main 的測試。"""
+    少了這個判斷的話，沒開 DEBUG 時（main.py 這時才傳 log 目錄）第一次匯入 main 就會有測試紅，而且可能紅在不相干的：
+    收集階段就匯入的話，紅在整次執行的第一條。測試不讀 .env，沒有自己設 DEBUG 環境變數就是沒開。"""
     root = logging.getLogger()
     before = root.handlers[:]
     assert before, "前提：pytest 在測試執行期間會在 root 掛自己的 handler"

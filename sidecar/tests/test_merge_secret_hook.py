@@ -162,7 +162,9 @@ def _renamed_on_the_current_branch_while_the_token_went_in(repo: Path) -> None:
 
 
 def _token_in_a_file_with_nul_then_an_unrelated_commit(repo: Path) -> None:
-    # 最後一個 commit 只是剛好有 weight_ 這種字：誤列它的話，說明會叫人 amend 它，token 留在前一個 commit
+    # blob.bin 含 NUL，被當成 binary 跳過的話就列不出來；最後一個 commit 的 weight_decay 裡有 ght_，長得像 token 前綴
+    # （gho_、ghp_…），比對太寬（gh 後面接任一個字母、又不看長度）就會誤列。只列出它的話，說明會叫人 amend 它，
+    # token 留在前一個 commit
     _commit_on(repo, "feature", "blob.bin", f"a\0b\ntoken = {TOKEN}\n", new_branch=True)
     _commit_on(repo, "feature", "cfg.txt", "weight_decay = 1\n")
 
@@ -179,7 +181,8 @@ def _fine_grained_token(repo: Path) -> None:
 
 
 def _big5_on_the_token_line(repo: Path) -> None:
-    # 使用者的終端機是 UTF-8 locale：git 的 regex 在那底下比不到跟無效 UTF-8 位元組同一行的 token
+    # token 跟 Big5 位元組在同一行，使用者的終端機是 UTF-8 locale：照樣要列得出來。腳本用 LC_ALL=C 的 grep 逐位元組比對；
+    # 改用 git log -G 的話，macOS 的 git 在 UTF-8 locale 下比不到這種 token
     _git(repo, "switch", "-q", "-c", "feature")
     (repo / "big5.txt").write_bytes("備註".encode("big5") + f" token = {TOKEN}\n".encode())
     _git(repo, "add", "big5.txt")
@@ -209,7 +212,8 @@ def _token_in_a_file_with_textconv(repo: Path) -> None:
 def test_the_printed_command_finds_only_the_token_commit(repo: Path, setup, token_commit: str):
     # 腳本擋得到的這幾種，說明印的指令都要列得出加 token 的那個 commit，而且只列它（照說明去改的就是列出來的）。
     # 說明若印一行 git log，每一種都要另外補：改名（拿 merge 結果的檔名過濾會列成改名的 commit 或列不出來）、
-    # binary 檔與 textconv（git log -G 預設跳過 binary、比的是 textconv 之後的內容）、UTF-8 locale 下的非 UTF-8 位元組
+    # binary 檔與 textconv（git log -G 預設跳過 binary、比的是 textconv 之後的內容）、跟 token 同一行的非 UTF-8 位元組
+    # （macOS 的 git 在 UTF-8 locale 下比不到）
     setup(repo)
 
     result, _ = _merge_feature(repo)
@@ -264,9 +268,9 @@ def test_lists_a_merge_commit_that_added_the_token_itself(repo: Path):
 def test_an_octopus_merge_commit_is_listed_only_when_it_added_the_token(repo: Path,
                                                                          octopus_writes: dict[str, str | None],
                                                                          expected: list[str]):
-    # 被合併那邊有個一次合併兩個分支的 merge commit：git 不給 octopus 做 remerge-diff（只印一行警告、沒有 diff），
-    # 它自己加的 token 會列不出來（含 NUL 的檔、有 textconv 的檔也要列得出來）。parent 帶進來的 token 是 parent 的
-    # commit 加的，不能算到這個 merge commit 頭上，octopus 在同一段多改一行、把那個檔改名（使用者關掉了改名偵測）也一樣
+    # 被合併那邊有個一次合併兩個分支的 merge commit（octopus）。它自己加的 token 要列得出來，含 NUL 的檔、有 textconv 的檔
+    # 也要：git 不給 octopus 做 remerge-diff（只印一行警告、沒有 diff），只靠那個會漏掉。parent 帶進來的 token 是 parent 的
+    # commit 加的，不能算到 octopus 頭上：octopus 在同一段多改一行、或把有 token 的檔改名（使用者關掉了改名偵測）時也不算
     _git(repo, "config", "diff.renames", "false")
     _git(repo, "config", "diff.hide.textconv", "sh -c 'echo hidden'")
     _commit_on(repo, "clean", "notes.txt", "nothing secret\n", new_branch=True)
@@ -409,7 +413,8 @@ def test_listing_looks_past_git_replace(repo: Path):
 
 
 def test_listing_on_a_terminal_does_not_open_a_pager_per_commit(repo: Path, tmp_path_factory):
-    # 輸出是終端機時 git log 會開 pager：找到幾個 commit 就要按幾次 q，按完剛顯示的那行還不見
+    # 輸出是終端機時 git log 會開 pager。使用者自己設了 LESS（例如 LESS=R）、沒有 git 預設給 less 的 F 與 X 的話，
+    # 找到幾個 commit 就要按幾次 q，按完剛顯示的那行還不見
     _commit_on(repo, "feature", "one.txt", f"token = {TOKEN}\n", new_branch=True)
     _commit_on(repo, "feature", "two.txt", f"token = {TOKEN}\n")
     _commit_on(repo, "main", "main-side.txt", "main side\n")

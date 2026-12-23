@@ -1,6 +1,6 @@
 """HN 故事與 repo 的關聯判定。
 
-每一條都對應實際存進資料庫、並且真的出現在儀表板上的資料，不是推測出來的情境。
+例子多半取自真的存進過資料庫的訊號，有幾個是為了驗規則編的。
 規則若是「標題或 URL 含 repo 名的子字串」，真實資料的 1369 筆訊號裡有 48 則故事會同時掛在
 多個 repo 上，儀表板前六名有四則跟該 repo 無關。
 """
@@ -47,7 +47,8 @@ class TestOrdinaryWordsNeedCorroboration:
         assert not is_relevant_story(title, "", owner, name)
 
     def test_the_owner_appearing_is_enough_corroboration(self):
-        # apache/kafka ← 「Apache Kafka」。kafka 是普通字，但 owner 就在標題裡
+        # kafka 不在普通字名單上、也超過 4 個字元，名字出現就算數：這條走不到 owner 佐證，那一步由
+        # TestStrongestSignals 的 TheAlgorithms/Python 兩條守
         assert is_relevant_story(
             "I wrote a children's book / illustrated guide to Apache Kafka",
             "", "apache", "kafka",
@@ -56,9 +57,9 @@ class TestOrdinaryWordsNeedCorroboration:
     def test_a_project_named_after_itself_needs_no_corroboration(self):
         """owner 含 repo 名時，要求 owner 出現不會多提供任何證據。
 
-        例子必須同時滿足三件事才測得到這個分支：名字是通用字（ruby 在名單上）、
+        例子必須同時滿足三件事才測得到這個分支：名字需要佐證（在普通字名單上，或 4 個字元以內；ruby 兩種都是）、
         owner 含有它、而 owner 本身沒出現在標題裡。用 godot 或 axios 都測不到——
-        那兩個名字本來就不是通用字，走不到需要佐證的那一步。
+        那兩個名字本來就不需要佐證。
         """
         assert is_relevant_story("Ruby 3.4 released", "", "ruby-lang", "ruby")
 
@@ -67,7 +68,7 @@ class TestDistinctiveNamesStandAlone:
     """名字夠特殊時單獨出現就算數——過度嚴格會讓真正的提及消失。"""
 
     def test_a_dictionary_word_that_is_still_a_project_name(self):
-        # 我第一版把 stagehand 列進通用字，這則真正的發表就被刪掉了
+        # stagehand 是一般英文字，但不能列進普通字名單：列了，這則真正的發表會被判成無關
         assert is_relevant_story(
             "Show HN: Stagehand – the open source SDK for browser agents",
             "", "browserbase", "stagehand",
@@ -94,10 +95,9 @@ class TestDistinctiveNamesStandAlone:
 
 class TestStrongestSignals:
     def test_a_link_to_the_repo_beats_the_generic_name_rule(self):
-        """連結指向該 repo 時，即使名字是通用字、標題什麼都沒提，也算數。
+        """連結指向該 repo 時，名字是普通字、標題什麼都沒提也算數：網址裡就有 owner 與名稱。
 
-        用 Python 這種通用字才測得到：換成 uBlock 的話，光靠裸名就會通過，
-        這條測試不管完整名稱那層在不在都會綠。
+        例子要用 Python 這種普通字：uBlock 不是普通字，網址裡有名稱就通過，驗不到 owner 那一半。
         """
         assert is_relevant_story(
             "A neat collection I keep coming back to",

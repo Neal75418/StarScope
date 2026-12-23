@@ -538,9 +538,9 @@ class GitHubService:
         """取得共用的 httpx.AsyncClient（連線池復用）。"""
         client = self._client
         if client is None or client.is_closed:
-            # follow_redirects：GitHub 對改名或轉移過的 repo 回 301，httpx 預設不跟隨，
-            # 那個 repo 的抓取就會失敗——而且是無聲的，排程記一筆錯誤跳過，
-            # 它從此不再更新（實測 facebook/react → /repositories/10270250）
+            # follow_redirects：GitHub 對改名或轉移過的 repo 回 301（例如 facebook/react → /repositories/10270250），
+            # httpx 預設不跟隨：不設的話，用舊名稱抓會失敗。星標同步沒把名稱換成新的（例如沒連結 GitHub、或沒在 GitHub 加星）時，
+            # 那個 repo 就停止更新
             # 改連假 GitHub 時不讀 HTTP_PROXY 等環境變數：httpx 連 127.0.0.1 也會走 proxy，e2e 就連不到假 GitHub
             client = self._client = httpx.AsyncClient(
                 timeout=self.timeout,

@@ -72,7 +72,8 @@ def _pause(db, seconds: float = 1800, authenticated: bool = True) -> datetime:
 
 @pytest.fixture
 def service_with_a_token():
-    """排程看用的 service 帶不帶 token，只看同一種記下的限流：這裡的 service 帶 token（_pause 預設記的也是帶 token 的）"""
+    """限流紀錄分帶 token、不帶 token 兩份，排程只看跟 GitHub service 同一種的那份：這裡的 service 帶 token，
+    _pause 預設寫的也是帶 token 的那份"""
     service = MagicMock(sends_token=True, token_rejected=False)
     with patch("services.scheduler.get_github_service", return_value=service):
         yield service
@@ -647,7 +648,7 @@ class TestAnotherCredentialIsAnotherQuota:
 
     @pytest.mark.parametrize(("stored", "forgotten"), [
         pytest.param("ghp_old", True, id="the-stored-token-was-refused"),
-        # 只靠環境變數的 token 被拒：下一個能用的一定是換過的環境變數（重開才生效），可能是另一個帳號
+        # 只靠環境變數的 token 被拒：之後換上的（在設定頁連結 GitHub，或改環境變數再重開 app）可能是另一個帳號
         pytest.param(None, True, id="token-only-in-the-environment"),
         # 等 GitHub 回應的期間連結了新 token：被拒的不是現在用的那個，連結時已經清過，之後記的是新 token 的
         pytest.param("ghp_new", False, id="a-new-token-was-connected-meanwhile"),
