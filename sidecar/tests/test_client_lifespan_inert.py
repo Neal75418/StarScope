@@ -8,6 +8,7 @@ main 在模組層級用名稱 import 排程器的函式與那一輪收集：main
 
 from unittest.mock import AsyncMock, MagicMock
 
+import services.settings
 import main  # noqa: F401  收集階段就 import，拿到的是真的排程器函式與那一輪收集
 
 
@@ -18,3 +19,5 @@ def test_lifespan_uses_mocks_even_when_main_was_imported_outside_the_fixture(cli
     assert isinstance(app_main.stop_scheduler, AsyncMock)
     # 那一輪的第一步是星標同步：真的跑的話會讀設定；有 token 時還會寫同步鎖、打 GitHub
     assert isinstance(app_main.run_collection_cycle, AsyncMock)
+    # lifespan 呼叫時才從 services.settings import 它，所以看的是那個模組
+    assert isinstance(services.settings.scrub_deleted_token_from_db_file, MagicMock)

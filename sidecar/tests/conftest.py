@@ -260,10 +260,13 @@ def inert_lifespan() -> Generator[SimpleNamespace, None, None]:
     main 在模組層級用名稱 import 這幾個函式，main 第一次被 import 時拿到什麼就一直用什麼：patch 要打在 main 上
     （只 patch services.scheduler、services.collection 的話，main 先在別處被 import〔例如在函式裡 import main 的測試先跑〕
     時用的是真的）。那一輪整個換掉，裡面的星標同步就不會跑
+    - 資料庫檔重整（services.settings.scrub_deleted_token_from_db_file）：會對當下 patch 過的 SessionLocal 那個資料庫跑 VACUUM、
+      在 app_settings 寫一列標記。lifespan 在呼叫時才從 services.settings import 它，patch 打在 services.settings 上
     """
     with patch("main.start_scheduler", return_value=None) as start_scheduler, \
          patch("main.stop_scheduler", new_callable=AsyncMock) as stop_scheduler, \
-         patch("main.run_collection_cycle", new_callable=AsyncMock) as run_collection_cycle:
+         patch("main.run_collection_cycle", new_callable=AsyncMock) as run_collection_cycle, \
+         patch("services.settings.scrub_deleted_token_from_db_file"):
         yield SimpleNamespace(
             start_scheduler=start_scheduler,
             stop_scheduler=stop_scheduler,

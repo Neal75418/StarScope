@@ -123,8 +123,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     _record_app_version()
 
     # 檢查有沒有 GitHub token（連結 GitHub 時存進 Keyring 的，或環境變數）。必須在 init_db() 之後：
-    # Keyring 裡沒有時會改查 app_settings，全新安裝時那張表還不存在，放前面每次首次啟動都會記一條
-    # 「no such table」的 WARNING
+    # 讀 token 都會查 app_settings（Keyring 裡沒有時找舊版留下的，有的話確認資料庫沒有還留著一份），
+    # 全新安裝時那張表還不存在，放前面每次首次啟動都會記一條「no such table」的 WARNING
     github_token = os.getenv(GITHUB_TOKEN_ENV_VAR)
     has_oauth_token = False
     try:
@@ -144,6 +144,12 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         )
     else:
         logger.info("[啟動] GitHub token 已設定")
+
+    # 以前刪掉的 token 可能還留在資料庫檔案裡，重整一次（做過就不再做，見 scrub_deleted_token_from_db_file）。
+    # 放在讀 token 之後：資料庫還留著的那一列是上面讀 token 時搬走或補刪的，列還在的話這次不會重整。
+    # 放在排程器之前：排程器與啟動那一輪收集開始寫資料庫之後，重整可能碰到鎖而放棄
+    from services.settings import scrub_deleted_token_from_db_file
+    scrub_deleted_token_from_db_file()
 
     # 啟動背景排程器
     start_scheduler(fetch_interval_minutes=DEFAULT_FETCH_INTERVAL_MINUTES)

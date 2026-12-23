@@ -416,6 +416,9 @@ class AppSettingKey(StrEnum):
     """應用程式設定鍵常數（StrEnum 與其他常數群組一致）。"""
     GITHUB_TOKEN = "github_token"
     GITHUB_USERNAME = "github_username"
+    # 資料庫檔重整過了：以前刪掉的 GitHub token 不會還留在檔案裡（見 services/settings.py 的
+    # scrub_deleted_token_from_db_file）。有這一列就不再重整
+    PLAINTEXT_TOKEN_SCRUBBED = "plaintext_token_scrubbed"
     # 排程設定
     FETCH_INTERVAL_MINUTES = "fetch_interval_minutes"
     # 快照保留

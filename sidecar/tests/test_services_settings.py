@@ -2,17 +2,29 @@
 services/settings.py（應用程式設定服務）的測試。
 """
 
+import logging
+import sqlite3
+import time
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
 import pytest
 from unittest.mock import patch, MagicMock
 
 from keyring.backend import KeyringBackend
 from keyring.errors import KeyringError, KeyringLocked, NoKeyringError, PasswordDeleteError
+from sqlalchemy import Engine, event, text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session, sessionmaker
 
 from services.settings import (
     TokenDeleteError, TokenStoreMissingError, TokenUnreadableError, delete_setting, ensure_token_can_be_stored, get_setting,
-    set_setting,
+    scrub_deleted_token_from_db_file, set_setting,
 )
-from db.models import AppSetting, AppSettingKey
+from db.database import create_app_engine
+from db.models import AppSetting, AppSettingKey, Base
 
 
 class TestGetSetting:
@@ -191,9 +203,9 @@ class TestDeleteSettingsInTransaction:
 class TestGetSettingToken:
     """get_setting 讀 GITHUB_TOKEN 的測試（keyring 整合）。"""
 
-    def test_token_from_keyring(self):
+    def test_token_from_keyring(self, test_session_local):
         """GITHUB_TOKEN 先從 keyring 讀。"""
-        with patch('services.settings.keyring') as mock_keyring:
+        with patch('services.settings.keyring') as mock_keyring, patch('services.settings.SessionLocal', test_session_local):
             mock_keyring.get_password.return_value = "ghp_keyring_token"
 
             result = get_setting("github_token")
@@ -316,6 +328,385 @@ class TestGetSettingToken:
 
             with pytest.raises(RuntimeError, match="Token 遷移失敗"):
                 get_setting("github_token", test_db)
+
+
+_TOKEN_SLOT = ("starscope", "github_token")
+
+
+@contextmanager
+def _keyring_holding(store: dict[tuple[str, str], str]) -> Generator[None, None, None]:
+    """services.settings 的 keyring 換成讀寫 store 的假貨"""
+    with patch('services.settings.keyring') as mock_keyring:
+        mock_keyring.get_password.side_effect = lambda service, key: store.get((service, key))
+        mock_keyring.set_password.side_effect = lambda service, key, value: store.__setitem__((service, key), value)
+        yield
+
+
+def _database_locked() -> OperationalError:
+    return OperationalError("DELETE FROM app_settings", {}, sqlite3.OperationalError("database is locked"))
+
+
+def _sessions_failing_on(method: str, session_factory: Callable[[], Session]) -> Callable[[], Session]:
+    """跟 session_factory 一樣，但開出來的 session 呼叫 method（"commit"、"query"）時丟「database is locked」"""
+    def make() -> Session:
+        session = session_factory()
+        setattr(session, method, MagicMock(side_effect=_database_locked()))
+        return session
+    return make
+
+
+def _tokens_in_the_database(db: Session) -> list[str]:
+    return [value for (value,) in db.query(AppSetting.value).filter(AppSetting.key == "github_token")]
+
+
+@dataclass
+class _DatabaseFile:
+    """暫存目錄裡的資料庫檔，連線設定跟正式的一樣（create_app_engine）"""
+    path: Path
+    engine: Engine
+    sessions: "sessionmaker[Session]"
+
+    def store(self, key: str, value: str) -> None:
+        with self.sessions() as session:
+            session.add(AppSetting(key=key, value=value))
+            session.commit()
+
+    def fill_past_one_page(self) -> None:
+        """再存一批設定，讓 app_settings 長過一頁（4096 bytes）：SQLite 把那一頁的內容搬到新的頁，原本那一頁留著舊的副本，
+        之後的寫入蓋不到。表只有一頁時，刪掉的內容可能被下一筆寫入剛好蓋掉，測不出有沒有重整"""
+        with self.sessions() as session:
+            session.add_all([AppSetting(key=f"filler_{i}", value="x" * 100) for i in range(60)])
+            session.commit()
+
+    def values_of(self, key: str) -> list[str]:
+        with self.sessions() as session:
+            return [value for (value,) in session.query(AppSetting.value).filter(AppSetting.key == key)]
+
+    def delete_without_erasing(self, key: str) -> None:
+        """刪掉這一列，內容留在檔案裡。secure_delete 明寫成關：有些平台的 SQLite 預設是開的，刪除時就抹掉了"""
+        connection = sqlite3.connect(self.path, isolation_level=None)
+        try:
+            connection.execute("PRAGMA secure_delete = OFF")
+            connection.execute("DELETE FROM app_settings WHERE key = ?", (key,))
+        finally:
+            connection.close()
+
+    def files_holding(self, secret: str) -> list[str]:
+        """資料庫檔與它的 WAL 裡，哪幾個還找得到這串字"""
+        candidates = [self.path, self.path.with_name(self.path.name + "-wal")]
+        return [f.name for f in candidates if f.exists() and secret.encode() in f.read_bytes()]
+
+    @contextmanager
+    def statements(self) -> Generator[list[str], None, None]:
+        """區塊內送到這個資料庫的 SQL 敘述（list，離開區塊後仍可讀）"""
+        seen: list[str] = []
+
+        def _record(_conn, _cursor, statement, *_args) -> None:
+            seen.append(statement)
+
+        event.listen(self.engine, "before_cursor_execute", _record)
+        try:
+            yield seen
+        finally:
+            event.remove(self.engine, "before_cursor_execute", _record)
+
+
+@pytest.fixture
+def database_file(tmp_path) -> Generator[_DatabaseFile, None, None]:
+    """要兩條連線互相鎖、或要看檔案內容的測試用（測試資料庫在記憶體裡、只有一條連線）。
+    services.settings 自己開的 session 也接到這個檔"""
+    path = tmp_path / "settings.db"
+    engine = create_app_engine(f"sqlite:///{path}")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine)
+    with patch('services.settings.SessionLocal', sessions):
+        yield _DatabaseFile(path, engine, sessions)
+    engine.dispose()
+
+
+class TestTokenLeftInTheDatabase:
+    """Keyring 已經有 token，資料庫卻還留著一份明文（Keyring 之前的舊版存的）：讀到 Keyring 的 token 時補刪。"""
+
+    @pytest.fixture(autouse=True)
+    def the_cleanup_opens_its_sessions_on_the_test_database(self, test_session_local):
+        """補刪用 services.settings 自己開的 session"""
+        with patch('services.settings.SessionLocal', test_session_local):
+            yield
+
+    def test_the_next_read_finishes_a_migration_whose_database_delete_failed(self, test_db, test_session_local):
+        """搬進 Keyring 之後刪資料庫那一列失敗：之後的讀取先讀到 Keyring 的、不再走到搬移那段，
+        不在這時補刪的話那份明文會一直留著"""
+        test_db.add(AppSetting(key="github_token", value="ghp_db_token"))
+        test_db.commit()
+        store: dict[tuple[str, str], str] = {}
+
+        with _keyring_holding(store):
+            with patch('services.settings.SessionLocal', _sessions_failing_on("commit", test_session_local)), \
+                    pytest.raises(RuntimeError, match="Token 遷移失敗"):
+                get_setting(AppSettingKey.GITHUB_TOKEN)
+            # 搬到一半的狀態：Keyring 有了，資料庫那一份也還在
+            assert store == {_TOKEN_SLOT: "ghp_db_token"}
+            assert _tokens_in_the_database(test_db) == ["ghp_db_token"]
+
+            assert get_setting(AppSettingKey.GITHUB_TOKEN) == "ghp_db_token"
+
+        assert _tokens_in_the_database(test_db) == []
+
+    def test_a_leftover_holding_another_token_is_removed_too(self, test_db):
+        """重新連結時 Keyring 換成新的 token、刪資料庫舊的那一列卻失敗：留著的是另一個 token，照樣是明文"""
+        test_db.add(AppSetting(key="github_token", value="ghp_old_token"))
+        test_db.commit()
+
+        with _keyring_holding({_TOKEN_SLOT: "ghp_new_token"}):
+            assert get_setting(AppSettingKey.GITHUB_TOKEN) == "ghp_new_token"
+
+        assert _tokens_in_the_database(test_db) == []
+
+    def test_a_leftover_that_cannot_be_removed_does_not_fail_the_read(self, test_db, test_session_local, caplog):
+        """刪不掉（資料庫還鎖著）時照樣回 token，留一行 warning、不帶 token；下一次讀再試"""
+        test_db.add(AppSetting(key="github_token", value="ghp_db_token"))
+        test_db.commit()
+
+        with _keyring_holding({_TOKEN_SLOT: "ghp_db_token"}), caplog.at_level(logging.DEBUG, logger="services.settings"):
+            with patch('services.settings.SessionLocal', _sessions_failing_on("commit", test_session_local)):
+                assert get_setting(AppSettingKey.GITHUB_TOKEN) == "ghp_db_token"
+            assert _tokens_in_the_database(test_db) == ["ghp_db_token"]
+            assert [record.levelname for record in caplog.records] == ["WARNING"]
+
+            assert get_setting(AppSettingKey.GITHUB_TOKEN) == "ghp_db_token"
+            assert _tokens_in_the_database(test_db) == []
+
+        assert "ghp_db_token" not in caplog.text
+
+    @pytest.mark.parametrize("opening_fails", [False, True], ids=["query-fails", "cannot-open"])
+    def test_a_database_that_cannot_be_read_does_not_fail_the_read(self, test_session_local, caplog, opening_fails):
+        """連查都查不了時也照樣回 token：不能變成讀不到 token。不限資料庫丟的例外（連 session 都開不出來時是別種）"""
+        sessions = (MagicMock(side_effect=OSError("unable to open database file")) if opening_fails
+                    else _sessions_failing_on("query", test_session_local))
+        with _keyring_holding({_TOKEN_SLOT: "ghp_keyring_token"}), caplog.at_level(logging.DEBUG, logger="services.settings"), \
+                patch('services.settings.SessionLocal', sessions):
+            assert get_setting(AppSettingKey.GITHUB_TOKEN) == "ghp_keyring_token"
+
+        assert [record.levelname for record in caplog.records] == ["WARNING"]
+
+    def test_nothing_left_means_one_lookup_and_no_write(self, test_db, count_queries):
+        """沒有留著的那一列時只查一次、不寫：每次讀 token 都會經過這裡。表裡有別的設定不算留著"""
+        test_db.add(AppSetting(key="github_username", value="someone"))
+        test_db.commit()
+
+        with _keyring_holding({_TOKEN_SLOT: "ghp_keyring_token"}), count_queries() as statements:
+            assert get_setting(AppSettingKey.GITHUB_TOKEN) == "ghp_keyring_token"
+
+        assert len(statements) == 1
+        assert statements[0].lstrip().upper().startswith("SELECT")
+
+    def test_a_locked_database_does_not_hold_up_the_read(self, database_file):
+        """補刪是順手做的：資料庫被別的連線鎖著時不等它（正式的連線設定等鎖最多 30 秒），照樣馬上回 token，
+        鎖放開之後的讀取再刪"""
+        database_file.store("github_token", "ghp_db_token")
+        holder = sqlite3.connect(database_file.path, isolation_level=None)
+        try:
+            holder.execute("BEGIN IMMEDIATE")
+            with _keyring_holding({_TOKEN_SLOT: "ghp_db_token"}):
+                started = time.monotonic()
+                assert get_setting(AppSettingKey.GITHUB_TOKEN) == "ghp_db_token"
+                waited = time.monotonic() - started
+                holder.execute("ROLLBACK")
+                assert database_file.values_of("github_token") == ["ghp_db_token"]
+
+                assert get_setting(AppSettingKey.GITHUB_TOKEN) == "ghp_db_token"
+        finally:
+            holder.close()
+
+        assert waited < 5
+        assert database_file.values_of("github_token") == []
+
+    def test_the_callers_uncommitted_writes_are_left_alone(self, database_file):
+        """呼叫端帶著還沒 commit 的寫入來讀 token：補刪用自己的 session，不替呼叫端 commit、也不 rollback 它的寫入。
+        這一次補刪刪不掉（資料庫被呼叫端的寫入鎖著），呼叫端 commit 之後的讀取再刪"""
+        database_file.store("github_token", "ghp_db_token")
+
+        with _keyring_holding({_TOKEN_SLOT: "ghp_db_token"}):
+            with database_file.sessions() as caller:
+                caller.add(AppSetting(key="github_username", value="someone"))
+                caller.flush()
+
+                assert get_setting(AppSettingKey.GITHUB_TOKEN, caller) == "ghp_db_token"
+
+                assert database_file.values_of("github_username") == []
+                assert database_file.values_of("github_token") == ["ghp_db_token"]
+                caller.commit()
+            assert database_file.values_of("github_username") == ["someone"]
+
+            assert get_setting(AppSettingKey.GITHUB_TOKEN) == "ghp_db_token"
+
+        assert database_file.values_of("github_token") == []
+        # 補刪只刪 token 那一列
+        assert database_file.values_of("github_username") == ["someone"]
+
+    @pytest.mark.parametrize("delete_fails", [False, True], ids=["removed", "delete-fails"])
+    def test_the_connection_waits_for_locks_as_before_afterwards(self, test_db, test_engine, delete_fails):
+        """刪的那一句不等鎖，是改連線的設定：做完（或刪失敗）要設回去，連線被重用時之後的寫入才照常等鎖。
+        測試資料庫只有一條連線，補刪用的就是 test_db 這一條"""
+        test_db.add(AppSetting(key="github_token", value="ghp_db_token"))
+        test_db.commit()
+        test_db.execute(text("PRAGMA busy_timeout = 30000"))
+
+        def _fail_the_delete(_conn, _cursor, statement, *_args) -> None:
+            if statement.lstrip().upper().startswith("DELETE"):
+                raise _database_locked()
+
+        if delete_fails:
+            event.listen(test_engine, "before_cursor_execute", _fail_the_delete)
+        try:
+            with _keyring_holding({_TOKEN_SLOT: "ghp_db_token"}):
+                assert get_setting(AppSettingKey.GITHUB_TOKEN) == "ghp_db_token"
+        finally:
+            if delete_fails:
+                event.remove(test_engine, "before_cursor_execute", _fail_the_delete)
+
+        assert test_db.execute(text("PRAGMA busy_timeout")).scalar() == 30000
+        assert _tokens_in_the_database(test_db) == (["ghp_db_token"] if delete_fails else [])
+
+
+class TestScrubbingADeletedTokenFromTheFile:
+    """列刪掉了不等於明文不在了：SQLite 不把刪掉的內容從檔案抹掉。scrub_deleted_token_from_db_file 把整個檔案重整一次"""
+
+    PLAINTEXT = "ghp_left_in_the_file"
+    DONE = AppSettingKey.PLAINTEXT_TOKEN_SCRUBBED
+
+    @pytest.fixture
+    def deleted_by_an_older_version(self, database_file):
+        """以前的版本搬進 Keyring 之後刪掉的那一列：列沒了，內容還在檔案裡"""
+        database_file.store("github_token", self.PLAINTEXT)
+        database_file.fill_past_one_page()
+        database_file.delete_without_erasing("github_token")
+        assert database_file.values_of("github_token") == []
+        assert database_file.files_holding(self.PLAINTEXT) == ["settings.db"]
+
+    def test_the_file_no_longer_holds_it(self, database_file, deleted_by_an_older_version):
+        scrub_deleted_token_from_db_file()
+
+        assert database_file.files_holding(self.PLAINTEXT) == []
+        assert database_file.values_of(self.DONE) != []
+
+    def test_a_row_still_there_is_removed_by_the_read_before_the_scrub(self, database_file):
+        """Keyring 已經有、資料庫還留著那一列：讀 token 時補刪，之後重整"""
+        database_file.store("github_token", self.PLAINTEXT)
+        database_file.fill_past_one_page()
+
+        with _keyring_holding({_TOKEN_SLOT: self.PLAINTEXT}):
+            assert get_setting(AppSettingKey.GITHUB_TOKEN) == self.PLAINTEXT
+        scrub_deleted_token_from_db_file()
+
+        assert database_file.files_holding(self.PLAINTEXT) == []
+
+    def test_it_waits_until_the_token_row_is_gone(self, database_file):
+        """token 那一列還在時不做、也不記成做過：重整不會刪列，做了明文照樣在。列沒了之後再做"""
+        database_file.store("github_token", self.PLAINTEXT)
+        database_file.fill_past_one_page()
+
+        with database_file.statements() as statements:
+            scrub_deleted_token_from_db_file()
+
+        assert [statement.split()[0].upper() for statement in statements] == ["SELECT"]
+        assert database_file.values_of(self.DONE) == []
+        assert database_file.values_of("github_token") == [self.PLAINTEXT]
+
+        database_file.delete_without_erasing("github_token")
+        scrub_deleted_token_from_db_file()
+
+        assert database_file.files_holding(self.PLAINTEXT) == []
+
+    def test_it_runs_once(self, database_file, deleted_by_an_older_version):
+        """重整要重寫整個檔案：做過就只查一次、不再做"""
+        with database_file.statements() as first:
+            scrub_deleted_token_from_db_file()
+        with database_file.statements() as second:
+            scrub_deleted_token_from_db_file()
+
+        assert "VACUUM" in first
+        assert [statement.split()[0].upper() for statement in second] == ["SELECT"]
+
+    def test_a_locked_database_does_not_hold_up_startup(self, database_file, deleted_by_an_older_version, caplog):
+        """資料庫被別的行程寫著（背景收集器）時不等它（正式的連線設定等鎖最多 30 秒）、不往上丟：這次不做、
+        不記成做過，留一行 warning，下次啟動再做"""
+        holder = sqlite3.connect(database_file.path, isolation_level=None)
+        try:
+            holder.execute("BEGIN IMMEDIATE")
+            with caplog.at_level(logging.WARNING, logger="services.settings"):
+                started = time.monotonic()
+                scrub_deleted_token_from_db_file()
+                waited = time.monotonic() - started
+            holder.execute("ROLLBACK")
+        finally:
+            holder.close()
+
+        assert waited < 5
+        assert [record.levelname for record in caplog.records] == ["WARNING"]
+        assert database_file.values_of(self.DONE) == []
+
+        scrub_deleted_token_from_db_file()
+
+        assert database_file.files_holding(self.PLAINTEXT) == []
+
+    def test_the_main_file_is_clean_while_another_connection_stays_open(self, database_file, deleted_by_an_older_version):
+        """重整完的內容先寫進 WAL，主檔裡舊的頁面要等 checkpoint 才被蓋掉。別的連線開著時（背景收集器、排程器），
+        不會因為重整的那條連線關掉就 checkpoint"""
+        other = sqlite3.connect(database_file.path)
+        try:
+            other.execute("SELECT count(*) FROM app_settings").fetchall()
+
+            scrub_deleted_token_from_db_file()
+
+            assert database_file.files_holding(self.PLAINTEXT) == []
+        finally:
+            other.close()
+
+    def test_a_reader_in_the_middle_of_a_transaction_leaves_it_for_the_next_startup(
+        self, database_file, deleted_by_an_older_version, caplog,
+    ):
+        """別的連線讀到一半時，checkpoint 不能蓋掉它還在讀的頁面：不丟例外，主檔裡的明文還在。
+        這樣不能記成做過，下次啟動再做"""
+        reader = sqlite3.connect(database_file.path, isolation_level=None)
+        try:
+            reader.execute("BEGIN")
+            reader.execute("SELECT count(*) FROM app_settings").fetchall()
+            with caplog.at_level(logging.WARNING, logger="services.settings"):
+                scrub_deleted_token_from_db_file()
+
+            assert database_file.files_holding(self.PLAINTEXT) == ["settings.db"]
+            assert database_file.values_of(self.DONE) == []
+            assert [record.levelname for record in caplog.records] == ["WARNING"]
+            reader.execute("ROLLBACK")
+        finally:
+            reader.close()
+
+        scrub_deleted_token_from_db_file()
+
+        assert database_file.files_holding(self.PLAINTEXT) == []
+        assert database_file.values_of(self.DONE) != []
+
+    def test_a_lock_taken_right_after_the_scrub_does_not_hold_up_startup(self, database_file, deleted_by_an_older_version):
+        """重整完、還沒記成做過時別的行程開始寫：記的那一筆也不等鎖，這次不記，下次啟動再做一遍"""
+        holder = sqlite3.connect(database_file.path, isolation_level=None)
+
+        def _lock_after_the_checkpoint(_conn, _cursor, statement, *_args) -> None:
+            if "wal_checkpoint" in statement:
+                holder.execute("BEGIN IMMEDIATE")
+
+        event.listen(database_file.engine, "after_cursor_execute", _lock_after_the_checkpoint)
+        try:
+            started = time.monotonic()
+            scrub_deleted_token_from_db_file()
+            waited = time.monotonic() - started
+            assert holder.in_transaction
+        finally:
+            event.remove(database_file.engine, "after_cursor_execute", _lock_after_the_checkpoint)
+            holder.close()
+
+        assert waited < 5
+        assert database_file.values_of(self.DONE) == []
 
 
 class TestSetSettingToken:

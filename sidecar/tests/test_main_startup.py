@@ -1,18 +1,23 @@
 """main.py 啟動序列裡「不擋啟動、但也不能無聲」的步驟。"""
 import logging
 import os
+import sqlite3
 import subprocess
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import uvicorn
 from fastapi import FastAPI
+from keyring.errors import KeyringLocked
+
+from sqlalchemy.orm import sessionmaker
 
 from constants import APP_VERSION
-from db.models import AppSettingKey
+from db.database import create_app_engine
+from db.models import AppSetting, AppSettingKey, Base
 from services.settings import get_setting
 
 
@@ -67,6 +72,63 @@ def test_github_token_check_runs_after_init_db(test_session_local, inert_lifespa
     assert token_read in order, order
     assert order.index("init_db") < order.index(token_read), order
 
+
+
+@pytest.mark.parametrize("state", ["row-left", "not-connected", "keyring-locked"])
+def test_startup_leaves_no_plaintext_token_in_the_database_file(tmp_path, state):
+    """啟動之後，舊版存的明文 token 不在資料庫檔、也不在它的 WAL 裡：
+    - row-left：Keyring 已經有 token、資料庫還留著那一列。先讀 token（這時補刪）再重整；順序反過來的話，重整時那一列
+      還在，這次啟動不會做
+    - not-connected、keyring-locked：列以前就刪掉了，內容還在檔案裡。沒有 token 或讀不到時也要重整
+    都在排程器啟動之前做完：排程器與啟動那一輪收集開始寫資料庫之後，重整可能碰到鎖。
+    另一條連線一直開著（像背景收集器）：全部的連線都關掉時 SQLite 會自己清掉 WAL，看不出重整有沒有清"""
+    from fastapi.testclient import TestClient
+    from main import app
+
+    plaintext = "ghp_left_in_the_database"
+    db_file = tmp_path / "startup.db"
+    engine = create_app_engine(f"sqlite:///{db_file}")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine)
+    with sessions() as seeding:
+        seeding.add(AppSetting(key=AppSettingKey.GITHUB_TOKEN, value=plaintext))
+        seeding.commit()
+        # app_settings 長過一頁：原本那一頁留著 token 的舊副本，只刪列、不重整的話一定還在檔案裡
+        seeding.add_all([AppSetting(key=f"filler_{i}", value="x" * 100) for i in range(60)])
+        seeding.commit()
+    other = sqlite3.connect(db_file, isolation_level=None)
+    if state != "row-left":
+        other.execute("PRAGMA secure_delete = OFF")
+        other.execute("DELETE FROM app_settings WHERE key = 'github_token'")
+    other.execute("SELECT count(*) FROM app_settings").fetchall()
+    keys_when_the_scheduler_started: list[set[str]] = []
+
+    def _record_keys(**_kwargs) -> None:
+        with sessions() as session:
+            keys_when_the_scheduler_started.append({key for (key,) in session.query(AppSetting.key)})
+
+    try:
+        with patch("main.init_db"), \
+             patch("main.start_scheduler", side_effect=_record_keys), \
+             patch("main.stop_scheduler", new_callable=AsyncMock), \
+             patch("main.run_collection_cycle", new_callable=AsyncMock), \
+             patch("db.database.SessionLocal", sessions), \
+             patch("services.settings.SessionLocal", sessions), \
+             patch("services.settings.keyring") as keyring:
+            keyring.get_password.return_value = plaintext if state == "row-left" else None
+            if state == "keyring-locked":
+                keyring.get_password.side_effect = KeyringLocked("locked")
+            with TestClient(app):
+                files = [db_file, db_file.with_name(db_file.name + "-wal")]
+                still_holding = [f.name for f in files if plaintext.encode() in f.read_bytes()]
+    finally:
+        other.close()
+        engine.dispose()
+
+    assert len(keys_when_the_scheduler_started) == 1
+    assert AppSettingKey.GITHUB_TOKEN not in keys_when_the_scheduler_started[0]
+    assert AppSettingKey.PLAINTEXT_TOKEN_SCRUBBED in keys_when_the_scheduler_started[0]
+    assert still_holding == []
 
 
 def test_debug_mode_keeps_hot_reload():
