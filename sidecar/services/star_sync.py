@@ -219,9 +219,9 @@ def _renames_that_fit(local: list[Repo], renamed: list[tuple[Repo, RemoteStar]])
 
 async def _move_stale_holders_aside(local: list[Repo], remote: list[RemoteStar], github: Any, db: Session) -> set[int]:
     """沒有加星、卻佔著這次某個加星 repo 名稱的列（名稱過期的舊列，多半已封存）：用 github_id 問 GitHub
-    它現在叫什麼，名稱空著就改過去讓位，改名與新增才不會撞 full_name 唯一鍵。
+    它現在叫什麼，名稱空著就改過去讓位，改名與新增才做得了。
 
-    不讓的話新的 star 每一輪都撞鍵（race_lost、同步時間永遠不更新），改名也一直被擋。
+    不讓的話新的 star 每一輪都加不進來，改名也一直被擋。
     問不到（GitHub 上已經不在、沒有 github_id、其他錯誤）就不動；被限流就不再問下一個（限流時繼續送可能被封鎖）、記下到什麼時候，
     GitHub 不接受 token（401）也是（下一個帶的是同一個 token；無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕）。
     名稱不分大小寫比（同 rename_to_github）。回傳用 github_id 問是 404 的列（GitHub 上已經刪掉）的 id。
@@ -250,7 +250,7 @@ async def _move_stale_holders_aside(local: list[Repo], remote: list[RemoteStar],
                 break
             logger.warning(f"[Star 同步] 問 {holder.full_name} 現在叫什麼失敗，先不動它: {e}")
             continue
-        except Exception as e:  # 問不到這一個（GitHub 錯誤、斷網、回應形狀不對）不能讓整輪同步失敗
+        except Exception as e:  # 問不到這一個（斷網、回應不是 JSON）不能讓整輪同步失敗
             logger.warning(f"[Star 同步] 問 {holder.full_name} 現在叫什麼失敗，先不動它: {describe_failure(e)}")
             continue
     moved = False
@@ -322,8 +322,8 @@ def ensure_github_writable(github: Any, db: Session) -> None:
 async def sync_starred_repos(db: Session, github: Any, *, background: bool = False) -> SyncResult:
     """把本機追蹤清單對齊 GitHub 的 star。
 
-    三道守則保護的都是同一件事：資訊不足時不執行移除。封存雖可復原，但一次誤封存
-    整份清單仍是這個功能最貴的誤動作。
+    守則：資訊不足時不執行移除——清單取得失敗、回 0 筆、被分頁上限截斷，或這一輪是首次同步（怎麼判斷見下面的
+    is_first_sync）。封存雖可復原，但一次誤封存整份清單仍是這個功能最貴的誤動作。
 
     首次同步待決定的與名稱被擋住的清單存在後端（save_star_sync_outcome），設定頁從同步狀態讀：手動、背景跑的都一樣。
     background（App 啟動與背景收集器）：GitHub 限流期間（core_rate_limited_until）不送。設定頁按的照送
@@ -440,11 +440,13 @@ async def sync_starred_repos(db: Session, github: Any, *, background: bool = Fal
                 repo.unstarred_at = utc_now()
         # 首次同步：記錄的帳號、上次同步時間與上一輪的清單，跟這一輪的改動在同一個交易清掉。下面再各自寫上：清單每一輪都存，
         # 上次同步時間沒有待決的就寫，帳號只在這一輪做完首次同步時寫。
-        # 這一輪已經把這個帳號的 star 加進本機，本機不再是只跟記錄的帳號對齊過：留著的話換回那個帳號時，這段期間加進來的
-        # 會被當成取消了 star 而封存。下面的寫入中途失敗（資料庫鎖住、app 被關掉）時，留下的只會比寫完少：清單沒存成的話
-        # 三個都不在（上一個帳號的清單留著的話，處理它會把首次同步記成那個帳號做完的）；帳號寫上時，本機已經跟這個帳號對齊。
-        # 前端靠「有待決清單時沒有上次同步時間」判斷逾時的動作做完了沒（useStarSync 的 syncDone、resolveDone）；
-        # 換了帳號時存著的是上一個帳號同步的時間，存清單之後才清就有空窗
+        # 下面的寫入中途失敗（資料庫鎖住、app 被關掉）時，留下的只會比寫完少：清單沒存成的話三個都不在；帳號寫上時，
+        # 本機已經跟這個帳號對齊。三個各自不能留著的原因：
+        # - 記錄的帳號：這一輪已經把現在這個帳號的 star 加進本機，本機不再是只跟記錄的帳號對齊過。留著的話換回那個帳號時，
+        #   這段期間加進來的會被當成取消了 star 而封存
+        # - 上一輪的清單：上一個帳號的清單留著的話，處理它會把首次同步記成那個帳號做完的
+        # - 上次同步時間：前端靠「有待決清單時沒有上次同步時間」判斷逾時的動作做完了沒（useStarSync 的 syncDone、resolveDone）；
+        #   換了帳號時存著的是上一個帳號同步的時間，存清單之後才清就有空窗
         if is_first_sync:
             delete_settings_in_transaction([AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, AppSettingKey.LAST_STAR_SYNC_AT,
                                             AppSettingKey.STAR_SYNC_OUTCOME], db)
@@ -532,7 +534,7 @@ def release_sync_lock(db: Session, stamp: str) -> None:
     """放鎖，只放自己拿的（值還是 try_hold_sync_lock 回傳的那個）。會 commit 這個 session。
 
     做太久（例如中途系統睡眠）鎖會過期、被下一個同步或下一個處理清單的請求拿走：替對方放掉的話，又有第三個拿得到，
-    兩個交錯就是上面說的封存
+    兩個交錯就是 try_hold_sync_lock 說的封存
     """
     if not clear_setting_if_equal(AppSettingKey.STAR_SYNC_RUNNING, stamp, db):
         # 兩邊重疊過，留下紀錄才查得到（寫入前的確認見 confirm_sync_lock）

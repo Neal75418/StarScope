@@ -112,10 +112,11 @@ def lower_cursor_to_existing(db: Session) -> None:
 
 
 def clamp_to_existing(cursor: DigestCursor, db: Session) -> DigestCursor:
-    """前端送來的 cursor 不可能超過各表目前的最大 id；超過的是送錯或 reset 前的舊值。
+    """把 cursor 每一欄壓到不超過各表目前的最大 id。
 
-    不擋的話，大到超出 SQLite INTEGER 的值會讓之後每次 GET 都 500，
+    前端送來的值可能超過，例如送錯、reset 前的舊值，或讀完摘要之後 id 最大的列被刪掉了。不擋的話，大到超出 SQLite INTEGER 的值會讓之後每次 GET 都 500，
     合法但過大的值則讓摘要一直空到 id 追上它。
+    刪除資料列之後壓低存著的游標也用它（見 lower_cursor_to_existing）。
     """
     ceiling = _current_max_ids(db)
     return DigestCursor(
@@ -166,7 +167,7 @@ def _signal_payload(signal: EarlySignal, repo: Repo) -> dict[str, Any]:
 def _signal_is_highlight(signal: EarlySignal) -> bool:
     if signal.severity in DIGEST_HIGHLIGHT_SEVERITIES:
         return True
-    # viral_hn 的嚴重度門檻比摘要的 HN 門檻高：100–199 分是 low。同一則討論沒被訊號化時
+    # viral_hn 的嚴重度門檻比摘要的 HN 門檻高：不到 200 分都是 low。同一則討論沒被訊號化時
     # ≥ 50 分就是重點，去重改由訊號代表它之後不能因此降級。velocity_value 存的是 HN 分數
     return (
         signal.signal_type == EarlySignalType.VIRAL_HN

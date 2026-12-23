@@ -149,7 +149,8 @@ def get_scheduler() -> AsyncIOScheduler:
                     # 錯誤訊息不附 SQL 參數的值，理由見 db/database.py 的 create_app_engine
                     hide_parameters=True,
                 )
-                # 與主 engine 相同的 SQLite pragma，避免 journal mode 不一致導致鎖衝突
+                # journal_mode 與 foreign_keys 跟主 engine 設成一樣（主 engine 另外設了 cache_size），
+                # 避免 journal mode 不一致導致鎖衝突
                 @event.listens_for(jobstore_engine, "connect")
                 def _set_jobstore_pragma(dbapi_conn, _conn_record):
                     cursor = dbapi_conn.cursor()
@@ -164,7 +165,7 @@ def get_scheduler() -> AsyncIOScheduler:
 
 
 def _track_repo_failure(repo_id: int, full_name: str, reason: str) -> None:
-    """追蹤 repo 連續失敗次數，超過閾值時記錄 WARNING。"""
+    """累計 repo 連續失敗的次數，每滿 FAILURE_ALERT_THRESHOLD 次記一次 WARNING。"""
     with _failure_counts_lock:
         count = _repo_failure_counts.get(repo_id, 0) + 1
         _repo_failure_counts[repo_id] = count
@@ -207,7 +208,6 @@ def _build_need_fetch_query(
         .subquery()
     )
 
-    # 建構需抓取的 repo 查詢（跳過近期已抓取的）
     need_fetch_query = (
         db.query(Repo)
         .filter(Repo.id.notin_(db.query(recently_fetched_ids.c.repo_id)))
@@ -344,8 +344,8 @@ async def fetch_all_repos_holding_lock(
     """全量抓取的實作。呼叫端必須已持有 fetch_all_lock：沒有人持有時丟 RuntimeError（不用 assert，python -O 會拿掉）。
     asyncio.Lock 的 locked() 只看有沒有人拿著、不看是誰：別的呼叫端持有鎖時這裡照樣放行，誰持有仍靠呼叫端自己守。
 
-    排程走 fetch_all_repos_job（撞到進行中的就跳過）；手動「全部重新整理」由 router 先回 409、
-    再持鎖呼叫這裡——兩條路共用同一份實作，診斷頁的抓取時間、早期訊號偵測與失敗處理才會一致。
+    排程走 fetch_all_repos_job（撞到進行中的就跳過）；手動「全部重新整理」在 router 裡，撞到進行中的回 409、
+    沒撞到就拿鎖呼叫這裡——兩條路共用同一份實作，診斷頁的抓取時間、早期訊號偵測與失敗處理才會一致。
     background：token 已經被 GitHub 拒絕過（GitHubService.token_rejected）、或還在 GitHub 限流的期間
     （core_rate_limited_until）時整輪不送。手動的照送：使用者自己按的不該默默不做。token 被拒之後手動的成功了，
     背景也跟著恢復；限流的期間不會因為手動的成功而提早結束。
@@ -388,8 +388,7 @@ async def fetch_all_repos_holding_lock(
                 }
 
             # 網路併發、DB 寫入序列。
-            # 序列抓取時整輪的時間 = repo 數 × 單次往返（100 個 repo 約 25 秒），
-            # 而這段時間 event loop 一直被這個 job 佔著。GitHub 的 5000/hr 配額
+            # 序列抓取時整輪的時間 = repo 數 × 單次往返（100 個 repo 約 25 秒）。GitHub 的 5000/hr 配額
             # 不受併發影響（請求總數不變），真正要避開的是 secondary rate limit，
             # 所以用小的 Semaphore 而不是無限併發。
             # 寫入不能一起併發：Session 既非 thread-safe 也非 coroutine-safe。
@@ -522,7 +521,6 @@ async def fetch_all_repos_holding_lock(
             raise
         except Exception as e:
             log.critical(f"未預期的嚴重錯誤: {e}", exc_info=True)
-            # 嚴重錯誤，記錄並重新拋出
             raise
 
 
@@ -598,7 +596,6 @@ async def fetch_context_signals_job(*, skip_if_recent: bool = False) -> str | No
                 f"錯誤={result['errors']}"
             )
 
-            # 執行清理以防止無限成長
             from services.context_fetcher import cleanup_old_context_signals
             cleanup_stats = cleanup_old_context_signals(db)
             if cleanup_stats["deleted_by_age"] > 0 or cleanup_stats["deleted_by_limit"] > 0:
@@ -722,7 +719,7 @@ def cleanup_old_snapshots(retention_days: int = 90) -> int | None:
             )
 
             if deleted > 0:
-                # 最新快照的寫入時間不會因為刪了舊的而變，前端看同步狀態裡的這個時間（跟刪除一起 commit）
+                # 刪掉舊快照不會改變最新快照的寫入時間，所以另外記下清理時間，前端從同步狀態讀它（跟刪除一起 commit）
                 set_setting(AppSettingKey.LAST_SNAPSHOT_CLEANUP_AT, to_utc_iso(utc_now()), db)
             db.commit()
 

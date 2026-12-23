@@ -31,10 +31,9 @@ def latest_snapshot_written_at(db: Session) -> str | None:
     診斷頁的「最近快照」與同步狀態共用（前端靠後者發現背景抓取寫了新資料）。從資料庫取，
     背景收集器那個行程寫的也看得到。
 
-    取 fetched_at（實際寫入時間）而非 snapshot_date：後者是 Date 欄位，序列化成「2026-08-29」後前端
-    當午夜解析，顯示的其實是「距今天午夜多久」，整天增長、午夜歸零，當日停滯看不出來（實測過：畫面說
-    「14h」，實際最後一次寫入是 30 分鐘前）。快照是 upsert，同一天重抓也會更新 fetched_at；回填新建的
-    歷史日期快照帶的是「現在」的寫入時間，回填後算剛寫入——這裡回答的是「資料多久前寫入」，不是「最新快照是哪天」。
+    取 fetched_at（實際寫入時間）而非 snapshot_date：後者只有日期，前端當成午夜解析，顯示的其實是「距今天午夜多久」，
+    當日停滯看不出來。快照是 upsert，同一天重抓也會更新 fetched_at；回填新建的歷史日期快照帶的是「現在」的寫入時間，
+    回填後算剛寫入——這裡回答的是「資料多久前寫入」，不是「最新快照是哪天」。
 
     必須帶時區：fetched_at 是 naive UTC，不帶 tzinfo 的字串會被 JS 當本地時間解析，UTC+8 之下算出
     負數年齡，formatRelativeTime 的 guard 讓它永遠顯示「剛剛」。
@@ -52,7 +51,7 @@ def create_or_update_snapshot(repo: Repo, github_data: dict, db: Session) -> Non
     必須是 INSERT ... ON CONFLICT 而不是先查後寫：App 與 launchd 無頭收集器是
     兩個行程，登入時（App 自啟 + RunAtLoad）會在同一分鐘內各自抓同一批 repo，
     check-then-act 會讓後 commit 的一方撞 uq_snapshot_repo_date，該 repo 整輪
-    更新被 rollback 沖銷。analyzer.calculate_signals 有同款 race，也是用 upsert。
+    更新被 rollback 沖銷。寫訊號的 analyzer.calculate_signals 也用 upsert，理由見那裡。
 
     附帶的刻意行為：SessionLocal 是 autoflush=False，用 ORM 的 add() 寫的話，
     「當天首次抓取」的快照在同一 transaction 內的 calculate_signals 看不到
@@ -112,15 +111,13 @@ def rename_to_github(repo: Repo, github_data: dict, db: Session) -> bool:
 
 
 def update_repo_from_github(repo: Repo, github_data: dict, db: Session) -> None:
-    """
-    原子性更新 repo 中繼資料、快照及訊號。
+    """把 GitHub 的回應寫進這一列：中繼資料、今日快照、訊號，最後一起 commit（commit 的是傳進來的 session）。
 
-    封裝完整更新流程以防止時序耦合 —
-    呼叫者無需記住正確的操作順序。
+    回應的 id 跟這一列的 github_id 不同時（用名稱查到的是別的 repo）只記 warning、什麼都不寫，也不告訴呼叫端。
     """
-    # 0. 驗證身分。抓取是用 owner/name 查的，而名稱不是穩定的識別碼——repo 會改名，
-    #    舊名字可能被別人佔走。那時 GitHub 回的是 200（別人的 repo，沒有導向），
-    #    照單全收就會把別人的星數與描述寫進你的列，而且完全無聲。
+    # 先驗證身分。抓取是用 owner/name 查的，而名稱不是穩定的識別碼——repo 會改名，
+    # 舊名字可能被別人佔走。那時 GitHub 回的是 200（別人的 repo，沒有導向），
+    # 照單全收就會把別人的星數與描述寫進你的列，而且完全無聲。
     incoming_id = github_data.get("id")
     if repo.github_id is not None and incoming_id is not None and incoming_id != repo.github_id:
         logger.warning(
@@ -128,7 +125,6 @@ def update_repo_from_github(repo: Repo, github_data: dict, db: Session) -> None:
             f"（本機 id={repo.github_id}、回應 id={incoming_id}），略過本次更新")
         return
 
-    # 1. 更新中繼資料
     repo.description = github_data.get("description")
     repo.language = github_data.get("language")
     if repo.github_id is None and incoming_id is not None:
@@ -141,11 +137,6 @@ def update_repo_from_github(repo: Repo, github_data: dict, db: Session) -> None:
         logger.info(f"[Repo] {previous_name} 已更名為 {repo.full_name}")
     repo.updated_at = utc_now()
 
-    # 2. 建立或更新快照
     create_or_update_snapshot(repo, github_data, db)
-
-    # 3. 重新計算訊號
     calculate_signals(repo.id, db)
-
-    # 4. 原子性提交所有變更
     db.commit()

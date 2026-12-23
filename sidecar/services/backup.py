@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 # 「明明有備份卻說沒有」。
 BACKUP_TIMESTAMP_FORMAT = "%Y%m%d_%H%M%S"
 
-# 備份先寫到「正式檔名＋這個後綴」，驗證過才改名：中途失敗或行程被砍留下的檔案不符合 `{stem}_*.db`，
+# 備份先寫到「正式檔名＋這個後綴」，確認不是空檔才改名：中途失敗或行程被砍留下的檔案不符合 `{stem}_*.db`，
 # find_latest_backup 與診斷頁不會把半成品當成備份
 PARTIAL_SUFFIX = ".partial"
 
@@ -45,14 +45,13 @@ class BackupService:
         else:
             self.backup_dir = self.db_path.parent / "backups"
 
-        # 確保備份目錄存在
         self.backup_dir.mkdir(parents=True, exist_ok=True)
 
     def create_backup(self) -> Path | None:
         """
         建立資料庫備份。
 
-        先寫到暫存檔（見 PARTIAL_SUFFIX），驗證過才改成正式檔名；失敗時刪掉暫存檔。
+        先寫到暫存檔（見 PARTIAL_SUFFIX），確認不是空檔才改成正式檔名（不檢查內容）；失敗時刪掉暫存檔。
 
         Returns:
             備份檔案路徑，失敗時返回 None
@@ -79,7 +78,6 @@ class BackupService:
             finally:
                 src.close()
 
-            # 驗證備份檔案
             if not partial_path.exists() or partial_path.stat().st_size == 0:
                 logger.error(f"[備份] 備份驗證失敗: {backup_path}")
                 self._discard(partial_path)
@@ -109,7 +107,7 @@ class BackupService:
             retention_days: 保留天數（預設 7 天）
 
         Returns:
-            刪除的檔案數（含中斷的備份留下的暫存檔）
+            刪除的檔案數（含中斷的備份留下的暫存檔）；中途出錯時回 0，已經刪掉的不算進去
 
         """
         try:
@@ -121,7 +119,6 @@ class BackupService:
             pattern = f"{self.db_path.stem}_*.db"
             leftovers = set(self.backup_dir.glob(f"{pattern}{PARTIAL_SUFFIX}*"))
             for backup_file in [*self.backup_dir.glob(pattern), *leftovers]:
-                # 檢查檔案修改時間
                 file_mtime = datetime.fromtimestamp(backup_file.stat().st_mtime, tz=timezone.utc)
 
                 if file_mtime < cutoff_date:
@@ -147,16 +144,11 @@ class BackupService:
 
 def find_latest_backup(db_path: str, backup_dir: str | None = None) -> "datetime | None":
     """
-    從備份目錄找出最新一次備份的時間。
+    從備份目錄找出最新一次備份的時間。診斷頁的「最近備份」與背景收集器要不要補跑備份（run_jobs）都看它。
 
-    診斷頁的「最近備份」看檔案系統，不看 _scheduler_health["last_backup"]：後者是**記憶體**
-    狀態，重啟就歸零，而備份是每天凌晨兩點的 cron，只要當天重開過 App，那一格就會顯示「—」
-    （實測：當天 02:00 明明成功備份了、starscope_20260822_180000.db 就在目錄裡，
-    畫面卻說沒有備份）。檔案系統是這個問題真正的答案來源，重啟後照樣正確，
-    也不需要為一個診斷顯示引入新的持久化機制。
-
-    只認 create_backup 寫出的檔名格式（`{stem}_YYYYMMDD_HHMMSS.db`），
-    使用者自己丟進去的檔案或目錄不算——那些不是這個 App 產生的備份。
+    不看 _scheduler_health["last_backup"]：那是記憶體裡的狀態，重啟就歸零，要等下一次備份成功（每天凌晨兩點的 cron）
+    才又有值。
+    只認 create_backup 寫出的檔名格式（`{stem}_YYYYMMDD_HHMMSS.db`），使用者自己放進去的檔案或目錄不算。
 
     Returns:
         最新備份的建立時間（UTC），沒有任何備份時回 None
@@ -191,7 +183,11 @@ def backup_database(db_path: str, retention_days: int = 7) -> Path | None:
         retention_days: 保留天數
 
     Returns:
-        備份檔案路徑，失敗時返回 None
+        備份檔案路徑；寫備份時失敗回 None
+
+    Raises:
+        FileNotFoundError: 資料庫檔不存在
+        OSError: 備份目錄建不起來
 
     Example::
 

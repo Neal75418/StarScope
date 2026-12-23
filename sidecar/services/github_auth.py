@@ -182,8 +182,9 @@ class GitHubAuthService:
         Returns:
             包含以下 key 的字典：
                 - status: "success" | "pending" | "expired" | "error"
-                - username:（僅成功時；token 不回傳，直接存入 Keyring/DB）
-                - error:（僅錯誤時）
+                - username: 只有 success 有，可能是 None（token 不回傳，存進 Keyring）
+                - slow_down、interval: 只有 GitHub 要求放慢時的 pending 有；interval 是新的輪詢間隔秒數
+                - error: expired 與 error 有
         """
         logger.info(f"[GitHub 驗證] 正在輪詢 token，device_code: {device_code[:8]}...")
 
@@ -206,7 +207,6 @@ class GitHubAuthService:
             # 避免記錄敏感欄位如 access_token。
             logger.info(f"[GitHub 驗證] 輪詢回應狀態: {data.get('error') or 'success'}")
 
-            # 檢查錯誤
             error = data.get("error")
             if error == "authorization_pending":
                 logger.info("[GitHub 驗證] 授權等待中...")
@@ -225,14 +225,12 @@ class GitHubAuthService:
                 logger.error(f"[GitHub 驗證] 未知錯誤: {error}")
                 return {"status": "error", "error": error}
 
-            # 成功！已取得 access token
             access_token = data.get("access_token")
             if not access_token:
                 # 上面那行 log 寫的是 success：這裡要另外記，才查得出 GitHub 回了什麼。只記欄位名，值可能是憑證
                 logger.error(f"[GitHub 驗證] 輪詢回應沒有 access_token 也沒有 error（有的欄位：{sorted(data)}）")
                 return {"status": "error", "error": "No access token in response"}
 
-            # 取得使用者資訊
             username = await self._get_username(access_token)
 
             # 清掉同步紀錄：新的連結（可能是另一個帳號、或斷開期間只在本機加入過）下一次同步要當成首次同步，
@@ -241,7 +239,7 @@ class GitHubAuthService:
             delete_setting(AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT)
             delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)
             delete_setting(AppSettingKey.STAR_SYNC_OUTCOME)
-            # 將 token 與使用者名稱儲存至資料庫
+            # token 存進 Keyring，使用者名稱存進資料庫
             set_setting(AppSettingKey.GITHUB_TOKEN, access_token)
             if username:
                 set_setting(AppSettingKey.GITHUB_USERNAME, username)
@@ -283,6 +281,7 @@ class GitHubAuthService:
         檢查是否有有效的 token 並回傳使用者資訊。
 
         Raises:
+            TokenUnreadableError: 讀不到 Keyring，而且環境變數沒有 token、或 GitHub 回 401（main.py 回 503）
             httpx.TransportError: 問 GitHub 時逾時或連不上（main.py 回 502）
             GitHubAPIError: GitHub 回了 200、401 以外的狀態，或改連時回了 200 以外的狀態（main.py 回 502；403 帶 GITHUB_FORBIDDEN）
             TokenDeleteError: GitHub 回 401，但 Keyring 裡的 token 刪不掉（main.py 回 503）
@@ -329,11 +328,10 @@ class GitHubAuthService:
                 stored = get_setting(AppSettingKey.GITHUB_TOKEN)
                 if stored == token:
                     _delete_stored_token()
-                # stored 是 None：只靠環境變數的 token。快取的 username 是它的，換成別的帳號時不能還顯示舊的；
-                # 下一個有效的 token 一定是換過的環境變數
+                # stored 是 None：只靠環境變數的 token。快取的 username 是它的，換成別的帳號時不能還顯示舊的
                 if stored == token or stored is None:
                     _clear_account_records()
-                    # 記下的限流也是這個 token 碰到的（同斷開）；只靠環境變數時，下一個能用的是換過的環境變數
+                    # 記下的限流也是這個 token 碰到的（同斷開）
                     forget_core_rate_limit()
                 # 讓 service 改用現在的 token：不換的話它一直帶著被拒的 token（之後的連線檢查讀到沒有 token 就回未連線，
                 # note_github_token_readable 只在讀不到時換）
@@ -391,7 +389,7 @@ class GitHubAuthService:
         token_deleted = _delete_stored_token()
         # 清掉同步紀錄（同連結成功時）：斷開之後還有環境變數的 token 的話，同步會改用那個帳號繼續跑
         _clear_account_records()
-        # 讓 GitHub 服務改用現在的 token（沒有了）
+        # 讓 GitHub 服務改用現在的 token（環境變數的，或沒有）
         refresh_github_token()
 
         if token_deleted:

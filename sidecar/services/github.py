@@ -315,7 +315,7 @@ def handle_github_list_response(
     處理 GitHub API 回應（回傳 list 的端點），含標準錯誤檢查。
 
     Returns:
-        JSON 回應列表，或錯誤時回傳空列表。
+        JSON 回應列表，或若 raise_on_error=False 且發生錯誤則為空列表
     """
     if not _check_github_errors(response, raise_on_error, context):
         return []
@@ -399,23 +399,26 @@ def _rate_limit_key(authenticated: bool) -> AppSettingKey:
     """帶 token 與不帶 token 的限流分開記：GitHub 對前者照帳號算額度、後者照 IP 算。App 與背景收集器用的憑證可能不同
     （收集器拿不到環境變數的 token；任一邊讀不到 Keyring 時也不帶），一邊不帶 token 被限流不能擋住另一邊帶 token 的。
 
-    只分帶不帶，刻意不記 token 本身或任何由 token 算出來的值。所以兩邊都帶 token、但不是同一個帳號時（例如開發模式的
-    App 用 .env 的 token、收集器用 Keyring 裡另一個帳號的）共用帶 token 那份：一邊被限流，另一邊的背景也等到記下的時間"""
+    只分帶不帶，刻意不記 token 本身或任何由 token 算出來的值。所以兩邊都帶 token、但不是同一個帳號時共用帶 token 那份：
+    一邊被限流，另一邊的背景也等到記下的時間"""
     if authenticated:
         return AppSettingKey.GITHUB_RATE_LIMITED_UNTIL_AUTHENTICATED
     return AppSettingKey.GITHUB_RATE_LIMITED_UNTIL_UNAUTHENTICATED
 
 
 def note_core_rate_limit(errors: Iterable[BaseException | None], db: Session | None = None) -> None:
-    """被 GitHub 限流時呼叫，背景的一輪停下時與使用者按的操作都算（碰到的是同一份配額）：是 core 配額的限流就記下
-    例外帶的 reset_at（GitHub 說要等到的時間，沒說時一分鐘後，見 _rate_limit_wait_seconds；star 寫入的是寫入暫停的時間，
-    見 GitHubService._write_star；幾個請求各自被限流時取最晚的），之後同一種（帶不帶 token）的背景工作在那之前不送
-    （見 core_rate_limited_until）。帶 token 與不帶的分開取、分開記（一輪中間換了 token 時兩種都可能有）。
-    db 是 None 時 set_setting 自己開 session，呼叫端的 session 不會被 commit
+    """把 errors 裡 core 配額的限流記下來，之後同一種（帶不帶 token）的背景工作在記下的時間之前不送（見 core_rate_limited_until）。
+    背景的一輪停下時、使用者按的操作被限流時都呼叫：碰到的是同一份配額。
 
-    只收回應說是 core 配額的（x-ratelimit-resource）、知道帶不帶 token 的：拿不準時寧可照常送。errors 裡的其他東西
-    （None、別的錯誤）略過。記的時間截到現在＋RATE_LIMIT_MAX_WAIT_SECONDS：reset_at 進位到整秒，等滿一小時的會多出
-    不到一秒，不截的話讀的時候會被當成不可信。記不下來只記 warning，不改變呼叫端的結果
+    - 只收回應說是 core 配額的（x-ratelimit-resource）、知道帶不帶 token 的：拿不準時寧可照常送。errors 裡的其他東西
+      （None、別的錯誤）略過
+    - 記的是例外帶的 reset_at：GitHub 說要等到的時間，沒說時一分鐘後（見 _rate_limit_wait_seconds）；star 寫入的是寫入暫停的時間
+      （見 GitHubService._write_star）。幾個請求各自被限流時取最晚的
+    - 帶 token 與不帶的分開取、分開記（一輪中間換了 token 時兩種都可能有）
+    - 記的時間截到現在＋RATE_LIMIT_MAX_WAIT_SECONDS：reset_at 進位到整秒，等滿一小時的會多出不到一秒，不截的話讀的時候
+      會被當成不可信
+    - db 是 None 時 set_setting 自己開 session，呼叫端的 session 不會被 commit
+    - 記不下來只記 warning，不改變呼叫端的結果
     """
     from services.settings import set_setting
 
@@ -457,14 +460,16 @@ def core_rate_limited_until(db: Session, *, authenticated: bool) -> datetime | N
 
 
 def forget_core_rate_limit(db: Session | None = None) -> None:
-    """用的 token 換了時呼叫（連結了新 token、斷開、被拒的 token 清掉）：帶 token 的限流 GitHub 照帳號算，記下的是之前
-    那個 token 碰到的，換上的可能是另一個帳號，刪掉讓背景照常送。換上的是同一個帳號的另一個 token 時額度其實沒換：
-    背景再送一輪，碰到限流就停下、重新記下。清掉之後才回來的舊 token 的請求（換之前就送出的）被限流的話照樣記進
-    帶 token 那份：分不出是哪個 token 碰到的（見 _rate_limit_key），新的 token 的背景也等到記下的時間
+    """用的 token 換了時呼叫（連結了新 token、斷開、被拒的 token 清掉）：刪掉帶 token 那份限流紀錄，讓背景照常送。
+    帶 token 的限流 GitHub 照帳號算，記下的是之前那個 token 碰到的，換上的可能是另一個帳號。
 
-    只清帶 token 那份：不帶 token 的照 IP 算，換 token 不換 IP，清掉的話不帶 token 送的背景（例如讀不到 Keyring 的收集器）
-    會在用完額度的 IP 上再送一輪。刪不掉只記 warning、不往上丟（同 github_auth 清同步紀錄）：換 token 的操作已經做完了，
-    留著的話背景最多等到記下的時間（超過現在＋RATE_LIMIT_MAX_WAIT_SECONDS 的讀的時候不算）
+    - 換上的是同一個帳號的另一個 token 時額度其實沒換：背景再送一輪，碰到限流就停下、重新記下
+    - 清掉之後才回來的舊 token 的請求（換之前就送出的）被限流的話，照樣記進帶 token 那份：分不出是哪個 token 碰到的
+      （見 _rate_limit_key），新的 token 的背景也等到記下的時間
+    - 只清帶 token 那份：不帶 token 的照 IP 算，換 token 不換 IP，清掉的話不帶 token 送的背景（例如讀不到 Keyring 的收集器）
+      會在用完額度的 IP 上再送一輪
+    - 刪不掉只記 warning、不往上丟（同 github_auth 清同步紀錄）：換 token 的操作已經做完了，留著的話背景最多等到記下的時間
+      （超過現在＋RATE_LIMIT_MAX_WAIT_SECONDS 的讀的時候不算）
     """
     from services.settings import delete_setting
 
@@ -478,8 +483,8 @@ def forget_core_rate_limit(db: Session | None = None) -> None:
 def _parse_star_datetime(value: str | None) -> "datetime | None":
     """把 GitHub 的 ISO 字串轉成 naive UTC datetime。
 
-    存 naive 是為了與 utc_now() 及資料庫其他時間欄位一致；混用 aware 與 naive
-    在 SQLite 上比較會直接拋 TypeError。
+    存 naive 是為了與 utc_now() 及資料庫其他時間欄位一致；aware 與 naive 的 datetime 在 Python 裡比大小會拋 TypeError，
+    比相等則永遠不相等。
     """
     if not value:
         return None
@@ -582,7 +587,7 @@ class GitHubService:
 
         Raises:
             GitHubNotFoundError: 找不到 repo（404）
-            GitHubRateLimitError: 速率限制超過（403）
+            GitHubRateLimitError: 速率限制超過（403 或 429）
             GitHubAPIError: 其他 API 錯誤
         """
         response = await self.client.get(
@@ -603,7 +608,7 @@ class GitHubService:
 
         Raises:
             GitHubNotFoundError: 這個 id 的 repo 已經不在（404）
-            GitHubRateLimitError: 速率限制超過（403）
+            GitHubRateLimitError: 速率限制超過（403 或 429）
             GitHubAPIError: 其他 API 錯誤
         """
         response = await self.client.get(
@@ -653,15 +658,9 @@ class GitHubService:
         使用 Search API 搜尋 GitHub repo。
 
         Args:
-            query: 搜尋查詢字串
-            language: 依程式語言篩選
-            min_stars: 依最低 star 數篩選
-            max_stars: 依最高 star 數篩選
-            topic: 依 topic 篩選
             sort: 排序欄位（stars、forks、updated）
             order: 排序方向（asc、desc）
             license_spdx: 依授權條款篩選（SPDX ID）
-            hide_archived: 排除已歸檔 repo
             page: 頁碼（從 1 開始）
             per_page: 每頁筆數（最大 100）
 
@@ -672,7 +671,6 @@ class GitHubService:
             GitHubRateLimitError: 速率限制超過（Search API：30/min）
             GitHubAPIError: 其他 API 錯誤
         """
-        # 組合查詢與篩選條件
         q_parts = [query]
         if language:
             q_parts.append(f"language:{language}")
@@ -789,8 +787,8 @@ class GitHubService:
                                           max_pages: int = 50) -> "StarredFetch":
         """取得 starred repos，含 star 的時間。
 
-        starred_at 只在帶 vnd.github.star+json 這個 Accept 時回傳，而它錯過同步當下
-        就補不回來——它是「收藏多久」的唯一來源，added_at 在批次同步後全部同一天。
+        starred_at 只在帶 vnd.github.star+json 這個 Accept 時回傳。它是「收藏多久」的唯一來源：
+        added_at 在批次同步後全部同一天。
 
         回傳的 payload 是完整的 repo 物件，直接拿來建本機列即可；別再對每個 repo
         呼叫一次 get_repo，首次同步有九十幾個，那是九十幾次多餘請求。
@@ -949,7 +947,7 @@ class GitHubService:
         await self._write_star("DELETE", owner, name)
 
 
-# 供排程器使用的模組層級便利函式
+# 整個 sidecar 共用的 GitHub service 實例（見 get_github_service）
 _default_service: GitHubService | None = None
 _service_lock = threading.Lock()
 
@@ -961,7 +959,8 @@ def resolve_github_token() -> str | None:
     否則會出現「API 打得通但設定頁顯示未連接」這種不一致（env token 情境）。
 
     Raises:
-        TokenUnreadableError: Keyring 讀不到、資料庫與環境變數也都沒有：分不出有沒有連結過 GitHub
+        TokenUnreadableError: Keyring 讀不到，資料庫裡沒有（或有舊版留下的、卻搬不進 Keyring），環境變數也沒有：
+            不能當成沒連結 GitHub
     """
     from services.settings import TokenUnreadableError, get_setting
 
@@ -1004,9 +1003,8 @@ def get_github_service() -> GitHubService:
     """
     取得預設的 GitHub service 實例。
 
-    Token 優先順序：
-    1. 資料庫（來自 OAuth Device Flow）
-    2. 環境變數（舊版回退）
+    Token 的優先順序見 resolve_github_token：先 Keyring（Device Flow 連結時存的；舊版留在資料庫的，讀到時搬進 Keyring），
+    再環境變數 GITHUB_TOKEN。
 
     服務在應用程式生命週期內以 singleton 快取。
     Token 變更時呼叫 refresh_github_token()：同一個實例改用新 token。

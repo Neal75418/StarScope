@@ -131,11 +131,11 @@ def _build_latest_snapshot_subquery(
 
     Args:
         db: 資料庫 session
-        repo_ids: 可選的 repo ID 列表。
+        repo_ids: 只看這些 repo；None 是全部
         observed_only: 只看抓取寫下的列（RepoSnapshot.observed）
 
     Returns:
-        最新快照日期的 SQLAlchemy 子查詢
+        最新快照日期的 SQLAlchemy 子查詢；repo_ids 是空清單時回 None
     """
     subq_query: Query = db.query(
         RepoSnapshot.repo_id,
@@ -156,7 +156,7 @@ def build_category_map(db: Session, repo_ids: list[int]) -> dict[int, list[int]]
     """
     預先載入每個 repo 屬於哪些分類。
 
-    前端篩選分類時直接用追蹤清單過濾，不另查分類成員（成員端點有分頁上限，大分類會被截斷）。
+    前端篩選分類時直接用追蹤清單過濾：每個 repo 帶著自己的 category_ids，沒有另外列出分類成員的端點。
 
     Returns:
         {repo_id: [category_id, ...]}，category_id 由小到大；不屬於任何分類的 repo 不在 map 裡

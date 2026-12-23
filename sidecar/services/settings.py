@@ -61,6 +61,8 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
 
     Raises:
         TokenUnreadableError: GITHUB_TOKEN 在 Keyring 讀不到，DB 裡沒有、或有舊版留下的 token 卻搬不進 Keyring
+        RuntimeError: Keyring 不算讀不到（裡面沒有 GITHUB_TOKEN，或沒有可用的密碼儲存），
+            而 DB 裡舊版留下的 token 搬不進 Keyring
     """
     keyring_failure: Exception | None = None
     # GITHUB_TOKEN 使用 Keyring 特殊處理
@@ -270,7 +272,7 @@ def _confirm_token_gone(key: str, delete_error: Exception) -> None:
 
 
 def delete_setting_from_db(key: str, db: Session | None = None) -> bool:
-    """無論 key 存取方式如何，皆從 DB 刪除的輔助函式。"""
+    """只刪資料庫裡的這個 key，不碰 Keyring；回傳有沒有刪到。"""
     with _ensure_db(db) as session:
         try:
             setting = session.query(AppSetting).filter(AppSetting.key == key).first()

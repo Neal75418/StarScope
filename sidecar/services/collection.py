@@ -42,8 +42,8 @@ async def run_collection_cycle(*, caller: str) -> CollectionResult:
 
     caller：誰在跑這一輪，App 啟動是「啟動」、背景收集器是「collector」。這一輪自己寫的日誌開頭是這個模組固定的
     「[收集]」，後面接「[<caller>]」，看得出是誰在跑，例如「[收集] [collector] 收集開始：…」。
-    各 job 自己寫的是「[排程] [job_id]」，不跟著呼叫端變：它們也是 App 的排程器每個間隔跑的那幾支，這一輪的是
-    「收集開始」那行後面接著的那幾個 job_id。
+    各 job（抓取、警報、HN、新版本）自己的日誌多半以「[排程] [job_id]」開頭，不帶 caller：App 的排程器每個間隔跑的
+    也是這幾支。這一輪的是「收集開始」那行後面接著的那幾個 job_id。
 
     各步在函式裡才 import：測試 patch 的是原模組上的名稱（services.scheduler、services.star_sync 等），
     在模組層級用名稱 import 的話，第一次 import 時拿到什麼就一直用什麼。
