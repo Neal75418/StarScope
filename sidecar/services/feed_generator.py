@@ -299,7 +299,7 @@ def _record_outcome(db: Session, feed_date: date, inputs: str, outcome: _Outcome
     try:
         set_setting(AppSettingKey.FEED_GENERATED_FOR, json.dumps(mark), db)
     except SQLAlchemyError:
-        # 這次的結果不受影響（推薦已經寫進去了，或照樣說興趣都被拒收）：沒記到的話，今天是空的時下次進探索頁會再搜一遍
+        # 這次的結果不受影響（照樣回寫入的筆數，或照樣說興趣都被拒收）：沒記到的話，今天是空的時下次進探索頁會再搜一遍
         logger.warning(f"[Feed] {feed_date} 做完但沒記下結果（{outcome}），今天的推薦是空的時會再搜一遍")
 
 

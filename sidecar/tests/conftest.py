@@ -232,7 +232,7 @@ def count_queries(test_engine):
     """回傳 context manager：區塊內送到測試資料庫的 SQL 敘述（list，離開區塊後仍可讀）。
 
     守 N+1 用：同一段操作在 1 筆與多筆資料下送出的敘述數要一樣。test_db 的 expire_on_commit 是 False，
-    種資料時建立的物件留在 identity map 裡，多對一的 lazy load 會直接從那裡拿、不送 SQL：量之前先 expunge_all()
+    種資料時建立的物件還有變數留著時（例如 mock_repo），多對一的 lazy load 會直接從 session 拿、不送 SQL：量之前先 expunge_all()
     """
     @contextmanager
     def _count() -> Generator[list[str], None, None]:

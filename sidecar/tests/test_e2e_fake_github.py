@@ -175,7 +175,7 @@ def test_listens_on_loopback_only():
         server.server_close()
 
 
-# --- 接線：e2e 真的連到它（11-24 的 429 是因為 e2e 打真的 GitHub） ---
+# --- 接線：e2e 的 sidecar 連的是它，不是真的 GitHub（原因見 e2e/fake_github/server.py 檔頭） ---
 
 def _workflow_steps() -> dict[str, dict]:
     document = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8"))
@@ -215,7 +215,10 @@ def test_ci_checks_the_fake_after_e2e_even_when_e2e_failed():
 
 
 def _run_check(tmp_path: Path, log_text: str | None, base: str) -> subprocess.CompletedProcess[str]:
-    """照 GitHub Actions 的方式（bash -eo pipefail）跑那一步的 script，log 路徑與假 GitHub 的網址換成測試的。"""
+    """用 bash 跑那一步的 script，log 路徑與假 GitHub 的網址換成測試的。
+
+    那一步沒寫 shell，CI 上用的是 bash -e；這裡多開了 pipefail，那段 script 沒有 pipe，結果一樣。
+    """
     steps = _workflow_steps()
     log_match = re.search(r"> (\S+) 2>&1 &", steps["Start fake GitHub"]["run"])
     port_match = re.search(r"--port (\d+)", steps["Start fake GitHub"]["run"])
@@ -282,7 +285,7 @@ def test_local_playwright_starts_it_and_points_the_sidecar_at_it():
     assert "STARSCOPE_GITHUB_API_BASE=http://127.0.0.1:${E2E_FAKE_GITHUB_PORT}" in config
     # 沒有獨立資料目錄時覆蓋會讓 sidecar 起不來（services/github.py）
     assert re.search(r"STARSCOPE_DATA_DIR=\S+", config)
-    # 一律不帶 token：不能再靠 E2E_NO_TOKEN 之類的旗標
+    # 一律不帶 token，不是加了旗標（例如 E2E_NO_TOKEN）才不帶
     assert "GITHUB_TOKEN= " in config
     assert "PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring" in config
     assert "E2E_NO_TOKEN" not in config

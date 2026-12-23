@@ -95,7 +95,7 @@ class TestResolveGitHubApiBase:
 
 
 class TestServiceWithOverriddenBase:
-    # 任何不是預設的網址都要丟 token，不只本機的：這是 token 外洩的最後一道
+    # 網址只要不是預設的就不帶 token，不只本機的：這是防止 token 外洩的最後一道防線
     @pytest.fixture(params=["http://127.0.0.1:9", "http://localhost:9", "http://example.invalid"])
     def overridden(self, request, monkeypatch):
         monkeypatch.setattr(github_module, "GITHUB_API_BASE", request.param)
@@ -372,7 +372,7 @@ class TestModuleWiring:
 
         assert result.returncode != 0
         assert GITHUB_API_BASE_ENV_VAR in result.stderr
-        assert (tmp_path / ".starscope").is_dir()  # 前提：真的用了（暫存 HOME 底下的）預設資料目錄
+        assert (tmp_path / ".starscope").is_dir()
 
     def test_real_data_spelled_with_other_case_refuses_the_env_var(self, tmp_path):
         # macOS（APFS）不分大小寫：~/.STARSCOPE 就是真實資料。只比路徑字串（resolve）認不出來

@@ -182,16 +182,11 @@ async def test_keyword_interest_generates_item_with_reason(test_db):
 
 @pytest.mark.asyncio
 async def test_concurrent_generate_returns_existing_count_instead_of_500():
-    """count==0 檢查與最終 db.commit() 之間隔著多個 await（GitHub search、
-    scoring）。當 cron 排程與 API on-demand 同時進入 generate_feed，兩者都
-    通過 count==0 檢查後，先 commit 的一方成功、後 commit 的一方會在自己的
-    db.commit() 撞上 uq_feed_items_candidate_date / seen_repos.github_id
-    unique constraint。預期行為：捕捉 IntegrityError、rollback，回傳「別人
-    已產生」的既有數量，而不是讓 IntegrityError 冒到 API 層變成 500。
+    """「當日還沒有推薦」的檢查與寫入之間隔著搜尋 GitHub 的 await：cron 排程與 API 可能都通過檢查，後寫的一方寫到
+    同一個候選時會撞上 unique constraint（uq_feed_items_candidate_date 或 seen_repos.github_id）。要接住
+    IntegrityError、rollback，回傳另一方已寫入的數量，不讓它冒到 API 變成 500。
 
-    用檔案型 SQLite（而非 :memory: + StaticPool）搭配兩個獨立 session，
-    讓「另一個 writer」的 commit 是真實獨立的交易，藉此重現真正的競態，
-    而不是單純 mock 掉 db.commit()。
+    用檔案型 SQLite 加兩個獨立 session（不是 :memory:＋StaticPool）：另一個 writer 的 commit 要是真的獨立交易。
     """
     fd, db_path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
@@ -303,7 +298,7 @@ async def test_concurrent_generate_race_with_multiple_candidates():
 
 
 def test_exclude_matching_rules():
-    """黑名單比對規約：改動實作前先讓這些 assert 通過。"""
+    """黑名單比對規約：改實作時這些都要照樣通過。"""
     from services.feed_generator import _is_excluded, compile_exclusions
 
     def check(terms, full_name="x/y", topics=None):
@@ -396,7 +391,7 @@ async def test_quota_exhaustion_with_nothing_written_surfaces_as_rate_limit(test
 
 @pytest.mark.asyncio
 async def test_no_interests_still_returns_zero_without_raising(test_db):
-    """沒有興趣是「零成本、非錯誤」的情境：必須維持回 0，空狀態才會是可行動的提示。"""
+    """沒有興趣不是錯誤：不打 GitHub、直接回 0。每天的排程不會先看有沒有興趣，沒有時照樣會呼叫 generate_feed"""
 
     class NeverCalledGitHub:
         async def search_repos(self, **kwargs):  # pragma: no cover - 不該被呼叫
@@ -406,7 +401,7 @@ async def test_no_interests_still_returns_zero_without_raising(test_db):
 
 
 class _FailingSearch:
-    """搜尋丟同一種例外（配額以外的失敗）；succeed_for 裡的興趣照常回結果"""
+    """每次搜尋都丟同一個例外；succeed_for 裡的興趣照常回結果"""
 
     def __init__(self, error: Exception, succeed_for: dict[str, list[dict]] | None = None):
         self.error = error
@@ -577,7 +572,8 @@ async def test_every_interest_rejected_by_github_says_to_edit_interests(test_db)
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("errors", "expected_status"), [
-    # 授權失效、被拒絕每個興趣都一樣，而且要使用者處理：排在後面的連不上不能蓋掉它
+    # 授權失效、被拒絕（403）要使用者處理，優先說它，前面有連不上的也一樣。授權失效就停，第一組的連不上不會丟出來
+    # （有沒有停這裡驗不到，見 test_a_rejected_token_stops_at_the_first_search_and_is_reported）
     ([GitHubAPIError("bad credentials", status_code=401), httpx.ConnectError("refused")], 401),
     ([httpx.ConnectError("refused"), GitHubAPIError("forbidden", status_code=403)], 403),
     # 有一個是暫時的（GitHub 出錯、連不上）：再試可能就好，不說成要改興趣
@@ -650,24 +646,15 @@ async def test_some_searches_failing_still_writes_what_the_others_found(test_db)
 
 class TestCandidateWindowMustNotTruncate:
     """
-    候選窗口不能大到讓單一興趣的結果被 PER_QUERY_RESULTS 截斷。
-
-    實例：窗口是 60 天時，feed 從第八天起枯竭
-    （20 / 20 / 20 / 19 / 16 / 7 / 4 筆，單調下降）。原因不是 GitHub 沒東西
-    ——實測 7 個興趣在 60 天窗口內合計有 3033 個符合條件的 repo，候選池卻只
-    累積 167 個 ≈ 7 興趣 × 前 30 名去重。
-
-    每次查詢都取 `sort=stars desc` 的前 30 名，而星數排名一天之內幾乎不變，
-    所以回來的是同一批、全部已 seen。窗口縮到 7 天之後每個興趣的總數都
-    小於 30（實測 claude-code 22、ai-agents 26、mcp 9），第一頁就是全部。
+    候選窗口不能大到讓單一興趣的結果超過 PER_QUERY_RESULTS：每次只取星數最高的那幾筆，而排名一天之內幾乎不變，
+    超過時每天搜回來的是同一批、大多推薦過，推薦會越來越少。實測數字見 services/feed_generator.py 的
+    CANDIDATE_WINDOW_DAYS。
     """
 
     def test_window_is_small_enough_that_page_one_is_the_whole_set(self):
         from services.feed_generator import CANDIDATE_WINDOW_DAYS, PER_QUERY_RESULTS
 
-        # 只擋得住把窗口放大。實測各興趣在 7 天窗口下的供給量最高是 26 < 30（PER_QUERY_RESULTS）；
-        # 14 天會跳到 105，遠超過上限，截斷與凍結都會出現。
-        # 調小 PER_QUERY_RESULTS 這條不會紅，要自己重新確認供給量。
+        # 只擋得住把窗口放大；調小 PER_QUERY_RESULTS 這條不會紅，要自己重新實測各興趣的供給量
         assert CANDIDATE_WINDOW_DAYS <= 7, (
             f"窗口放大到 {CANDIDATE_WINDOW_DAYS} 天之前，先實測各興趣的供給量是否仍"
             f"小於 PER_QUERY_RESULTS={PER_QUERY_RESULTS}；超過就會有候選被藏在第二頁，"
@@ -830,7 +817,7 @@ async def test_an_interest_that_could_not_be_searched_is_searched_again(test_db,
 
 @pytest.mark.asyncio
 async def test_not_recording_the_day_still_answers_and_generates_next_time(test_db, monkeypatch):
-    """推薦已經寫進去了，記不下產生過不能讓這次失敗；下次照沒有記號時一樣再產生"""
+    """記不下產生過不能讓這次失敗，照樣回 0；下次照沒有記號時一樣再產生"""
     gh = _seed_nothing_new(test_db)
 
     def broken(*_args, **_kwargs):

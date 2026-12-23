@@ -89,7 +89,7 @@ class TestTiers:
         assert _keys(digest, "highlight") == [f"signal:{medium.id}"]
         assert _keys(digest, "other") == [f"signal:{low.id}"]
         sig = next(i for i in digest["items"] if i["key"] == f"signal:{medium.id}")["signal"]
-        # 前端用 formatSignalDescription 渲染，欄位要跟 EarlySignalResponse 一致
+        # 前端用 formatSignalDescription 渲染，欄位名要跟 EarlySignalResponse 一樣（這裡只抽驗兩個）
         assert sig["repo_name"] == mock_repo.full_name
         assert sig["baseline_value"] == 40.0
 
@@ -111,8 +111,8 @@ class TestTiers:
 
 
     def test_viral_hn_signal_below_its_severity_cutoff_is_still_a_highlight(self, test_db, mock_repo):
-        # viral_hn 的嚴重度門檻比摘要的 HN 門檻高（100–199 分會是 low）。同一則討論沒被訊號化時
-        # ≥ 50 分就是重點，去重改由訊號代表它之後不能因此降級
+        # viral_hn 訊號不到 200 分都是 low。同一則 HN 討論單獨列時 ≥ 50 分就是重點；這一批也有它的訊號時
+        # 不另外列那則討論，所以訊號也要是重點，不能掉到其他更新
         viral = _signal(test_db, mock_repo, severity=EarlySignalSeverity.LOW,
                         signal_type=EarlySignalType.VIRAL_HN, context_title="Show HN: thing")
         viral.velocity_value = 150.0  # viral_hn 的 velocity_value 存的是 HN 分數
@@ -197,7 +197,7 @@ class TestFiltering:
         assert digest["cursor"]["context_signal_id"] == new.id
 
     def test_refetching_a_seen_release_does_not_bring_it_back(self, test_db, mock_repo):
-        # collector 每小時重抓：upsert 會刷新 fetched_at 與標題，id 不變
+        # 版本會定期重抓：upsert 刷新 fetched_at 與標題，id 不變
         target = _ReleaseTarget(mock_repo.id, mock_repo.owner, mock_repo.name, mock_repo.full_name)
         release = {"id": 777, "tag_name": "v1.0.0", "name": "v1.0.0",
                    "html_url": "https://example.com/r", "published_at": "2026-09-20T00:00:00Z",

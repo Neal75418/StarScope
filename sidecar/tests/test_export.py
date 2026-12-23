@@ -24,7 +24,6 @@ class TestExportWatchlistJson:
         assert response.status_code == 200
         assert response.headers["content-type"] == "application/json"
 
-        # 解析 JSON 回應
         data = response.json()
         assert "exported_at" in data
         assert "total" in data
@@ -66,7 +65,6 @@ class TestExportWatchlistJson:
         self, client, test_db, mock_repo
     ):
         """匯出有快照資料的 repo。"""
-        # 創建 snapshot
         snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=utc_today(),
@@ -85,7 +83,6 @@ class TestExportWatchlistJson:
         data = response.json()
         repo = data["repos"][0]
 
-        # 驗證 snapshot 資料
         assert repo["stars"] == 15000
         assert repo["forks"] == 5000
 
@@ -93,7 +90,6 @@ class TestExportWatchlistJson:
         self, client, test_db, mock_repo
     ):
         """匯出有訊號資料的 repo。"""
-        # 創建 signal
         signal = Signal(
             repo_id=mock_repo.id,
             signal_type=SignalType.VELOCITY,
@@ -103,7 +99,6 @@ class TestExportWatchlistJson:
         test_db.add(signal)
         test_db.commit()
 
-        # 創建其他訊號
         signals_data = [
             (SignalType.STARS_DELTA_7D, 500.0),
             (SignalType.STARS_DELTA_30D, 2000.0),
@@ -126,7 +121,6 @@ class TestExportWatchlistJson:
         data = response.json()
         repo = data["repos"][0]
 
-        # 驗證所有訊號
         assert repo["velocity"] == 125.5
         assert repo["stars_delta_7d"] == 500.0
         assert repo["stars_delta_30d"] == 2000.0
@@ -137,7 +131,6 @@ class TestExportWatchlistJson:
         self, client, test_db, mock_repo
     ):
         """匯出同時有快照與訊號的 repo。"""
-        # 創建 snapshot
         snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=utc_today(),
@@ -149,7 +142,6 @@ class TestExportWatchlistJson:
         )
         test_db.add(snapshot)
 
-        # 創建完整訊號
         signals_data = [
             (SignalType.VELOCITY, 200.0),
             (SignalType.STARS_DELTA_7D, 1000.0),
@@ -173,7 +165,6 @@ class TestExportWatchlistJson:
         data = response.json()
         repo = data["repos"][0]
 
-        # 驗證完整資料
         assert repo["stars"] == 20000
         assert repo["forks"] == 8000
         assert repo["velocity"] == 200.0
@@ -186,7 +177,6 @@ class TestExportWatchlistJson:
         """匯出多個 repo，每個 repo 的快照與訊號都對得上（只驗資料，沒有量查詢次數）。"""
         from utils.time import utc_now
 
-        # 創建 3 個 repos
         repos = []
         for i in range(3):
             repo = Repo(
@@ -201,7 +191,6 @@ class TestExportWatchlistJson:
             test_db.add(repo)
             test_db.flush()
 
-            # 為每個 repo 添加 snapshot
             snapshot = RepoSnapshot(
                 repo_id=repo.id,
                 snapshot_date=utc_today(),
@@ -213,7 +202,6 @@ class TestExportWatchlistJson:
             )
             test_db.add(snapshot)
 
-            # 為每個 repo 添加 signal
             signal = Signal(
                 repo_id=repo.id,
                 signal_type=SignalType.VELOCITY,
@@ -232,7 +220,7 @@ class TestExportWatchlistJson:
         assert data["total"] == 3
         assert len(data["repos"]) == 3
 
-        # 驗證批次載入的資料正確性（用 lookup 避免耦合排序）
+        # 用 owner 對應，不依賴匯出的順序
         by_owner = {r["owner"]: r for r in data["repos"]}
         for i in range(3):
             repo_data = by_owner[f"owner{i}"]
@@ -240,11 +228,10 @@ class TestExportWatchlistJson:
             assert repo_data["velocity"] == 50.0 * (i + 1)
 
     def test_export_watchlist_json_filename_format(self, client):
-        """JSON 匯出的檔名格式正確。"""
+        """JSON 匯出以附件回傳，檔名有 starscope_watchlist_ 與 .json（不驗日期）。"""
         response = client.get("/api/export/watchlist.json")
         assert response.status_code == 200
 
-        # 驗證檔名格式
         content_disposition = response.headers.get("content-disposition")
         assert content_disposition is not None
         assert "starscope_watchlist_" in content_disposition
@@ -255,7 +242,6 @@ class TestExportWatchlistJson:
         self, client, test_db, mock_repo
     ):
         """有多筆快照時，匯出用最新的那筆。"""
-        # 創建舊 snapshot
         old_snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=utc_today() - timedelta(days=7),
@@ -267,7 +253,6 @@ class TestExportWatchlistJson:
         )
         test_db.add(old_snapshot)
 
-        # 創建新 snapshot
         new_snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=utc_today(),
@@ -300,7 +285,6 @@ class TestExportWatchlistCsv:
         assert response.status_code == 200
         assert response.headers["content-type"] == "text/csv; charset=utf-8"
 
-        # 解析 CSV
         content = response.content.decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(content))
         rows = list(reader)
@@ -316,7 +300,6 @@ class TestExportWatchlistCsv:
         content = response.content.decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(content))
 
-        # 驗證欄位名稱
         expected_columns = [
             "full_name",
             "owner",
@@ -337,7 +320,6 @@ class TestExportWatchlistCsv:
 
     def test_export_watchlist_csv_with_data(self, client, test_db, mock_repo):
         """CSV 匯出的資料正確。"""
-        # 創建完整資料
         snapshot = RepoSnapshot(
             repo_id=mock_repo.id,
             snapshot_date=utc_today(),
@@ -376,7 +358,6 @@ class TestExportWatchlistCsv:
         assert len(rows) == 1
         row = rows[0]
 
-        # 驗證資料正確性
         assert row["full_name"] == "testowner/testrepo"
         assert row["owner"] == "testowner"
         assert row["name"] == "testrepo"
@@ -391,11 +372,10 @@ class TestExportWatchlistCsv:
         assert row["trend"] == "0.88"
 
     def test_export_watchlist_csv_filename_format(self, client):
-        """CSV 匯出的檔名格式正確。"""
+        """CSV 匯出以附件回傳，檔名有 starscope_watchlist_ 與 .csv（不驗日期）。"""
         response = client.get("/api/export/watchlist.csv")
         assert response.status_code == 200
 
-        # 驗證檔名格式
         content_disposition = response.headers.get("content-disposition")
         assert content_disposition is not None
         assert "starscope_watchlist_" in content_disposition
@@ -426,7 +406,6 @@ class TestExportWatchlistCsv:
         """多個 repo 的 CSV 匯出。"""
         from utils.time import utc_now
 
-        # 創建 2 個 repos
         for i in range(2):
             repo = Repo(
                 owner=f"user{i}",
@@ -463,20 +442,19 @@ class TestExportWatchlistCsv:
 
         assert len(rows) == 2
 
-        # 驗證所有行的資料（用 lookup 避免耦合排序）
+        # 用 owner 對應，不依賴匯出的順序
         by_owner = {r["owner"]: r for r in rows}
         assert by_owner["user0"]["stars"] == "5000"
         assert by_owner["user1"]["stars"] == "10000"
 
 
 class TestExportMultiRepoCorrectness:
-    """多 repo 匯出的結果正確性（不驗查詢次數——批次化只由結果間接保證）。"""
+    """多 repo 匯出的結果正確性（不數查詢次數，驗不出是不是批次載入）。"""
 
     def test_batch_snapshot_loading(self, client, test_db):
-        """多個 repo 的快照都匯出正確（只驗資料，沒有量查詢次數，驗不出是不是批次載入）。"""
+        """多個 repo 的快照都匯出正確。"""
         from utils.time import utc_now
 
-        # 創建 5 個 repos
         repo_ids = []
         for i in range(5):
             repo = Repo(
@@ -505,23 +483,21 @@ class TestExportMultiRepoCorrectness:
 
         test_db.commit()
 
-        # 匯出應該使用批次查詢
         response = client.get("/api/export/watchlist.json")
         assert response.status_code == 200
 
         data = response.json()
         assert data["total"] == 5
 
-        # 驗證所有 repo 都有正確的 snapshot 資料（用 lookup 避免耦合排序）
+        # 用 owner 對應，不依賴匯出的順序
         by_owner = {r["owner"]: r for r in data["repos"]}
         for i in range(5):
             assert by_owner[f"org{i}"]["stars"] == 100 * (i + 1)
 
     def test_batch_signal_loading(self, client, test_db):
-        """多個 repo、每個多筆訊號都匯出正確（只驗資料，沒有量查詢次數，驗不出是不是批次載入）。"""
+        """多個 repo、每個多筆訊號都匯出正確。"""
         from utils.time import utc_now
 
-        # 創建 3 個 repos
         for i in range(3):
             repo = Repo(
                 owner=f"team{i}",
@@ -535,7 +511,6 @@ class TestExportMultiRepoCorrectness:
             test_db.add(repo)
             test_db.flush()
 
-            # 每個 repo 添加多個 signals
             signals_data = [
                 (SignalType.VELOCITY, 30.0 * (i + 1)),
                 (SignalType.STARS_DELTA_7D, 200.0 * (i + 1)),
@@ -551,14 +526,13 @@ class TestExportMultiRepoCorrectness:
 
         test_db.commit()
 
-        # 匯出應該使用批次查詢
         response = client.get("/api/export/watchlist.json")
         assert response.status_code == 200
 
         data = response.json()
         assert data["total"] == 3
 
-        # 驗證所有 repo 都有正確的 signal 資料（用 lookup 避免耦合排序）
+        # 用 owner 對應，不依賴匯出的順序
         by_owner = {r["owner"]: r for r in data["repos"]}
         for i in range(3):
             assert by_owner[f"team{i}"]["velocity"] == 30.0 * (i + 1)

@@ -5,8 +5,8 @@
 - cooldown：新版發佈幾天後才開 PR，被搶先發佈的惡意版本多半在這段時間內被撤下
 - tauri 的 npm 套件與 crate 各自要全部在同一組，而且排在 catch-all 前面（文件寫的是一個依賴只進第一個對上的 group，
   實作看 pattern 的明確程度；兩種規則下都進 tauri 組）
-- test.yml 要有 pull_request 觸發：npm、pip、actions 的 PR 只靠它跑 CI；cargo 的 PR 也要靠它跑 test_tauri_versions
-  （rust.yml 不跑 pytest）
+- test.yml 要有 pull_request 觸發：npm、pip 的 PR，以及沒改到 rust.yml 的 actions PR，測試只靠它跑；cargo 的 PR 也要靠它跑
+  test_tauri_versions（rust.yml 不跑 pytest）
 """
 
 import json
@@ -122,8 +122,8 @@ def test_pip_keeps_the_declared_ranges():
     # 範圍容得下新版時不改 requirements 檔：有理由的下限不被拉高
     assert pip.get("versioning-strategy") == "increase-if-necessary"
 
-    # 兩邊要剛好一樣：Dependabot 容不下新版時會把上限往上推（ruff 變成 <0.18.0），範圍就不再鎖在一個 minor，
-    # 這裡在那個 PR 上就會紅，提醒把範圍改回鎖在新的 minor
+    # 兩邊要剛好一樣：範圍容不下新版時 Dependabot 只把上限往上推（例如 >=0.16.9,<0.17.0 變成 >=0.16.9,<0.18.0），
+    # 就不再鎖在一個 minor，這裡在那個 PR 上會紅，提醒把範圍改回只鎖新的 minor
     locked = _minor_locked_packages()
     assert locked, "requirements 檔裡應該找得到鎖在同一個 minor 的套件"
     for name, group in (pip.get("groups") or {}).items():

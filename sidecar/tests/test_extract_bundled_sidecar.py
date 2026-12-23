@@ -1,7 +1,8 @@
 """scripts/extract_bundled_sidecar.py：從安裝檔取出 Tauri 實際打包的 sidecar。
 
-.deb 與 .msi 的解開只在 CI 的 Linux／Windows runner 上跑得到；這裡驗證找檔的規則，
-以及 macOS 那條（.app 本身就是資料夾，任何平台都能模擬）。
+驗找檔的規則、macOS 那條（.app 本身就是資料夾，任何平台都能模擬），以及 .deb、AppImage、.msi 的解開指令
+（換掉 subprocess.run，不真的解）。有 dpkg-deb 的 Linux 上，CLI 那條會真的解一個迷你 .deb；真的 AppImage 與 .msi
+要到 release.yml 打包之後才會解。
 """
 
 import importlib.util
@@ -116,7 +117,7 @@ def test_leaves_other_files_in_the_output_folder_alone(tmp_path):
 
 
 def test_refuses_an_output_folder_that_contains_the_bundle(tmp_path):
-    # 參數對調或 out 給成 "." 時，bundle 會在 out 裡面：不能動
+    # out 給成 bundle 的上層（例如 "."）時，bundle 會在 out 裡面：不能動
     _fake_app(tmp_path / "bundle")
     (tmp_path / ebs.INSTALL_DIR_NAME).mkdir()
 

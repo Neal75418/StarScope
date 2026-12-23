@@ -140,7 +140,7 @@ def test_get_feed_returns_items_with_reason(client, test_db):
 def test_get_feed_query_count_does_not_grow_with_the_items(client, test_db, count_queries):
     """每則推薦的候選資料跟著推薦一起讀，不是每則各查一次。"""
     def read_feed() -> tuple[int, list[str]]:
-        # 種資料時建立的候選還在 identity map 裡，lazy load 會直接拿、不送 SQL：清掉才量得到
+        # 還有變數留著候選的話，多出來的查詢會量不到（見 conftest 的 count_queries）。現在沒有變數留著，這行是保險
         test_db.expunge_all()
         with count_queries() as statements:
             items = client.get("/api/feed", params={"feed_date": "2026-08-01"}).json()["data"]["items"]

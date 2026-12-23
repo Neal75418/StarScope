@@ -97,7 +97,8 @@ def test_release_after_context_cleanup_is_not_hidden(client, test_db, mock_repo)
     _see_everything(client)
 
     cleanup_old_context_signals(test_db, max_per_repo=1)
-    # bulk delete 不同步 session：被刪的物件還在 identity map，重用同一個 id 時會撞
+    # 清理的 delete 帶 synchronize_session=False，不會把刪掉的物件移出 session：還有變數留著它們的話，重用同一個 id
+    # 會有 SAWarning。現在沒有變數留著，這行是保險，拿掉也會過
     test_db.expunge_all()
     new = _release(test_db, mock_repo, "new")
 

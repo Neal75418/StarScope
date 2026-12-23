@@ -167,8 +167,8 @@ def _signal_payload(signal: EarlySignal, repo: Repo) -> dict[str, Any]:
 def _signal_is_highlight(signal: EarlySignal) -> bool:
     if signal.severity in DIGEST_HIGHLIGHT_SEVERITIES:
         return True
-    # viral_hn 的嚴重度門檻比摘要的 HN 門檻高：不到 200 分都是 low。同一則討論沒被訊號化時
-    # ≥ 50 分就是重點，去重改由訊號代表它之後不能因此降級。velocity_value 存的是 HN 分數
+    # viral_hn 訊號不到 200 分都是 low。同一則 HN 討論單獨列時 ≥ 50 分就是重點；這一批也有它的訊號時
+    # 不另外列那則討論（見 build_digest），所以訊號也要是重點，不能掉到其他更新。velocity_value 存的是 HN 分數
     return (
         signal.signal_type == EarlySignalType.VIRAL_HN
         and (signal.velocity_value or 0) >= DIGEST_HN_HIGHLIGHT_MIN_SCORE

@@ -1,4 +1,4 @@
-"""Feed 評分器單元測試 — 純函數，窮舉邊界。"""
+"""Feed 評分器單元測試：純函數，測各因子的邊界值。"""
 import math
 from datetime import datetime, timedelta
 
@@ -14,7 +14,7 @@ def _interest(term, kind, weight=2):
     return Interest(term=term, kind=kind, weight=weight)
 
 
-# --- interest_match：三種 kind × 命中/未命中 ---
+# --- interest_match：三種 kind 命中、keyword 未命中、多個命中加總、沒有興趣 ---
 
 def test_topic_match_full_weight():
     score, matched = compute_interest_match(
@@ -69,7 +69,7 @@ def test_no_interests_zero():
     assert compute_interest_match(["tauri"], "Rust", "x", None, []) == (0.0, [])
 
 
-# --- freshness：30 天全額 → 180 天歸零，端點窮舉 ---
+# --- freshness：30 天內滿分，之後線性遞減，180 天歸零 ---
 
 def test_freshness_none_pushed_at_is_zero():
     assert compute_freshness(None, NOW) == 0.0
@@ -96,7 +96,7 @@ def test_freshness_beyond_180_days_clamped_zero():
     assert compute_freshness(NOW - timedelta(days=400), NOW) == 0.0
 
 
-# --- momentum：log1p(stars/age)，邊界窮舉 ---
+# --- momentum：log1p(stars/age) ---
 
 def test_momentum_created_today_age_floor_one_day():
     # age 下限 1 天，避免除以零

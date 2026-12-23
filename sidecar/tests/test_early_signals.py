@@ -24,7 +24,10 @@ class TestEarlySignalsEndpoints:
         assert data["data"]["total"] == 0
 
     def test_list_signals_with_filters(self, client, test_db, mock_repo):
-        """篩選條件依類型與嚴重度正確納入或排除訊號。"""
+        """同時帶類型與嚴重度時只回符合的那一筆。
+
+        另一筆兩個條件都不合：只有其中一個篩選沒作用時，這條不會紅。
+        """
         signal_match = EarlySignal(
             repo_id=mock_repo.id,
             signal_type="rising_star",
