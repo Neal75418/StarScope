@@ -9,9 +9,9 @@ import type { ImportResult as ImportResultData } from "../../utils/importHelpers
 import { useImport, ParsedRepo } from "../../hooks/useImport";
 import { focusRescueRef } from "../../lib/focusRescue";
 
-// 匯入完沒有失敗的時候「開始匯入」拿掉、換成結果：落到結果摘要，報讀念出匯入了幾個
+// 匯入完沒有失敗的時候「開始匯入」拿掉、換成結果：鍵盤焦點移到結果摘要，報讀念出匯入了幾個
 const startImportRescueRef = focusRescueRef({ to: ["@import-result"] });
-// 清掉這一批（取消、繼續匯入）之後按鈕不在了：回到文字框，接著貼下一批
+// 清掉這一批（取消、繼續匯入）之後按鈕不在了：鍵盤焦點回到文字框，接著貼下一批
 const resetRescueRef = focusRescueRef({ to: ["@import-text"] });
 
 function StatusIcon({ status }: { status: ParsedRepo["status"] }) {
@@ -159,13 +159,11 @@ export function ImportSection() {
         </div>
       </div>
 
-      {/* 分隔線 */}
       <div className="import-divider" aria-hidden="true">
         <span>{t.settings.import.or}</span>
       </div>
 
       <div className="import-form">
-        {/* 檔案上傳 */}
         <div className="import-method">
           <label htmlFor="import-file-input" className="import-label">
             {t.settings.import.uploadFile}
@@ -186,12 +184,10 @@ export function ImportSection() {
           </p>
         </div>
 
-        {/* 或分隔線 */}
         <div className="import-divider" aria-hidden="true">
           <span>{t.settings.import.or}</span>
         </div>
 
-        {/* 文字輸入 */}
         <div className="import-method">
           <label htmlFor="import-text-input" className="import-label">
             {t.settings.import.pasteText}
@@ -217,24 +213,21 @@ export function ImportSection() {
           </button>
         </div>
 
-        {/* 錯誤訊息 */}
         {parseError && (
           <div className="import-error" role="alert">
             {parseError}
           </div>
         )}
 
-        {/* 預覽 */}
         <ImportPreview repos={parsedRepos} />
 
-        {/* 結果 */}
         {result && <ImportResult result={result} />}
 
         {/* 操作按鈕：未完成或有失敗時可重試 */}
         {parsedRepos.length > 0 && (!result || result.failed > 0) && (
           <div className="import-actions">
-            {/* 匯入中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body；
-                再按由 startImport 擋。取消鈕維持 disabled：開始匯入時焦點不在它上面 */}
+            {/* 匯入中用 aria-disabled、不用 disabled（理由見 useInFlight），再按由 startImport 擋。
+                取消鈕用 disabled：開始匯入時焦點不在它上面 */}
             <button
               className="btn btn-primary"
               onClick={() => void startImport()}
@@ -255,7 +248,7 @@ export function ImportSection() {
           </div>
         )}
 
-        {/* 全部成功後重設 */}
+        {/* 沒有失敗的（可能有略過或不確定的）：操作鈕只剩「繼續匯入」 */}
         {result && result.failed === 0 && (
           <div className="import-actions">
             <button className="btn btn-primary" onClick={handleReset} ref={resetRescueRef}>

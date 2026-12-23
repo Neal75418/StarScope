@@ -31,8 +31,8 @@ function isExcludeTermRejected(err: unknown): boolean {
   return err instanceof ApiError && err.status === 422 && err.code === ERROR_CODES.VALIDATION_ERROR;
 }
 
-// 移除之後那一列消失：落到下一列（沒有就上一列）本身，不落在它的移除鈕（Enter 會再移除一個）；
-// 清單空了落到所在區塊的標題
+// 移除之後那一列消失：鍵盤焦點移到下一列（沒有就上一列）本身，不移到它的移除鈕（接著按 Enter 會再移除一個）。
+// 清單空了移到所在區塊的標題
 const termItemRef = focusRescueRef();
 
 /** 後端接受的長度上限（InterestCreate／ExcludeTermCreate 的 max_length） */
@@ -67,7 +67,7 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
   const [kind, setKind] = useState<InterestKind>("topic");
   const [weight, setWeight] = useState(2);
   const [excludeTerm, setExcludeTerm] = useState("");
-  // 送出中再按不重送：重送的那次會碰上第一次剛做完的，跟「已加入」「已移除」一起說已經在、已經不在
+  // 送出中再按不重送。重送的話，第二次後端會回 409（移除是 404），畫面說了「已新增興趣」又跳一則說已經在清單裡
   const { run, isBusy } = useInFlight();
   const termIdPrefix = useId();
 

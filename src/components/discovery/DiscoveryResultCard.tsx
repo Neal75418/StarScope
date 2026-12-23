@@ -83,8 +83,7 @@ export const DiscoveryResultCard = memo(function DiscoveryResultCard({
           {repo.full_name}
           <LinkExternalIcon size={14} className={styles.externalIcon} />
         </a>
-        {/* 加入中與加入之後用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body，
-            加入成功後它一直停用，焦點就再也回不來 */}
+        {/* 加入中與加入之後用 aria-disabled、不用 disabled（理由見 useInFlight）：加入成功後它一直停用，焦點掉了就回不來 */}
         <button
           className={`${styles.addButton} ${isInWatchlist ? styles.inWatchlist : ""}`}
           onClick={addUnavailable ? undefined : () => onAddToWatchlist(repo)}

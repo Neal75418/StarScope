@@ -1,8 +1,8 @@
 /**
  * 封存清單：已取消 star、但快照與訊號仍保留的 repo。
  *
- * 兩個動作的可逆性天差地遠——重新追蹤只是清掉標記，永久刪除會連快照、訊號與
- * 警示規則一起 cascade 掉。所以只有後者要二次確認，而且文案必須點名警示規則：
+ * 重新追蹤會在 GitHub 重新加星（有 token 時）並清掉封存標記，之後可以再取消；永久刪除會連快照、訊號與
+ * 警示規則一起刪掉，救不回來。所以只有後者要二次確認，而且文案必須點名警示規則：
  * 快照與訊號使用者猜得到會一起消失，自己設定的警示規則猜不到。
  */
 import { useEffect, useId, useLayoutEffect, useState } from "react";
@@ -58,9 +58,6 @@ export function ArchivedRepos() {
     invalidateTrackedRepos(queryClient);
   };
 
-  // 明確包一層：TanStack v5 的 mutationFn 會收到 (variables, context)，裸名傳遞
-  // 會把 context 物件當第二個參數餵給 API 函式——現在無害，但那些函式的第二個
-  // 參數位置遲早會被用掉（getArchivedRepos 的 signal 就是這種形狀）
   // 失敗也重讀：有些失敗代表清單其實已經變了（在別處刪掉、逾時後伺服器做完了）；逾時的話接下來一陣子定期重讀
   const rereadAfterFailure = (err: unknown) => {
     invalidate();
@@ -68,6 +65,8 @@ export function ArchivedRepos() {
   };
   const restar = useMutation({
     mutationKey: restarKey,
+    // 包一層、不直接傳函式名：mutationFn 會收到 (variables, context)，直接傳的話 context 也會傳進 API 函式，
+    // 它現在只收一個參數，之後加了第二個就會收到 context
     mutationFn: (repoId: number) => restarRepo(repoId),
     onSuccess: invalidate,
     onError: rereadAfterFailure,
@@ -84,19 +83,20 @@ export function ArchivedRepos() {
     onError: (err, repoId) => {
       setPendingDelete(null);
       rereadAfterFailure(err);
-      // 本機記的略過與選取是使用者自己設的：回 400 是又回到追蹤清單、還是同一個 repo，不清。其他失敗都可能已經刪掉
-      // （404 是別處刪了、逾時不知道、伺服器錯誤可能發生在寫入之後），誤清的代價只是復原之後再按一次略過
+      // localStorage 裡這個 repo 的紀錄（略過的推薦、比較頁的選取）是使用者自己設的。回 400 表示它又回到追蹤清單、
+      // 仍是同一個 repo：不清。其他失敗都清：可能已經刪掉（404 是別處刪了、逾時不知道、伺服器錯誤可能發生在寫入之後），
+      // 沒刪成而誤清的話（例如連不上資料引擎），代價只是復原之後再略過或再選一次
       if (!(err instanceof ApiError && err.status === 400)) forgetRepoInStorage(repoId);
     },
     // 之後加入的 repo 可能拿到同一個 id（見 forgetRepo）。快取成敗都清：失敗也可能已經刪了（逾時）；
     // 回 400 的話它已經回到追蹤清單，清掉快取也只是下次顯示時多讀一次，不會顯示錯的
     onSettled: (_data, _error, repoId) => forgetRepo(queryClient, repoId),
   });
-  // 逾時後重讀，按下去的那一列已經不在封存清單裡＝伺服器後來做完了（重新追蹤的回到追蹤清單、刪掉的就沒了）：
-  // 「不確定有沒有做完」清掉。在畫上去之前清；清掉之後那一列又回到封存清單（重新追蹤之後又取消 star）也不會又冒出來。
-  // 伺服器明說的失敗（刪除回 400、重新追蹤回 404）重讀後那一列也會離開，照樣說。
-  // 刪除的話，離開封存清單也可能是同一段時間在 GitHub 上重新加了星、被同步復原（這次刪除其實會回 400）：
-  // 要使用者在逾時前後那幾分鐘裡自己做相反的事，不另外分辨（分辨要等追蹤清單也重讀回來，兩份清單回來的先後不一定）
+  // 逾時後重讀，按下去的那一列已經不在封存清單裡：當作伺服器後來做完了，清掉「不確定有沒有做完」。在畫上去之前清；
+  // 清掉之後那一列又回到封存清單（重新追蹤之後又取消 star）也不會又冒出來。
+  // 只處理逾時：伺服器明說的失敗（刪除回 400、重新追蹤回 404）重讀後那一列也會離開，訊息要留著。
+  // 刪除有一種只看封存清單分不出來：逾時前後剛好又在 GitHub 加了星、被同步復原（刪除其實會回 400）。
+  // 要分辨得等追蹤清單也重讀回來；這種情況要使用者在那幾分鐘裡自己做相反的事，不處理
   const leftArchiveAfterTimeout = (err: unknown, repoId: number | undefined) =>
     isRequestTimeout(err) &&
     query.data !== undefined &&
@@ -112,7 +112,7 @@ export function ArchivedRepos() {
     if (purgeDone) resetPurge();
   }, [purgeDone, resetPurge]);
   // 寫入在 sidecar 連不上時會立刻失敗（lib/react-query.ts 的 mutations.networkMode）：
-  // 一定要說出來，否則使用者只看到按鈕轉一下又恢復。只顯示最近一次操作的錯誤；
+  // 一定要說出來，否則使用者只看到按鈕轉一下又恢復。兩個動作都有錯時說重新追蹤的；
   // 後端的原始訊息是英文內部用語，不直接給使用者看
   const actionError =
     restar.error != null
@@ -149,8 +149,7 @@ export function ArchivedRepos() {
     return () => window.removeEventListener(DATA_RESET_EVENT, handler);
   }, [queryClient, restarKey, purgeKey, resetRestar, resetPurge]);
 
-  // 還在跑就不再送：要問 mutation cache，不看渲染當下的 isPending（React Query 以 setTimeout(0) 才通知畫面，
-  // 連按兩下時第二下還看不到第一下，見 resetUnlessRunning）
+  // 還在跑就不再送：問 mutation cache，不看 isPending（它晚一點才更新，連按得夠快時還是舊的；見 resetUnlessRunning）
   const isRunning = (key: InstanceMutationKey) =>
     queryClient.isMutating({ mutationKey: [...key] }) > 0;
 
@@ -201,8 +200,8 @@ export function ArchivedRepos() {
       ) : (
         <div className="archived-list">
           {repos.map((repo) => (
-            // 重新追蹤不經確認框：那一列離開清單後落到下一列本身，Enter／空白鍵在列上不會觸發任何東西。
-            // 列要有 role 才能有名稱（div 不能命名），名稱是專案名，報讀才念得出落在哪一列
+            // 重新追蹤不經確認框：那一列離開清單後，鍵盤焦點移到下一列本身，在列上按 Enter／空白鍵不會觸發任何東西。
+            // 列要有 role 才能有名稱（div 不能命名），名稱是專案名，報讀才念得出焦點在哪一列
             <div
               key={repo.id}
               className="archived-item"
@@ -216,7 +215,7 @@ export function ArchivedRepos() {
                 {repo.full_name}
               </span>
               <div className="archived-item-actions">
-                {/* 重新追蹤中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body */}
+                {/* 重新追蹤中用 aria-disabled、不用 disabled（理由見 useInFlight） */}
                 <button
                   className="btn btn-sm"
                   data-testid={`archived-restar-${repo.id}`}

@@ -97,7 +97,6 @@ export const DiscoveryResults = memo(function DiscoveryResults({
     );
   }
 
-  // 初始狀態：尚未搜尋
   if (!hasSearched && repos.length === 0) {
     return (
       <div className={styles.emptyState}>
@@ -106,8 +105,8 @@ export const DiscoveryResults = memo(function DiscoveryResults({
     );
   }
 
-  // 初次搜尋的載入狀態。看讀取狀態不看 isFetching：斷線時讀取是暫停的（isFetching 為 false），
-  // 只看它的話會掉到「沒有結果」
+  // 這組條件還沒讀到結果（第一次搜尋，或換了條件）。看讀取狀態不看 isFetching：斷線時讀取是暫停的（isFetching 為 false），
+  // 只看它的話會走到下面的「沒有結果」
   if (!status.load.ready && !status.load.failed && status.load.inProgress) {
     return (
       <div className={styles.emptyState}>
@@ -116,7 +115,8 @@ export const DiscoveryResults = memo(function DiscoveryResults({
     );
   }
 
-  // 有結果之後重讀失敗（重新連線、從別的條件換回來而已過期、同樣條件再搜一次而上次是重讀失敗）：保留結果，另外說沒有更新成功
+  // 有結果之後重讀失敗：保留結果，另外說沒有更新成功。例如重新連線時、換回一組結果已經過期的條件時、
+  // 上次重讀失敗後用同樣條件再搜時
   const refreshFailed = status.refreshFailed && (
     <LoadError
       testId="discovery-search-refresh-failed"
@@ -126,7 +126,6 @@ export const DiscoveryResults = memo(function DiscoveryResults({
     />
   );
 
-  // 搜尋後無結果
   if (hasSearched && repos.length === 0) {
     return (
       <div className={styles.emptyState}>
@@ -235,7 +234,7 @@ export const DiscoveryResults = memo(function DiscoveryResults({
           </div>
         ) : (
           <div className={styles.loadMoreWrapper}>
-            {/* 讀取中用 aria-disabled、不用 disabled：按下載入更多之後焦點在它上面，停用的話焦點會掉到 body */}
+            {/* 讀取中用 aria-disabled、不用 disabled（理由見 useInFlight） */}
             <button
               className={styles.loadMoreButton}
               onClick={loading ? undefined : onLoadMore}

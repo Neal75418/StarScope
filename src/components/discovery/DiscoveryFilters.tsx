@@ -1,5 +1,5 @@
 /**
- * Discovery 頁面的篩選下拉選單，含語言、授權、排序、Topic、Stars 範圍。
+ * 探索頁的篩選列：語言、授權、排序、星數範圍、主題、隱藏已歸檔。
  */
 
 import { useState, useCallback, useEffect } from "react";

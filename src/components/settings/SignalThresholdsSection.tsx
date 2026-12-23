@@ -54,8 +54,7 @@ export function SignalThresholdsSection({ onToast }: SignalThresholdsSectionProp
     },
   });
 
-  // 存檔或恢復預設中再按不重送：要問 mutation cache，不看渲染當下的 isPending（React Query 以 setTimeout(0) 才通知畫面，
-  // 連按兩下時第二下還看不到第一下，見 resetUnlessRunning）
+  // 存檔或恢復預設中再按不重送：問 mutation cache，不看 isPending（它晚一點才更新，連按得夠快時還是舊的；見 resetUnlessRunning）
   const isSaving = () => queryClient.isMutating({ mutationKey: [...saveKey] }) > 0;
 
   const handleReset = () => {
@@ -101,10 +100,9 @@ export function SignalThresholdsSection({ onToast }: SignalThresholdsSectionProp
 
   const hasDraft = Object.keys(draft).length > 0;
 
-  // hint：只有部分門檻在這裡調得到全部條件。Rising Star 還有一個後端寫死的
-  // stars < 5000 上限（新星的定義），調 velocity 不會讓大專案觸發——
-  // 真實的追蹤清單裡 velocity >= 10 的有 50 個，但同時 stars < 5000 的是 0 個，
-  // 使用者看得到前者、看不到後者，於是合理地預期會有訊號
+  // hint：四個門檻都另有後端寫死、這裡調不到的條件（見 sidecar/services/anomaly_detector.py），只替 Rising Star 說明：
+  // stars < 5000 才算新星，調 velocity 不會讓大專案觸發。真實的追蹤清單裡 velocity >= 10 的有 50 個，
+  // 但同時 stars < 5000 的是 0 個，使用者看得到前者、看不到後者，於是合理地預期會有訊號
   const fields: { key: ThresholdKey; label: string; step: string; hint?: string }[] = [
     {
       key: "rising_star_min_velocity",
@@ -166,8 +164,8 @@ export function SignalThresholdsSection({ onToast }: SignalThresholdsSectionProp
           </div>
 
           <div className="settings-actions-row">
-            {/* 兩顆都用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body。
-                儲存在處理中與存好之後（草稿清掉）、恢復預設在處理中標成不能按，按了也不送由 handleSave、handleReset 擋 */}
+            {/* 兩顆都用 aria-disabled、不用 disabled（理由見 useInFlight）。儲存在處理中與存好之後（草稿清掉）、
+                恢復預設在處理中標成不能按，按了也不送由 handleSave、handleReset 擋 */}
             <button
               className="btn btn-primary"
               onClick={handleSave}

@@ -23,7 +23,7 @@ const INITIAL_DISPLAY_COUNT = 6;
 // 多 fetch 一些推薦，以便 dismiss 後仍有足夠項目可顯示
 const FETCH_LIMIT = 20;
 
-// 按了不感興趣、那一張消失：落到下一張（沒有就上一張）卡片本身。最後一張也拿掉時整區不畫，沒有區塊標題可退，落到頁首
+// 按了不感興趣、那一張消失：鍵盤焦點移到下一張（沒有就上一張）卡片本身。最後一張也拿掉時整區不畫，沒有區塊標題可退，移到頁首標題
 const recCardRef = focusRescueRef({ to: ["row", "page"] });
 
 function buildReason(rec: PersonalizedRecommendation, t: ReturnType<typeof useI18n>["t"]): string {
@@ -66,7 +66,7 @@ const RecCard = memo(function RecCard({
   );
 
   const addUnavailable = Boolean(isInWatchlist || isAdding);
-  // 同一個 repo 可能也出現在同一頁的 For You 裡：id 加上這張卡片自己的前綴
+  // 加上 useId 前綴：這裡用的是本機 repo id，同一頁的「為你推薦」用每日推薦項目的 id，兩種號碼可能相同
   const nameId = `${useId()}-${rec.repo_id}`;
 
   const handleAddToWatchlist = useCallback(
@@ -137,8 +137,7 @@ const RecCard = memo(function RecCard({
       <div className={styles.recCardReason}>{buildReason(rec, t)}</div>
       {onAddToWatchlist && (
         <div className={styles.recCardActions}>
-          {/* 加入中與加入之後用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body，
-              加入成功後它一直停用，焦點就再也回不來 */}
+          {/* 加入中與加入之後用 aria-disabled、不用 disabled（理由見 useInFlight）：加入成功後它一直停用，焦點掉了就回不來 */}
           <button
             className={`${styles.addButton} ${isInWatchlist ? styles.inWatchlist : ""}`}
             onClick={handleAddToWatchlist}
@@ -172,7 +171,6 @@ export const RecommendedForYou = memo(function RecommendedForYou({
   const [collapsed, setCollapsed] = useState(false);
   const [showAll, setShowAll] = useState(false);
 
-  // 過濾掉已 dismiss 的推薦
   const filteredRecs = useMemo(() => {
     if (!data) return [];
     return data.recommendations.filter((rec) => !dismissedIds.has(rec.repo_id));

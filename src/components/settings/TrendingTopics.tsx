@@ -5,9 +5,9 @@
  * 結果完全相同，所以每日自動重算多半在重算同一份答案，卻要吃掉與 feed 產生、
  * 探索搜尋共用的每分鐘 30 次搜尋配額。顯示「上次查詢時間」讓使用者自己判斷。
  *
- * 為什麼把三個數字都攤開：比值只是排序訊號，不是精確指標——實測 31 vs 30
- * 這種差距在取樣雜訊內，換一種取樣就會翻轉。攤開讓使用者自己判斷，
- * 比給一個看似權威的名次誠實。
+ * 為什麼列出樣本數與全站數、不顯示比值：排序用的比值（樣本數 ÷ 全站數）不是精確指標——實測 31 vs 30
+ * 這種差距在取樣雜訊內，換一種取樣就會翻轉。列出這兩個數字讓使用者自己判斷，
+ * 比給一個看似權威的分數誠實。
  */
 import { interpolate, useI18n } from "../../i18n";
 import { useTrendingTopics } from "../../hooks/useTrendingTopics";
@@ -27,8 +27,8 @@ interface ProgressBarProps {
 }
 
 /**
- * 兩階段進度：取樣佔前 25%，查熱度佔後 75%（後者的請求數是前者的數倍，
- * 若平均分配會出現「前四分之一飛快、後面卡住」的錯覺）。
+ * 兩階段進度：取樣（6 次搜尋）佔前 25%，查全站數（最多 30 次，有快取的不查）佔後 75%。
+ * 各佔一半的話，要查的多時前半段很快、後半段看起來像卡住。
  * 還沒收到第一筆進度時顯示不確定狀態，而不是假裝在 0%。
  */
 function TrendingProgressBar({ progress, copy }: ProgressBarProps) {
@@ -86,7 +86,7 @@ export function TrendingTopics({ onAdd }: TrendingTopicsProps) {
           <p className="settings-description">{copy.subtitle}</p>
         </div>
         <div className="settings-section-actions">
-          {/* 更新中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body */}
+          {/* 更新中用 aria-disabled、不用 disabled（理由見 useInFlight） */}
           <button
             className="btn"
             data-testid="trending-refresh-btn"
@@ -128,9 +128,7 @@ export function TrendingTopics({ onAdd }: TrendingTopicsProps) {
       )}
 
       {isRefreshing ? (
-        // 這是要跑一兩分鐘的操作。期間若只顯示一句靜態文字，使用者無法分辨
-        // 「還在跑」與「卡住了」——實際發生過：按下去之後畫面正中央仍寫著
-        // 空狀態提示，只有按鈕在轉，使用者傳截圖來問有沒有按到。
+        // 可能要一兩分鐘：只顯示一句靜態文字或空狀態提示的話，使用者分不出「還在跑」與「卡住了」
         <TrendingProgressBar progress={progress} copy={copy} />
       ) : topics.length === 0 ? (
         load.ready && !load.failed && <p className="interest-empty">{copy.empty}</p>

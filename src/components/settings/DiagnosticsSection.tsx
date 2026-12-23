@@ -1,5 +1,5 @@
 /**
- * 系統診斷區塊，顯示 sidecar 狀態、資料庫資訊、最後同步時間。
+ * 系統診斷區塊：sidecar 與資料庫的資訊，最近的快照、抓取、警報檢查與備份時間，GitHub API 配額，以及匯出日誌。
  */
 
 import { useState } from "react";
@@ -205,8 +205,8 @@ export function DiagnosticsSection() {
             )}
           </div>
 
-          {/* 日誌匯出。匯出中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body，
-              存檔對話框關掉之後也回不來；再按由 handleExportLogs 擋 */}
+          {/* 匯出中用 aria-disabled、不用 disabled（理由見 useInFlight）：焦點掉了，存檔對話框關掉之後也回不來。
+              再按由 handleExportLogs 擋 */}
           <button
             type="button"
             className="btn btn-outline"

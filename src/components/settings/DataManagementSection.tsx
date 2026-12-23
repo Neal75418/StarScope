@@ -39,7 +39,6 @@ export function DataManagementSection({ onToast }: DataManagementSectionProps) {
     setIsClearingCache(true);
     try {
       await clearCache();
-      // 使所有 React Query 快取失效，強制重新拉取
       await queryClient.invalidateQueries();
       onToast(t.settings.data.toast.cacheCleared, "success");
     } catch {
@@ -54,21 +53,19 @@ export function DataManagementSection({ onToast }: DataManagementSectionProps) {
     setIsResetting(true);
     try {
       await resetAllData();
-      // 畫面上的查詢重設：退回初始狀態（設定頁與常駐元件的查詢都沒有 initialData，也就是沒有資料），
-      // 啟用中的接著重讀；沒人看的直接移除。
-      // 不用 clear()：畫面上的元件仍掛在被移除的查詢上，之後的 invalidate 找不到它們，
-      // 元件重新渲染（有輪詢的到下一輪）之前都顯示舊資料。它連帶清掉的 mutation 快取也不動：
-      // 畫面上的 mutation 結果不會因此消失，進行中的寫入反而不再算進 isMutating，被當成沒在跑而 reset
-      // （useStarSync、ArchivedRepos 收到重設事件時都靠它判斷）。
-      // 沒人看的不重設：重設會退回建立時的 initialData（repo 卡片的預載值），而 repo id 會重用。
-      // 不等重讀：結果由各區塊自己顯示，有的要經 GitHub，對話框與提示不必等全部讀完
+      // 沒有元件在用的查詢直接移除，不重設：重設會退回建立時的 initialData（repo 卡片的預載值），而 repo id 會重用。
+      // 畫面上的重設成沒有資料（設定頁與常駐元件的查詢都沒有 initialData），啟用中的接著重讀。
+      // 關對話框與跳提示不等讀完：有的要經 GitHub、比較慢，結果由各區塊自己顯示。
+      // 不用 clear()：畫面上的元件仍掛在被移除的查詢上，之後的 invalidate 找不到它們，重新渲染（有輪詢的到下一輪）之前
+      // 都顯示舊資料。它也會清掉 mutation 快取：進行中的寫入不再算進 isMutating，被當成沒在跑而 reset
+      // （useStarSync、ArchivedRepos 收到重設事件時都靠它判斷）
       queryClient.removeQueries({ predicate: (query) => query.getObserversCount() === 0 });
       void queryClient.resetQueries({ predicate: (query) => query.getObserversCount() > 0 });
       // 清除資料衍生型 localStorage（保留使用者偏好如主題/語言）
       for (const key of DATA_DERIVED_KEYS) {
         localStorage.removeItem(key);
       }
-      // 通知 app-wide 的 in-memory 狀態（通知清單、watchlist filters）同步清除
+      // 通知其他元件清掉自己留在記憶體裡的狀態，上面兩步清不到（有哪些，看誰監聽 DATA_RESET_EVENT）
       window.dispatchEvent(new Event(DATA_RESET_EVENT));
       setShowResetConfirm(false);
       onToast(t.settings.data.toast.dataReset, "success");
@@ -86,14 +83,13 @@ export function DataManagementSection({ onToast }: DataManagementSectionProps) {
         <h2>{t.settings.data.title}</h2>
 
         <div className="data-management-actions">
-          {/* 清除快取 */}
           <div className="data-action-card">
             <div className="data-action-info">
               <div className="data-action-title">{t.settings.data.clearCache}</div>
               <div className="data-action-desc">{t.settings.data.clearCacheDesc}</div>
             </div>
-            {/* 處理中用 aria-disabled、不用 disabled：按下清除快取之後焦點在它上面，停用的話焦點會掉到 body；
-                再按由 handleClearCache 擋。重置鈕維持 disabled：重置是在確認框裡按的，焦點不在它上面 */}
+            {/* 處理中用 aria-disabled、不用 disabled（理由見 useInFlight），再按由 handleClearCache 擋。
+                重置鈕用 disabled：重置是在確認框裡按的，焦點不在它上面 */}
             <button
               className="btn"
               onClick={() => void handleClearCache()}
@@ -103,7 +99,6 @@ export function DataManagementSection({ onToast }: DataManagementSectionProps) {
             </button>
           </div>
 
-          {/* 危險操作區 */}
           <div className="danger-zone">
             <div className="danger-zone-label">{t.settings.data.dangerZone}</div>
             <div className="data-action-card data-action-card--danger">

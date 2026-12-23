@@ -1,5 +1,5 @@
 /**
- * 批次加入 watchlist 的操作列，固定在結果區域底部。
+ * 批次加入追蹤清單的操作列，排在搜尋結果後面（跟著頁面捲動，不固定在畫面上）。
  */
 
 import { useCallback, useId, memo } from "react";
@@ -21,9 +21,9 @@ import { useToast } from "../Toast";
 import styles from "./Discovery.module.css";
 import { focusRescueRef } from "../../lib/focusRescue";
 
-// 沒有沒加入的（都加入了或本來就在追蹤清單）時離開選取模式、這一列拿掉：落到結果數。批次加入不改搜尋條件，
-// 結果數那時還在、內容不變。不落到「選取」：再按一下 Enter 就又進入選取模式。
-// 背景重讀回來沒有結果時，要加入的只算結果裡還有的選取，一個都不剩這一列也拿掉，那時結果數換成沒有結果的說明：落到頁首
+// 這一批一個都沒失敗、選取因此空了時離開選取模式，這一列消失：鍵盤焦點移到結果數（批次加入不改搜尋條件，它還在）。
+// 不移到「選取」：再按一下 Enter 就又進入選取模式。
+// 背景重讀回來沒有結果時，這一列與結果數都會消失（要加入的只算結果裡還有的選取）：移到頁首標題
 const batchAddRescueRef = focusRescueRef({ to: ["@discovery-results-count", "page"] });
 
 /** 一種原因的說法。沒有專門說法的說「再按一次」；限流停下時說稍後再試（馬上再按會再撞上限流） */
@@ -40,8 +40,8 @@ function failureCause(code: BatchFailureCode, t: TranslationKeys, afterLimit: bo
     case ERROR_CODES.GITHUB_UNAVAILABLE:
       return t.failure.githubUnavailable;
     default:
-      // INVALID_NAME（探索頁的名稱來自 GitHub，走不到）、UNEXPECTED。GITHUB_RATE_LIMIT 也走不到這裡：
-      // 有它時 rate_limited 一定是 true，呼叫端說的是限流那一句
+      // UNEXPECTED。另外兩種走不到這裡：INVALID_NAME，這裡送的是 owner 與 name，格式不對時後端整批回 422；
+      // GITHUB_RATE_LIMIT，有它時 rate_limited 一定是 true，呼叫端說的是限流那一句
       return afterLimit ? t.discovery.batchAdd.retryLater : t.discovery.batchAdd.retry;
   }
 }
@@ -71,7 +71,7 @@ function describeFailures(
 interface BatchAddBarProps {
   /** 要送出的：數量也照它顯示，畫面上說的跟送出的一定一致 */
   selectedRepos: { id: number; owner: string; name: string }[];
-  /** 全部完成（沒有沒加入的）：送出的那幾個的 id */
+  /** 這一批一個都沒失敗時呼叫；ids 是送出的那幾個 */
   onDone: (ids: number[]) => void;
 }
 
@@ -106,8 +106,8 @@ export const BatchAddBar = memo(function BatchAddBar({ selectedRepos, onDone }: 
       } = await sendBatch(selectedRepos.map(({ owner, name }) => ({ owner, name })));
       if (rateLimited) {
         // GitHub 說限流之後後端停止送出：「再按一次重試」會馬上又撞上，要說配額用完、稍後再試。選取留著。
-        // 因為別的原因沒加入的（找不到、名稱被佔著、授權失效）分開說：那些稍後再試也不會好。後端把觸發限流的那一個、
-        // 與之後還沒加入也不在追蹤清單的記成 GITHUB_RATE_LIMIT（已在追蹤清單的算略過）
+        // 觸發限流的那一個、與之後還沒加入也不在追蹤清單的，後端記成 GITHUB_RATE_LIMIT（已在追蹤清單的算略過）。
+        // 因為別的原因沒加入的（例如找不到、名稱被佔著）分開說：配額恢復了也不一定加得進去
         const quotaFailures = failures.filter((f) => f.code === ERROR_CODES.GITHUB_RATE_LIMIT);
         const otherFailures = failures.filter((f) => f.code !== ERROR_CODES.GITHUB_RATE_LIMIT);
         const quotaCount = quotaFailures.length;
@@ -135,7 +135,7 @@ export const BatchAddBar = memo(function BatchAddBar({ selectedRepos, onDone }: 
         else toast.error(message);
         invalidateTrackedRepos(queryClient);
       } else if (failed === 0) {
-        // 沒有失敗的就算完成、退出 selection mode：本來就在追蹤清單的（skipped）不是失敗
+        // 沒有失敗的就算完成：本來就在追蹤清單的（skipped）不是失敗。離不離開選取模式由 onDone 決定（見 useSelectionMode 的 finish）
         if (added === 0) {
           toast.info(t.discovery.batchAdd.allTracked);
         } else if (skipped > 0) {
@@ -210,8 +210,8 @@ export const BatchAddBar = memo(function BatchAddBar({ selectedRepos, onDone }: 
           {interpolate(t.discovery.batchAdd.overLimit, { max: BATCH_ADD_MAX_REPOS })}
         </span>
       )}
-      {/* 加入中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body（加入中再按由 handleBatchAdd 擋）。
-          超過上限維持原生 disabled：按下加入不會讓選取變多，焦點不會在它被停用的當下拿在它上面 */}
+      {/* 加入中用 aria-disabled、不用 disabled（理由見 useInFlight），再按由 handleBatchAdd 擋。
+          超過上限用 disabled：按下加入不會讓選取變多，它因此停用的當下焦點不在它上面 */}
       <button
         className={styles.batchAddButton}
         onClick={handleBatchAdd}

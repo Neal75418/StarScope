@@ -634,7 +634,7 @@ describe("BatchAddBar", () => {
   });
 
   it("reasons that both come down to trying again are one reason", async () => {
-    // 名稱不對與未預期的錯誤都沒有專門的說法（探索頁的名稱來自 GitHub，前者走不到）：都說再按一次
+    // 名稱不對與未預期的錯誤都沒有專門的說法：都說再按一次。前者從探索頁走不到（格式不對時後端整批回 422）
     mockBatchAddRepos.mockResolvedValue(
       batchResult({
         failures: [

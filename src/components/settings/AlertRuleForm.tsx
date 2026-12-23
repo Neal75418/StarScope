@@ -240,8 +240,8 @@ export function AlertRuleForm({
       )}
 
       <div className="form-actions">
-        {/* 送出中用 aria-disabled、不用 disabled：按下送出之後焦點在它上面，停用的話焦點會掉到 body，
-            失敗時表單留著，焦點也回不來。取消鈕維持 disabled：送出時焦點不在它上面 */}
+        {/* 送出中用 aria-disabled、不用 disabled（理由見 useInFlight）：失敗時表單留著，焦點掉了就回不來。
+            取消鈕用 disabled：送出時焦點不在它上面 */}
         <button type="submit" className="btn btn-primary" aria-disabled={isSubmitting}>
           {isSubmitting ? t.common.loading : isEditMode ? t.common.save : t.settings.alerts.create}
         </button>

@@ -7,8 +7,8 @@ import type { MouseEvent, ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { safeOpenUrl } from "../../utils/url";
 
-// 版本唯一來源是 package.json：寫死在這裡的話發版時會漏升（發生過：1.0.0 顯示成 0.4.3）；
-// 從 package.json 匯入的話，兩邊不會不一致。
+// 從 package.json 匯入，不寫死在這裡，發版時少改一處。版號還寫在其他幾處，要一起改
+// （sidecar/tests/test_app_version_consistency.py 逐處比對）
 import { version as APP_VERSION } from "../../../package.json";
 const GITHUB_URL = "https://github.com/Neal75418/StarScope";
 const LICENSE_URL = "https://opensource.org/licenses/MIT";

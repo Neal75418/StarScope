@@ -49,8 +49,7 @@ export function ScheduledRefreshSection({ onToast }: ScheduledRefreshSectionProp
     },
   });
 
-  // 存檔中再按不重送：要問 mutation cache，不看渲染當下的 isPending（React Query 以 setTimeout(0) 才通知畫面，
-  // 連按兩下時第二下還看不到第一下，見 resetUnlessRunning）
+  // 存檔中再按不重送：問 mutation cache，不看 isPending（它晚一點才更新，連按得夠快時還是舊的；見 resetUnlessRunning）
   const handleSave = () => {
     if (queryClient.isMutating({ mutationKey: [...saveKey] }) > 0) return;
     if (selected !== null && selected !== currentInterval) {
@@ -101,8 +100,8 @@ export function ScheduledRefreshSection({ onToast }: ScheduledRefreshSectionProp
                 );
               })}
             </select>
-            {/* 整個條件都用 aria-disabled、不用 disabled：按下存檔之後焦點在它上面，存檔中、存好之後（選擇清掉）都會停用，
-                停用的話焦點會掉到 body。按了也不送由 handleSave 擋 */}
+            {/* 整個條件都用 aria-disabled、不用 disabled（理由見 useInFlight）：存檔中、存好之後（選擇清掉）都會停用，
+                那時焦點還在它上面。按了也不送由 handleSave 擋 */}
             <button
               className="btn btn-primary"
               onClick={handleSave}

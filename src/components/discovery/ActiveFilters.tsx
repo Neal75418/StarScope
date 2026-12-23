@@ -8,10 +8,10 @@ import { useI18n } from "../../i18n";
 import { focusRescueRef } from "../../lib/focusRescue";
 import styles from "./Discovery.module.css";
 
-// 拿掉一個條件之後那個標籤消失：落到下一個（沒有就上一個）標籤本身，不落在別的 ×（Enter 會再拿掉一個）；
-// 沒有別的標籤時落到頁首
+// 拿掉一個條件之後那個標籤消失：鍵盤焦點移到下一個（沒有就上一個）標籤本身，不移到它的 ×（接著按 Enter 會再拿掉一個）。
+// 沒有別的標籤時移到頁首標題
 const tagRef = focusRescueRef({ to: ["row", "page"] });
-// 「清除全部」之後條件列與搜尋結果都換成推薦，結果數也不在了：落到頁首
+// 按「清除全部」之後條件列與搜尋結果都換成推薦，結果數也不在了：鍵盤焦點移到頁首標題
 const activeFiltersRef = focusRescueRef({ to: ["page"] });
 
 function FilterTag({
@@ -97,8 +97,7 @@ export function ActiveFilters({
     return null;
   }
 
-  // 星數標籤：範圍、僅最小值、或僅最大值。★ 不念，報讀念 t.repo.stars（同推薦卡片）。
-  // 包一層 span：標籤是 inline-flex＋gap，拆成各自的 flex item 的話，★ 與數字之間會變成 gap 的寬度
+  // 星數標籤：範圍、僅最小值、或僅最大值。★ 不念，報讀念 t.repo.stars（同推薦卡片）
   const starsTag = (text: string): ReactNode => (
     <span>
       <span aria-hidden="true">★</span>

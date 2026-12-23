@@ -4,7 +4,7 @@
  * - 標題列：repo 名稱 + 全部動作（dismiss 與 track 集中右上，決策區只有一處）
  * - meta 列：repo 本身的事實——語言、星數、fork、最近更新、建立時間。
  *   「新專案＋還活著」要能在同一行讀完
- * - 理由行：只放「命中了哪些興趣詞」。星數/年齡不再重複出現在這裡——
+ * - 理由行：只放「命中了哪些興趣詞」。星數與建立時間在 meta 列，不在這裡重複：
  *   同一個數字在卡片上出現兩次是雜訊，不是強調
  */
 import { useId, useState } from "react";
@@ -18,7 +18,7 @@ import { getLanguageColor } from "../../constants/languageColors";
 import { focusRescueRef } from "../../lib/focusRescue";
 import styles from "./Discovery.module.css";
 
-// 按了不感興趣、重讀回來那一張消失：落到下一張（沒有就上一張）卡片本身，不落在名稱連結（會開外部網址）
+// 按了不感興趣、重讀回來那一張消失：鍵盤焦點移到下一張（沒有就上一張）卡片本身，不移到名稱連結（按 Enter 會開外部網址）
 const feedItemRef = focusRescueRef();
 
 interface FeedItemCardProps {
@@ -46,13 +46,11 @@ export function FeedItemCard({
   onDismiss,
 }: FeedItemCardProps) {
   const { t } = useI18n();
-  // 兩段鎖：starring 擋同一次請求的連點，isInWatchlist 擋「已經加成功之後再按」。
-  // 都是為了不重複送出加入：已經在清單時後端回 400 ALREADY_TRACKED，畫面說已經在追蹤清單。
-  // starring 時按鈕用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body；
-  // 所以連點由 onClick 開頭擋
+  // starring：加入的請求還沒回來時再按不重送。按鈕用 aria-disabled、不用 disabled（理由見 useInFlight），所以由 onClick 開頭擋。
+  // 加入成功後 isInWatchlist 變成 true，再按是取消追蹤，不會重送加入
   const [starring, setStarring] = useState(false);
   const reason = t.discovery.forYou.reason;
-  // 同一個 repo 可能也出現在同一頁的推薦裡：id 加上這張卡片自己的前綴
+  // 加上 useId 前綴：這裡用的是每日推薦項目的 id，同一頁的「依追蹤清單推薦」用本機 repo id，兩種號碼可能相同
   const nameId = `${useId()}-${item.id}`;
 
   return (
@@ -142,10 +140,8 @@ export function FeedItemCard({
         )}
         {item.reason.age_days !== null && (
           <span className={styles.stat} data-testid={`feed-age-${item.id}`}>
-            {/* 與左邊的「最近更新 4h」對齊：標籤在前、值用同一套縮寫。
-                寫成 `7 天前建立` 的話，跟鄰居比不只單位語言不同（中文 vs 英文縮寫），
-                連語序都相反（值+標籤 vs 標籤+值）。共用的相對時間格式
-                （formatRelativeTime、formatDayCount）都用縮寫，同一頁的搜尋結果卡也是 */}
+            {/* 與左邊的「最近更新 4h」一致：標籤在前，值用共用的縮寫（formatRelativeTime、formatDayCount，搜尋結果卡也是）。
+                寫成「7 天前建立」的話，單位（中文、英文縮寫）與語序都跟它不同 */}
             {item.reason.age_days === 0
               ? reason.createdToday
               : `${reason.createdLabel} ${formatDayCount(item.reason.age_days)}`}

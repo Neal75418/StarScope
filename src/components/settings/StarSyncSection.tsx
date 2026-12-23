@@ -1,9 +1,9 @@
 /**
  * Star 同步設定區塊。
  *
- * 顯示上「什麼都沒發生」必須說得出原因：同步在沒有 token、取得失敗、回傳 0 筆、
- * 或已有一輪在跑時，都會刻意不執行任何移除。這些情況只顯示「完成」會讓使用者
- * 以為 GitHub 上真的沒有變動，而實際上是這一輪根本沒比對。
+ * 顯示上「什麼都沒發生」必須說得出原因：沒有或讀不到 token、已有一輪在跑、取得失敗、GitHub 回傳 0 筆、
+ * 途中在 app 裡加入了同一個 repo 時，同步這一輪不動追蹤清單（各自的說明在翻譯檔的 starSync.skipped）。
+ * 只顯示「完成」的話，使用者會以為 GitHub 上真的沒有變動。
  */
 import { useI18n } from "../../i18n";
 import { useStarSync } from "../../hooks/useStarSync";
@@ -12,7 +12,7 @@ import { describeWriteFailure, failureTone } from "../../utils/writeFailure";
 import { LoadError } from "../LoadError";
 import { focusRescueRef } from "../../lib/focusRescue";
 
-// 待處理的都處理完（或背景同步重算過）時整塊拿掉：落到這一區的標題。不落到「立即同步」：接著按 Enter 會再同步一次
+// 待處理的都處理完（或背景同步重算過）時整塊拿掉：鍵盤焦點移到這一區的標題。不移到「立即同步」：接著按 Enter 會再同步一次
 const pendingRescueRef = focusRescueRef({ to: ["region"] });
 
 export function StarSyncSection() {
@@ -30,8 +30,7 @@ export function StarSyncSection() {
     lastResolve,
     isBusyNow,
   } = useStarSync();
-  // 三顆按鈕在同步或處理清單時都用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body。
-  // 按了也不送由各自的 onClick 擋
+  // 三顆按鈕在同步或處理清單時都用 aria-disabled、不用 disabled（理由見 useInFlight），按了也不送由各自的 onClick 擋
   const busy = isSyncing || isResolving;
   // 說明照是哪個動作失敗：後端的原字不上畫面；逾時只是不確定有沒有做完，用警告色、role=status
   const failureCopy =

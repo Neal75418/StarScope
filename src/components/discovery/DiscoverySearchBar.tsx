@@ -49,8 +49,8 @@ export const DiscoverySearchBar = memo(function DiscoverySearchBar({
     >
       <div className={styles.searchInputWrapper}>
         <SearchIcon size={18} className={styles.searchInputIcon} />
-        {/* 搜尋中輸入框用 readOnly＋aria-disabled、搜尋鈕用 aria-disabled，不用 disabled：按 Enter 或搜尋鈕之後焦點在它們上面，
-            停用的話焦點會掉到 body，結果回來後也不會回來。只標 aria-disabled 擋不住打字 */}
+        {/* 搜尋中輸入框用 readOnly＋aria-disabled、搜尋鈕用 aria-disabled，不用 disabled（理由見 useInFlight）：
+            焦點掉了，結果回來後也不會回來。輸入框只標 aria-disabled 擋不住打字 */}
         <input
           ref={inputRef}
           type="text"
