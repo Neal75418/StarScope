@@ -340,7 +340,7 @@ class TestDetectViralHN:
             url="https://news.ycombinator.com/item?id=123",
             score=200,
             # published_at 是判斷依據；fetched_at 只是「我們什麼時候抓的」，
-            # 排程每隔幾小時就刷新它，拿它當時間窗口會恆真
+            # 排程每 30 分鐘就刷新它，拿它當時間窗口會恆真
             published_at=utc_now(),
             fetched_at=utc_now(),
         )
@@ -771,7 +771,7 @@ class TestViralHnUsesPublishTimeNotFetchTime:
     """
     「48 小時內上 HN」要看發文時間，不是 StarScope 的抓取時間。
 
-    篩 ContextSignal.fetched_at 的話，抓取排程每隔幾小時就刷新它一次，
+    篩 ContextSignal.fetched_at 的話，抓取排程每 30 分鐘就刷新它一次，
     那個條件恆真。實測：用 fetched_at 篩出 348 筆（含 2021 年的
     uBlock Origin 與 TensorFlow 舊聞），用 published_at 篩出 0 筆。
 
@@ -1037,8 +1037,8 @@ class TestBreakoutUsesTheNormalisedVelocitySignal:
 
     快照有缺口時回溯會讓「7 日窗」實際跨 8–10 天（對正式資料庫實測：1507 個
     觀測有 376 個、25% 不是 7 天），而 calculate_delta 刻意不縮放，所以
-    delta_7d/7 會把本週 velocity 高估最多 29%——真實日增 1.56 顆的 repo
-    被算成 2.0，剛好越過 BREAKOUT_VELOCITY_THRESHOLD 觸發不存在的 breakout。
+    delta_7d/7 會高估本週 velocity：跨 9 天時高估 29%，最多跨 10 天、高估 43%。例如真實日增 1.56 顆、
+    跨 9 天的 repo 被算成 2.0，剛好達到 BREAKOUT_VELOCITY_THRESHOLD，觸發不存在的 breakout。
     """
 
     @staticmethod
