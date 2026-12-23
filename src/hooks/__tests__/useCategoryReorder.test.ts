@@ -42,8 +42,7 @@ describe("useCategoryReorder", () => {
       expect(mockOnTreeChange).toHaveBeenCalled();
     });
 
-    // 移完是 [C, A, B]
-    // 三個的 sort_order 都要更新
+    // 移完應該是 [C, A, B]，三個的位置都變了，所以送 3 次。只驗次數，沒有驗每一筆送出的 sort_order
     expect(client.updateCategory).toHaveBeenCalledTimes(3);
   });
 

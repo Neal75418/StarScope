@@ -402,7 +402,7 @@ describe("useAlertRuleOperations", () => {
         for (const text of [copy.goneNotSaved, copy.goneNotSwitched, copy.goneOnDelete]) {
           expect(text).toContain(t.settings.archived.title);
           expect(text).toContain(t.settings.archived.restar);
-          // 三種來源裡兩種是真的刪了：每句都要先講可能已被刪除，不能說成一律會回來
+          // 其他情況（規則被刪、儲存庫永久刪除、重設資料）都是真的刪了：每句都要講到可能已被刪除，不能說成一律會回來
           expect(text).toContain(mayBeDeleted);
         }
       }
@@ -549,7 +549,7 @@ describe("useAlertRuleOperations", () => {
       await result.current.handleToggle(1);
     });
 
-    // 樂觀更新：有呼叫 setRules；API 收到的是切換後的 enabled
+    // 有改清單，送出的是切換後的 enabled。是不是 API 回來之前就改，這條看不出來
     expect(setRules).toHaveBeenCalled();
     expect(mockUpdateAlertRule).toHaveBeenCalledWith(1, { enabled: false });
   });

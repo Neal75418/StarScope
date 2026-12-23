@@ -43,7 +43,7 @@ function createFreshForMinutesClient() {
   return client;
 }
 
-/** 斷線再連上：React Query 這時只重讀過期的查詢 */
+/** 跟資料引擎斷線再連上。React Query 預設只重讀過期的查詢；最後一次讀取連不上時，這個 hook 設成一律重讀 */
 function reconnect() {
   act(() => onlineManager.setOnline(false));
   act(() => onlineManager.setOnline(true));
@@ -55,7 +55,7 @@ function createWrapper() {
     createElement(QueryClientProvider, { client }, children);
 }
 
-/** 隔一個 macrotask 才結算，像真的 HTTP（畫面看得到讀取中）；同一輪就結算的情況見檔尾「settles right away」那組 */
+/** 隔一個 macrotask 才結算，像真的 HTTP（畫面看得到讀取中）；同一輪就結算的情況見下面「settles right away」那組 */
 function later<T>(settle: () => T): Promise<T> {
   return new Promise<T>((resolve, reject) =>
     setTimeout(() => {
@@ -235,7 +235,7 @@ describe("useBackfillStatus", () => {
     const { result } = renderHook(() => useBackfillStatus(1, false), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.statusLoad.failed).toBe(true));
 
-    // 重讀時 React Query 把查詢改回 pending：讀不到的說明與重試鈕要留著，不換成「檢查中」
+    // 重讀時 React Query 把查詢改回 pending：不能因此又算成載入中，否則讀不到的說明與重試鈕會被「檢查中」換掉
     act(() => {
       void result.current.loadStatus();
     });
@@ -326,8 +326,8 @@ describe("useBackfillStatus", () => {
   });
 
   it("reads again when the data engine comes back, instead of staying offline", async () => {
-    // 離線時回傳上次的資料當成讀到了：正式版 staleTime 5 分鐘內它算新鮮，重新連上時 React Query
-    // 只重讀過期的查詢，回填區塊就一直停在「離線」、回填鈕停用
+    // 連不上的那次也會寫進快取，5 分鐘內算新鮮，而 React Query 重新連上時預設只重讀過期的查詢：不指定一律重讀的話，
+    // 最久要多等 10 秒（離線時每 10 秒的那次重讀），回填區塊才離開「離線」、回填鈕才能按
     const client = createTestQueryClient();
     client.setDefaultOptions({
       queries: { ...client.getDefaultOptions().queries, staleTime: 5 * 60 * 1000 },
@@ -426,7 +426,8 @@ describe("useBackfillStatus", () => {
   });
 
   it("reads again when the chart is reopened after it showed offline", async () => {
-    // 收起期間重新連上（沒有觀察者，重新連上不讀）、5 分鐘內再打開：還算新鮮的話不讀，離線那次留下的空狀態一直留著
+    // 第一次讀就連不上、收起，5 分鐘內再打開時已經連得到：快取裡那次還算新鮮，不指定一律重讀的話，
+    // 離線那次留下的空狀態要等每 10 秒的那次重讀才換掉
     const client = createTestQueryClient();
     client.setDefaultOptions({
       queries: {
@@ -481,7 +482,7 @@ describe("useBackfillStatus", () => {
 });
 
 describe("useBackfillStatus when a read settles right away", () => {
-  // 回應在同一輪 microtask 就結算時，React Query 把 isFetching 的 true→false 合併成一次通知，畫面看不到讀取中：
+  // 重讀立刻就結算時，React Query 的通知（setTimeout(0)）送到之前查詢已經結束，畫面看不到讀取中：
   // 這次讀到什麼照樣要處理（離線、讀不到、讀到了）
 
   beforeEach(() => {

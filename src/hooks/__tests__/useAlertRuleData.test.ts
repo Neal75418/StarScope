@@ -136,7 +136,7 @@ describe("useAlertRuleData", () => {
   });
 
   it("the settings page and the dashboard read one rule list", async () => {
-    // 儀表板用它判斷有沒有規則（「未設定規則」卡片）：設定頁改了清單，儀表板看到的要是同一份，不是各讀各的
+    // 儀表板也從 alerts.rules() 這把 key 判斷有沒有規則（「未設定規則」卡片）。這裡只驗設定頁改清單時寫的是同一把 key
     mockListAlertRules.mockResolvedValue([]);
     mockListSignalTypes.mockResolvedValue([]);
     mockGetRepos.mockResolvedValue({ repos: [] } as never);

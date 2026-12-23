@@ -260,14 +260,14 @@ describe("useDeviceFlowPolling", () => {
     });
     expect(mockPollAuth).toHaveBeenCalledTimes(1);
 
-    // 推進超過一個間隔（10 秒）：用 setInterval 的話這裡會送出第二次輪詢
-    // recursive setTimeout 要等第一次回來才會開始下一次
+    // 推進剛好一個間隔（10 秒）：用 setInterval 的話這時會送出第二次輪詢；
+    // recursive setTimeout 要等第一次回來才開始計下一個間隔
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10000);
     });
     expect(mockPollAuth).toHaveBeenCalledTimes(1); // 仍是 1：沒有重疊
 
-    // 第一次回來後，過一個間隔才排下一次
+    // 第一次這時才回來，從現在起計下一個間隔
     mockPollAuth.mockResolvedValue({ status: "pending" } as never);
     await act(async () => {
       resolveFirst({ status: "pending" });
@@ -342,7 +342,6 @@ describe("useDeviceFlowPolling", () => {
       resolvePoll({ status: "success", username: "stale-user" });
     });
 
-    // 結果已經過時，不呼叫 onSuccess
     expect(onSuccess).not.toHaveBeenCalled();
   });
 

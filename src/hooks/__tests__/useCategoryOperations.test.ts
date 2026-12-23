@@ -119,7 +119,7 @@ describe("useCategoryOperations", () => {
       success = await result.current.removeFromCategory(1, 42);
     });
 
-    // 沒傳 callback 也不會丟錯
+    // 沒傳 reload 時，移出成功不會丟錯（onReport 只在失敗時呼叫，這裡沒走到）
     expect(success).toBe(true);
   });
 });

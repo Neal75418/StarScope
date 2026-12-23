@@ -165,7 +165,6 @@ function setupDefaultMocks() {
     total: 1,
   });
   vi.mocked(apiClient.getSignalSummary).mockResolvedValue(defaultSummary);
-  // 預設沒有規則、這週沒有版本：段一在沒有測試特別覆寫時應該是空的
   vi.mocked(apiClient.listAlertRules).mockResolvedValue([]);
   vi.mocked(apiClient.getWeeklySummary).mockResolvedValue(makeWeeklySummary([]));
 }
@@ -717,10 +716,8 @@ describe("useDashboard", () => {
 
   describe("useDashboard 供應段一與段二", () => {
     it("回傳 movers：把 repos 原封不動交給 computeMovers", async () => {
-      // 不手動重算 computeMovers 的演算法（門檻、排序……那是 movers.test.ts 的事），
-      // 只驗證 hook 有沒有把同一份 repos 轉交給它——直接拿真正的 computeMovers
-      // 對同一份資料算一次期望值，這樣錯的接法（漏傳、傳錯來源、傳空陣列）都會產生
-      // 不同的物件而露餡，不用在這裡複製一份門檻公式。
+      // 期望值直接用真正的 computeMovers 算：這條只驗 hook 有沒有把 repos 交給它（例如傳成空陣列時結果會不同），
+      // 門檻與排序由 movers.test.ts 驗
       const repos = [
         makeRepo({ id: 1, stars: 1100, stars_delta_1d: 100, stars_delta_7d: null }),
         makeRepo({
@@ -803,7 +800,8 @@ describe("useDashboard", () => {
   });
 
   it("keeps the fetch status failed while it is being read again", async () => {
-    // 從沒讀到又讀不到之後重讀（↻ 會失效它）：React Query 一重讀就清掉 error，只看 isError 的話標籤會換成「正在確認」
+    // 第一次就讀不到 diagnostics、之後重讀（按 ↻ 也會）：React Query 一重讀就清掉 error，只看 isError 的話，
+    // 標籤會從「無法確認」換成「正在確認」
     vi.mocked(apiClient.getDiagnostics).mockRejectedValue(new Error("500"));
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.fetchStatusLoad.failed).toBe(true));

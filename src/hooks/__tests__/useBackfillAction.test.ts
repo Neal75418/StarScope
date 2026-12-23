@@ -139,7 +139,7 @@ describe("useBackfillAction", () => {
           .mockRejectedValue(new apiClient.ApiError(500, "Server error")),
     ],
   ])("marks the comparison chart to be re-read when backfill %s", async (_how, arrange) => {
-    // 比較頁的圖表也是從快照算的（含回填的歷史）：5 分鐘內看過比較頁的話，回去還是回填前的線
+    // 比較頁的圖表也是從快照算的（含回填的歷史）：不標過期的話，5 分鐘內看過比較頁的人回去看到的還是回填前的線
     arrange();
     client.setQueryData(queryKeys.comparison.chart([1, 2], "all", false), []);
 
@@ -307,7 +307,8 @@ describe("useBackfillAction", () => {
       })
     );
     expect(result.current.backfilling).toBe(false);
-    // 失敗之後一律重讀這個 repo 的圖表；不是逾時就不用接著定期重讀
+    // 請求丟出例外時伺服器可能已經寫了，要重讀這個 repo 的圖表（拒絕回填的那種沒有寫入，不重讀）；
+    // 不是逾時就不用接著定期重讀
     expect(client.getQueryState(queryKeys.starsChart.data(1, "30d"))?.isInvalidated).toBe(true);
     expect(keepRefetchingMock).not.toHaveBeenCalled();
   });
@@ -371,7 +372,7 @@ describe("useBackfillAction", () => {
     client.setQueryData(queryKeys.comparison.chart([1, 2], "all", false), []);
     client.setQueryData(queryKeys.repos.lists(), []);
     expect(client.getQueryState(queryKeys.starsChart.data(1, "30d"))?.isInvalidated).toBe(false);
-    // 交給它的重讀碰的是這個 repo 的圖表（元件卸載之後也有效：走 queryClient），不是別的 repo
+    // 交給 keepRefetchingAfterTimeout 的函式重讀這個 repo 的圖表，不碰別的 repo 的（走 queryClient，元件卸載之後也有效）
     keepRefetchingMock.mock.calls[0][0]();
     // 比較頁的圖表也是：伺服器晚一點才寫完的話，失敗當下那次重讀還是寫入前的
     expect(
@@ -385,7 +386,7 @@ describe("useBackfillAction", () => {
   });
 
   describe("after no response, once the status read again shows it was done", () => {
-    // 回填做完會新建快照列：重讀到回填新建的列比按下去時多，就是做完了
+    // 重讀後，回填新建的列數比按下去時多，就是做完了。反過來不成立：回填只調高已有那幾天的星數時不會新建列，說明照舊留著
     async function pressAndTimeOut(backfilledRows: number | null) {
       vi.mocked(apiClient.backfillStarHistory).mockRejectedValue(
         new apiClient.ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)
@@ -439,7 +440,7 @@ describe("useBackfillAction", () => {
     });
 
     it("keeps saying it did not go through when more backfilled rows show up some other way", async () => {
-      // 自己收起來的只有「不確定」：伺服器明說沒做成的那一次，就是沒做成
+      // 列數變多時只收掉逾時的「不確定」；伺服器回錯誤的那次，失敗說明留著
       vi.mocked(apiClient.backfillStarHistory).mockRejectedValue(
         new apiClient.ApiError(500, "Server error")
       );
@@ -484,7 +485,6 @@ describe("useBackfillAction", () => {
 
     // 回填成功：重讀狀態失敗不算回填失敗
     expect(result.current.errorMessage).toBeNull();
-    // 成功訊息照樣有
     expect(result.current.successMessage).toBe("Backfill complete! Created 5 data points.");
     // 圖表照樣重讀：回填本身成功了
     expect(client.getQueryState(queryKeys.starsChart.data(1, "30d"))?.isInvalidated).toBe(true);

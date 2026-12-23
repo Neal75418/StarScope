@@ -1,5 +1,5 @@
 /**
- * 側欄分類樹放在 React Query 裡、key 在 repos 前綴底下：任何重取 repo 清單的入口
+ * 側欄分類樹放在 React Query 裡、key 在 repos 前綴底下：走 invalidateTrackedRepos 的入口
  * （加入、取消追蹤、移出分類、設定頁復原、同步……）都會帶著它重讀，數量才不會停在舊值。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -30,8 +30,8 @@ vi.mock("../../api/client", async (importOriginal) => {
 });
 
 function renderTree() {
-  // 一般的 client（不是 createTestQueryClient）：測試用的 gcTime 是 0，沒人觀察的快取會被回收，
-  // 「新增分類時清掉成員快取」那類斷言會因此空過。重試照 app 的預設值（交給 apiCall，查詢不重試）
+  // 一般的 client（不是 createTestQueryClient）：測試用的 gcTime 是 0，預先放進去、沒人觀察的追蹤清單會被回收，
+  // 之後就讀不到它有沒有被標成過期。重試照 app 的預設值（交給 apiCall，查詢不重試）
   const client = new QueryClient({
     defaultOptions: { queries: { retry: queryClient.getDefaultOptions().queries?.retry } },
   });
@@ -114,7 +114,7 @@ describe("useCategoryTree", () => {
     await act(async () => {
       await result.current.fetchCategories();
     });
-    // React Query 以 setTimeout(0) 才通知畫面：不等這一拍，斷言看到的是失敗前的結果，永遠是 null
+    // React Query 以 setTimeout(0) 才通知畫面：不等這一拍，斷言看到的是失敗前的結果（load.failed 還是 false）
     await act(() => new Promise<void>((r) => setTimeout(r, 20)));
 
     expect(apiClient.getCategoryTree).toHaveBeenCalledTimes(2);

@@ -1,7 +1,7 @@
 /**
- * 背景的星標同步（sidecar 啟動時的同步、launchd 收集器）與抓取（排程、收集器）不會通知前端：只能自己去看
- * 最後同步時間、最新快照與最新情境訊號（HN、新版本）的寫入時間，變了就重取追蹤名單與儀表板：分類與警報規則跟上
- * GitHub 上的 star／取消 star，追蹤名單、訊號與儀表板跟上新的星數，近 7 天摘要與卡片的情境徽章跟上新的 HN 與新版本。
+ * 背景的星標同步、抓取、HN 與新版本的檢查、訊號偵測、快照清理都不會通知前端：只能定期看同步狀態裡的五個時間
+ * （最後同步、最新快照、最新情境訊號、偵測完成、快照清理；各為什麼要看，見 hook 的 lastChange），
+ * 有一個變了就重取追蹤名單（連帶重讀哪些見 invalidateTrackedRepos）與儀表板。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { ReactNode } from "react";

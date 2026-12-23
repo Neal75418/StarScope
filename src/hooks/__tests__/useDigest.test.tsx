@@ -365,7 +365,8 @@ describe("useDigest", () => {
         { wrapper: Wrapper }
       );
       await waitFor(() => expect(result.current.digest).toBeDefined());
-      // 掛上之後先讀到一次沒有變化的（第一次比用掉了）；之後只看情境訊號的時間
+      // 先讓它讀到一次沒有變化的：快照時間只比到掛上之後第一次讀成功為止，之後看的是情境訊號、偵測完成與最新警報的時間。
+      // 這條驗情境訊號
       await act(async () => {
         qc.setQueryData(queryKeys.repos.syncStatus(), status("2026-11-26T03:05:00+00:00"));
         await new Promise((r) => setTimeout(r, 20));
@@ -423,7 +424,8 @@ describe("useDigest", () => {
       );
       await waitFor(() => expect(result.current.digest).toBeDefined());
 
-      // 每次讀到都等通知送出再下一步：React Query 會把同一輪裡的通知合併，effect 只看到最後一個值
+      // 每次讀到都等通知送出再下一步：通知排在 setTimeout(0)，同一輪裡連寫兩次的話，送到時快取已經是最後一個值，
+      // effect 看不到中間那個
       const reading = async (value: SyncStatus) => {
         await act(async () => {
           qc.setQueryData(queryKeys.repos.syncStatus(), value);
