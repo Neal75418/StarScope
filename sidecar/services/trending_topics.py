@@ -17,8 +17,9 @@
 4. 不做硬性排除、不強調名次：31 vs 30 的差距在雜訊內，排名會給人虛假的精確感。
    使用者自己看數字決定要不要加。
 
-全站總量變動很慢（typescript 有 40 萬個 repo，明天不會變 39 萬），
-所以與樣本分開快取、有效期長得多，穩定後每次重算只需查少數新候選詞。
+全站總量變動很慢（typescript 有 40 萬個 repo，明天不會變 39 萬），所以另外快取，不跟樣本一起每次重抓：
+整份快取超過 GLOBAL_COUNT_TTL_DAYS 天沒有重寫才作廢，而一輪查完、有新候選詞查到總量時，會連舊的一起重寫、重新計時。
+穩定後每次重算只需查少數新候選詞。
 """
 
 import asyncio
@@ -47,11 +48,11 @@ TAIL_FACET = "30..99"
 MAX_CANDIDATES = 30
 # 回傳給前端的數量
 RESULT_SIZE = 20
-# 全站總量的快取壽命
+# 全站總量的快取超過這麼多天沒有重寫就整份作廢（什麼時候重寫見模組 docstring）
 GLOBAL_COUNT_TTL_DAYS = 7
 # 兩次搜尋請求之間的間隔。GitHub 搜尋配額是 30 次/分鐘，本流程要打 6–36 次，
-# 不節流就會在幾秒內撞上限（實測會直接回 429）。2.2 秒讓任何 60 秒窗口內
-# 都不超過 27 次，留一點餘裕給同時進行的 feed 產生或使用者搜尋。
+# 不節流就會在幾秒內撞上限（實測會直接回 429）。間隔 2.2 秒時每分鐘最多約 27 次（請求本身還要時間，實際更少），
+# 留一點餘裕給同時進行的 feed 產生或使用者搜尋。
 SEARCH_INTERVAL_SECONDS = 2.2
 
 
@@ -63,21 +64,20 @@ class TrendingTopic:
     存進快取就會被凍結在重算的那一刻。見 with_membership()。
     """
     topic: str
-    sample_count: int      # 最近 60 天新專案中有幾個標了這個 topic
+    sample_count: int      # 取樣到的新專案裡有幾個標了這個 topic（兩個切面合計）
     global_count: int      # 全 GitHub 有幾個 repo 標了它
-    heat: float            # 升溫比值（每十萬個 repo 中有幾個是這波新的）
+    heat: float            # 升溫比值：每十萬個標了它的 repo 中，有幾個在這次的樣本裡
 
 
 async def _paced_search(github: GitHubService, **kwargs) -> dict:
-    """節流過的搜尋。每次呼叫前先等，確保不會突破每分鐘上限。"""
+    """節流過的搜尋：每次呼叫前先等 SEARCH_INTERVAL_SECONDS。"""
     await asyncio.sleep(SEARCH_INTERVAL_SECONDS)
     result: dict = await github.search_repos(**kwargs)
     return result
 
 
 # 進度回報：(階段, 已完成, 總數)。階段是 "sampling" 或 "counting"。
-# 這個操作首次要跑兩分鐘，期間前端只能顯示一句靜態文字，使用者無法分辨
-# 「還在跑」與「卡住了」——實際發生過（使用者截圖來問「我點了你看一下」）。
+# 首次要跑兩分鐘左右，沒有進度的話使用者分不出「還在跑」與「卡住了」。
 ProgressFn = Callable[[str, int, int], None]
 
 PHASE_SAMPLING = "sampling"
@@ -141,8 +141,9 @@ async def compute_trending_topics(
 ) -> list[TrendingTopic]:
     """重新計算熱門主題。
 
-    內部已節流（見 SEARCH_INTERVAL_SECONDS），呼叫端不需要處理配額。
-    首次計算約 80 秒；之後全站總量多半命中快取，只剩取樣的 6 次請求約 15 秒。
+    自己的請求已節流（見 SEARCH_INTERVAL_SECONDS）；搜尋配額跟每日推薦、探索搜尋共用，被限流時會丟 GitHubRateLimitError。
+    首次最多打 36 次請求（取樣 6 次，加上最多 30 個候選詞各一次），光是節流的等待就約 80 秒，連請求本身大約兩分鐘；
+    之後全站總量多半命中快取，只剩取樣的 6 次請求（節流的等待約 13 秒）。
     """
     created_after = (utc_now().date() - timedelta(days=SAMPLE_DAYS)).isoformat()
 
@@ -161,7 +162,7 @@ async def compute_trending_topics(
 
     global_counts = _load_global_cache(db)
     fetched_any = False
-    # 只有未命中週快取的才需要查，所以總數要先算出來——否則進度條會停在
+    # 只有全站總量快取裡沒有的才需要查，所以總數要先算出來——否則進度條會停在
     # 「0/30」然後突然跳完（快取全中時實際上一次都不用查）
     to_fetch = [t for t, _ in candidates if t not in global_counts]
     if on_progress:
@@ -197,7 +198,7 @@ async def compute_trending_topics(
 def with_membership(topics: list[dict], db: Session) -> list[dict]:
     """替每個主題標上「是否已在興趣清單裡」。
 
-    每次讀取都重算，不隨結果一起快取：主題快取一次可以放上一整週，而興趣清單
+    每次讀取都重算，不隨結果一起快取：主題結果會一直放到使用者下次按更新，而興趣清單
     隨時會變。存進去的話，加入之後按鈕仍顯示「+」，再按一次拿到 409，
     看起來就像加不進去——實際發生過。
 
@@ -247,7 +248,7 @@ def clear_progress(db: Session) -> None:
 
 
 def load_progress(db: Session) -> dict | None:
-    """回傳進行中的進度；沒有在跑時回 None。"""
+    """回傳進行中的進度；沒有在跑時回 None。例外：重算途中行程被強制結束的話，舊的進度會留到下一次重算。"""
     raw = get_setting(AppSettingKey.TRENDING_PROGRESS, db)
     if not raw:
         return None
@@ -271,7 +272,7 @@ async def _compute_and_save(github: GitHubService) -> tuple[list[TrendingTopic],
             )
             computed_at = save_cache(db, topics)
         finally:
-            # 失敗也要清，否則進度會永遠卡在中途，前端誤以為還在跑
+            # 失敗也要清，否則進度會留著，進度端點一直回報還在跑
             clear_progress(db)
     return topics, computed_at
 

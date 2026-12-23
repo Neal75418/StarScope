@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 # 同一組（規則×repo）在這段時間內觸發過就不再觸發。一輪開頭的預載與寫入時的判斷都用它，兩邊不能各算各的
 _COOLDOWN_WINDOW = timedelta(seconds=ALERT_COOLDOWN_SECONDS - ALERT_COOLDOWN_GRACE_SECONDS)
 
-# 運算子對應
 OPERATORS: dict[str, Callable[[float, float], bool]] = {
     AlertOperator.GT: op.gt,
     AlertOperator.LT: op.lt,
@@ -93,17 +92,7 @@ def _create_triggered_alert(
 
 
 def evaluate_condition(value: float, operator_str: str, threshold: float) -> bool:
-    """
-    評估 'value > threshold' 之類的條件。
-
-    Args:
-        value: 要檢查的訊號值
-        operator_str: 運算子（">"、"<"、">="、"<="、"=="）
-        threshold: 門檻值
-
-    Returns:
-        條件滿足時回傳 True
-    """
+    """評估 'value > threshold' 之類的條件。運算子見 OPERATORS；不認得的記 WARNING、回 False（規則不觸發），不拋例外。"""
     operator_func = OPERATORS.get(operator_str)
     if operator_func is None:
         logger.warning(f"[警報] 未知的運算子: {operator_str}")
@@ -125,17 +114,10 @@ def check_all_alerts(db: Session) -> AlertCheckResult:
     檢查所有啟用的警報規則並觸發匹配者。
     使用批次預載避免 N+1 查詢。一條規則讀寫失敗時照樣檢查其他規則，並記在 failed_rule_ids：
     呼叫端要說出「沒有全部完成」
-
-    Args:
-        db: 資料庫 session
-
-    Returns:
-        觸發的警報與沒檢查完的規則
     """
     triggered_alerts: list[TriggeredAlertRecord] = []
     failed_rule_ids: list[int] = []
 
-    # 取得所有啟用的規則
     # noinspection PyTypeChecker
     rules: list[AlertRule] = db.query(AlertRule).filter(AlertRule.enabled.is_(True)).all()
 
@@ -151,7 +133,7 @@ def check_all_alerts(db: Session) -> AlertCheckResult:
     all_repos: list[Repo] = db.query(Repo).all()
     repo_map: dict[int, Repo] = {r.id: r for r in all_repos}
 
-    # 批次預載所有相關 Signal（一次查詢取代 R×M 次）
+    # 一次載入所有規則用得到的 Signal，不用每組規則 × repo 各查一次
     signal_types = {r.signal_type for r in rules}
     all_signals = db.query(Signal).filter(Signal.signal_type.in_(signal_types)).all()
     # signal_lookup: {(repo_id, signal_type): Signal} 查找表
@@ -162,7 +144,7 @@ def check_all_alerts(db: Session) -> AlertCheckResult:
         if existing is None or s.calculated_at > existing.calculated_at:
             signal_lookup[key] = s
 
-    # 批次預載冷卻狀態（一次查詢取代 R×M 次）
+    # 冷卻狀態同樣一次載入
     cutoff = utc_now() - _COOLDOWN_WINDOW
     recent_triggers = db.query(
         TriggeredAlert.rule_id, TriggeredAlert.repo_id
@@ -175,8 +157,8 @@ def check_all_alerts(db: Session) -> AlertCheckResult:
             for repo in repos:
                 check = _check_rule_batch(db, rule, repo, signal_lookup, in_cooldown)
                 if check.attempted_write:
-                    # 寫進去或沒寫進去（同時跑的另一輪剛觸發過）都立即 commit：避免後續 rollback 連鎖失效，
-                    # 沒寫進去時也要放掉寫入鎖
+                    # 試過寫入就立即 commit，不論有沒有寫進去（沒寫進去＝同時跑的另一輪剛觸發過）：
+                    # 寫進去的不會被後面讀寫失敗時的 rollback 一起退掉，沒寫進去的也要放掉寫入鎖
                     db.commit()
                 if check.triggered is not None:
                     triggered_alerts.append(check.triggered)
@@ -193,7 +175,7 @@ def _get_repos_for_rule_from_map(
     repo_map: dict[int, "Repo"],
     all_repos: list["Repo"],
 ) -> list["Repo"]:
-    """從預載的 repo map 取得規則適用的 repo（無 DB 查詢）。"""
+    """從預載的 repo map 取得規則適用的 repo，不為每條規則另外查 repo。"""
     if rule.repo_id:
         repo = repo_map.get(rule.repo_id)
         return [repo] if repo else []
@@ -241,24 +223,16 @@ def _check_rule_batch(
 def latest_triggered_alert_at(db: Session) -> str | None:
     """最晚觸發的那筆警報的觸發時間（帶時區的 ISO 字串）；還沒有警報時回 None。
 
-    警報檢查（排程、launchd 收集器）不持有抓取的鎖，寫入時快照與情境訊號的時間都不變：「自上次以來」靠這個
-    變了沒補上剛觸發的警報。只比變了沒，刪掉警報讓它變小也算一次
+    前端的「自上次以來」摘要拿它跟讀摘要時記下的值比，不同就再讀一次、補上剛觸發的警報。警報檢查（排程、launchd 收集器）
+    不持有抓取的鎖，寫入警報時快照與情境訊號的時間都不變，只看那兩個時間看不出有新警報。
+    只比有沒有變、不比大小：刪掉警報讓它變小，也會再讀一次
     """
     latest = db.query(func.max(TriggeredAlert.triggered_at)).scalar()
     return to_utc_iso(latest) if latest else None
 
 
 def get_unacknowledged_alerts(db: Session, limit: int = MAX_ALERTS_PER_QUERY) -> list[TriggeredAlert]:
-    """
-    取得所有未確認（未檢視）的警報。
-
-    Args:
-        db: 資料庫 session
-        limit: 最多回傳幾筆（預設 MAX_ALERTS_PER_QUERY）
-
-    Returns:
-        未確認警報的列表
-    """
+    """取得未確認（未檢視）的警報，新的在前，最多 limit 筆。"""
     # noinspection PyTypeChecker
     alerts: list[TriggeredAlert] = (
         db.query(TriggeredAlert)

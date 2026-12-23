@@ -4,7 +4,7 @@
 專案（apereo/cas）永遠給不出正確結果。實測同一份清單近 7 天有 14 個發了新版本，
 對應關係也毫無歧義——「發了 v0.5.2」是事實，不是「某篇文章提到這個字」。
 
-存進 context_signals，沿用既有的儲存、清理與 badge，只是 signal_type 不同。
+存進 context_signals（signal_type 是 release），跟 HN 共用清理；repo 卡片的 badge 只顯示 HN，不含新版本。
 """
 
 import asyncio
@@ -84,7 +84,7 @@ def _build_title(release: dict[str, Any]) -> str:
     """組出一行看得懂的版本標題。
 
     tag 與 name 的關係沒有規律：有的專案 name 留空，有的填得跟 tag 一模一樣，
-    有的把 tag 包在 name 裡再加說明。實測出來的三種寫法：
+    有的把 tag 包在 name 裡再加說明。實測出來的幾種寫法：
         v0.19.1        / (空)                              -> v0.19.1
         v1.9.0         / "v1.9.0 - Command Code"           -> v1.9.0 - Command Code
         v8.0.0         / "8.0.0"                           -> v8.0.0
@@ -113,8 +113,8 @@ def _build_title(release: dict[str, Any]) -> str:
 class _ReleaseTarget(NamedTuple):
     """併發抓取時帶的純值。
 
-    coroutine 裡不碰 ORM 物件：Session 既非 thread-safe 也非 coroutine-safe，
-    而且 commit 後屬性會過期，之後每次讀取都會回頭打一次 DB。
+    coroutine 裡不碰 ORM 物件：Session 既非 thread-safe 也非 coroutine-safe。
+    寫入的迴圈也用這份：每個 repo commit 一次，ORM 物件的屬性跟著過期，再讀就要重查 DB。
     """
     repo_id: int
     owner: str
@@ -215,14 +215,18 @@ async def fetch_all_releases(db: Session) -> dict[str, int]:
     網路併發、DB 寫入序列：先把所有 repo 的查詢跑完，再依序寫入。
     寫入不能一起併發，理由見 _ReleaseTarget。
 
-    碰到 GitHub 限流或授權失效（401）就停下這一輪：剩下的只會拿到同一個錯誤；限流時繼續送，GitHub 文件說可能讓
-    存取被封鎖，無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕。token 已經被拒絕過
-    （GitHubService.token_rejected）時整輪不送。被 core 配額限流時記下到什麼時候（note_core_rate_limit），
-    之後的背景工作在那之前不送。
-    抓取時間（fetched_recently）只在確實檢查到至少一個 repo 時記：記了之後，App 啟動與背景收集器在間隔內不再抓。
-    被停下時，已經檢查到的照記、沒送出的等下一個間隔；一個都沒檢查到就不記，下次觸發再抓。追蹤清單空著時也不記：
-    這一輪沒有送出任何請求，記了的話，之後加入的第一批在間隔內重開 app、背景收集器執行都不會抓。
-    記的是開始的時間：抓取的對象在這裡就定了，之後才加入的這一輪沒有抓（畫面靠它分哪些專案還沒檢查過，見 check_coverage）
+    碰到 GitHub 限流或授權失效（401）就停下這一輪。剩下的只會拿到同一個錯誤，而且：
+    - 限流時繼續送，GitHub 文件說可能讓存取被封鎖
+    - 無效的驗證送多了，GitHub 會暫時連正確的 token 也拒絕
+    token 已經被拒絕過（GitHubService.token_rejected）時整輪不送。被 core 配額限流時記下到什麼時候
+    （note_core_rate_limit），之後的背景工作在那之前不送。
+
+    抓取時間（LAST_RELEASE_FETCH_AT，見 fetched_recently）：
+    - 確實檢查到至少一個 repo 才記；記了之後，App 啟動與背景收集器在間隔內不再抓。中途被停下時，已經檢查到的照記、
+      沒送出的等下一個間隔
+    - 一個都沒檢查到時不記，下次觸發再抓
+    - 追蹤清單空著（沒有送出任何請求）時也不記：記了的話，之後加入的第一批在間隔內重開 app、背景收集器執行都不會抓
+    - 記的是開始的時間：抓取的對象在開始時就定了，之後才加入的這一輪沒有抓（畫面靠它分哪些專案還沒檢查過，見 check_coverage）
     """
     started = utc_now()
     # noinspection PyTypeChecker

@@ -1,4 +1,4 @@
-"""Feed 黑名單預設值 — 首次存取時播種。"""
+"""Feed 黑名單的預設字詞：exclude_terms 是空的時候寫入（使用者全部刪掉之後也會再補回來）。"""
 from sqlalchemy.orm import Session
 
 from db.models import ExcludeTerm

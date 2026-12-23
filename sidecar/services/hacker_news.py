@@ -42,9 +42,8 @@ class HNStory:
 def _parse_created_at(created_at_str: str) -> datetime | None:
     """將 HN 時間戳記解析為 datetime；解析失敗回 None。
 
-    失敗不能偽造成 now()：published_at 是週報「近 7 天」過濾、recent 徽章
-    與相對時間顯示的依據，捏造的「現在」會讓一則多年前的舊文以「剛剛」
-    的姿態進入這三處。缺值比錯值誠實。
+    失敗不能用 now() 代替：HN 爆紅偵測、週報「近 7 天」、recent 徽章與相對時間都看 published_at，
+    填「現在」會讓多年前的舊文被當成剛發表的。
     """
     try:
         return datetime.fromisoformat(created_at_str.replace("Z", "+00:00"))
@@ -113,6 +112,8 @@ def _linked_github_repo(url: str) -> tuple[str, str] | None:
 
     只認 github.com 的 owner/name 這一層；issues、releases 等更深的路徑同樣適用，
     因為它們仍然屬於那個 repo。非 GitHub 的連結不表態，交給後面的比對。
+    已知的誤判：子網域（gist.github.com、docs.github.com）與 github.com/orgs/… 這類不是 repo 的兩層路徑，
+    也會被當成某個 repo。
     """
     m = re.search(r"github\.com/([^/\s]+)/([^/\s?#]+)", url.lower())
     if not m:
@@ -128,7 +129,7 @@ def is_relevant_story(title: str, url: str, owner: str, name: str) -> bool:
 
     1. 連結指向 GitHub 上別的 repo -> 直接否決
     2. 名字必須以完整的詞出現
-    3. 名字若是普通字，故事還得同時提到 owner
+    3. 名字在 4 個字元以內、或是普通字（GENERIC_REPO_NAMES）時，故事還得提到 owner；owner 名稱本身就含 repo 名的除外
 
     指向 github.com/owner/name 的連結會自動滿足 2 與 3——URL 裡的斜線讓 owner 與
     name 各自成為獨立的詞——所以不必為「有連結」或「出現完整 owner/name」另外開一層。
@@ -244,16 +245,8 @@ class HackerNewsService:
 
     async def search_repo(self, repo_name: str, owner: str) -> list[HNStory]:
         """
-        搜尋 HN 上關於 repo 的提及。
-        同時搜尋 "owner/repo" 與 "repo" 名稱，
-        並過濾掉標題或 URL 中未實際包含 repo 名稱的模糊匹配結果。
-
-        Args:
-            repo_name: repo 名稱
-            owner: repo 擁有者
-
-        Returns:
-            HNStory 物件列表
+        搜尋 HN 上關於 repo 的提及：依序搜尋 "owner/repo" 與 "repo"，合併後濾掉跟這個 repo 無關的
+        （規則見 is_relevant_story），依分數由高到低回傳。
 
         Raises:
             HackerNewsAPIError: 兩個查詢過濾前合起來一筆都沒有、而且至少一個查詢失敗時。
@@ -291,7 +284,6 @@ class HackerNewsService:
                 f"[HN] 過濾了 {filtered_count} 筆與 {owner}/{repo_name} 不相關的模糊匹配結果"
             )
 
-        # 依分數排序（最高優先）
         stories.sort(key=lambda s: s.points, reverse=True)
 
         return stories
@@ -318,7 +310,7 @@ def get_hn_service() -> HackerNewsService:
 async def close_hn_service() -> None:
     """關閉預設 HN service 的 HTTP client（用於應用程式關閉時）。
 
-    client 現在活過單次呼叫，所以得有人負責關掉它，否則關機時會留下未關閉的連線。
+    client 是各次呼叫共用的，沒有人會順手關掉它；關機時不關會留下未關閉的連線。
     """
     global _default_service
     with _hn_service_lock:

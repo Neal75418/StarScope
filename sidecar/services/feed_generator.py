@@ -33,28 +33,21 @@ MAX_PER_TERM = math.ceil(FEED_SIZE / 3)  # 同一 term 來源的多樣性上限�
 
 # 只搜此天數內建立的 repo。
 #
-# 設成 60 的話 feed 在第八天就枯竭：實測每天 20 / 20 / 20 / 19 /
-# 16 / 7 / 4 筆，單調下降。原因不是 GitHub 沒東西——當時 7 個興趣在 60 天窗口
-# 內合計有 3033 個符合條件的 repo，而候選池從頭到尾只累積 167 個。
+# 7 天是照供給量定的：每個興趣只取 sort=stars desc 的前 PER_QUERY_RESULTS 名，窗口內符合的總數要少於它，第一頁才是全部。
+# 超過的話候選被截斷，而星數排名一天之內幾乎不變，每次查詢回來的是同一批，全部已 seen 而被濾掉。實測：
+#   - 7 天：每個興趣的總數都 < PER_QUERY_RESULTS（claude-code 22、ai-agents 26、mcp 9）
+#   - 14 天：87 / 105 / 51，截斷與凍結一起回來
+#   - 60 天：7 個興趣合計有 3033 個符合條件的 repo，候選池從頭到尾只累積 167 個；
+#     每天的推薦 20 / 20 / 20 / 19 / 16 / 7 / 4 筆，第八天就枯竭
 #
-# 真正的瓶頸是「每個興趣只取 sort=stars desc 的前 PER_QUERY_RESULTS 名」：
-# 星數排名一天之內幾乎不變，所以每次查詢回來的是同一批，全部已 seen 而被濾掉。
-#
-# 7 天同時解掉兩件事：
-#   1. **不再被截斷**——實測 7 天窗口下每個興趣的總數都 < PER_QUERY_RESULTS
-#      （claude-code 22、ai-agents 26、mcp 9），第一頁就是全部，沒有候選被藏起來。
-#      14 天就會回到 87 / 105 / 51，截斷與凍結一起回來。
-#   2. **抓取端與評分端同向**——score_candidate 的 momentum 是
-#      log1p(stars / age_days)，偏好年輕的 repo；而 sort=stars desc 偏好星數總量高的
-#      （通常也就是比較老的）。窗口只有 7 天時每個候選的 age_days 都很小，
-#      抓回來的正好是評分器想要的那一層。
+# 窗口短也讓抓取端與評分端同向：score_candidate 的 momentum 是 log1p(stars / age_days)，偏好年輕的 repo；
+# 而 sort=stars desc 偏好星數總量高的（通常也就是比較老的）。窗口只有 7 天時每個候選的 age_days 都很小。
 #
 # ⚠️ 調大這個值之前先確認供給量仍 < PER_QUERY_RESULTS，否則截斷與凍結會一起回來。
 #    test_feed_generator 有一條測試擋住調大（超過 7 就紅）；調小 PER_QUERY_RESULTS 沒有測試擋。
 #
-# 註：GitHub 的 search API **不支援 sort=created**（無效值會被靜默忽略、
-#    退回 best match，實測 sort=created / sort=stars / 無 sort 回傳完全相同），
-#    所以「改用建立時間排序」不是可行的替代方案。
+# 不能改用建立時間排序：GitHub 的 search API **不支援 sort=created**（無效值會被靜默忽略、退回 best match，
+# 實測 sort=created / sort=stars / 無 sort 回傳完全相同）。
 CANDIDATE_WINDOW_DAYS = 7
 MIN_STARS = 20               # 過濾雜訊下限
 PER_QUERY_RESULTS = 30
@@ -102,7 +95,7 @@ def compile_exclusions(exclude: set[str]) -> list[re.Pattern[str]]:
 
     規約（改動前先看 test_exclude_matching_rules）：
 
-    - 前後都要是詞界：`ai` 既不吃 tailwind**css** 也不吃 **ai**rbnb，
+    - 前後都要是詞界：`ai` 既不擋 t**ai**lwindcss 也不擋 **ai**rbnb，
       只有整個詞是 ai 才擋。裸子字串與「前綴比對」都試過，兩者都會誤殺
     - 允許複數字尾，且**只涵蓋 s / es / y→ies**：否則 `interview` 擋不掉
       coding-interviews、`library` 擋不掉 python-libraries。代價是不含分隔符的
@@ -133,7 +126,7 @@ def _is_excluded(item: dict, patterns: list[re.Pattern[str]]) -> bool:
 
 class InterestsRejectedError(GitHubAPIError):
     """每個興趣都沒搜到，而且全是 GitHub 不收的條件（搜尋回 422，例如關鍵字興趣寫了 user: 不存在的帳號）。
-    重試永遠不會好，要到設定頁改興趣。main.py 轉成 400＋code（4xx 前端不自動重試）；
+    重試多半沒用（例外見 _is_query_rejected），要到設定頁改興趣。main.py 轉成 400＋code（4xx 前端不自動重試）；
     繼承 GitHubAPIError：排程把它當成 GitHub 那端的失敗記下，不當成未預期的錯誤"""
 
     def __init__(self) -> None:
@@ -153,9 +146,13 @@ def _is_token_rejected(error: Exception) -> TypeGuard[GitHubAPIError]:
 
 
 def _explain_unsearched(errors: list[Exception]) -> Exception:
-    """每個興趣都沒搜到時，挑最說得出怎麼處理的那個錯誤：授權失效不管排在哪裡都最優先（要到設定頁重新連結；
-    被拒絕的說明是過一分鐘再試，token 不行時再試也一樣）；其次是被拒絕（要使用者處理）；再其次是 GitHub 出錯、
-    連不上這類暫時的（再試可能就好）；全部都是條件被拒才說要改興趣"""
+    """每個興趣都沒搜到時，挑一個最能告訴使用者該怎麼做的錯誤。優先序（不管它排在第幾個興趣）：
+
+    1. 授權失效（401）：要到設定頁重新連結。排在「被拒絕」前面：那個的說明是過一分鐘再試，token 不行時再試也一樣
+    2. 被拒絕（不是限流的 403）：要使用者處理
+    3. GitHub 出錯、連不上這類暫時的：再試可能就好
+    4. 全部都是條件被拒（422）：說要改興趣（InterestsRejectedError）
+    """
     for error in errors:
         if _is_token_rejected(error):
             return error
@@ -175,14 +172,17 @@ async def _fetch_candidates(
 ) -> tuple[dict[int, dict], bool, GitHubAPIError | None, Exception | None, bool]:
     """每個興趣打一次 search，以 github_id 去重合併。
 
-    Returns:
-        ``(merged, quota_tripped, token_rejected, unsearched_error, incomplete)``。``quota_tripped`` 為 True 表示
-        fan-out 是被 GitHub 配額中止的——呼叫端必須據此決定要不要讓錯誤浮出去，否則前端會把「配額用盡」說成
-        今天沒有新的推薦。``token_rejected`` 是 fan-out 因為 GitHub 不接受 token（401）而中止時的那個錯誤，
-        沒有就是 None，理由同上。``unsearched_error`` 是每個興趣都因為配額以外的原因沒搜到時要拋出的錯誤
-        （見 _explain_unsearched；有任何一個搜到就是 None），理由同上。``incomplete`` 是有興趣沒搜完、
-        而且再搜可能就有結果（配額中止、GitHub 出錯、連不上、授權失效、GitHub 搜尋逾時只回了一部分）；
-        條件被 GitHub 拒收的再搜也一樣，不算
+    回傳 ``(merged, quota_tripped, token_rejected, unsearched_error, incomplete)``：
+
+    - ``merged``：候選
+    - ``quota_tripped``：fan-out 是被 GitHub 配額中止的
+    - ``token_rejected``：fan-out 因為 GitHub 不接受 token（401）而中止時的那個錯誤，沒有就是 None
+    - ``unsearched_error``：每個興趣都因為配額以外的原因沒搜到時要拋出的錯誤（見 _explain_unsearched）；
+      有任何一個搜到就是 None
+    - ``incomplete``：有興趣沒搜完、而且再搜可能就有結果（配額中止、GitHub 出錯、連不上、授權失效、
+      GitHub 搜尋逾時只回了一部分）；條件被 GitHub 拒收的再搜也一樣，不算
+
+    中間三個，呼叫端必須據此決定要不要讓錯誤浮出去，否則前端會把沒搜到（例如配額用盡）說成今天沒有新的推薦
     """
     merged: dict[int, dict] = {}
     searched_any = False
@@ -325,7 +325,7 @@ async def generate_feed(db: Session, github, feed_date: date,
         return 0
 
     ensure_default_exclude_terms(db)
-    # 補完預設排除字詞之後才算：GET /feed 算的時候它們已經在了
+    # 先補完預設排除字詞再算指紋：之後 GET /feed 算的指紋包含它們，先算的話兩邊對不上，會當成還沒產生過
     inputs = feed_inputs_fingerprint(db)
     outcome = _outcome_with(db, feed_date, inputs)
     if outcome is not None:

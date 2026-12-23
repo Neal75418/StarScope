@@ -1,7 +1,4 @@
-"""
-異常偵測服務，用於識別早期訊號。
-偵測 rising star、突然暴漲、breakout 及其他異常。
-"""
+"""異常偵測服務：偵測 rising star、突然暴漲、breakout、HN 爆紅四種早期訊號。"""
 
 import bisect
 import logging
@@ -32,25 +29,26 @@ logger = logging.getLogger(__name__)
 # 偵測門檻。下面標「設定頁可調」的四個只是預設值（_DEFAULT_THRESHOLDS 從它們來）：
 # 偵測一律用每一輪開頭從 app_settings 讀的 DetectionThresholds，偵測程式裡不要直接讀這四個常數，
 # 否則使用者在設定頁調的值不會生效。
-# ⚠️ 這個數字被設定頁的 risingStarHint 文案引用（en 與 zh-TW 各一份，寫死
-# 「5,000」）。改這裡就要一起改那兩則文案，否則畫面會說一個不成立的條件，
-# 而使用者會照著它調 velocity 卻永遠等不到訊號。
+#
+# ⚠️ RISING_STAR_MAX_STARS 被設定頁的 risingStarHint 文案引用（en 與 zh-TW 各一份，寫死「5,000」）。
+# 改這裡就要一起改那兩則文案，否則畫面會說一個不成立的條件，使用者照著它調 velocity 卻等不到訊號。
 RISING_STAR_MAX_STARS = 5000  # 星數要低於這個值才視為「新星」
 RISING_STAR_MIN_VELOCITY = 10  # 值得注意的最低速度（設定頁可調，這裡是預設值）
 RISING_STAR_VELOCITY_RATIO = 0.01  # velocity/stars 比率門檻
 
 SUDDEN_SPIKE_MULTIPLIER = 3  # 日增長須超過平均值的幾倍（設定頁可調，這裡是預設值）
-SUDDEN_SPIKE_MIN_ABSOLUTE = 100  # 最低絕對增長量
+SUDDEN_SPIKE_MIN_ABSOLUTE = 100  # 日增長至少要這麼多顆星
 # 突然暴漲看最近幾筆快照。是筆數不是天數：快照只在 App 開著或背景收集器執行時抓（關機、睡眠時沒有），
 # 有缺口時這幾筆跨的天數比較長
 SUDDEN_SPIKE_LOOKBACK_SNAPSHOTS = 30
 
 BREAKOUT_VELOCITY_THRESHOLD = 2  # 當週速度的下限（設定頁可調，這裡是預設值）
-# breakout「前幾週」名目上是 30 日差值減 7 日差值的那 23 天；兩個過去端的實際跨距重找不到時，顯示的每日速率用這個當分母
+# breakout 的「前幾週」是 30 日窗扣掉最近 7 天，名目上 23 天。找不到實際天數時（見 _build_prev_weeks_span_map），
+# 顯示用的每日速率以它當分母
 BREAKOUT_NOMINAL_PREV_WEEKS_DAYS = 30 - 7
 
 VIRAL_HN_MIN_SCORE = 100  # 觸發的最低 HN 分數（設定頁可調，這裡是預設值）
-VIRAL_HN_CUTOFF_HOURS = 48  # HN 訊號有效期（小時）
+VIRAL_HN_CUTOFF_HOURS = 48  # 只看這麼多小時內發表的 HN 故事（訊號本身的有效期另外寫在 _build_viral_hn_signal）
 
 # 預設門檻值：設定沒寫過、或讀取失敗時用
 _DEFAULT_THRESHOLDS = {
@@ -150,9 +148,9 @@ def _determine_severity(
     return EarlySignalSeverity.LOW
 
 
-# 去重的語意（同告警系統）：同一件事、同一個等級只算一次，不論是否已處理——
-# 按掉之後重建的那筆會拿到新 id，在「自上次以來」摘要裡以新訊號身分再出現；
-# 嚴重度升高則是新狀況，要重新出現（save_detected_signals 會讓被取代的那筆過期）
+# 去重規則：同一個 repo、同一種訊號，舊的還沒過期時，只有嚴重度更高才建立新的。
+# 舊的已經處理過（按掉）也算：按掉之後又重建的話，新的那筆拿到新 id，會在「自上次以來」摘要裡當成新訊號再出現一次。
+# 嚴重度升高是新狀況，要重新出現（save_detected_signals 會讓被取代的那筆過期）
 _SEVERITY_RANK: dict[str, int] = {
     EarlySignalSeverity.LOW: 0, EarlySignalSeverity.MEDIUM: 1, EarlySignalSeverity.HIGH: 2,
 }
@@ -216,7 +214,7 @@ def _build_hn_signal_map(db: Session, thresholds: DetectionThresholds) -> dict[i
     """一次查詢預載所有 repo 的 HN 爆紅訊號：{repo_id: VIRAL_HN_CUTOFF_HOURS 內發文、score >= thresholds.viral_hn_min_score 的最高分那筆}。
 
     篩 published_at 而不是 fetched_at：後者是「StarScope 什麼時候抓的」，
-    而抓取排程每隔幾小時就刷新它一次，所以「48 小時內」這個條件恆真。
+    而抓取排程每 30 分鐘就刷新它一次，所以「48 小時內」這個條件恆真。
     實測：用 fetched_at 篩出 348 筆（含 2021 年的 uBlock Origin
     與 TensorFlow 舊聞），用 published_at 篩出 0 筆。
     """
@@ -244,19 +242,21 @@ def _build_velocity_values(db: Session) -> list[float]:
 
 
 def _build_prev_weeks_span_map(db: Session, repo_ids: list[int]) -> dict[int, int]:
-    """一次查詢預載 breakout「前幾週」的實際天數：{repo_id: 算 STARS_DELTA_7D 與 STARS_DELTA_30D 時用的兩個過去端快照之間的天數}。
+    """一次查詢預載 breakout「前幾週」的實際天數：{repo_id: 天數}。
 
-    兩端照 analyzer 算這兩個訊號的規則重找（_snapshot_pair 與它的回溯上限），「今天」是這兩筆訊號 calculated_at 的 UTC 日期：
-    calculate_signals 在寫當天快照的同一個交易裡算出並寫入這兩筆，calculated_at 是寫入當下的 utc_now()。
-    不用偵測當下的日期：這一輪抓取失敗或略過的 repo，訊號是之前某天算的。
-    7 日端落在「今天」往前 7–10 天、30 日端落在 30–37 天，所以天數在 20–30 之間。
+    算 7 日差值與 30 日差值時，各拿一筆舊快照跟當天的快照比：前者在 7–10 天前，後者在 30–37 天前（缺快照時往更早找，
+    見 analyzer._backtrack_days）。這裡回的是那兩筆舊快照之間隔了幾天（20–30 天）。
+
+    舊快照照 analyzer 的規則重找（_snapshot_pair）。「當天」用這兩筆訊號 calculated_at 的 UTC 日期，不用偵測當下的日期：
+    calculate_signals 在寫當天快照的同一個交易裡算出並寫入這兩筆；這一輪抓取失敗或略過的 repo，訊號是之前某天算的。
 
     不在結果裡的 repo，detect_breakout 退回名目的 BREAKOUT_NOMINAL_PREV_WEEKS_DAYS：
-    - 少了任一端：快照保留天數（最少 30 天）清掉了過去那一端，而這個 repo 之後沒有抓成功、訊號沒有重算；
-      或同一次計算跨過 UTC 午夜、兩筆都記成隔天，「今天」那一端找不到
-    - 兩筆的 calculated_at 不是同一個 UTC 日：同一次計算在兩筆寫入之間跨過 UTC 午夜
-    訊號算完之後回填補進了兩端與目標日之間的快照時，重找到的端點比當時用的更靠近目標日：這個 repo 下一次抓取成功、
-    訊號重算之前，分母跟分子用的不是同一對快照
+    - 找不到當時的快照：那兩筆舊快照有一筆被快照清理刪掉（保留天數最少 30 天），而這個 repo 之後沒有抓成功、訊號沒有重算；
+      或那次計算跨過 UTC 午夜、兩筆訊號都記成隔天，那一天沒有快照
+    - 兩筆訊號的 calculated_at 不是同一個 UTC 日：計算在兩筆寫入之間跨過 UTC 午夜
+
+    已知誤差：訊號算完之後，回填補進了更靠近目標日的快照時，重找到的不是當時那兩筆，天數會有出入，
+    到這個 repo 下一次抓取成功、訊號重算為止
     """
     week = aliased(Signal)
     month = aliased(Signal)
@@ -330,7 +330,6 @@ class AnomalyDetector:
 
         stars = snapshot.stars
 
-        # 僅處理星數低於門檻的 repo
         if stars >= RISING_STAR_MAX_STARS:
             return None
 
@@ -338,7 +337,6 @@ class AnomalyDetector:
         if velocity is None:
             return None
 
-        # 檢查條件
         velocity_ratio = velocity / stars if stars > 0 else 0
         is_rising = velocity >= thresholds.rising_star_min_velocity or velocity_ratio >= RISING_STAR_VELOCITY_RATIO
 
@@ -366,14 +364,14 @@ class AnomalyDetector:
         """
         計算**每日**平均 star 差值（snapshots 由新到舊）。
 
-        每一對相鄰快照要除以它們實際相隔的天數。抓取只在 App 執行時進行，
+        每一對相鄰快照要除以它們實際相隔的天數。抓取只在 App 開著或背景收集器執行時進行（關機、睡眠時沒有），
         所以快照序列本來就會有缺口——把跨三天的增量當成單日，數字會被膨脹三倍。
 
         真實資料的例子：tensorflow/tensorflow 相隔三天的兩筆快照之間增加 266 顆星。
         當成「今天 +266」的話平均是 65，266 > 65×3 就觸發「暴增」；按實際天數歸一化
         之後是 88.7/天，而平均是 44/天——88.7 < 44×3，根本不該觸發。
 
-        回傳 (latest_daily, avg_daily)，兩者都是「每天」。
+        回傳 (latest_daily, avg_daily)，都是每天的星數。avg_daily 是歷史平均，不含最新那一對；算不出來的是 0。
         """
         rates: list[float] = []
         for i in range(len(snapshots) - 1):
@@ -409,13 +407,11 @@ class AnomalyDetector:
             # 至少需要 3 筆快照才能計算歷史平均；2 筆只有 1 個 delta，無法比較
             return None
 
-        # 計算每日差值
         latest_delta, avg_delta = AnomalyDetector._calculate_star_deltas(snapshots)
 
         if latest_delta == 0:
             return None
 
-        # 檢查暴漲條件
         is_spike = (
             latest_delta > avg_delta * thresholds.sudden_spike_multiplier and
             latest_delta >= SUDDEN_SPIKE_MIN_ABSOLUTE
@@ -435,7 +431,7 @@ class AnomalyDetector:
             repo_id=repo.id,
             signal_type=EarlySignalType.SUDDEN_SPIKE,
             severity=severity,
-            # 不能說 "today"：latest_delta 現在是日均值，而它跨越的可能是好幾天
+            # 不能寫 "today"：latest_delta 是最新一對相鄰快照之間的日均值，那兩筆可能隔好幾天
             description=f"Sudden spike: +{latest_delta:,.0f} stars/day (vs avg {avg_delta:.0f}/day)",
             velocity_value=float(latest_delta),
             baseline_value=float(avg_delta),
@@ -457,16 +453,12 @@ class AnomalyDetector:
         偵測 breakout 模式。
         條件：前幾週停滯或下滑（30 日差值 − 7 日差值 <= 0），且本週 velocity >= thresholds.breakout_velocity_threshold。
 
-        顯示用的「前幾週每天幾顆」（baseline_value 與 description）是同一個差值除以前幾週的實際天數：
-        prev_weeks_span_map 有這個 repo 時用它（算這兩個差值時兩個過去端快照之間的天數），沒有時用名目的
-        BREAKOUT_NOMINAL_PREV_WEEKS_DAYS。天數只影響顯示，不參與判定。
+        本週 velocity 讀 VELOCITY 訊號（analyzer.calculate_velocity 已經除以兩筆快照的實際間隔），**不要**拿 delta_7d 除以 7：
+        快照有缺口時「7 日窗」實際可能跨到 10 天（對正式資料庫實測 25% 的觀測不是 7 天），而 calculate_delta 刻意不按天數縮放，
+        除以 7 最多高估 43%——真實日增 1.56 顆、跨 9 天的 repo 會算成 2.0，觸發不存在的 breakout。
 
-        本週 velocity 直接讀 VELOCITY 訊號，**不要**自己拿 delta_7d 除以名目的 7：
-        快照有缺口時回溯會讓「7 日窗」實際跨 8–10 天（對正式資料庫實測 25% 的觀測
-        不是 7 天），而 calculate_delta 刻意不縮放計數，所以 delta_7d/7 會把 velocity
-        高估最多 29%——真實日增 1.56 顆的 repo 被算成 2.0 而觸發不存在的 breakout。
-        analyzer.calculate_velocity 已經是「除以兩個快照實際間隔」的單一真相。
-        analyzer.calculate_acceleration 與本檔的 _calculate_star_deltas 也照實際間隔算。
+        baseline_value 與 description 的「前幾週每天幾顆」只供顯示、不參與判定。它是把判定用的那個差值（30 日差值 − 7 日差值）
+        除以 prev_weeks_span_map 裡的實際天數，沒有這個 repo 時除以名目的 BREAKOUT_NOMINAL_PREV_WEEKS_DAYS。
         """
         repo_id: int = repo.id
 
@@ -481,7 +473,6 @@ class AnomalyDetector:
         # 用差值本身判斷，不要先除出一個每日速率
         prev_weeks_delta = delta_30d_val - delta_7d_val
 
-        # 檢查 breakout 條件
         is_breakout = (
             prev_weeks_delta <= 0 and
             current_weekly_velocity >= thresholds.breakout_velocity_threshold
@@ -490,8 +481,7 @@ class AnomalyDetector:
         if not is_breakout:
             return None
 
-        # 顯示用的每日速率：分子是判定用的同一個差值，分母是前幾週實際的天數（20–30 天，見 _build_prev_weeks_span_map）。
-        # 快照有缺口時兩個過去端會回溯，實際天數不一定是名目的 23 天；重找不到兩端時才用名目值
+        # 顯示用的每日速率（怎麼除見 docstring）
         prev_weeks_days = prev_weeks_span_map.get(repo_id, BREAKOUT_NOMINAL_PREV_WEEKS_DAYS)
         prev_weeks_velocity = prev_weeks_delta / prev_weeks_days
 
@@ -578,7 +568,6 @@ class AnomalyDetector:
             return existing is not None and _severity_rank(existing) >= _severity_rank(new.severity)
 
         candidates = [
-            # rising_star 需要 velocity_values 做百分位計算
             AnomalyDetector.detect_rising_star(
                 repo,
                 snapshot_map=snapshot_map,
@@ -586,7 +575,6 @@ class AnomalyDetector:
                 velocity_values=velocity_values,
                 thresholds=thresholds,
             ),
-            # sudden_spike 需要最近幾筆快照的序列
             AnomalyDetector.detect_sudden_spike(repo, recent_snapshots_map.get(repo.id, []), thresholds=thresholds),
             AnomalyDetector.detect_breakout(
                 repo, snapshot_map=snapshot_map, signal_map=signal_map,
@@ -603,8 +591,9 @@ class AnomalyDetector:
 
     def run_detection(self, db: Session) -> dict[str, Any]:
         """
-        對所有 repo 執行異常偵測並儲存結果。
-        回傳偵測到的訊號摘要。
+        對所有 repo 執行異常偵測並儲存結果；存進去、而且至少一個 repo 檢查完時，記下完成時間與檢查了幾個。
+        回傳 {repos_scanned（repo 總數，不是檢查完的數量）, signals_detected（寫入筆數）,
+        by_type（偵測到的各類型筆數，存不進去時也照算）, save_failed}。
         """
         all_signals, checked = self.detect_all_counting_checked(db)
         saved = save_detected_signals(all_signals, db)
@@ -618,9 +607,9 @@ class AnomalyDetector:
             logger.error(f"[異常偵測] 偵測到 {len(all_signals)} 個訊號但儲存失敗")
         else:
             logger.info(f"[異常偵測] 異常偵測完成: 偵測到 {saved} 個訊號")
-        # 存進去了、而且至少一個 repo 檢查完才記。存不進去時畫面上一樣沒有訊號；沒有 repo、每個都還沒抓到過星數（只檢查得到
-        # HN 熱門）、或每個 repo 都失敗（例外已逐個記下）時不算檢查過：記了就會說「上次檢查了 N 個、沒有訊號」。
-        # 不要求全部成功：一個資料壞掉的 repo 會讓畫面一直說還沒檢查過
+        # 訊號存進去了、而且至少一個 repo 檢查完，才記下檢查數與完成時間：記了之後，沒有訊號時畫面會說「上次檢查了 N 個、沒有訊號」。
+        # 存不進去、沒有 repo、每個都還沒有快照（只檢查得到 HN 熱門）、或每個都失敗（例外已逐個記下）時，這句話是錯的。
+        # 不要求每個都成功：否則一個資料壞掉的 repo 會讓畫面一直說還沒檢查過
         if not save_failed and checked:
             try:
                 # 兩個鍵各自 commit，時間寫入失敗時只記下檢查數：摘要以完成時間為準（last_detection_checked）
@@ -665,16 +654,12 @@ class AnomalyDetector:
         repo_ids: list[int] = [r.id for r in repos]
         signal_map = build_signal_map(db, repo_ids)
 
-        # 批次預載每個 repo 最近幾筆快照（sudden_spike）與最新一筆（rising_star／breakout／viral_hn）
         recent_snapshots_map, snapshot_map = _build_snapshot_maps(db, repo_ids)
 
-        # 預載所有 velocity 值（由小到大），供 rising_star 算百分位
         velocity_values = _build_velocity_values(db)
 
-        # 預載所有 active early signals，避免 detect_all_for_repo 中的 N+1 查詢
         active_signals = _build_active_severity_map(db)
 
-        # 批次預載所有 repo 的 HN 爆紅訊號
         hn_signal_map = _build_hn_signal_map(db, thresholds)
 
         # 批次預載 breakout 前幾週的實際天數（只影響顯示的每日速率）

@@ -1,12 +1,7 @@
 """
-StarScope 的訊號計算引擎。
-
-計算指標包含：
-- stars_delta_7d：7 天 star 變化量
-- stars_delta_30d：30 天 star 變化量
-- velocity：每日 star 增量
-- acceleration：velocity 的變化率
-- trend：整體趨勢方向（-1, 0, 1）
+StarScope 的訊號計算引擎：從每日快照算出 star 的 1／7／30 天變化量、fork 與 issue 的 7／30 天變化量、
+velocity（每日 star 增量）、acceleration（本週 velocity 相對上週的變化比例）與 trend（動能方向 -1／0／1）。
+訊號種類見 constants.SignalType。
 """
 
 from datetime import date, timedelta
@@ -43,7 +38,7 @@ def calculate_delta(
         return None
     current_snapshot, past_snapshot = pair
 
-    # 兩個快照為同一天：視為無變化（delta=0），與「資料不足回 None」有意區分
+    # 走不到：days >= 1 時過去那一端一定早於今天。留著當防禦，兩端撞在同一天時當成沒有變化（0），不當成資料不足（None）
     if _span_days(current_snapshot, past_snapshot) < 1:
         return 0.0
 
@@ -54,8 +49,8 @@ def calculate_delta(
     return float(getattr(current_snapshot, field) - getattr(past_snapshot, field))
 
 
-# calculate_signals 會算到的最長窗口（stars/forks/issues 的 30 日差值）。
-# 預載範圍與回溯上限都從它導出，避免兩邊各寫一個數字而漂移。
+# calculate_signals 算的最長窗口（stars/forks/issues 的 30 日差值），只用來算預載範圍（SIGNAL_SNAPSHOT_LOOKBACK_DAYS）。
+# calculate_signals 裡各個窗口是各自寫的數字，加了更長的窗口時這裡要一起改
 MAX_SIGNAL_WINDOW_DAYS = 30
 
 
@@ -83,8 +78,8 @@ def _find_snapshot(
 ) -> _Snap | None:
     """從預載的快照 dict 找到最接近 target_date 的快照（等於或更早）。
 
-    回溯上限由呼叫端給，因為它必須跟窗口成比例：七日窗回溯七天，誤差最多一倍；
-    單日窗回溯七天是七倍誤差，而那個被放大的成長會直接變成排行的第一名。
+    回溯上限由呼叫端給，因為它必須跟窗口成比例（見 _backtrack_days）：假設一律回溯七天，七日窗的誤差最多一倍，
+    單日窗是七倍，而那個被放大的成長會直接變成排行的第一名。
     """
     snap = snap_by_date.get(target_date)
     if snap:
@@ -108,7 +103,7 @@ def _snapshot_pair(
     ⚠️ 今天那一端要剛好是今天，過去那一端可以回溯到更早的快照，所以**實際間隔不一定等於 days**。
     需要速率的呼叫端一律用 _span_days 取實際間隔，不要拿 days 當分母。
 
-    today 不給就是現在的 UTC 日期（calculate_signals 的各個計算函式都這樣叫）。異常偵測要重找訊號當時用的兩端，
+    today 不給就是現在的 UTC 日期（calculate_delta 與 calculate_velocity 都這樣叫）。異常偵測要重找訊號當時用的兩端，
     給的是訊號 calculated_at 的 UTC 日期
     """
     if today is None:
@@ -154,8 +149,8 @@ def calculate_acceleration(
     snap_by_date: dict[date, "RepoSnapshot"],
 ) -> float | None:
     """
-    計算 acceleration（velocity 的變化率）。
-    比較本週與上週的 velocity，回傳百分比變化。
+    計算 acceleration：本週 velocity 相對上週的變化比例（0.5 代表 +50%）。
+    缺快照時回 None；上週實質為零時比例沒有定義，本週也是零回 0、否則回 None。
     """
     today = utc_today()
     one_week_ago = today - timedelta(days=7)
@@ -181,11 +176,9 @@ def calculate_acceleration(
     this_week_velocity = (current_snapshot.stars - week_ago_snapshot.stars) / this_span
     last_week_velocity = (week_ago_snapshot.stars - two_week_ago_snapshot.stars) / last_span
 
-    # 以百分比變化計算 acceleration。上週實質為零時比例沒有定義：
-    # 回 ±1.0 當暗號的話，前端顯示成 ±100%，跟「每天 5 顆變 10 顆」的真實 +100% 撞在
-    # 同一個值上，永遠分不出來（實測 3/94 個 repo 會遇到）。回 None 讓消費端顯示「—」；
-    # calculate_trend 對 None 本來就是「沒有加速度資訊」，零活動的 repo 會判穩定而不是
-    # 靠暗號判成強烈衰退。兩週都沒動則是真的「沒變」，0 是誠實的
+    # 上週實質為零時比例沒有定義。本週也是零就是沒變，回 0；否則回 None：前端顯示「—」，
+    # calculate_trend 當成沒有 acceleration 可看。不能回 ±1.0 代替：前端會顯示成 ±100%，
+    # 跟「每天 5 顆變 10 顆」的真實 +100% 分不出來（實測 3/94 個 repo 會遇到）；回 -1.0 還會讓 calculate_trend 判成動能下降
     if abs(last_week_velocity) < 0.001:  # 實質為零
         if abs(this_week_velocity) < 0.001:
             return 0.0
@@ -234,16 +227,14 @@ def calculate_trend(
 
 def calculate_signals(repo_id: int, db: Session) -> dict:
     """
-    計算 repo 的所有訊號並儲存至資料庫。
-    回傳訊號值的字典。
+    計算 repo 的所有訊號，寫進目前的交易；不 commit，由呼叫端（update_repo_from_github）跟快照一起 commit。
+    算不出來的訊號從資料庫刪掉，也不在回傳的 {訊號類型: 值} 裡。
     快照以一次查詢預載，避免逐訊號查 DB。
     """
     signals = {}
 
-    # 預載此 repo 的快照（一次查詢）。下界由**回溯規則導出**而不是憑記憶寫死：
-    # 最長的窗口是 30 天，而 _snapshot_pair 允許回溯 _backtrack_days(30) = 7 天，
-    # 所以最遠可能需要 today-37（SIGNAL_SNAPSHOT_LOOKBACK_DAYS）。只取 31 天等於把 30 日窗的回溯悄悄壓成 1 天——
-    # today-30 與 today-31 同時缺快照（24 天內發生過兩次）就會讓三個 30d 訊號算不出來
+    # 一次查詢預載這個 repo 的快照，範圍要包含 30 日窗的回溯（SIGNAL_SNAPSHOT_LOOKBACK_DAYS，往前 37 天）。
+    # 只取 31 天的話，today-30 與 today-31 同時缺快照（24 天內發生過兩次）時三個 30d 訊號會算不出來
     today = utc_today()
     snapshots = (
         db.query(RepoSnapshot)
@@ -297,8 +288,9 @@ def calculate_signals(repo_id: int, db: Session) -> dict:
         if value is not None:
             signals[signal_type] = value
 
-            # 使用 SQLite 的 INSERT ... ON CONFLICT DO UPDATE 進行 upsert
-            # 此操作為原子性，可防止競態條件
+            # 用一條 upsert 寫，不先查再寫：App 與背景收集器是兩個行程，可能同時更新同一個 repo。先查再寫的話，兩邊都查不到、
+            # 都去新增，後寫的一方就撞唯一鍵（uq_signal_repo_type）。現在唯一的呼叫端（update_repo_from_github）先在同一個
+            # 交易裡寫了快照、已經拿著寫入鎖，所以撞不到；upsert 讓「不撞鍵」不必靠那個順序
             stmt = sqlite_insert(Signal).values(
                 repo_id=repo_id,
                 signal_type=signal_type,

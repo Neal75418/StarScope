@@ -9,7 +9,7 @@ from utils.home_path import mask_home_dir
 # 不整個檔都給：匯出檔在 Tauri 裡以數字陣列走 IPC（前端的 src/utils/saveFile.ts），2 MiB 約是 7、8 MB 的 JSON
 RECENT_LOG_MAX_BYTES = 2 * 1024 * 1024
 
-# 1.1.1 與更早的版本連結成功時寫的那一行帶著帳號（在行尾），現在不寫了，但舊的 log 還留著。只換這一種寫法：
+# 使用者的 log 檔裡可能留有 1.1.1 與更早的版本寫的行：連結成功那一行的行尾是帳號。只換這一種寫法：
 # repo 名稱裡的擁有者（追蹤自己的 repo 時就是帳號）不換，換了就看不出是哪個 repo
 _CONNECTED_AS = re.compile(r"(GitHub 已成功連結，帳號: @)\S+")
 

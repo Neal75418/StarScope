@@ -2,7 +2,8 @@
 For You feed 評分器 — 純函數，無 I/O。
 
 score = interest_match × freshness × momentum_lite
-權重與衰減參數定義見 docs/superpowers/specs/2026-08-01-for-you-feed-design.md。
+公式與權重的由來見 docs/superpowers/specs/2026-08-01-for-you-feed-design.md；freshness 幾天歸零（FRESH_ZERO_DAYS）
+文件沒寫，以這裡為準。
 """
 import math
 from dataclasses import dataclass

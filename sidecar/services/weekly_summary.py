@@ -78,7 +78,7 @@ def _fetch_snapshot_deltas(
     latest_map: dict[int, int] = {s.repo_id: s.stars for s in latest_snapshots}
     old_map: dict[int, int] = {s.repo_id: s.stars for s in old_snapshots}
 
-    # 每個 repo 的星數差值。沒有今天快照或沒有 7 天前快照的 repo 都不會出現在這裡——
+    # 每個 repo 的星數差值。沒有今天快照或沒有 N 天前（days）快照的 repo 都不會出現在這裡——
     # 呼叫端要靠 len(repo_deltas) 才分得出「淨變化是 0」與「沒有東西可比」，
     # 光看 total_new_stars 兩者都是 0。
     repo_deltas: dict[int, int] = {}
@@ -95,10 +95,9 @@ def _fetch_snapshot_deltas(
 def _preload_signal_and_repo_maps(
     db: Session,
 ) -> tuple[dict[int, dict[str, float]], dict[int, Repo]]:
-    """預載入所有訊號與 repo 資訊，以 dict 形式回傳以便快速查詢。
+    """預載每個 repo 的 velocity、trend、acceleration 與 repo 資訊，回傳 ``(signal_map, repo_info)``。
 
-    Returns:
-        ``(signal_map, repo_info)``
+    要用別種訊號時先加進這裡的查詢：沒載入的種類在 signal_map 裡查不到。
     """
     # join Repo：封存 repo 的訊號不能算進加速／減速的 repo 數
     all_signals = db.query(Signal).join(Signal.repo).filter(
@@ -200,11 +199,9 @@ def _get_hn_mentions(
 ) -> list[dict[str, Any]]:
     """查詢本週 Hacker News 上的提及（最多 10 筆，依分數排序）。
 
-    用 published_at（故事何時發表）而不是 fetched_at（我們何時抓到）。
-    抓取每半小時會把既有訊號的 fetched_at 更新成現在，所以拿它當時間條件
-    等於沒有條件——實測 1130 筆全部通過，而真正屬於這 7 天的只有 9 筆。
-    面板因此變成一份靜止的歷史最高分排行，掛在寫著「近 7 天」的標題底下，
-    裡面有 2019 年和 2021 年的故事，而且永遠不會變。
+    用 published_at（故事何時發表）而不是 fetched_at（我們何時抓到）：抓取每半小時就把既有訊號的 fetched_at
+    更新成現在，拿它當時間條件等於沒有條件（實測 1130 筆全部通過，真正屬於這 7 天的只有 9 筆），
+    「近 7 天」會變成一份歷史最高分排行。
     """
     # join Repo 讓 soft_delete 的封存條件排除封存 repo 的訊號（否則照樣列出、repo_name 變成 "unknown"）
     hn_signals = (
@@ -254,7 +251,7 @@ def _get_releases(
     week_ago: datetime,
     repo_info: dict[int, Repo],
 ) -> list[dict[str, Any]]:
-    """查詢本週發布的新版本。
+    """查詢本週發布的新版本（從最新的 20 筆裡挑，最多回 10 筆）。
 
     被標記的（breaking / security / deprecation）排在前面：一週 14 個新版本裡
     通常只有 1-2 個標記得到，那就是「今天該點進去」的那幾個，不該混在時間序裡。
@@ -290,11 +287,7 @@ def _get_releases(
 
 def get_weekly_summary(db: Session, days: int = 7) -> dict[str, Any]:
     """
-    建構涵蓋最近 N 天的摘要。
-
-    Args:
-        db: 資料庫 session。
-        days: 涵蓋天數（預設 7）。
+    建構涵蓋最近 N 天（days）的摘要。
 
     回傳符合 WeeklySummaryResponse schema 的 dict。
     """
@@ -307,28 +300,13 @@ def get_weekly_summary(db: Session, days: int = 7) -> dict[str, Any]:
     baseline_date = today - timedelta(days=days)
     week_ago = datetime.combine(period_start, datetime.min.time())
 
-    # --- Repo 總數 ---
     total_repos: int = db.query(func.count(Repo.id)).scalar() or 0
-
-    # --- 每個 repo 的星數差值（最新快照 vs N 天前快照）---
     latest_map, repo_deltas, total_new_stars = _fetch_snapshot_deltas(db, baseline_date, period_end, days)
-
-    # --- 訊號對映 & repo 資訊 ---
     signal_map, repo_info = _preload_signal_and_repo_maps(db)
-
-    # --- 漲幅 / 跌幅排行 ---
     top_gainers, top_losers = _find_top_movers(repo_deltas, repo_info, latest_map, signal_map)
-
-    # --- 警報 & 早期訊號 ---
     alerts_triggered, early_signals_detected, early_signals_by_type = _get_alert_and_signal_stats(db, week_ago)
-
-    # --- HN 提及 ---
     hn_mentions = _get_hn_mentions(db, week_ago, repo_info)
-
-    # --- 本週新版本 ---
     releases = _get_releases(db, week_ago, repo_info)
-
-    # --- 加速 / 減速中的 repo ---
     accelerating, decelerating = _count_acceleration(signal_map)
 
     return {
@@ -336,8 +314,8 @@ def get_weekly_summary(db: Session, days: int = 7) -> dict[str, Any]:
         "period_end": period_end.isoformat(),
         "total_repos": total_repos,
         "total_new_stars": total_new_stars,
-        # 有幾個 repo 真的存在可比對的 7 天前快照。0 代表 total_new_stars 與
-        # top_gainers/top_losers 全都不具意義——不是「這週沒動」，是還沒得比。
+        # 有幾個 repo 真的存在可比對的 N 天前（days）快照。0 代表 total_new_stars 與
+        # top_gainers/top_losers 全都不具意義——不是「這段期間沒動」，是還沒得比。
         "repos_compared": len(repo_deltas),
         "top_gainers": top_gainers,
         "top_losers": top_losers,

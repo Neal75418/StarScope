@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 def latest_context_signal_written_at(db: Session) -> str | None:
     """最新一筆情境訊號（HN 與新版本）的寫入時間（fetched_at 的最大值，帶時區的 ISO 字串）；還沒有時回 None。
 
-    HN 與新版本由另外的排程寫，不改快照時間與同步時間；前端靠這個變了沒重讀儀表板與追蹤清單。
+    HN 與新版本由另外的排程寫，不改快照時間與同步時間；前端看到這個值變了，就重讀儀表板與追蹤清單。
     跟 latest_snapshot_written_at 一樣回答「多久前寫過」：upsert 每次都更新 fetched_at，內容沒變也算寫過。
     """
     latest = db.query(func.max(ContextSignal.fetched_at)).scalar()
@@ -66,21 +66,10 @@ def _get_existing_signal_map(
 
 
 def _store_hn_signals(repo_id: int, stories: list[HNStory], db: Session) -> int:
-    """
-    將 HN 文章儲存為情境訊號。
-
-    Args:
-        repo_id: repo ID
-        stories: HNStory 物件列表
-        db: 資料庫 session
-
-    Returns:
-        新增的訊號數量
-    """
+    """將 HN 文章儲存為情境訊號，回傳新增幾筆（已存在的只更新分數、留言數與抓取時間，不算新增）。不 commit。"""
     if not stories:
         return 0
 
-    # 批次載入既有訊號
     external_ids = [s.object_id for s in stories]
     existing_map = _get_existing_signal_map(
         repo_id, ContextSignalType.HACKER_NEWS, external_ids, db
@@ -137,16 +126,18 @@ def _settled_names(db: Session) -> set[str]:
 
 
 def _name_on_github(owner: str, name: str, url: str, settled_names: set[str]) -> tuple[str, str]:
-    """拿去 HN 找與比對的 owner、name：GitHub 上現在的名稱。
+    """決定拿去 HN 找與比對的 owner、name：要用 GitHub 上現在的名稱。
 
-    名稱被本機另一列佔著時，這一列的名稱改不了、連結照樣改成 GitHub 上現在的（見 rename_to_github）：
-    拿舊名比對的話，連到它現在名稱的故事被當成別的 repo 否決，連到舊名（可能已經是別人的）的反而照收。
-    所以連結上的名稱被本機一列佔著、那一列的連結也是這個名稱時，用連結上的。
+    平常用這一列的名稱。例外：GitHub 上的新名稱被本機另一列佔著時，rename_to_github 只改這一列的連結、不改名稱，
+    這一列的名稱是過期的。拿它比對的話，連到新名稱的故事被當成別的 repo 否決，連到舊名（可能已經是別人的）的反而照收，
+    所以這時改用連結上的名稱。
+    認法：連結上的名稱在本機有一列，而且那一列自己的連結跟名稱一致（settled_names）。那一列自己也不一致時
+    （它也被舊版本改過名，或改名也被擋），分不出誰的名稱過期，照樣用這一列的名稱。
 
-    其他時候用這一列的名稱。舊版本改名時只改名稱、不改連結，還沒被這個版本重新抓過的列，連結可能是改名前的；
-    佔名那一列自己的連結跟名稱不一致時（它也被舊版本改過名，或改名也被擋），分不出誰的名稱過期，照樣用這一列的。
-    會選錯的：這一列的連結是改名前的、那個舊名又被一列連結跟名稱一致的佔著（例如舊名被別人拿去用、也在追蹤清單），
-    選到的是那一列的名稱；佔名的列被永久刪除之後、這一列下一次抓取改名之前，用的是舊名
+    連結不能直接信：舊版本改名時只改名稱、不改連結，還沒被這個版本重新抓過的列，連結可能是改名前的。
+    所以有兩種情況會選錯：
+    - 這一列的連結是改名前的舊名，而舊名被一列連結跟名稱一致的佔著（例如舊名被別人拿去用、也在追蹤清單）：選到那一列的名稱
+    - 佔名的列被永久刪除之後、這一列下一次抓取改名之前：用的是舊名
     """
     path = url.removeprefix(_GITHUB)
     if path.lower() in settled_names:
@@ -164,8 +155,8 @@ CONTEXT_FETCH_CONCURRENCY = 5
 class _FetchTarget(NamedTuple):
     """併發抓取時帶的純值。
 
-    coroutine 裡不碰 ORM 物件：Session 既非 thread-safe 也非 coroutine-safe，
-    而且 commit 後屬性會過期，之後每次讀取都會回頭打一次 DB。
+    coroutine 裡不碰 ORM 物件：Session 既非 thread-safe 也非 coroutine-safe。
+    寫入的迴圈也用這份：每個 repo commit 一次，ORM 物件的屬性跟著過期，再讀就要重查 DB。
     """
     repo_id: int
     owner: str
@@ -180,14 +171,10 @@ async def fetch_all_context_signals(db: Session) -> dict[str, Any]:
     網路併發、DB 寫入序列：先把所有 repo 的 HN 查詢跑完，再依序寫入。
     寫入不能一起併發，理由見 _FetchTarget。
 
-    抓取時間（LAST_HN_FETCH_AT）記的規則同版本抓取：至少一個 repo 存進去時才記（追蹤清單空著時不記），記開始的時間
-    （之後才加入的這一輪沒有抓；畫面靠它分哪些專案還沒查過 HN，見 check_coverage）。
+    抓取時間（LAST_HN_FETCH_AT）記的規則同版本抓取：至少一個 repo 查成功、寫入也沒出錯才記（沒有 HN 討論也算；
+    追蹤清單空著時不記），記開始的時間（之後才加入的這一輪沒有抓；畫面靠它分哪些專案還沒查過 HN，見 check_coverage）。
 
-    Args:
-        db: 資料庫 session
-
-    Returns:
-        摘要統計字典
+    回傳 {repos_processed（追蹤清單的 repo 數，含失敗的）, new_hn_signals（新增筆數，不含更新）, errors}。
     """
     started = utc_now()
     # noinspection PyTypeChecker
@@ -258,7 +245,7 @@ def hn_fetched_recently(db: Session, within_minutes: int = CONTEXT_FETCH_INTERVA
     排程以外的觸發看它：App 每次開啟（含開發模式熱重載）與背景收集器每小時都會叫整批查詢，反覆開關、或 App 開著時
     收集器再查一遍，都是把追蹤清單裡每個 repo 重查一次（每個兩個請求）。排程自己那一輪不看：記的是開始的時間，
     下一輪觸發時常常只差幾毫秒不到一個間隔，看了就會隔一輪才查一次。時間戳沒有、讀不懂、或在未來（寫下時系統時鐘快了、
-    之後校正回來）都當成「該查了」：在未來的話，背景收集器會一直跳過到真實時間追過它、再過一個間隔為止。
+    之後校正回來）都當成「該查了」。在未來的不能當成剛查過，否則背景收集器會一直跳過，直到真實時間追過它、再過一個間隔。
     """
     raw = get_setting(AppSettingKey.LAST_HN_FETCH_AT, db)
     if not raw:
@@ -274,15 +261,9 @@ def hn_fetched_recently(db: Session, within_minutes: int = CONTEXT_FETCH_INTERVA
 
 
 def _cleanup_signals_by_age(db: Session, cutoff: datetime) -> int:
-    """
-    刪除超過指定時間的情境訊號。
+    """刪除 cutoff 之後就沒有再抓到過的情境訊號，回傳刪除筆數。
 
-    Args:
-        db: 資料庫 session
-        cutoff: 刪除此時間之前的訊號（datetime，非 date）
-
-    Returns:
-        刪除的訊號數量
+    看 fetched_at（每次抓到都會更新），不看發表時間：還搜得到的 HN 舊故事不會被刪。
     """
     deleted = db.query(ContextSignal).filter(
         ContextSignal.fetched_at < cutoff
@@ -291,19 +272,9 @@ def _cleanup_signals_by_age(db: Session, cutoff: datetime) -> int:
 
 
 def _cleanup_signals_by_limit(db: Session, max_per_repo: int) -> int:
-    """
-    每個 repo 僅保留最新的 max_per_repo 筆訊號。
-
-    Args:
-        db: 資料庫 session
-        max_per_repo: 每個 repo 最多保留的訊號數
-
-    Returns:
-        刪除的訊號總數
-    """
+    """每個 repo 只留最近抓到（fetched_at）的 max_per_repo 筆，HN 與新版本合計；回傳刪除總數。"""
     total_deleted = 0
 
-    # 先取得超過 max_per_repo 的 repo ID
     repo_counts = (
         db.query(ContextSignal.repo_id, func.count(ContextSignal.id).label("count"))
         .group_by(ContextSignal.repo_id)
@@ -312,15 +283,12 @@ def _cleanup_signals_by_limit(db: Session, max_per_repo: int) -> int:
     )
 
     for repo_id, _ in repo_counts:
-        # 取得要保留的訊號 ID（最新的 max_per_repo 筆）
         keep_ids = (
             db.query(ContextSignal.id)
             .filter(ContextSignal.repo_id == repo_id)
             .order_by(ContextSignal.fetched_at.desc())
             .limit(max_per_repo)
         )
-
-        # 刪除不在保留清單中的訊號
         deleted = (
             db.query(ContextSignal)
             .filter(
@@ -371,8 +339,8 @@ def cleanup_old_context_signals(
     移除舊的情境訊號以防止資料庫無限成長。
 
     策略：
-    1. 移除超過 max_age_days 的訊號
-    2. 每個 repo 僅保留最新的 max_per_repo 筆訊號
+    1. 移除超過 max_age_days 天沒有再抓到過的訊號（看 fetched_at）
+    2. 每個 repo 只留最近抓到的 max_per_repo 筆
     3. 移除以現行關聯規則來看不該存在的訊號
 
     Args:
@@ -383,14 +351,9 @@ def cleanup_old_context_signals(
     Returns:
         清理統計：{deleted_by_age, deleted_by_limit, deleted_as_irrelevant}
     """
-    # 1. 刪除超過 max_age_days 的訊號
     cutoff_date = utc_now() - timedelta(days=max_age_days)
     deleted_by_age = _cleanup_signals_by_age(db, cutoff_date)
-
-    # 2. 每個 repo 僅保留最新的 max_per_repo 筆訊號
     deleted_by_limit = _cleanup_signals_by_limit(db, max_per_repo)
-
-    # 3. 刪除比對規則收緊後不再成立的訊號
     deleted_as_irrelevant = _cleanup_irrelevant_signals(db)
 
     db.commit()

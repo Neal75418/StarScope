@@ -121,7 +121,7 @@ def _calculate_pairwise_similarities(
 ) -> tuple[list[SimilarRepo], int]:
     """
     使用上三角矩陣計算所有 repo 的兩兩相似度。
-    回傳 (相似度紀錄列表, 配對總數)。
+    回傳 (相似度紀錄列表, 達到門檻的配對數)；每一對雙向各寫一筆紀錄。
     """
     total = len(repos)
     now = utc_now()
@@ -183,21 +183,17 @@ class RecommenderService:
         計算兩個 repo 之間的相似度分數。
         回傳 (score, shared_topics, same_language)。
         """
-        # Topic 相似度（Jaccard）
         topic_score = _jaccard_similarity(topics1, topics2)
         shared_topics = list(topics1 & topics2)
 
-        # 語言相似度
         same_language = False
         language_score = 0.0
         if repo1.language and repo2.language:
             same_language = repo1.language.lower() == repo2.language.lower()
             language_score = 1.0 if same_language else 0.0
 
-        # Star 量級相似度
         star_score = _star_magnitude_similarity(stars1, stars2)
 
-        # 加權組合
         total_score = (
             topic_score * TOPIC_WEIGHT +
             language_score * LANGUAGE_WEIGHT +
@@ -210,7 +206,7 @@ class RecommenderService:
     def find_similar_repos(repo_id: int, db: Session, limit: int = 10) -> list[dict]:
         """
         查詢指定 repo 的相似 repo。
-        回傳 similar_repos 表中的快取結果，含各維度分數。
+        總分、共同 topic 與是否同語言是 similar_repos 裡上次算好的；各維度分數用現在的資料重算，資料變過時跟總分對不起來。
         """
         similar_entries = db.query(SimilarRepo).options(
             joinedload(SimilarRepo.similar)
@@ -281,24 +277,21 @@ class RecommenderService:
         使用批量預載 + 上三角矩陣避免重複計算，大幅降低 DB 查詢次數。
         回傳摘要統計。
         """
-        # 1. 預載所有資料
         repos, stars_map, topics_map = _preload_all_data(db)
         total = len(repos)
 
         if total < 2:
             return {"total_repos": total, "processed": total, "similarities_found": 0}
 
-        # 2. 整體操作為原子性：DELETE + 重算 + COMMIT，任何錯誤都 rollback 以保留舊資料
+        # 刪除與重寫在同一個交易裡：資料庫出錯（SQLAlchemyError）時 rollback、保留舊資料。其他例外直接往外拋，這裡不 rollback
         try:
             # 清除所有既有相似度紀錄（1 次 DELETE 取代 N 次）
             db.query(SimilarRepo).delete(synchronize_session=False)
 
-            # 3. 計算兩兩相似度（上三角矩陣）
             similarities, similarities_found = _calculate_pairwise_similarities(
                 repos, stars_map, topics_map, self.calculate_similarity
             )
 
-            # 4. 批量寫入相似度紀錄
             for i in range(0, len(similarities), RECOMMENDER_FLUSH_SIZE):
                 batch = similarities[i:i + RECOMMENDER_FLUSH_SIZE]
                 db.bulk_save_objects(batch)
@@ -372,7 +365,6 @@ def get_personalized_recommendations(db: Session, limit: int = 10) -> dict:
     2. 每列的分數是 similarity_score × (1 + velocity 加成)；同一個 repo 只留分數最高的那個來源，不加總
     3. 依分數取前 limit 個，附上來源 repo 與最多 3 個共同 topic
     """
-    # 取得全部 watchlist repo
     all_repos: list[Repo] = db.query(Repo).all()
     if not all_repos:
         return {"recommendations": [], "total": 0, "based_on_repos": 0}
@@ -451,14 +443,12 @@ def get_personalized_recommendations(db: Session, limit: int = 10) -> dict:
                 "adjusted_score": adjusted_score,
             }
 
-    # 按 adjusted_score 排序取 top N
     sorted_recs = sorted(
         best_per_repo.values(),
         key=lambda r: r["adjusted_score"],
         reverse=True,
     )[:limit]
 
-    # 移除內部用的 adjusted_score 欄位
     for rec in sorted_recs:
         del rec["adjusted_score"]
 
