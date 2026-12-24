@@ -28,7 +28,7 @@ describe("queryKeys", () => {
     });
 
     it("keeps the category views under the repos prefix", () => {
-      // 分類的數量不算封存的 repo：放在 repos 底下，任何重取 repo 清單的入口都會一起重讀
+      // 分類的數量不算封存的 repo，名單一變就要重讀：放在 repos 底下，invalidateTrackedRepos 失效整個前綴時會一起帶到
       expect(queryKeys.repos.categoryTree()).toEqual(["repos", "categories", "tree"]);
     });
   });
@@ -233,7 +233,8 @@ describe("invalidateTrackedRepos", () => {
   });
 
   it("leaves the sync status alone when asked, and reads it again by default", () => {
-    // 偵測背景變化的那支靠同步狀態發現變化：跟著重讀會讀到收集器還在寫的新值、又觸發一次
+    // useBackgroundStarSync 靠同步狀態的值變了發現背景有寫入：它觸發的重讀若連同步狀態一起讀，
+    // 抓取還在逐筆寫快照時會讀到新的值，又觸發一次
     const fresh = () => {
       const client = new QueryClient();
       client.setQueryData(queryKeys.repos.lists(), []);
@@ -267,7 +268,8 @@ describe("invalidateTrackedRepos", () => {
           })
       )
       .mockResolvedValueOnce([3, 7]);
-    // 有人在看（跟 Watchlist 的側欄一樣），invalidate 才會重抓
+    // 有人在看（跟 Watchlist 的側欄一樣）時由 invalidateQueries 重抓；沒有人在看的走 refetchQueries，
+    // 見「even when nothing shows it right now」那條
     const observer = new QueryObserver(client, {
       queryKey: queryKeys.repos.categoryTree(),
       queryFn,
@@ -284,7 +286,8 @@ describe("invalidateTrackedRepos", () => {
     unsubscribe();
   });
 
-  // 從快照算的：抓取、全部重新整理寫了快照（背景偵測發現別處寫了）之後，5 分鐘內還是寫入前的資料
+  // 這幾個查詢的資料是從快照算的。寫了快照之後（抓取、全部重新整理，或背景偵測發現別處寫了）不標成過期的話，
+  // 正式版 staleTime 的 5 分鐘內都算新鮮：再打開也不重讀，看到的是寫入前的資料
   const snapshotDerived = [
     ["stars chart", queryKeys.starsChart.data(1, "30d")],
     ["comparison chart", queryKeys.comparison.chart([1, 2], "30d", false)],

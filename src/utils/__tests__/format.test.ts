@@ -169,8 +169,7 @@ describe("formatDayCount", () => {
 });
 
 describe("deltaClass", () => {
-  // 掃描時把 invert 分支整個拿掉（isPositive = v > 0），全套測試依然綠——
-  // deltaClass 一條測試都沒有。它決定趨勢頁與 repo 卡片上每個增量的顏色。
+  // 趨勢頁與 repo 卡片的增量靠它上色
   it("colours a rise as positive and a fall as negative by default", () => {
     expect(deltaClass(120)).toBe("positive");
     expect(deltaClass(-58)).toBe("negative");
@@ -243,8 +242,8 @@ describe("formatAcceleration", () => {
 });
 
 describe("formatDateTimeToMinute", () => {
-  // 字串跟著執行環境的時區變，只比同不同。時區的偏移都是 15 分鐘的倍數：同一小時裡差一分鐘的兩個時間，
-  // 在任何時區都還是同一小時、不同分鐘；其餘各組只差那一個欄位
+  // 字串跟著執行環境的時區變，只比同不同。時區的偏移都是 15 分鐘的倍數，09:00 與 09:01 換到哪個時區都只差分鐘；
+  // 其餘各組的 UTC 時間只差那一個欄位
   const apart = [
     ["a minute", "2026-12-06T09:01:00+00:00"],
     ["an hour", "2026-12-06T10:00:00+00:00"],

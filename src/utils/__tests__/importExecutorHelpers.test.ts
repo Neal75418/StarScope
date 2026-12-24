@@ -38,7 +38,7 @@ function makeParsedRepo(fullName: string): ParsedRepo {
 describe("executeImportFlow", () => {
   const updateRepo = vi.fn();
 
-  // 用假計時器的測試一條紅、沒走到自己的 useRealTimers，後面的測試就全卡在假計時器上逾時
+  // 用假計時器的測試靠這裡還原：少了它，後面要等計時器的測試會卡到逾時
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -291,9 +291,7 @@ describe("executeImportFlow", () => {
 
     const result = await executeImportFlow(repos, controller, updateRepo, t);
 
-    // 第一個成功，接著中止生效
     expect(result.success).toBe(1);
-    // 第二、三個不會送出
     expect(apiClient.addRepo).toHaveBeenCalledTimes(1);
   });
 

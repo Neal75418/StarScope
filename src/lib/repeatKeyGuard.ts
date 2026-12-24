@@ -4,8 +4,8 @@
  * 焦點救援剛把焦點放上去的元素，短時間內在它上面的 Enter／Space 也當成重複（見 protectRescueLanding）。
  *
  * 「是不是重複」由這裡自己判斷：同一個鍵還沒放開、而且距上一個 keydown 不超過 HELD_WINDOW_MS，或平台標了 repeat
- * （也受同一個時限）。不只看平台的 repeat：舊版 WebKitGTK 永遠是 false；新版由 WebKit 自己推斷、只有放開會清，
- * 漏收一次 keyup 之後真的按下也帶 repeat。
+ * （也受同一個時限）。不只看平台的 repeat：舊版 WebKitGTK 永遠是 false；新版由 WebKit 自己推斷
+ * （連續按下同一個鍵、中間沒收到放開就算），漏收一次 keyup 之後真的按下也帶 repeat。
  *
  * 是重複的 Enter（textarea 以外）、或按鈕類元素上重複的 Space，在 document 的 capture 階段 preventDefault。
  * preventDefault 擋不到 React 的 onKeyDown：自訂的 Enter／Space handler 要自己查 isHeldRepeat(e.nativeEvent) 略過。

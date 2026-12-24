@@ -123,7 +123,7 @@ describe("lastLoadFailed", () => {
   });
 
   it("is true when a reload fails in the same millisecond the data arrived", async () => {
-    // 兩個時間相等時只能靠 isError 分辨；mock 的請求常常同一毫秒就回來
+    // 不能改成比 dataUpdatedAt 與 errorUpdatedAt 誰比較晚：讀到與失敗落在同一毫秒時兩個相等，分不出先後
     const now = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
     try {
       const { result, requests } = setup();

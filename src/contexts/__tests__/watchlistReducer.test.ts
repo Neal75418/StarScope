@@ -124,9 +124,8 @@ describe("watchlistReducer", () => {
     });
 
     it("REMOVE_REPO_FAILURE closes the dialog so the error is visible", () => {
-      // 錯誤是渲染在頁面上的 ErrorBanner，而 .dialog-overlay 是 position:fixed inset:0
-      // ——對話框不關的話，訊息會被整片蓋住，畫面看起來像什麼都沒發生。
-      // 取消追蹤現在會打 GitHub，失敗是真的會發生的事。
+      // 錯誤由頁面上的 ErrorBanner 顯示，.dialog-overlay 蓋住整個視窗：對話框不關的話，訊息壓在半透明的遮罩底下，
+      // 容易以為什麼都沒發生。連結了 GitHub 時，取消追蹤要先到 GitHub 取消 star，那一步可能失敗
       const open = {
         ...initialState,
         ui: {

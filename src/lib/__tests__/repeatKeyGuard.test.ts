@@ -326,7 +326,7 @@ describe("what counts as a repeat", () => {
   });
 
   it("Enter marked as a repeat stays a repeat after a modifier went down while it was held", () => {
-    // 按住 Enter 時按下 Shift，記著的那一下換成 Shift；平台照樣把之後的 Enter 標成 repeat
+    // 按住 Enter 時按下 Shift，記著的那一下換成 Shift；平台照樣把之後的 Enter 標成 repeat（新版 WebKitGTK 從第二下起）
     mount('<button id="a">a</button>');
 
     down(byId("a"), ENTER);
@@ -338,7 +338,8 @@ describe("what counts as a repeat", () => {
   });
 
   it("a press marked as a repeat longer than the time limit after letting go is not a repeat", () => {
-    // 新版 WebKitGTK 自己推斷 repeat、只有放開會清：漏收 keyup 很久之後的第一下也帶 repeat，不能信
+    // 新版 WebKitGTK 自己推斷 repeat：漏收一次 keyup 之後接著按同一個鍵，真的按下的那一下也帶 repeat。
+    // 所以離上一下超過時限的，帶 repeat 也不算重複（這裡照常送了 keyup，只驗時限）
     vi.useFakeTimers();
     mount('<button id="a">a</button>');
 

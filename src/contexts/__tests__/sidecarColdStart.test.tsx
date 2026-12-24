@@ -3,7 +3,7 @@
  * 這段時間發出的查詢不能就此放棄：sidecar 一答得出 health，
  * 畫面要自己出現資料，不必等使用者點別頁或等 60 秒後的下一次 health。
  *
- * 用正式版的 queryClient（重試設定與 app 相同）和真的 AppStatusProvider，只替換 fetch。
+ * 用正式版的 queryClient（重試設定與 app 相同）和真的 AppStatusProvider；換成假的是 fetch、session secret 與計時器。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, cleanup, fireEvent } from "@testing-library/react";
@@ -78,7 +78,7 @@ function Probe() {
   );
 }
 
-/** 使用者按下的寫入操作 */
+/** 代表使用者按下的寫入：看 useMutation 連不上時排不排隊。請求借用 getRepos（GET，apiCall 會重試；寫入不重試） */
 function SaveButton() {
   const save = useMutation({ mutationFn: () => getRepos() });
   return (
@@ -130,7 +130,7 @@ describe("sidecar cold start", () => {
   });
 
   it("control: with the sidecar already up, the data appears right away", async () => {
-    // 這條現在就要綠：證明 fake timers 與 React Query 的組合本身沒問題，另外兩條紅的是 app 的行為
+    // 對照組：sidecar 一開始就在，不經過冷啟動。這條也紅的話，先查 fake timers 與 fetch 的 mock
     sidecarUp = true;
     renderApp();
     await advance(1_000);
@@ -291,7 +291,7 @@ describe("sidecar cold start", () => {
   });
 
   it("logs a probe failure once per distinct error, not on every retry", async () => {
-    // 冷啟動期間每 500ms 落空一次；同一個錯誤只記一次，換了錯誤（例如程式錯誤）才再記
+    // 冷啟動期間每 500ms 落空一次，同一個錯誤只記一次（換了錯誤會再記一筆，這裡沒驗）
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     try {
       renderApp();

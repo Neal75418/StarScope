@@ -52,7 +52,8 @@ describe("importHelpers", () => {
     );
   });
 
-  // 每個讀得到 owner 與 name 的入口各走一次：name 收 repo 名稱才有的形狀，owner 照帳號的規則
+  // owner 與 name 的規則不同：name 收 repo 名稱才有的形狀，owner 照帳號的規則。沒列的入口都交給 parseRepoString
+  // （JSON 的字串、full_name、fullName、url，趨勢匯出的第二欄）
   describe.each<[string, (owner: string, name: string) => string[]]>([
     [
       "a GitHub URL",

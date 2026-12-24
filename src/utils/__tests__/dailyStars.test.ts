@@ -79,7 +79,7 @@ describe("computeDailyStars", () => {
   });
 
   it("只有今天那根標成未完成——否則每天最右邊都會看起來像崩盤", () => {
-    // 8/21→8/22 只增 3,445，前幾天都是 17K 起跳，因為今天才過了八小時
+    // 8/21→8/22 只增 3,445，前幾天都在 16K 到 18K，因為今天才過了八小時
     const { bars } = computeDailyStars(REAL, 7, "2026-08-22");
 
     expect(bars.filter((b) => b.partial).map((b) => b.date)).toEqual(["2026-08-22"]);

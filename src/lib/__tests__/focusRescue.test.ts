@@ -2,8 +2,8 @@
  * 拿著焦點的元素被移除時，焦點落到哪裡。不經 React，照 React 刪除元素的順序呼叫：
  * 先跑 ref cleanup（元素還在文件裡），再移除元素，最後等排程的 microtask 跑完。
  *
- * jsdom 對 hidden、display:none 與 disabled 的元素呼叫 focus() 不會生效，跟瀏覽器一樣；
- * 對 inert 裡的元素與 SVG 卻會生效，這兩種要靠程式自己排除。
+ * jsdom 對 hidden、display:none 與 disabled 的元素呼叫 focus() 不會生效，跟瀏覽器一樣。下面兩種由程式排除：
+ * inert 裡的元素，瀏覽器不讓它聚焦、jsdom 會；帶 tabindex 的 SVG 兩邊都能聚焦，但圖表不是操作的地方。
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {

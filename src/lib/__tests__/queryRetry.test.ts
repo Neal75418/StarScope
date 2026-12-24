@@ -1,6 +1,7 @@
 /**
  * 一份資料讀不到，要多久、送幾個請求才說讀不到：apiCall 對讀取自己會重試，連得上時正式的 QueryClient 不再疊一層。
- * 疊上去的話每份資料最多 6 個請求，後端立刻回錯也要約 4 秒才說。sidecar 在讀取途中斷了的話等連上再讀一次（見下方）
+ * 疊上去的話每份資料最多 6 個請求，後端立刻回 500 也要至少 3 秒才說（apiCall 的退避走兩輪）。
+ * sidecar 在讀取途中斷了的話等連上再讀一次（見下方）
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { QueryClient, QueryObserver, onlineManager } from "@tanstack/react-query";

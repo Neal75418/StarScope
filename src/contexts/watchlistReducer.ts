@@ -263,8 +263,8 @@ export function watchlistReducer(
         ...state,
         loadingState: { type: "idle" },
         error: action.payload.error,
-        // 對話框必須關閉：錯誤是頁面上的 ErrorBanner，而 .dialog-overlay 是
-        // position:fixed inset:0，不關的話訊息被整片蓋住，看起來像什麼都沒發生。
+        // 對話框必須關閉：錯誤由頁面上的 ErrorBanner 顯示，.dialog-overlay 蓋住整個視窗，
+        // 不關的話訊息壓在半透明的遮罩底下，容易以為什麼都沒發生。
         ui: {
           ...state.ui,
           removeConfirm: { isOpen: false, repoId: null, repoName: "" },
