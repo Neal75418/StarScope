@@ -1,5 +1,11 @@
 /**
- * useFeed hook 測試：空 feed 自動觸發 generate、有資料不觸發、防無限迴圈。
+ * useFeed 的測試：
+ * - 今日推薦是空的時自動產生，讀到新的一天又是空的再產生一次；沒有興趣、今天已經用目前的興趣產生過、
+ *   興趣都被 GitHub 拒收時不產生；正在重讀時先等讀回來，上一次還在跑時不再送
+ * - 自動產生沒做成之後：連不上資料引擎的，連上之後再產生一次，其他原因的不會；切到別頁之前送的那次失敗了，
+ *   回來的這次再產生一次。興趣都被 GitHub 拒收的話，這兩種都不再產生
+ * - 產生、回饋成功後今日推薦與 30 天成效都重讀；回饋失敗時告訴呼叫端並重讀，等不到回應時接著定期重讀
+ * - 30 天成效讀不到時說得出來、可以重試
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -719,7 +725,8 @@ describe("useFeed feedback that fails", () => {
   });
 
   it("tells each caller about its own failure when two are sent before the first one fails", async () => {
-    // 資料引擎卡住時按了 A 沒反應、接著按 B：A 之後逾時，也要說 A 沒做成
+    // 資料引擎卡住時按了 A 沒反應、接著按 B：A 之後逾時，A 的 onError 也要收到（畫面靠它說不確定有沒有做成），
+    // 不能只通知最後送出的那一筆
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,

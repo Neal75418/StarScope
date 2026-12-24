@@ -112,7 +112,7 @@ describe("useNotificationActions", () => {
       42,
       "2026-11-25T00:00:42+00:00"
     );
-    // 確認成功後留著：輪詢可能讀回確認之前送出的請求（見 LocalMarks）
+    // 確認成功後標記也留著（理由見 LocalMarks）
     expect(localMarks.current.reads.has("alert-42")).toBe(true);
     // 儀表板的警報數要跟著變（見 invalidateTriggeredAlerts）
     expect(feedback.refresh).toHaveBeenCalledTimes(1);
@@ -227,7 +227,7 @@ describe("useNotificationActions", () => {
     expect(result.current.notifications).toEqual([alertB]);
     expect(apiClient.dismissTriggeredAlert).toHaveBeenCalledWith(42, "2026-11-25T00:00:42+00:00");
     expect(apiClient.acknowledgeTriggeredAlert).not.toHaveBeenCalled();
-    // 成功的留著：輪詢可能讀回清除之前送出的請求（見 LocalMarks）
+    // 清除成功後標記也留著（理由見 LocalMarks）
     expect(localMarks.current.dismissals.has("alert-42")).toBe(true);
     expect(localMarks.current.reads.size).toBe(0);
     // 清除也一併確認：儀表板的警報數要跟著變

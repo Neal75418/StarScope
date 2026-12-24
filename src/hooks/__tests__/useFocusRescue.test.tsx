@@ -94,9 +94,9 @@ describe("useFocusRescue", () => {
   });
 
   it("does not treat a re-render as a removal", async () => {
-    // 被藏起來、還拿著焦點的元素也算掉了：ref 引用若每次 render 都換，React 會先跑舊的 cleanup，救援就把焦點移到落點。
-    // 藏起來的元素上的焦點也可能被引擎自己移回 body（jsdom 若有做，是在下一次畫面更新的計時器裡，時間到沒到看測試跑多快），
-    // 所以只看救援有沒有動手
+    // 焦點留在被藏起來的元素上，救援也當成焦點掉了（lost() 為 true）：ref 的引用若每次 render 都換，React 會先跑舊的 cleanup，
+    // 救援就把焦點移到落點。引擎也可能自己把這個焦點移回 body（jsdom 在下一次畫面更新時做，測試結束前不一定輪得到），
+    // 所以不看焦點在哪，只看落點有沒有拿到焦點
     function Hideable({ hidden }: { hidden: boolean }) {
       const ref = useFocusRescue<HTMLDivElement>({ to: ["@elsewhere"] });
       return (

@@ -47,12 +47,12 @@ describe("useNotificationPolling", () => {
   });
 
   afterEach(() => {
-    // 有些測試會改 document.hidden，結束後設回預設值
     Object.defineProperty(document, "hidden", { value: false, writable: true });
   });
 
   it("counts as loading while the query is paused before its first answer", async () => {
-    // sidecar 還沒連上時查詢是暫停的：isLoading 是 false，鈴鐺會誤說「沒有通知」
+    // sidecar 還沒連上時查詢是暫停的，React Query 自己的 isLoading 是 false：這支 hook 的 isLoading 要看 isPending，
+    // 不然鈴鐺會誤說「沒有通知」
     onlineManager.setOnline(false);
     try {
       const { result } = renderHook(

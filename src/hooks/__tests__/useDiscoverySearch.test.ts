@@ -242,7 +242,7 @@ describe("useDiscoverySearch", () => {
       expect(result.current.repos).toHaveLength(1);
     });
 
-    // query 應包含 created:> 和 stars:>=
+    // 只選期間時，查詢字串帶 created:>（期間的最低星數 stars:>= 由 searchHelpers.test.ts 守）
     expect(mockFetchResults).toHaveBeenCalledWith(
       expect.stringContaining("created:>"),
       expect.anything(),
@@ -600,7 +600,7 @@ describe("useDiscoverySearch when the search fails", () => {
   });
 
   it("keeps the results and says they were not updated when a re-read fails", async () => {
-    // 重新連線、從別的條件換回來（已過期）都會整批重讀：第 1 頁重讀失敗時結果留著，不換成錯誤文字
+    // 結果過期（超過 2 分鐘）之後，重新連線、或從別的條件換回來都會整批重讀：第 1 頁重讀失敗時結果留著，不換成錯誤文字
     mockFetchResults
       .mockResolvedValueOnce(page(["page1/repo1"], false))
       .mockRejectedValueOnce(new Error("boom"));
@@ -738,7 +738,7 @@ describe("useDiscoverySearch when the search fails", () => {
     });
 
     await waitFor(() => expect(result.current.status.nextPageInProgress).toBe(true));
-    // 在這條裡恢復連線、接住暫停的那次：留到 afterEach 才恢復的話，它在下一條測試裡才送出
+    // 在這條裡恢復連線、等暫停的那次讀完：留到 afterEach 才恢復的話，它在收尾時才送出，沒有人等它的結果
     act(() => onlineManager.setOnline(true));
     await waitFor(() => expect(result.current.repos).toHaveLength(2));
   });
@@ -1006,7 +1006,8 @@ describe("useDiscoverySearch when the search fails", () => {
     await waitFor(() => expect(result.current.status.load.inProgress).toBe(true));
     expect(result.current.status.load.failed).toBe(true);
     expect(result.current.status.failureMessage).toBe(cause);
-    // 在這條裡恢復連線、接住暫停的那次（見上面載入更多那條）
+    // 在這條裡恢復連線、等暫停的那次讀完
+    // （理由見 "shows retrying more as in progress while it waits for the connection"）
     act(() => onlineManager.setOnline(true));
     await waitFor(() => expect(result.current.repos).toHaveLength(1));
     expect(result.current.status.failureMessage).toBeNull();

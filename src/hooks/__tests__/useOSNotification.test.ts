@@ -152,10 +152,9 @@ describe("useOSNotification", () => {
 
   it("sendOSNotification rethrows a synchronous throw from sendNotification", async () => {
     mockIsPermissionGranted.mockResolvedValue(true);
-    // 真實的 sendNotification 回傳 void。瀏覽器模式（沒有 Tauri shim）的失敗只會同步
-    // throw；Tauri webview 裡的 shim 是 async + void，失敗根本到不了這個 catch——
-    // 所以這條測的是瀏覽器路徑的 rethrow 契約，不是「通知送失敗會被回報」。
-    // 用 mockRejectedValue 模擬的失敗模式兩種環境都不存在。
+    // 只驗同步丟出的錯會往外拋，不代表「通知送失敗會被回報」：送出之後的失敗傳不回來
+    // （Tauri webview 與瀏覽器各是怎麼失敗的，見 sendOSNotification 裡的說明）。
+    // 不要改用 mockRejectedValue：sendNotification 回傳 void，不會 reject
     mockSendNotification.mockImplementation(() => {
       throw new Error("Send failed");
     });

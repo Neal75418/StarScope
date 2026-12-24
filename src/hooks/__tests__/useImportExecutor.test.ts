@@ -1,6 +1,9 @@
 /**
- * useImportExecutor 測試：匯入落地後必須 invalidate repos query，
- * 否則清單要等 staleTime 過期才會出現剛匯入的 repo。
+ * useImportExecutor 的測試：
+ * - 匯入之後（有加入、加入失敗或等不到回應的）讓追蹤清單重讀：不主動 invalidate 的話，匯入的 repo 要等別的重讀才出現在清單。
+ *   全部略過時不重讀
+ * - 等不到回應的，接下來一陣子定期重讀；追蹤清單上有了就把那幾列改成已匯入
+ * - 匯入中再按不會再匯入一次
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { useState } from "react";

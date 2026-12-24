@@ -105,8 +105,9 @@ describe("useInterests", () => {
   });
 });
 
-// 探索頁看 GET /feed 的 has_interests 決定要不要產生今日推薦、空的時怎麼說：快取 5 分鐘內新鮮，
-// 不讓它重讀的話，剛加了第一個興趣、回到探索頁還是說去新增興趣、也不產生
+// 探索頁靠 GET /feed 的 has_interests、generated、interests_rejected 決定要不要產生今日推薦、空的時怎麼說：
+// 改了興趣或排除字詞，快取裡的這幾個就可能是舊的。快取 5 分鐘內算新鮮：不讓它重讀的話，剛加了第一個興趣、
+// 回到探索頁還是說去新增興趣，也不產生
 describe("useInterests keeps today's feed in step", () => {
   function setup() {
     const client = createTestQueryClient();
@@ -121,7 +122,6 @@ describe("useInterests keeps today's feed in step", () => {
     return { client, wrapper, feedInvalidated, invalidate };
   }
 
-  // 有沒有興趣、這一天用目前的興趣與排除字詞產生過沒，都由今日推薦回：改了就要重讀，探索頁才知道要不要再產生
   const actions = {
     create: (r: ReturnType<typeof useInterests>) =>
       r.create({ term: "rust", kind: "language", weight: 2 }),

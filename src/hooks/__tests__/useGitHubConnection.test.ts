@@ -1,5 +1,8 @@
 /**
- * useGitHubConnection 接真的輪詢 hook：取消之後不再輪詢，代碼的期限到了也不會再跳出過期。
+ * useGitHubConnection 接真的輪詢 hook：
+ * - 取消之後不再輪詢，代碼的期限到了也不會再跳出過期；代碼回來之前就離開設定頁的話，不開瀏覽器也不輪詢
+ * - 還在路上的狀態讀取晚到，不會蓋掉連結、中斷連結寫入的狀態
+ * - 連上之後重讀剩餘配額；連結、中斷連結之後重讀星標同步的狀態，並通知清掉上一次同步的結果
  * 卡片怎麼顯示由 GitHubConnection 的測試守。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -140,7 +143,7 @@ describe("useGitHubConnection", () => {
   });
 
   it("keeps polling while awaiting authorization", async () => {
-    // 上一條的對照組：沒取消的話，初始延遲之後就會輪詢
+    // 上面三條「沒有輪詢」的對照組：沒取消、沒離開的話，初始延遲之後就會輪詢。輪詢從來沒開始過的話，那三條也會過
     const { result } = renderConnection();
     await act(async () => {
       await result.current.startDeviceFlow();
@@ -198,8 +201,8 @@ describe("useGitHubConnection", () => {
     });
 
     it("after connecting", async () => {
-      // 守的是「寫入前取消、成功後重讀」至少一個：重讀本身也會取消還在路上的讀取（cancelRefetch）。
-      // 只拿掉寫入前取消時由 after disconnecting 那條守
+      // 連上之後有兩道防線擋住晚到的讀取：寫入前先取消它、寫入後再重讀一次連線狀態（重讀預設也會取消還在路上的）。
+      // 只少一道的話，這條照樣會過；中斷連結成功後不重讀連線狀態，少了「寫入前取消」由 after disconnecting 那條抓
       vi.mocked(pollAuthorization).mockResolvedValue({ status: "success", username: "someone" });
       const { result } = renderConnection();
       await act(async () => {

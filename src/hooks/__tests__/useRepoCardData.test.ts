@@ -56,7 +56,7 @@ describe("useRepoCardData", () => {
   });
 
   it("shows the batch's data and sends nothing while the batch owns the data", async () => {
-    // 父層一定把批次資料跟 deferToBatch={batchOwnsData} 一起給：批次負責時不自己抓（批次失敗的退路見 card 整合測試）
+    // 父層一定把批次資料跟 deferToBatch={batchOwnsData} 一起給：批次負責時不自己抓（批次失敗的退路見 useWindowedBatchRepoData.card.test.tsx）
     const preloadedBadges = [{ type: "star", label: "Star" }];
     const preloadedSignals = [{ id: 1, signal_type: "growth", acknowledged: true }];
 

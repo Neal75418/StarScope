@@ -49,7 +49,8 @@ describe("useNotifications", () => {
   });
 
   it("passes the load state and the retry of the polling query through", () => {
-    // 通知中心的「讀不到＋重試」靠這幾個欄位；元件測試把這支 hook 整個 mock 掉，接線要在這裡守
+    // 通知中心的「讀不到＋重試」靠這幾個欄位；驗這部分畫面的 NotificationCenter.test.tsx 把這支 hook 整個 mock 掉，
+    // 接線要在這裡守
     const refresh = vi.fn();
     pollingResult = {
       isLoading: true,

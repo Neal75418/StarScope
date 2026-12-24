@@ -82,7 +82,7 @@ export function useOSNotification(): UseOSNotificationResult {
         // 但 Tauri webview 裡的 window.Notification 已被 plugin 注入的 shim 換掉
         // （tauri-plugin-notification guest-js/init.ts）：那是 async 的 invoke，而且 promise
         // 被 void 掉——「交出去」之後的失敗（權限被收回、capability 缺）在這裡觀察不到。
-        // 下面的 catch 只接得到同步 throw（瀏覽器模式、或 shim 沒注入）。
+        // 瀏覽器裡沒有權限時也不丟例外，只在通知物件上發 error 事件。下面的 catch 只接得到同步丟出的錯。
         // 沒有 await 是因為回傳值不是 promise，不代表它一定同步完成。
         sendNotification({
           title: options.title,
