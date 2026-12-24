@@ -454,7 +454,7 @@ describe("BatchAddBar", () => {
   });
 
   it("server error part-way through: says it is unclear how many were added", async () => {
-    // 5xx 是伺服器開始處理之後才出錯，前面幾筆可能已經加入
+    // 500 時伺服器可能已經加了前面幾筆才出錯
     mockBatchAddRepos.mockRejectedValue(new ApiError(500, "Internal Server Error"));
     renderBar();
 
@@ -724,7 +724,8 @@ describe("BatchAddBar", () => {
     fireEvent.click(button);
 
     expect(button).toHaveAttribute("aria-disabled", "false");
-    // 送出在 mutation 的幾個 await 之後；按鈕換成送出中時，兩下各自的送出都已經跑過了
+    // 按下去到真的呼叫 API 之間隔著 mutation 裡的 await，按完馬上數是 0 次。
+    // 等按鈕換成送出中再數：第二下若也有送，這時已經算進去了
     expect(await screen.findByRole("button", { name: "Adding..." })).toHaveAttribute(
       "aria-disabled",
       "true"

@@ -48,7 +48,7 @@ function renderSummary() {
 }
 
 describe("WeeklySummary loading", () => {
-  // 一條失敗沒用完的 mock*Once 不能漏到下一條
+  // 某條測試失敗時，沒用完的 mock*Once 不能留給下一條用
   beforeEach(() => {
     vi.mocked(apiClient.getWeeklySummary).mockReset();
   });

@@ -66,7 +66,7 @@ describe("AlertRuleList", () => {
   });
 
   it("locks the enable button too when the rule being edited is switched off", () => {
-    // 反方向的同一個問題：在清單啟用、存檔時編輯框又把它停用
+    // 編輯框存檔時整包送出（含啟用與否）：本來停用的規則，編輯中在清單上按啟用的話，存檔時又會被改回停用
     renderList(1, [makeRule({ enabled: false }), makeRule({ id: 2, name: "Rule B" })]);
 
     expect(screen.getByRole("button", { name: "Enable Rule A" })).toBeDisabled();

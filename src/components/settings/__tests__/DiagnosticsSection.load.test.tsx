@@ -198,7 +198,7 @@ describe("DiagnosticsSection loading", () => {
   });
 
   it("says the GitHub quota could not be loaded after asking once, with the app's query defaults", async () => {
-    // GitHub 確認不了時後端等到逾時才回 502：再試一次就要多等一輪。測試用的 client 本來就不重試，這裡照 app 的預設值
+    // GitHub 沒回應時後端等到逾時才回 502：再試一次就要多等一輪。測試用的 client 本來就不重試，這裡照 app 的預設值
     const client = new QueryClient({
       defaultOptions: {
         queries: { retry: queryClient.getDefaultOptions().queries?.retry, retryDelay: 0 },

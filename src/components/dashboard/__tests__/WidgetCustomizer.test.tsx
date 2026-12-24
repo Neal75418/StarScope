@@ -33,9 +33,8 @@ describe("WidgetCustomizer", () => {
     render(<WidgetCustomizer visibility={defaultVisibility} onChange={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button"));
-    // 對 defaultVisibility 的鍵數，不寫死數字：這條要守的是「每個 widget 都有開關」，
-    // 而不是「目前剛好有 N 個 widget」。寫死的話每次增刪 widget 都得改測試，
-    // 卻擋不住「某個 widget 沒有開關」這件真正該擋的事。
+    // 拿 defaultVisibility 的鍵數比，不寫死數字：要守的是「每個 widget 都有開關」。
+    // 新增 widget 時型別檢查會要求 defaultVisibility 補上，選單漏放開關的話數量就對不起來
     const checkboxes = screen.getAllByRole("checkbox");
     expect(checkboxes).toHaveLength(Object.keys(defaultVisibility).length);
     expect(checkboxes[0]).toBeChecked();
@@ -50,7 +49,7 @@ describe("WidgetCustomizer", () => {
     fireEvent.click(firstCheckbox);
 
     expect(onChange).toHaveBeenCalledTimes(1);
-    // 不綁特定 widget：斷言剛好排第一的那個（例如 portfolioHealth）的話，清單增刪或重排就會弄壞這條；
+    // 不寫死是哪一個 widget：寫死排第一的那個的話，清單重排就會弄壞這條；
     // 斷言「剛好一個鍵翻轉、其餘不動」就不會。
     const newVisibility = onChange.mock.calls[0][0] as WidgetVisibility;
     const changed = (Object.keys(defaultVisibility) as (keyof WidgetVisibility)[]).filter(
@@ -123,7 +122,7 @@ describe("WidgetCustomizer", () => {
     // 寫在沒有版本號的舊 key 底下的偏好不能被讀進來：它的 widget 組成跟目前的版面對不上。
     // 這條只認這一把舊 key：版面再大改、STORAGE_KEY 忘了換下一版，這裡看不出來。
     // 先清空：前面「calls onChange when checkbox toggled」那條測試會透過真的
-    // saveWidgetVisibility 把切換後的值寫進目前的 key，不清掉會撞見上一條測試的殘留。
+    // saveWidgetVisibility 把切換後的值寫進目前的 key，不清掉會讀到它留下的。
     localStorage.clear();
     localStorage.setItem("starscope-dashboard-widgets", JSON.stringify({ recentActivity: true }));
     expect(loadWidgetVisibility().recentActivity).toBe(false);

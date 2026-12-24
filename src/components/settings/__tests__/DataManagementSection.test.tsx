@@ -88,15 +88,12 @@ describe("DataManagementSection", () => {
     vi.mocked(apiClient.resetAllData).mockRejectedValue(new Error("Server error"));
     const { onToast } = renderSection();
 
-    // 按區塊裡的按鈕打開重置確認框
     const section = screen.getByTestId("data-management-section");
     await user.click(within(section).getByRole("button", { name: /Reset All|重置所有/ }));
 
-    // 確認框出現後，在 alertdialog 裡找確認按鈕
     const dialog = await waitFor(() => screen.getByRole("alertdialog"));
     const confirmBtn = within(dialog).getByRole("button", { name: /Reset All Data|重置所有資料/ });
 
-    // 按確認，重置失敗
     await user.click(confirmBtn);
 
     // 確認框留著，讓人可以重試
@@ -154,11 +151,9 @@ describe("DataManagementSection", () => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });
 
-    // 資料衍生型的 key 清掉了
     expect(localStorage.getItem(STORAGE_KEYS.COMPARE_REPOS)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS_READ)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.DISMISSED_RECS)).toBeNull();
-    // 使用者偏好還在
     expect(localStorage.getItem(STORAGE_KEYS.THEME)).toBe("dark");
   });
 

@@ -139,7 +139,7 @@ describe("資料縮短時的 re-render", () => {
 });
 
 describe("DailyStarsChart 的讀取", () => {
-  // clearAllMocks 不清 mock*Once 的佇列：一條失敗沒用完的 once 會漏到下一條。
+  // clearAllMocks 不清 mock*Once 的佇列：某條測試失敗時，沒用完的 once 會漏到下一條。
   // 用大括號：回傳值是函式的話 vitest 當成清理函式，測試結束後會多呼叫一次 mock，回應不會結束的 mock 會卡住清理
   beforeEach(() => {
     vi.mocked(getPortfolioHistory).mockReset();

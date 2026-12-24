@@ -353,7 +353,7 @@ describe("DiscoveryResults", () => {
   });
 
   it("keeps the results and offers a retry when loading more failed, instead of dropping load more", () => {
-    // 「載入更多」不能消失（看起來像已經列完）；自動捲動的 sentinel 也不能再一直重送
+    // 載入更多失敗時，「載入更多」換成說明與重試，不能整塊不見（看起來像已經列完）。sentinel 停下來由下一條驗
     const retryNextPage = vi.fn();
     renderResults({
       watchlistFullNames: new Set(),

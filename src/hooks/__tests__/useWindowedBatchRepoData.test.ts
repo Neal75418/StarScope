@@ -390,7 +390,7 @@ describe("useWindowedBatchRepoData", () => {
   });
 
   describe("追蹤清單重讀過（dataVersion 變了）", () => {
-    // clearAllMocks 不清 mock*Once 的佇列：一條失敗沒用完的 once 會漏到下一條
+    // clearAllMocks 不清 mock*Once 的佇列：某條測試失敗時，沒用完的 once 會漏到下一條
     beforeEach(async () => {
       const api = await import("../../api/client");
       vi.mocked(api.getRepoSignalsBatch)

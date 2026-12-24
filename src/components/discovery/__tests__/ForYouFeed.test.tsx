@@ -120,9 +120,8 @@ describe("ForYouFeed", () => {
     expect(screen.getByTestId("feed-age-1")).toHaveTextContent("Created today");
   });
 
-  // 這一列旁邊就是「Last push 4h」。寫成 `45 days old` 的話，跟鄰居比不只
-  // 單位不同（英文縮寫 vs 完整字），語序也相反（值+標籤 vs 標籤+值）。
-  // 全站 14 個相對時間呼叫端都用縮寫，同一頁的搜尋結果卡也是。
+  // 建立時間旁邊是「updated 4h」：標籤在前、時間用縮寫，同一頁的搜尋結果卡也用這套縮寫。
+  // 寫成 `45 days old` 的話，單位的寫法與語序都跟旁邊不一樣
   it("建立時間與鄰居同一套縮寫、同一種語序", async () => {
     renderWithClient(
       <ForYouFeed onAddToWatchlist={vi.fn()} onUnstar={vi.fn()} watchlistFullNames={new Set()} />
@@ -274,8 +273,8 @@ describe("ForYouFeed", () => {
   });
 
   it("never re-adds a repo that is already tracked", async () => {
-    // 加成功之後卡片還在清單上。這顆按鈕現在是「取消」而不是鎖住，但它絕不能
-    // 再送一次新增——後端會回 400 ALREADY_TRACKED，畫面說已經在追蹤清單。
+    // 加成功之後卡片還在清單上，這顆按鈕改成取消追蹤用。按它不能再送一次新增：
+    // 後端會回 400 ALREADY_TRACKED，畫面說已經在追蹤清單，使用者要的是取消
     const onAdd = vi.fn();
     renderWithClient(
       <ForYouFeed

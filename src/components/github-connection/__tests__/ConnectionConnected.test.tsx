@@ -103,7 +103,7 @@ describe("ConnectionConnected", () => {
       />
     );
 
-    // 會是 "45m 0s" 或 "44m 59s" 這類
+    // 時間被假計時器凍住，剩餘時間一定是 "45m 0s"；這裡只驗「幾分幾秒」的格式
     expect(screen.getByText(/\d+m \d+s/)).toBeInTheDocument();
   });
 
@@ -161,7 +161,6 @@ describe("ConnectionConnected", () => {
     fireEvent.click(refreshBtn);
 
     expect(onRefresh).toHaveBeenCalledTimes(1);
-    // 重新整理中，按鈕顯示旋轉的圖示
     expect(refreshBtn.textContent).toBe("⟳");
     expect(refreshBtn).toHaveAttribute("aria-disabled", "true");
     expect(refreshBtn).not.toBeDisabled();
@@ -170,7 +169,6 @@ describe("ConnectionConnected", () => {
       resolveRefresh();
     });
 
-    // 完成後換回 "↻"
     expect(refreshBtn.textContent).toBe("↻");
     expect(refreshBtn).toHaveAttribute("aria-disabled", "false");
   });

@@ -1,9 +1,6 @@
 /**
- * 封存清單。
- *
- * 重新追蹤之後可以再取消；永久刪除會連快照、訊號與警示規則一起刪掉，救不回來。
- * 所以刪除必須二次確認，而且確認文案要講清楚會失去什麼
- * ——尤其是警示規則，那是使用者最不會預期被一併刪掉的東西。
+ * 封存清單：重新追蹤、永久刪除，以及清單讀不到或是空的時候的畫面。
+ * 只有永久刪除要先確認，理由見 ArchivedRepos.tsx 檔頭。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
@@ -356,7 +353,7 @@ describe("ArchivedRepos", () => {
   });
 
   it("says a repo that is back on the watchlist was not deleted, instead of asking to retry", async () => {
-    // 在 GitHub 上重新 star、背景同步把它復原了：刪除只在這種時候回 400，重試永遠不會好
+    // 那一列又回到追蹤清單時（例如在 GitHub 上重新 star、背景同步把它復原了），刪除才會回 400：重試也不會成功
     vi.mocked(client.deleteArchivedRepo).mockRejectedValue(
       new ApiError(400, "Repository is still tracked; unstar it before deleting")
     );
@@ -386,7 +383,7 @@ describe("ArchivedRepos", () => {
   });
 
   it("drops an earlier restore failure when a delete starts", async () => {
-    // 只留最近一次操作的錯誤：復原失敗後開始刪除，畫面上不能還掛著「沒有完成」
+    // 只留最近一次操作的錯誤：重新追蹤失敗後開始刪除，畫面上不能還掛著「沒有重新追蹤」
     vi.mocked(client.restarRepo).mockRejectedValue(new Error("Network error: Load failed"));
     renderWithClient(<ArchivedRepos />);
     fireEvent.click(await screen.findByTestId("archived-restar-7"));
@@ -902,7 +899,7 @@ describe.each(unanswered)("ArchivedRepos: a $name that got no response", (a) => 
   });
 
   it("does not say it is unclear again when the repo returns to the archive later", async () => {
-    // 重新追蹤之後又在 GitHub 取消 star：同一列回到封存清單，講的還是早就做完的那一次
+    // 例如重新追蹤之後又在 GitHub 取消 star，同一列回到封存清單：這時再說「不確定有沒有重新追蹤」，講的是早就做完的那一次
     vi.mocked(client.getArchivedRepos)
       .mockResolvedValueOnce({ repos: [ROW, SECOND], total: 2 })
       .mockResolvedValueOnce({ repos: [SECOND], total: 1 })
