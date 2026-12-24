@@ -79,9 +79,8 @@ describe("MoversPanel", () => {
   });
 
   it("下滑中另組並預設折疊", () => {
-    // 用兩個以上的下滑者：數字要跟畫面上其他數字（例如視窗「1」）不同，
-    // 才驗證得出摘要文字裡的計數真的來自 fallers.length，而不是巧合湊對、
-    // 或是被寫死成別的數字也測不出來
+    // 用兩個下滑者：計數誤用窗口的天數（1）或寫死成 1 都會紅。
+    // 上漲的剛好也是兩個，誤用上漲的數量這裡看不出來
     const fallers = [mover("c/three", -0.02, -20), mover("e/five", -0.03, -30)];
     render(<MoversPanel result={{ ...base, fallers }} />);
 
@@ -93,9 +92,8 @@ describe("MoversPanel", () => {
   });
 
   it("正負相對成長分別套上 up/down 顏色 modifier", () => {
-    // class 沒套對就等於「漲跌看起來一樣」——這是唯一分辨兩者的視覺線索。
-    // class 名稱和實際 CSS 規則對不上時會悄悄不生效（例如 trend-up/trend-down 只在
-    // .stat-value 這類容器底下有規則），所以在這裡把類名釘死。
+    // class 沒生效的話漲跌同一個顏色，只剩正負號與放在哪一區分得出來。名稱對不上 CSS 規則時就會這樣，
+    // 而且不會報錯（例如 trend-up／trend-down 只有 .stat-value 與 .compare-table 有規則），所以在這裡把類名釘死
     const { container } = render(
       <MoversPanel result={{ ...base, fallers: [mover("c/three", -0.02, -20)] }} />
     );

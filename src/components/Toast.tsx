@@ -135,8 +135,9 @@ function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
   // 焦點移進來時判斷一次，按鍵時再判斷一次：焦點由滑鼠帶來、之後按了鍵盤（例如方向鍵），瀏覽器這時才把它算成
   // 看得到的焦點、畫出外框，卻不會再送 focus 事件。
   //
-  // 記的是「哪一則」而不是一個布林值：被關掉的那則直接從 DOM 消失，不會有 blur／mouseleave，
-  // 布林值會卡在 true，之後的 toast 永遠不倒數；記 id 的話，那一則不在了就自然不算數
+  // 記的是「哪一則」而不是一個布林值：拿著焦點的那則被關掉、從 DOM 消失時，React 收不到它的 blur（webkit 不發；
+  // chromium 會發，但 React 更新畫面的途中不處理 DOM 事件），布林值會卡在 true，之後的 toast 就不倒數了。
+  // 記 id 的話，那一則不在了就自然不算數；滑鼠那邊也一樣，不必靠瀏覽器補送 mouseleave
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const isShowing = (id: string | null) => id !== null && toasts.some((toast) => toast.id === id);

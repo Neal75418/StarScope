@@ -1,9 +1,6 @@
 /**
  * 「近 7 天摘要」在沒有 7 天前快照可比時，不能講得像已經比過了。
- *
- * 實測畫面上出現過兩種說法並列：健康分數已經改口說「快照累積中」，
- * 這個面板卻還在說「0 近 7 天新增星數」「近 7 天無變動」。
- * 後端算的是 sum(空集合)，一樣是把「沒得比」講成「沒有變動」。
+ * 那時後端的總和是 0，跟「比過、沒有變動」的 0 分不出來，要看 repos_compared。另外驗不畫訊號總覽。
  */
 
 import { describe, it, expect, vi } from "vitest";
@@ -24,7 +21,7 @@ vi.mock("../../Skeleton", () => ({ Skeleton: () => null }));
 const state = vi.hoisted(() => ({ data: null as unknown }));
 
 vi.mock("../../../hooks/useWeeklySummary", () => ({
-  // 元件用 loadStatus 讀這些欄位：只給 data／isLoading／error 的話，錯誤狀態的斷言會測錯
+  // 元件用 loadStatus 讀這些欄位。這裡固定是「讀到了、沒有失敗」；讀不到的畫面在 WeeklySummaryLoad.test.tsx 測
   useWeeklySummary: () => ({
     data: state.data,
     isError: false,
@@ -75,8 +72,7 @@ describe("WeeklySummary without a 7-day baseline", () => {
   });
 
   it("reports a real zero as a total, not as 'not comparable'", () => {
-    // 94 個都比對過了、就是沒動——這個 0 是有意義的，徽章要照常顯示總和。
-    // 兩種空清單講不同的話，由「在動」那一段負責。
+    // 94 個都比對過了、就是沒動：這個 0 有意義，標題旁要照常顯示總和
     renderWith(summary({ repos_compared: 94, total_new_stars: 0 }));
 
     expect(screen.getByTestId("weekly-total-stars")).toHaveTextContent(/stars in the last 7 days/i);
@@ -103,8 +99,9 @@ describe("WeeklySummary against an older sidecar", () => {
 
 describe("WeeklySummary signals overview", () => {
   it("不渲染訊號總覽——那四個數字都有更好的去處", () => {
-    // 觸發警報 → 段一；早期訊號 → 段二上層的項目本身；加速/減速 → 段二的排行。
-    // 「早期訊號 2」不能點、不能確認、不告訴你是哪兩個。
+    // 訊號總覽只有數字，點不進去、也看不出是哪幾個。要看是哪幾個：警報在「自上次以來」（上次看過之後的），
+    // 早期訊號在「訊號焦點」（最多 5 則）。
+    // 這條只查 "alerts triggered" 與 "early signals" 兩種字樣，沒看加速與減速
     renderWith(summary({ alerts_triggered: 3, early_signals_detected: 2 }));
 
     expect(screen.queryByText(/alerts triggered/i)).not.toBeInTheDocument();

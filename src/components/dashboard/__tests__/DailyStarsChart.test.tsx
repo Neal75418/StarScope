@@ -1,9 +1,10 @@
 /**
  * 每日新增星數：釘住「哪幾根長條不能全信」這個視覺編碼。
  *
- * 淡色（fillOpacity 0.4）代表推估或未完成的資料——缺口攤平出來的日子、
- * 以及還沒過完的今天。那是這張圖唯一的誠實機制：沒有它，推估值看起來
- * 就跟實測值一樣可信。
+ * 淡色（fillOpacity 0.4）代表推估或未完成的資料：缺口攤平出來的日子，以及還沒過完的今天。
+ * 圖下方與滑鼠提示另有文字說明，沒有測試；要一眼看出是哪幾根，靠的是深淺。
+ *
+ * 另外驗掉星的日子用警示色、資料縮短時的重新渲染，以及讀取中、讀不到、重讀失敗、資料不足的畫面。
  */
 import { cloneElement, type ReactElement } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -20,9 +21,8 @@ vi.mock("../../../api/client", async (importOriginal) => {
   return { ...actual, getPortfolioHistory: vi.fn() };
 });
 
-// jsdom 沒有版面配置，ResponsiveContainer 量到 0×0 就整張不畫。
-// 只換掉這一層，底下 Bar / shape / Rectangle 都是真的 recharts——
-// 整包 stub 掉的話就只是在測 stub。
+// jsdom 沒有版面、也沒有 ResizeObserver，ResponsiveContainer 拿不到尺寸就整張不畫。
+// 只換掉這一層，底下 Bar / shape / Rectangle 都是真的 recharts：整包 stub 掉的話就只是在測 stub。
 vi.mock("recharts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("recharts")>();
   return {
@@ -69,12 +69,12 @@ describe("DailyStarsChart 的長條標記", () => {
     const solid = rendered.filter((b) => b.opacity === "1");
     expect(solid).toHaveLength(1); // 1/02 那根實測值
     expect(dim).toHaveLength(3); // 攤平出來的 1/03、1/04、1/05
-    // 正向的日子一律主色：沒有這條，fill 寫死成警示色只有「掉星」那條測試會抓到一半
+    // 正向的日子一律主色：「掉星」那條只驗警示色，fill 寫死成警示色要靠這裡才看得出來
     expect(rendered.every((b) => b.fill === "var(--accent-fg)")).toBe(true);
   });
 
   it("還沒過完的今天用半透明", async () => {
-    // 其他測試的日期都在 2026-01，永遠不等於今天——partial 分支從沒被走到過
+    // 這個檔其他測試的日期都在 2026-01，不會是今天：還沒過完的標記只有這條驗得到
     const today = new Date().toISOString().slice(0, 10);
     const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
     vi.mocked(getPortfolioHistory).mockResolvedValue({
@@ -108,10 +108,9 @@ describe("DailyStarsChart 的長條標記", () => {
 
 describe("資料縮短時的 re-render", () => {
   it("days 從 30 切到 7 且快取命中（同步縮短）時不得崩潰", async () => {
-    // shape callback 若用 props.index 回查自己的陣列：Recharts 的 store 要到 effect 才更新——
-    // 資料縮短的那一次 render，Bar 仍拿舊資料的 rectangle 呼叫 shape，index 超過新陣列長度就是 undefined。
-    // 快取命中讓兩筆資料在同一次 render 內切換，正是最容易踩到的路徑
-    // （React Query gcTime 30 分鐘，切回去過的區間都是同步命中）。
+    // 資料縮短的那一次 render，Recharts 還會拿舊資料的長條呼叫 shape（原因見 DailyStarsChart 的 shape）：
+    // 用 props.index 查新陣列的話會拿到 undefined。兩個區間都要先放進快取，新舊資料才會在同一次 render 切換；
+    // 沒有快取的話切過去會先拿掉圖表，踩不到
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });

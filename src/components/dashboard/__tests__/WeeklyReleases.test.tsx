@@ -23,7 +23,7 @@ vi.mock("../../Skeleton", () => ({ Skeleton: () => null }));
 
 const state = vi.hoisted(() => ({ data: null as unknown }));
 vi.mock("../../../hooks/useWeeklySummary", () => ({
-  // 元件用 loadStatus 讀這些欄位：只給 data／isLoading／error 的話，錯誤狀態的斷言會測錯
+  // 元件用 loadStatus 讀這些欄位。這裡固定是「讀到了、沒有失敗」；讀不到的畫面在 WeeklySummaryLoad.test.tsx 測
   useWeeklySummary: () => ({
     data: state.data,
     isError: false,
@@ -108,7 +108,7 @@ describe("WeeklySummary releases", () => {
   });
 
   it("survives a response from a sidecar that does not send releases yet", () => {
-    // 前端比後端新時欄位不存在。少了保險會在 .map 上直接炸掉整個儀表板。
+    // 前端比後端新時欄位不存在。少了 `?? []` 的話，讀 releases.length 就拋錯，整個儀表板換成錯誤畫面
     const { releases: _omitted, ...withoutField } = {
       period_start: "2026-08-09",
       period_end: "2026-08-16",

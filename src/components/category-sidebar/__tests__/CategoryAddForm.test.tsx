@@ -51,7 +51,7 @@ describe("CategoryAddForm", () => {
   });
 
   it("says it was not added and why when the server turns it down", async () => {
-    // 要說沒加入，也要說為什麼（決定要不要再試）
+    // 要說沒加入。500 認不出原因，後半句只請使用者再試一次
     const user = userEvent.setup();
     mockOnSubmit.mockResolvedValue({
       ok: false,
@@ -145,8 +145,8 @@ describe("CategoryAddForm", () => {
     await user.type(screen.getByRole("textbox"), "Test");
     await user.click(screen.getByRole("button", { name: /Add|新增/ }));
 
-    // 送出中都不能再操作。按 Enter 或送出鈕之後焦點在輸入框或送出鈕上：原生 disabled 會把焦點丟到 body，
-    // 這兩個只讀＋aria-disabled；取消鈕送出中焦點不在它上面，維持原生 disabled
+    // 送出中都不能再操作。按 Enter 或送出鈕之後焦點在輸入框或送出鈕上，原生 disabled 會把焦點丟到 body：
+    // 輸入框用唯讀＋aria-disabled，送出鈕用 aria-disabled。取消鈕送出中焦點不在它上面，維持原生 disabled
     const textbox = screen.getByRole("textbox");
     expect(textbox).toHaveProperty("readOnly", true);
     expect(textbox).toHaveAttribute("aria-disabled", "true");

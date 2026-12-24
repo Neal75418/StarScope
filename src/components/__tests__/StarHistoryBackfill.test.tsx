@@ -1,5 +1,5 @@
 /**
- * 回填區塊：讀不到回填狀態時說讀不到並給重試（不說成離線、不停用回填鈕）。
+ * 回填區塊：讀不到狀態、離線、還在等第一次讀取時各自顯示什麼；回填失敗或等不到回應的說明，重讀狀態之後還留不留。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createElement } from "react";
@@ -137,7 +137,6 @@ describe("StarHistoryBackfill", () => {
   });
 
   it("keeps the backfill's error when the status is read back successfully", async () => {
-    // 回填動作的說明是它自己的：讀回狀態成功只清掉讀狀態那邊的說明（離線），不清掉回填失敗的原因
     // 隔一個 macrotask 才回應，像真的 HTTP
     const later = <T,>(settle: () => T) =>
       new Promise<T>((resolve, reject) =>

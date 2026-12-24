@@ -68,7 +68,7 @@ describe("StarHistoryBackfill focus after the offline retry goes away", () => {
   });
 
   it("moves to the backfill button when there is no status to show", async () => {
-    // 404：這個 repo 沒有回填狀態，畫面上只剩回填鈕
+    // 404：後端找不到這個 repo，沒有狀態可以顯示，畫面上只剩回填鈕
     await retryAfterOffline(() => Promise.reject(new apiClient.ApiError(404, "Not found")));
 
     await waitFor(() =>

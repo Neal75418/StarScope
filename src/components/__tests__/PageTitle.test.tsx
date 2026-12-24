@@ -84,7 +84,8 @@ describe("PageTitle", () => {
       const title = screen.getByRole("heading", { level: 1, name: "Trends" });
       expect(title).toHaveFocus();
       expect(focus.mock.contexts).toEqual([title]);
-      // 不帶 preventScroll：從捲動過的說明恢復、標題晚掛上時，要捲進畫面
+      // 不帶 preventScroll，讓瀏覽器把標題捲進畫面：資料引擎沒起來的那個畫面捲動過的話，
+      // 恢復之後標題可能在頂部列底下（見 PageTitle）
       expect(focus.mock.calls).toEqual([[]]);
       focus.mockRestore();
     });
@@ -133,7 +134,8 @@ describe("PageTitle", () => {
 
   describe("state between tests", () => {
     it("leaves focus on the retry button of a connection error when the test ends", () => {
-      // 測試結束時整棵樹卸載：焦點在帶頁首標題落點的元素裡，也不能留下等著接手的
+      // 測試結束時整棵樹卸載，焦點還在重試鈕上：沒有東西可救，不能把「等標題掛上時接手」留給下一條測試。
+      // focusRescue 會略過這種卸載，src/test/setup.ts 每條測試之後也會重設：兩邊都壞了，下一條才會紅
       render(<ConnectionError onRetry={() => {}} />);
       const retry = screen.getByRole("button", { name: "Retry Now" });
       retry.focus();

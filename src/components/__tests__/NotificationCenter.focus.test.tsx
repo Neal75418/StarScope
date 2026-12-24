@@ -138,7 +138,7 @@ describe("NotificationCenter focus after a notification is cleared", () => {
   });
 
   it("names two otherwise identical notifications differently by when they were triggered", async () => {
-    // 同一條規則、同一個 repo、值也一樣：標題與內文一字不差，最近的兩則隔 55 分鐘
+    // 同一條規則、同一個 repo、值也一樣：標題與內文一字不差。後端的冷卻期是 55 分鐘（1 小時扣掉 5 分鐘的寬限），這裡取最短的間隔
     alerts = [alert, { ...alert, id: 44, triggered_at: "2026-11-24T23:05:00+00:00" }];
     const user = userEvent.setup();
     renderCenter();

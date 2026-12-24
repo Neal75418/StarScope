@@ -268,7 +268,7 @@ describe("ToastProvider", () => {
   });
 
   it("resumes counting after the focused toast is dismissed", () => {
-    // 焦點所在的那則被關掉時元素直接從 DOM 消失，不會有 blur 事件；「焦點在裡面」不能就此卡住
+    // 焦點所在的那則被關掉時元素直接從 DOM 消失，React 收不到它的 blur（見 ToastContainer）；「焦點在裡面」不能就此卡住
     render(
       <ToastProvider>
         <Trigger type="success" message="First" />
@@ -419,7 +419,7 @@ describe("ToastProvider", () => {
     });
 
     it("holds every toast until the window is visible again, then starts over", () => {
-      // 最小化或被蓋住時計時器照跑（系統匣的 Refresh All 也不會把視窗叫出來）：回來時訊息不能已經消失
+      // 視窗看不到時不倒數，回來時訊息要還在：從系統匣按 Refresh All 時視窗不會自己跳出來，抓取失敗的訊息要等使用者打開視窗才看得到
       render(
         <ToastProvider>
           <Trigger type="error" message="Refresh failed" />

@@ -16,9 +16,9 @@ vi.mock("../../../utils/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
-// jsdom 沒有版面配置，ResponsiveContainer 量到的寬高是 0，圖表整個不畫。
-// 只換掉這一層、把尺寸直接塞給裡面的 BarChart——底下 Bar / Cell / LabelList /
-// YAxis 全都是真的 recharts。整包 stub 掉的話這些測試就只是在測 stub。
+// jsdom 沒有版面、也沒有 ResizeObserver，ResponsiveContainer 拿不到尺寸，圖表整個不畫。
+// 只換掉這一層、把尺寸直接塞給裡面的 BarChart：底下 Bar / LabelList / YAxis 都是真的 recharts，
+// 整包 stub 掉的話這些測試就只是在測 stub。
 vi.mock("recharts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("recharts")>();
   return {
@@ -40,7 +40,6 @@ const data = [
 
 describe("LanguageDistribution", () => {
   it("每個語言的數量都直接印在畫面上，不用 hover", () => {
-    // 甜甜圈版本整個面板沒有任何數字，實測 /\d/ 比對為 false
     render(<LanguageDistribution data={data} />);
 
     const panel = screen.getByTestId("language-distribution");
@@ -50,7 +49,6 @@ describe("LanguageDistribution", () => {
   });
 
   it("語言名稱與數量在畫面上的順序一致——不需要靠顏色配對", () => {
-    // 甜甜圈版本圖例是字母序、扇形是數量序，兩者唯一的橋是顏色
     render(<LanguageDistribution data={data} />);
 
     const text = screen.getByTestId("language-distribution").textContent ?? "";

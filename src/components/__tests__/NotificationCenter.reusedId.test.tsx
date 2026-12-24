@@ -148,7 +148,7 @@ describe("NotificationCenter when an alert id is reused", () => {
       expect(acknowledgeTriggeredAlert).toHaveBeenCalledTimes(1);
     });
 
-    // 已讀看後端的 acknowledged_at；本機記的話，之後拿到同一個 id 的新警報會被當成已讀
+    // 已讀以後端的 acknowledged_at 為準，不寫進 localStorage（這次開 app 標過的只記在記憶體）
     expect(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS_READ)).toBeNull();
   });
 

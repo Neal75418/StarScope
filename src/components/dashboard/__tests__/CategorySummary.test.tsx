@@ -1,6 +1,6 @@
 /**
- * CategorySummary 測試：空狀態必須緊湊且給出路（CTA），
- * 不能是一片撐滿整欄的空白卡片。
+ * CategorySummary：空狀態要緊湊、給出路（CTA），不能是一片撐滿整欄的空白卡片。
+ * 另外驗：跟追蹤清單的側欄共用一份快取、每次打開都重讀；讀不到或重讀失敗時怎麼說、怎麼重試。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
@@ -26,7 +26,8 @@ function renderWithClient(ui: ReactNode, client = createTestQueryClient()) {
 }
 
 // 正式版的快取設定：5 分鐘內視為新鮮。測試用 client 的 staleTime 是 0，
-// 「新鮮期內也要重讀」那類斷言在它上面分不出差別。重試也照 app 的預設值（交給 apiCall，查詢不重試）
+// 「新鮮期內也要重讀」那類斷言在它上面分不出差別。重試也照 app 的預設值：查詢自己不重試，
+// 只有已經判定資料引擎連不上時再讀一次
 function freshWindowClient() {
   return new QueryClient({
     defaultOptions: {

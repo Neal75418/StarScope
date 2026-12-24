@@ -209,8 +209,6 @@ describe("NotificationCenter", () => {
     expect(screen.getByRole("button", { name: "Notifications" })).not.toHaveFocus();
   });
 
-  // ==================== 未覆蓋分支的新測試 ====================
-
   it("shows loading state when loading with no notifications", () => {
     mockReturnValue.isOpen = true;
     mockReturnValue.isLoading = true;
@@ -302,7 +300,6 @@ describe("NotificationCenter", () => {
     render(<NotificationCenter onNavigate={mockOnNavigate} />);
     await user.click(screen.getByText("Star spike"));
     expect(mockMarkAsRead).toHaveBeenCalled();
-    // 沒有 link 就沒有要去的頁面，不呼叫 onNavigate
     expect(mockOnNavigate).not.toHaveBeenCalled();
   });
 

@@ -19,7 +19,7 @@ import { BACKFILL_OFFLINE_RECHECK_MS } from "../constants/polling";
 
 /** 一次讀取寫進快取的內容。讀不到（伺服器錯誤、逾時）不會寫進來，是查詢的 error */
 interface BackfillReading {
-  /** 最後讀到的狀態。null：這個 repo 沒有回填狀態（404），或還沒讀到過就連不上 */
+  /** 最後讀到的狀態。null：後端找不到這個 repo（404），或還沒讀到過就連不上 */
   status: BackfillStatus | null;
   /** 這次連不上引擎：status 與 readAt 是之前讀到的 */
   offline: boolean;

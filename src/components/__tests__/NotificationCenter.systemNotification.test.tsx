@@ -290,7 +290,8 @@ describe("NotificationCenter system notifications", () => {
   });
 
   it("notifies about an alert whose trigger time was taken just before a later read was sent", async () => {
-    // 觸發時間先取、寫進資料庫在後：那次讀取還讀不到它，下一次讀到時要算新的。只有第一次讀取墊高基準
+    // 觸發時間先取、寫進資料庫在後：這次讀取還讀不到它，下一次才讀到，要算新的。
+    // 所以只有第一次讀取拿送出的時間當基準（比它早觸發的不算新），之後的讀取不拿
     const user = userEvent.setup();
     renderCenter();
     await user.click(screen.getByRole("button", { name: "Notifications" }));

@@ -1,5 +1,6 @@
 /**
  * 追蹤清單選取模式：點卡片本身、在卡片上按 Enter／空白鍵各只切換一次；勾選框、按鈕與連結各自做自己的事，不另外切換選取。
+ * 另外驗勾選框與卡片念出來的名稱與選取狀態，以及卡片從清單上拿掉時焦點落到哪裡；只是捲出虛擬清單時不移焦點。
  */
 import { describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -90,7 +91,7 @@ describe("RepoCard selection", () => {
   });
 
   it("clicking the checkbox selects the card once", async () => {
-    // 勾選框切換一次、click 冒泡到卡片又切換一次，最後等於沒勾
+    // 卡片沒有略過勾選框上的點擊的話：勾選框切換一次、click 冒泡到卡片又切換一次，最後等於沒勾
     const onToggle = vi.fn();
     render(<Selectable onToggle={onToggle} />);
 
@@ -191,7 +192,7 @@ describe("RepoCard selection", () => {
   it.each(["{Enter}", " "])(
     "pressing %s on a focused button on the card presses the button, not the selection",
     async (key) => {
-      // 鍵盤在卡片裡的按鈕上按下去，卡片接走當成切換選取、按鈕本身沒反應
+      // 卡片不能接走在按鈕上按的鍵：接走的話會變成切換選取，按鈕本身沒反應
       const user = userEvent.setup();
       const onToggle = vi.fn();
       const onFetch = vi.fn();

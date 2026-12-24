@@ -95,7 +95,7 @@ describe("StarsChart", () => {
       expect(screen.queryByText("Loading chart...")).not.toBeInTheDocument();
     });
 
-    // 讀到了、沒有失敗：不能說沒有更新成功（通知是下一輪才送，等一下再看）
+    // 讀到了、沒有失敗：不能說沒有更新成功。等 20 毫秒再看，晚一點才跳出來的也抓得到
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
     });
@@ -117,7 +117,6 @@ describe("StarsChart", () => {
     // 後端的原字不上畫面
     expect(screen.queryByText("Network error", { exact: false })).not.toBeInTheDocument();
 
-    // 驗證 retry 按鈕存在
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
@@ -355,7 +354,6 @@ describe("StarsChart", () => {
 
     renderWithClient(<StarsChart repoId={1} />);
 
-    // 等第一次載入完成
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "30d" })).toBeInTheDocument();
     });
@@ -403,8 +401,8 @@ describe("StarsChart", () => {
   });
 
   it("aborts the in-flight request on unmount", async () => {
-    // 不用 console 警告斷言：那則警告 React 18 已移除，斷言它等於驗一個恆空的集合、永不可能失敗。
-    // 真正要守的行為：queryFn 的 AbortSignal 有接進 API 呼叫，unmount 即取消。
+    // 不拿 console 警告當斷言：「在已卸載的元件上更新 state」那則警告 React 18 起就沒有了，斷言它沒出現永遠成立。
+    // 要守的是 queryFn 的 AbortSignal 有接進 API 呼叫，元件一卸載就取消
     const captured: { signal?: AbortSignal } = {};
     vi.mocked(apiClient.getStarsChart).mockImplementation((_id, _range, signal) => {
       captured.signal = signal ?? undefined;
