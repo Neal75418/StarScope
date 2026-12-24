@@ -67,10 +67,10 @@ export function useCategoryReorder(
         try {
           onError?.(err);
         } catch (handlerErr) {
-          // 回報失敗的 handler 自己壞掉不能連帶跳過下面的刷新，否則清單停在半套用的排列
+          // 回報失敗的 handler 自己壞掉不能連帶跳過下面的重讀，否則清單停在半套用的排列
           logger.error("[CategoryReorder] onError handler 拋出:", handlerErr);
         }
-        await onTreeChange(); // 失敗時仍刷新分類樹以回復一致狀態
+        await onTreeChange(); // 失敗時也要重讀分類樹，回到一致的狀態
       } finally {
         isReorderingRef.current = false;
         setIsReordering(false);

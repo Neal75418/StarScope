@@ -1,5 +1,5 @@
 /**
- * Repo 卡片統計數據顯示元件。
+ * Repo 卡片的統計數字。
  */
 
 import { memo } from "react";

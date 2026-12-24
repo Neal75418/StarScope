@@ -1,5 +1,5 @@
 /**
- * 趨勢頁上按了會被拿掉的東西（展開列的 ×、「僅顯示突破」、開著的匯出選單）或焦點所在的展開列不見之後，鍵盤焦點落到哪裡。
+ * 趨勢頁上按了會被拿掉的東西（展開列的 ×、「僅顯示突破」、開著的匯出選單）或焦點所在的展開列不見之後，鍵盤焦點移到哪裡。
  * 頁面、useTrends、表格、展開列與星數圖表用真的；趨勢、圖表與回填狀態的 API 換成假的，突破訊號由測試決定。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -179,7 +179,7 @@ describe("Trends focus after the expanded row goes away", () => {
 
   it("leaves it to the chart's retry, which moves to the next row's expand button, when the whole row drops off the list", async () => {
     // 焦點在星數圖表的「重試」上時由圖表裡的救援先試：背景重讀之後整列不在了，這一列的落點本來就不在，
-    // 落到離原位置最近的控制項（下一列的展開鈕），不是頁首
+    // 焦點移到離原位置最近的控制項（下一列的展開鈕），不是頁首標題
     vi.mocked(apiClient.getStarsChart).mockRejectedValue(new apiClient.ApiError(500, "boom"));
     const user = userEvent.setup();
     renderTrends([1, 2, 3]);

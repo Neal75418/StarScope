@@ -1,5 +1,5 @@
 """
-無頭收集器：離線預檢、跑共用的那一輪、心跳、備份兜底、日誌。
+無頭收集器：離線預檢、跑共用的那一輪、心跳、補跑備份、日誌。
 
 那一輪本身（順序、容錯、取消）在 test_collection 守；這裡的 _run 讓真的那一輪跑在換掉的 job 上，
 守的是 run_jobs 怎麼叫它、怎麼把結果寫成心跳。App 啟動怎麼叫它在 test_main_lifecycle。
@@ -420,7 +420,7 @@ class TestBackupCatchUp:
         assert self._call(old).called
 
     def test_skips_when_fresh(self):
-        """cron 02:00 剛跑過的日子不要疊一份——兜底只補缺，不加量。"""
+        """cron 02:00 剛跑過的日子不要疊一份——收集器只補漏掉的，不多做。"""
         fresh = datetime.now(timezone.utc) - timedelta(hours=2)
         bk = self._call(fresh)
         assert not bk.called

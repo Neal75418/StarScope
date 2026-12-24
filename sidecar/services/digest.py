@@ -1,6 +1,6 @@
 """「自上次以來」摘要：追蹤清單裡的 repo 自上次看過之後發生了什麼。
 
-「新」以資料列 id 判定，不用時間：release 與 HN 是 upsert，重抓會刷新 fetched_at；
+「新」以資料列 id 判定，不用時間：release 與 HN 是 upsert，重抓會更新 fetched_at；
 published_at 又可能早於 StarScope 得知的時間（離線三天後才抓到四天前的 release）。
 id 只有真的新增時才會變大。設計見 docs/superpowers/specs/2026-09-25-since-last-visit-digest-design.md
 """
@@ -46,6 +46,7 @@ class DigestCursor:
     triggered_alert_id: int
 
     def merged(self, other: "DigestCursor") -> "DigestCursor":
+        """逐欄取較大的 id。"""
         return DigestCursor(
             context_signal_id=max(self.context_signal_id, other.context_signal_id),
             early_signal_id=max(self.early_signal_id, other.early_signal_id),
@@ -86,6 +87,7 @@ def save_cursor(cursor: DigestCursor, db: Session) -> DigestCursor:
 
 
 def clear_cursor(db: Session) -> None:
+    """刪掉游標與上次看過的時間：下次讀摘要視為第一次使用。"""
     delete_setting(AppSettingKey.DIGEST_CURSOR, db)
 
 

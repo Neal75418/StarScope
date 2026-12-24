@@ -1,6 +1,6 @@
 /**
  * 設定頁警報區塊裡的按鈕按下之後被拿掉（「建立警報」換成表單、表單存好或取消、「啟用系統通知」換成「已啟用」），
- * 鍵盤焦點落到哪裡。警報相關的 useAlertRules、表單、清單與系統通知的 hook 用真的，
+ * 鍵盤焦點移到哪裡。警報相關的 useAlertRules、表單、清單與系統通知的 hook 用真的，
  * API、toast、Tauri 通知外掛與其他設定區塊換成假的。
  */
 
@@ -234,7 +234,7 @@ describe("Settings focus when an alert button goes away", () => {
   });
 
   it("moves on to the section heading when the rule leaves the list after its edit form closed", async () => {
-    // 存檔時才發現規則不在：表單先關、焦點回到還沒重讀掉的編輯鈕，重讀回來那一列消失時再落到標題
+    // 存檔時才發現規則不在：表單先關、焦點回到還沒重讀掉的編輯鈕，重讀回來那一列消失時再移到標題
     const user = userEvent.setup();
     const pendingLoads: Array<() => void> = [];
     vi.mocked(updateAlertRule).mockImplementation(async () => {

@@ -1,5 +1,5 @@
 /**
- * Dashboard 的早期信號聚光燈 Widget，顯示活躍的異常偵測訊號摘要。
+ * Dashboard 的早期訊號聚光燈 Widget，顯示活躍的異常偵測訊號摘要。
  */
 
 import { memo, useId, useMemo } from "react";

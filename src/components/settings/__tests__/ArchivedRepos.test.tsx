@@ -1004,7 +1004,7 @@ describe("ArchivedRepos: keyboard focus after a row leaves the archive", () => {
   });
 
   it("moves to the next row itself after a repo is tracked again", async () => {
-    // 重新追蹤不經確認框：不落到下一列可以按的按鈕上（再按一次 Enter 就重新追蹤那一列），落到列本身
+    // 重新追蹤不經確認框：焦點不移到下一列可以按的按鈕上（再按一次 Enter 就重新追蹤那一列），移到列本身
     const user = userEvent.setup();
     renderWithClient(<ArchivedRepos />);
     (await screen.findByTestId("archived-restar-7")).focus();

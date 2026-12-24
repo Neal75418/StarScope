@@ -1,5 +1,5 @@
 /**
- * Signal Type 相關的輔助函數。
+ * Signal Type 相關的輔助函式。
  */
 
 import type { SignalTypeInfo } from "../api/client";

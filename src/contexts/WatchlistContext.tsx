@@ -470,7 +470,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
   // 監聽 Tauri tray「Refresh All」事件
   useEffect(() => {
     // cleanup 是同步的，而 unlisten 要等 promise 之後才有值：effect 在
-    // promise 落地前重跑（StrictMode 的 mount→unmount→mount 必中）時，cleanup
+    // promise 有結果之前重跑（StrictMode 的 mount→unmount→mount 必中）時，cleanup
     // 讀到 undefined、之後的指派寫進死掉的 closure → listener 永不解除，
     // 系統匣按一次 Refresh All 會疊送多次。cancelled 旗標讓遲到的註冊自我解除。
     let cancelled = false;

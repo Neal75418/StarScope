@@ -365,7 +365,7 @@ async def sync_starred_repos(db: Session, github: Any, *, background: bool = Fal
 
         # 改名先於新增，且中間 flush 一次：repo 改名後，它原本的名字可能被另一個
         # 你也 star 的 repo 佔走。先做新增就會在舊列還持有那個 full_name 時 INSERT，
-        # 撞上唯一鍵讓整輪同步回滾。SQLAlchemy 目前的 flush 順序剛好正確，但正確性
+        # 撞上唯一鍵讓整輪同步 rollback。SQLAlchemy 目前的 flush 順序剛好正確，但正確性
         # 不該依賴我們沒有選擇的排序。
         renames = _renames_that_fit(local, diff.renamed)
         # 連結跟著 GitHub 現在的名稱改，名稱這一輪改不了的也一樣（同 rename_to_github）：url 不是唯一鍵、只拿來開頁面，

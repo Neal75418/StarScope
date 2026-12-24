@@ -129,7 +129,7 @@ export function useLoadingRepo(): number | null {
 }
 
 /**
- * 是否正在刷新全部 repos
+ * 是否正在全部重新整理
  */
 export function useIsRefreshing(): boolean {
   const state = useWatchlistState();

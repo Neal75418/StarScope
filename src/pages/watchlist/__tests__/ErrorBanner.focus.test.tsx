@@ -1,5 +1,5 @@
 /**
- * 追蹤清單頁的錯誤橫幅不見（按 ×、或逾時的寫入稍後確認做完而自己清掉）時焦點在 × 上，鍵盤焦點落到哪裡。
+ * 追蹤清單頁的錯誤橫幅不見（按 ×、或逾時的寫入稍後確認做完而自己清掉）時焦點在 × 上，鍵盤焦點移到哪裡。
  */
 import { useState } from "react";
 import { describe, it, expect } from "vitest";
@@ -27,7 +27,7 @@ function Page() {
 
 describe("Watchlist error banner focus after the banner goes away", () => {
   it("moves to the page title after × is pressed", async () => {
-    // 不落到清單裡的按鈕：那是某一張卡的動作
+    // 焦點不移到清單裡的按鈕：那是某一張卡的動作
     const user = userEvent.setup();
     render(<Page />);
     screen.getByRole("button", { name: "Close" }).focus();

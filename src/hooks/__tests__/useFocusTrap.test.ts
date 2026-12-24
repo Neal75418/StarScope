@@ -318,8 +318,8 @@ describe("useFocusTrap", () => {
   });
 
   describe("when the element to return focus to was removed while it was open", () => {
-    // 確認框開著時，打開它的刪除鈕連同那一列被移除（關框與重讀在同一次 commit）：陷阱還不回去，
-    // 照那一列移除時記下的計畫，落到下一列的刪除鈕
+    // 確認框開著時，打開它的刪除鈕連同那一列被移除（關框與重讀在同一次 commit）：焦點還不回去，
+    // 照那一列移除時記下的計畫，移到下一列的刪除鈕
     function mountRows() {
       const list = document.createElement("section");
       list.dataset.focusRegion = "";

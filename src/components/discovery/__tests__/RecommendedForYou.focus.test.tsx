@@ -1,5 +1,5 @@
 /**
- * 推薦卡片按了不感興趣、那一張消失之後，鍵盤焦點落到哪裡。不感興趣的紀錄用真的（存在 localStorage），推薦清單換成假的。
+ * 推薦卡片按了不感興趣、那一張消失之後，鍵盤焦點移到哪裡。不感興趣的紀錄用真的（存在 localStorage），推薦清單換成假的。
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -71,7 +71,7 @@ beforeEach(() => {
 
 describe("RecommendedForYou focus after a recommendation is dismissed", () => {
   it("moves to the next card itself", async () => {
-    // 不落到下一張的同一顆按鈕：再按一次 Enter 就拿掉那一張
+    // 焦點不移到下一張的同一顆按鈕：再按一次 Enter 就拿掉那一張
     renderRecs();
 
     await dismissWithKeyboard("a/one");

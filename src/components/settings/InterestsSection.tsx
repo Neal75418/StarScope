@@ -291,7 +291,7 @@ export function InterestsSection({ onToast }: InterestsSectionProps) {
             }}
           />
 
-          {/* 區塊裡的區塊：排除詞清單空了落到這裡的標題，不是整個設定區塊的 */}
+          {/* 區塊裡的區塊：排除詞清單空了，焦點移到這裡的標題，不是整個設定區塊的 */}
           <div className="interest-exclusions" data-focus-region>
             <h3 tabIndex={-1} data-focus-landing>
               {t.settings.interests.exclusionsTitle}

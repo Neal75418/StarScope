@@ -50,7 +50,7 @@ function PageLoader({ text }: { text?: string }) {
 
 // 重試成功時整個說明換成頁面：焦點若在「立即重試」上，等新頁的標題掛上時接手（中間會先經過載入畫面）
 const toPageTitle = focusRescueRef({ to: ["page"] });
-// 先顯示「沒有回應」、之後 Rust 才回報原因時，說明留著、只有「立即重試」按鈕消失：焦點若在按鈕上，落到說明的標題
+// 先顯示「沒有回應」、之後 Rust 才回報原因時，說明留著、只有「立即重試」按鈕消失：焦點若在按鈕上，移到說明的標題
 const toUnavailableTitle = focusRescueRef({ to: ["@sidecar-unavailable-title"] });
 
 /**

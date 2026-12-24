@@ -216,7 +216,7 @@ test.describe("Focus rescue", () => {
     page,
     browserName,
   }) => {
-    // 標籤被移除後焦點落到下一個標籤本身：按住的 Enter 之後的重複落在它上面，不會再移除別的標籤
+    // 標籤被移除後焦點移到下一個標籤本身：按住的 Enter 之後的重複落在它上面，不會再移除別的標籤
     await page.route("**/api/discovery/search*", (route) =>
       route.fulfill({
         status: 200,
@@ -435,7 +435,7 @@ async function expectWholeRing(rows: Locator, count: number) {
 }
 
 test.describe("Focus ring on list rows inside clipping containers", () => {
-  // 列貼著會捲動或裁切的容器，外框畫在框外會被裁掉：救援落到的列、用 Tab 走到的選取模式卡片，用鍵盤的人都要看得到整圈外框
+  // 列貼著會捲動或裁切的容器，外框畫在框外會被裁掉：救援把焦點移到的列、用 Tab 走到的選取模式卡片，用鍵盤的人都要看得到整圈外框
   test.beforeEach(async ({ page }) => blockWrites(page));
 
   test("notification rows show their whole focus ring inside the scrolling list", async ({
@@ -725,7 +725,7 @@ test.describe("Focus after a retry works", () => {
   test("holding Enter on retry until the diagnostics come back does not press the button focus lands on", async ({
     page,
   }) => {
-    // 重試成功後焦點落到同一區塊裡接下來的控制項（匯出日誌）；按住的 Enter 之後的重複不能把它按下去
+    // 重試成功後焦點移到同一區塊裡接下來的控制項（匯出日誌）；按住的 Enter 之後的重複不能把它按下去
     const diagnostics = await controlRead(page, `${SIDECAR}/api/settings/diagnostics`, (route) =>
       route.continue()
     );
@@ -889,7 +889,7 @@ test.describe("Focus after a retry works", () => {
   test("pressing Enter again right after a retry moved focus does not press the button focus landed on", async ({
     page,
   }) => {
-    // 讀本機資料的重試 10–30ms 就成功，焦點在使用者看清楚之前就落到匯出日誌：連按兩下的第二下不能按到它
+    // 讀本機資料的重試 10–30ms 就成功，焦點在使用者看清楚之前就移到匯出日誌：連按兩下的第二下不能按到它
     const { clicks, sinceLanding, note, exports } = await pressAgainAfterLanding(page, 80);
 
     expect(sinceLanding, `前提：第二下在焦點落下後 500ms 內${note}`).toBeLessThan(500);
@@ -977,7 +977,7 @@ test.describe("Focus after a retry works", () => {
     page,
     browserName,
   }) => {
-    // 下一頁接在清單最後，說明與重試鈕跟著消失：焦點落在新的第一筆（接在舊的最後一筆下面），不是新的最後一筆
+    // 下一頁接在清單最後，說明與重試鈕跟著消失：焦點移到新的第一筆（接在舊的最後一筆下面），不是新的最後一筆
     await page.route(`**/api/discovery/search*`, (route) =>
       route.fulfill(searchPage([1, 2], 1, 4))
     );
@@ -1019,7 +1019,7 @@ test.describe("Focus after a settings card is replaced", () => {
     page,
     browserName,
   }) => {
-    // 卡片整張換掉時焦點落到區塊標題，不落到換上的卡片的按鈕（按下去就改了連線）；從標題按 Tab 接著走到新卡片的按鈕。
+    // 卡片整張換掉時焦點移到區塊標題，不移到換上的卡片的按鈕（按下去就改了連線）；從標題按 Tab 接著走到新卡片的按鈕。
     // 連線狀態與代碼都用假資料，不送到 sidecar；輪詢間隔拉長，測試期間不會去問
     await page.route(`${SIDECAR}/api/github-auth/status`, (route) =>
       route.fulfill({ json: { success: true, data: { connected: false }, message: null } })
@@ -1070,7 +1070,7 @@ test.describe("Focus after the watchlist toolbar switches modes", () => {
     page,
     browserName,
   }) => {
-    // 按下的按鈕會換成另一組控制項：進入時落到「已選 0 項」（從那裡按 Tab 接著走到「取消」），離開時落回「多選」
+    // 按下的按鈕會換成另一組控制項：進入時焦點移到「已選 0 項」（從那裡按 Tab 接著走到「取消」），離開時移回「多選」
     const tree = await mockWatchlist(page);
     try {
       await openPage(page, "nav-watchlist");
@@ -1194,7 +1194,7 @@ test.describe("Toasts after one of them is dismissed", () => {
 });
 
 test.describe("Focus after a control on the page goes to another page", () => {
-  // 舊頁連同按下去的控制項一起不在了：焦點落到新頁的標題，用鍵盤的人知道到了哪一頁。
+  // 舊頁連同按下去的控制項一起不在了：焦點移到新頁的標題，用鍵盤的人知道到了哪一頁。
   // 新頁第一次造訪時要先載入程式碼（舊頁先被藏起來、標題晚一點才出現），造訪過的同一次就換好
   test.beforeEach(async ({ page }) => {
     await blockWrites(page);

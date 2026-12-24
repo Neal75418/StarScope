@@ -65,7 +65,7 @@ interface BatchActionBarProps {
 
 /**
  * 這一列整個拿掉（做完離開選取模式，或選取變成 0）時焦點若在列裡（或在列裡打開的確認框裡）：
- * 落到工具列的「多選」，還在選取模式就落到「已選 N 項」。整頁換掉時不在這裡處理
+ * 移到工具列的「多選」，還在選取模式就移到「已選 N 項」。整頁換掉時不在這裡處理
  */
 const batchBarRef = focusRescueRef({ to: ["@selection-enter", "@selection-count"] });
 

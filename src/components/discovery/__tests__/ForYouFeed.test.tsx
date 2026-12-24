@@ -558,7 +558,7 @@ describe("ForYouFeed focus after a card is marked not interested", () => {
   }
 
   it("moves to the next card itself", async () => {
-    // 不落在名稱連結：Enter 會開外部網址
+    // 焦點不移到名稱連結：按 Enter 會開外部網址
     items = [ITEM, SECOND];
 
     await dismissWithKeyboard(1);

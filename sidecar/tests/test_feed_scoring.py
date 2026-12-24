@@ -1,4 +1,4 @@
-"""Feed 評分器單元測試：純函數，測各因子的邊界值。"""
+"""Feed 評分器單元測試：純函式，測各因子的邊界值。"""
 import math
 from datetime import datetime, timedelta
 

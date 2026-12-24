@@ -40,7 +40,7 @@ const PORT_PROBE_BUDGET: Duration = Duration::from_secs(1);
 /// 剛當掉：它的 sidecar 靠看門發現，最晚約 2 秒才開始關閉（關閉時先放開 port）
 const STARSCOPE_RELEASE_WAIT: Duration = Duration::from_secs(6);
 const STARSCOPE_RELEASE_POLL: Duration = Duration::from_millis(250);
-// 送給前端的事件：前端在 src/constants/events.ts 的 TAURI_EVENTS 有同值的名稱，emit 一律用這裡的 const、不寫字面量
+// 送給前端的事件：前端在 src/constants/events.ts 的 TAURI_EVENTS 有同值的名稱，emit 一律用這裡的 const、不寫字面值
 // （src/constants/__tests__/events.test.ts 比對兩邊）
 /// sidecar 狀態變化時送給前端的事件
 const SIDECAR_STATUS_EVENT: &str = "sidecar-status";

@@ -79,7 +79,7 @@ export const RepoCard = memo(function RepoCard({
     preloadedData,
     deferToBatch
   );
-  // 圖表狀態：外部控制優先（虛擬滾動場景），否則使用內部狀態
+  // 圖表狀態：外部控制優先（虛擬清單），否則使用內部狀態
   const [internalShowChart, setInternalShowChart] = useState(false);
   const showChart = chartExpanded ?? internalShowChart;
   // Memoize handler 以避免 memoized 子元件不必要的 re-render

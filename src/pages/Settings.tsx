@@ -29,7 +29,7 @@ import { useSectionNav } from "../hooks/useSectionNav";
 import { useI18n } from "../i18n";
 import { focusRescueRef } from "../lib/focusRescue";
 
-// 按下之後換成表單：落到表單本身（報讀念出表單名稱），不落到第一個欄位（在欄位裡按 Enter 會送出）
+// 按下之後換成表單：焦點移到表單本身（報讀念出表單名稱），不移到第一個欄位（在欄位裡按 Enter 會送出）
 const createRuleRescueRef = focusRescueRef({ to: ["@alert-form"] });
 // 按鈕只在允許之後拿掉，那時一定換成「已啟用」；拒絕時按鈕與焦點都留著
 const osNotificationRescueRef = focusRescueRef({ to: ["@os-notification-status"] });

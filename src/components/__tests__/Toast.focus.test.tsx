@@ -1,5 +1,5 @@
 /**
- * 一則 toast 關掉（按 ×、自己到時間）時焦點在它裡面，鍵盤焦點落到哪裡；焦點停在 toast 上時整疊停不停倒數。
+ * 一則 toast 關掉（按 ×、自己到時間）時焦點在它裡面，鍵盤焦點移到哪裡；焦點停在 toast 上時整疊停不停倒數。
  * ToastProvider 與容器用真的。
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -45,7 +45,7 @@ describe("Toast focus after a toast goes away", () => {
   });
 
   it("moves to the next toast itself", async () => {
-    // 不落到下一則的 ×：Enter 會再關一則
+    // 焦點不移到下一則的 ×：按 Enter 會再關一則
     renderToasts(["success", "First"], ["success", "Second"], ["success", "Third"]);
 
     await dismissWithKeyboard("Second");

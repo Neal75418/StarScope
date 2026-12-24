@@ -15,7 +15,7 @@ export const GITHUB_CONNECTION_CHANGED_EVENT = "starscope:github-connection-chan
 // Tauri 事件
 
 /**
- * Rust 送給前端的事件。Rust 端每一個都是同值的 `const …: &str`，emit 一律用那個 const、不寫字面量；
+ * Rust 送給前端的事件。Rust 端每一個都是同值的 `const …: &str`，emit 一律用那個 const、不寫字面值；
  * 前端 listen 也一律用這裡的名稱。`__tests__/events.test.ts` 讀 src-tauri/src 比對兩邊：只改一邊就紅
  */
 export const TAURI_EVENTS = {

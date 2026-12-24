@@ -1,5 +1,5 @@
 /**
- * 移除興趣或排除詞之後那一列消失，鍵盤焦點落到哪裡。清單由假的「伺服器」那一份供給：
+ * 移除興趣或排除詞之後那一列消失，鍵盤焦點移到哪裡。清單由假的「伺服器」那一份供給：
  * 移除只改伺服器上的，重讀回來那一列才消失，跟正式環境一樣。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -87,7 +87,7 @@ beforeEach(() => {
 
 describe("InterestsSection focus after a row is removed", () => {
   it("moves to the next interest itself", async () => {
-    // 不落到下一列的移除鈕：再按一次 Enter 就移除那一個
+    // 焦點不移到下一列的移除鈕：再按一次 Enter 就移除那一個
     renderSection();
 
     await removeWithKeyboard("interest-remove-1");
@@ -98,7 +98,7 @@ describe("InterestsSection focus after a row is removed", () => {
   });
 
   it("tells apart two interests with the same term and different kinds, before and after one is removed", async () => {
-    // 同一個詞可以用不同類型各加一次：移除其中一個之後焦點落到另一個，念的名稱要聽得出不是剛剛移除的那一個
+    // 同一個詞可以用不同類型各加一次：移除其中一個之後焦點移到另一個，念的名稱要聽得出不是剛剛移除的那一個
     server.interests = [interest(1, "rust", "language"), interest(2, "rust", "topic")];
     renderSection();
 

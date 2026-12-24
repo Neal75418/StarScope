@@ -9,8 +9,8 @@ import { useLayoutEffect, useRef } from "react";
 import { useI18n } from "../i18n";
 import { focusRescueRef } from "../lib/focusRescue";
 
-// 重試成功時這一行被換成內容（或就此消失），焦點若在重試鈕或說明上會掉到 body：落到原位置附近可以 Tab 到的元素。
-// 先找後面的，同一個容器裡後面沒有（例如換上的只有圖表）才找前面的，不跳到下一張卡片或畫面外；都沒有才落到區塊的標題
+// 重試成功時這一行被換成內容（或就此消失），焦點若在重試鈕或說明上會掉到 body：把它移到原位置附近可以 Tab 到的元素。
+// 先找後面的，同一個容器裡後面沒有（例如換上的只有圖表）才找前面的，不跳到下一張卡片或畫面外；都沒有才移到區塊的標題
 const rescueRef = focusRescueRef({ to: ["near", "region"] });
 
 interface LoadErrorProps {

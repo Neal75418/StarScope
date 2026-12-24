@@ -1,5 +1,5 @@
 /**
- * GitHub 連線區塊的卡片整張換掉（連接、取消、中斷連線、授權完成）或錯誤橫幅關掉時，鍵盤焦點落到哪裡。
+ * GitHub 連線區塊的卡片整張換掉（連接、取消、中斷連線、授權完成）或錯誤橫幅關掉時，鍵盤焦點移到哪裡。
  * 輪詢同 GitHubConnection.flow.test.tsx：直接呼叫 useDeviceFlowPolling 交給卡片的 callback。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";

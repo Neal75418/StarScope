@@ -1,6 +1,6 @@
 /**
  * 追蹤清單選取模式：點卡片本身、在卡片上按 Enter／空白鍵各只切換一次；勾選框、按鈕與連結各自做自己的事，不另外切換選取。
- * 另外驗勾選框與卡片念出來的名稱與選取狀態，以及卡片從清單上拿掉時焦點落到哪裡；只是捲出虛擬清單時不移焦點。
+ * 另外驗勾選框與卡片念出來的名稱與選取狀態，以及卡片從清單上拿掉時焦點移到哪裡；只是捲出虛擬清單時不移焦點。
  */
 import { describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";

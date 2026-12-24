@@ -21,7 +21,7 @@ ALERT_COOLDOWN_GRACE_SECONDS = 300
 # GET /api/repos 的 per_page 上限（自己的端點，不是 GitHub 的每頁上限）
 MAX_REPOS_PER_PAGE = 100
 
-# 推薦引擎批量寫入大小
+# 推薦引擎每一批寫入幾筆相似度
 RECOMMENDER_FLUSH_SIZE = 500
 
 # 快照保留天數（DB 設定缺失時的預設值）
@@ -68,7 +68,7 @@ TREND_ACCELERATION_DECLINE_THRESHOLD = -0.1 # 上升趨勢另外必須 accelerat
 TREND_STRONG_DECLINE_THRESHOLD = -0.3       # acceleration 低於此值（不含等於）也算下降趨勢（velocity 缺值時除外）
 
 
-# ==================== 類型常量 ====================
+# ==================== 類型常數 ====================
 
 class SignalType(StrEnum):
     """Signal 類型常數。"""

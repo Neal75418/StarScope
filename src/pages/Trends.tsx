@@ -25,7 +25,7 @@ import { LoadError } from "../components/LoadError";
 import { useTrendEarlySignals } from "../hooks/useTrendEarlySignals";
 import { focusRescueRef } from "../lib/focusRescue";
 
-// 關掉「僅顯示突破」時這份排行已經沒有突破，按鈕跟著拿掉：落到頁首
+// 關掉「僅顯示突破」時這份排行已經沒有突破，按鈕跟著拿掉：焦點移到頁首標題
 const breakoutFilterRescueRef = focusRescueRef({ to: ["page"] });
 
 const SORT_KEYS: SortOption[] = [

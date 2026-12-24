@@ -27,10 +27,10 @@ const PRIVATE_IPV6_PATTERNS = [
   /^fe80:/i, // link-local
   /^fc/i, // unique local (fc00::/8，跟下一條合起來是 fc00::/7)
   /^fd/i, // unique local (fd00::/8)
-  /^::ffff:7f/i, // IPv4-mapped 127.x (hex: 7f00-7fff)
-  /^::ffff:a[0-9a-f]{2}:/i, // IPv4-mapped 10.x (hex: a00-aff)
-  /^::ffff:c0a8:/i, // IPv4-mapped 192.168.x (hex: c0a8:)
-  /^::ffff:ac1[0-9a-f]:/i, // IPv4-mapped 172.16-31.x (hex: ac10-ac1f)
+  /^::ffff:7f/i, // IPv4-mapped 的 127.x（十六進位 7f00–7fff）
+  /^::ffff:a[0-9a-f]{2}:/i, // IPv4-mapped 的 10.x（十六進位 a00–aff）
+  /^::ffff:c0a8:/i, // IPv4-mapped 的 192.168.x（十六進位 c0a8:）
+  /^::ffff:ac1[0-9a-f]:/i, // IPv4-mapped 的 172.16–31.x（十六進位 ac10–ac1f）
 ];
 
 /**

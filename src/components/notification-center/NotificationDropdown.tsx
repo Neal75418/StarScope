@@ -49,7 +49,7 @@ export function NotificationDropdown({
   const showFooter = !isEmpty;
 
   return (
-    // 清除最後一則通知、或重試讀到空的清單時，焦點留在下拉裡、落在標題：鈴鐺上按 Enter 會收起下拉
+    // 清除最後一則通知、或重試讀到空的清單時，焦點留在下拉裡、移到標題：鈴鐺上按 Enter 會收起下拉
     <div
       className="notification-dropdown"
       role="region"

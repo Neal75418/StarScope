@@ -274,7 +274,7 @@ export function useDashboard() {
     staleTime: 30_000,
     // 抓取進行中才輪詢：這是唯一能知道「什麼時候真的抓完」的訊號。手動觸發撞到
     // 排程中的抓取時後端會立刻回 409，本機的 promise 當場結束，但抓取還在跑——
-    // 實測 POST 14ms 返回而真正的抓取 12 秒後才完成，中間畫面會謊稱已完成。
+    // 實測 POST 14ms 就回應，真正的抓取 12 秒後才完成，中間畫面會謊稱已完成。
     // 看的是上一次讀到的：抓取中讀不到時照樣每 3 秒問一次，恢復之後才知道抓完了沒。
     refetchInterval: (query) => (query.state.data?.fetch_in_progress ? 3_000 : false),
   });

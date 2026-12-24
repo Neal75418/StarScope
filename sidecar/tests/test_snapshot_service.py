@@ -143,10 +143,10 @@ class TestUpdateRepoFromGithub:
 
 class TestUpsertSurvivesCrossProcessRace:
     def test_double_insert_same_day_does_not_raise(self, test_db, mock_repo):
-        """模擬跨行程 race 的落地形狀：兩個「都以為今天還沒有快照」的寫入接連
+        """模擬兩個行程搶著寫當天的快照：兩個「都以為今天還沒有快照」的寫入接連
         到達，第二個要變成更新。只 INSERT 的話，第二個會撞 uq_snapshot_repo_date。"""
         create_or_update_snapshot(mock_repo, {"stargazers_count": 100}, test_db)
-        # 不 commit、不查詢——直接再寫一次，等同對方行程先落地的效果
+        # 不 commit、不查詢——直接再寫一次，等同對方行程先寫進去
         create_or_update_snapshot(mock_repo, {"stargazers_count": 105}, test_db)
         test_db.commit()
 

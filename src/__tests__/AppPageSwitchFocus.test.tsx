@@ -1,5 +1,5 @@
 /**
- * 換頁之後焦點落在哪。焦點在舊頁的控制項上時，舊頁連同它一起不在了：落到新頁的標題。第一次造訪的頁面還要載入，
+ * 換頁之後焦點在哪。焦點在舊頁的控制項上時，舊頁連同它一起不在了：焦點移到新頁的標題。第一次造訪的頁面還要載入，
  * 舊頁先被 Suspense 藏起來，標題晚一點才掛上。焦點在頂部導覽鈕上時留在導覽鈕；在 body 時不搶。
  * fireEvent.click 不移動焦點：先把焦點放好再點，就是點擊時焦點沒有移動的換頁（鍵盤按 Enter 也是）。
  * 真的滑鼠點導覽時，焦點會先移到導覽鈕（Chromium）或留在 body（macOS 的 WebKit）。
@@ -254,7 +254,7 @@ describe("App focus when switching to another page", () => {
   ])(
     "moves focus from Retry on a load error to the new page's title %s",
     async (_name, nav, title, firstVisit) => {
-      // 舊頁裡的「重試」：救援先試舊頁裡的落點（第一次造訪時都被藏起來了），不能落在舊頁上
+      // 舊頁裡的「重試」：救援先試舊頁裡的落點（第一次造訪時都被藏起來了），焦點不能移到舊頁上
       const warn = vi.spyOn(logger, "warn");
       categoriesFail = true;
       startOn("watchlist");

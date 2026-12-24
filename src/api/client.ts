@@ -298,7 +298,7 @@ export async function getArchivedRepos(signal?: AbortSignal): Promise<RepoListRe
 /**
  * 觸發 star 同步。
  *
- * 逾時拉長：首次同步會逐頁拉取並建立上百列。不重試：它有副作用，而且伺服器端
+ * 逾時拉長：首次同步會逐頁抓取並建立上百列。不重試：它有副作用，而且伺服器端
  * 已有並行鎖，重試只會拿到 already_running。
  */
 export async function syncStars(): Promise<SyncResult> {
@@ -545,10 +545,10 @@ export async function removeRepoFromCategory(
   });
 }
 
-// 早期信號 API 函式
+// 早期訊號 API 函式
 
 /**
- * 列出早期信號，嚴重度高的在前。預設只有未確認、未過期的，最多 50 筆。
+ * 列出早期訊號，嚴重度高的在前。預設只有未確認、未過期的，最多 50 筆。
  */
 export async function listEarlySignals(options?: {
   signal_type?: EarlySignalType;
@@ -573,7 +573,7 @@ export async function listEarlySignals(options?: {
 }
 
 /**
- * 取得特定儲存庫的早期信號。
+ * 取得特定儲存庫的早期訊號。
  */
 export async function getRepoSignals(
   repoId: number,
@@ -593,7 +593,7 @@ export async function getRepoSignals(
 }
 
 /**
- * 批次取得多個儲存庫的早期信號。
+ * 批次取得多個儲存庫的早期訊號。
  */
 export async function getRepoSignalsBatch(
   repoIds: number[],
@@ -612,14 +612,14 @@ export async function getRepoSignalsBatch(
 }
 
 /**
- * 取得信號摘要統計。
+ * 取得訊號摘要統計。
  */
 export async function getSignalSummary(signal?: AbortSignal): Promise<SignalSummary> {
   return apiCall<SignalSummary>(`/early-signals/summary`, { signal });
 }
 
 /**
- * 確認（acknowledge）一個信號。detectedAt 是清單上看到的偵測時間（原字串）：id 會重用，後端對不上時回 404，
+ * 確認（acknowledge）一個訊號。detectedAt 是清單上看到的偵測時間（原字串）：id 會重用，後端對不上時回 404，
  * 不會確認到拿到同一個 id 的新訊號。
  */
 export async function acknowledgeSignal(
@@ -800,7 +800,7 @@ export async function disconnectGitHub(): Promise<DisconnectResponse> {
 // 警報 API 函式
 
 /**
- * 列出警報規則可用的信號類型。
+ * 列出警報規則可用的訊號類型。
  */
 export async function listSignalTypes(): Promise<SignalTypeInfo[]> {
   return apiCall<SignalTypeInfo[]>(`/alerts/signal-types`);
@@ -1045,12 +1045,12 @@ export async function updateSnapshotRetention(
   });
 }
 
-/** 取得信號偵測門檻設定。 */
+/** 取得訊號偵測門檻設定。 */
 export async function getSignalThresholds(signal?: AbortSignal): Promise<SignalThresholdsResponse> {
   return apiCall<SignalThresholdsResponse>("/settings/signal-thresholds", { signal });
 }
 
-/** 更新信號偵測門檻設定。 */
+/** 更新訊號偵測門檻設定。 */
 export async function updateSignalThresholds(
   updates: SignalThresholdsUpdate,
   signal?: AbortSignal
@@ -1159,7 +1159,7 @@ export async function getFeed(signal?: AbortSignal): Promise<FeedResponse> {
 export async function generateFeed(): Promise<GenerateFeedResult> {
   // 這支端點會對每個興趣各打一次 GitHub search，30 秒的預設逾時很容易踩到；
   // 而且它有副作用又不冪等，逾時重試會讓伺服器端同時跑多輪產生（正是
-  // feed_generator 用 IntegrityError 兜底的那個競態）。故拉長逾時並停用重試。
+  // feed_generator 靠接住 IntegrityError 處理的那個競態）。故拉長逾時並停用重試。
   return apiCall<GenerateFeedResult>(
     "/feed/generate",
     { method: "POST" },

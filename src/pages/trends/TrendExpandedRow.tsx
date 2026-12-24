@@ -25,8 +25,8 @@ export const TrendExpandedRow = memo(function TrendExpandedRow({
 }: TrendExpandedRowProps) {
   const { t } = useI18n();
   const { navigateTo } = useNavigation();
-  // 收起來（按 ×）時落到這一列的展開鈕。不落到列裡的連結：按 Enter 會開外部網址。
-  // 焦點在星數圖表的「重試」上、整列一起不見時（背景重讀之後不在排行上了）由圖表裡的救援先試，落到最近的控制項（通常是下一列的展開鈕）
+  // 收起來（按 ×）時焦點移到這一列的展開鈕，不移到列裡的連結：按 Enter 會開外部網址。
+  // 焦點在星數圖表的「重試」上、整列一起不見時（背景重讀之後不在排行上了）由圖表裡的救援先試，移到最近的控制項（通常是下一列的展開鈕）
   const rowRef = useFocusRescue<HTMLTableRowElement>({ to: [`@trend-row-${repo.id}`, "page"] });
 
   return (

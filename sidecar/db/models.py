@@ -72,7 +72,7 @@ class Repo(Base):
 
 class RepoSnapshot(Base):
     """
-    repo 統計數據的時間點快照。
+    repo 統計數字的時間點快照。
     用於計算 delta 與 velocity。
     """
     __tablename__ = "repo_snapshots"

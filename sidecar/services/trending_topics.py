@@ -222,6 +222,7 @@ def load_cached(db: Session) -> tuple[list[dict], str | None]:
 
 
 def save_cache(db: Session, topics: list[TrendingTopic]) -> str:
+    """存這次的結果與計算時間，回傳計算時間。"""
     # 必須帶 Z：utc_now() 回傳 naive datetime（為了 SQLite 比較一致），
     # 直接 isoformat() 會產生沒有時區標記的字串，前端 new Date() 會把它
     # 當成「本地時間」——實測在 UTC+8 顯示成「8 小時前」，但其實是剛剛。
@@ -244,6 +245,7 @@ def save_progress(db: Session, phase: str, done: int, total: int) -> None:
 
 
 def clear_progress(db: Session) -> None:
+    """清掉進度。這一輪重算結束時呼叫，失敗也一樣。"""
     set_setting(AppSettingKey.TRENDING_PROGRESS, "", db)
 
 

@@ -1,9 +1,5 @@
 """
-資料庫備份服務。
-
-提供 SQLite 資料庫的自動備份功能，包括：
-- 定期備份
-- 保留策略（保留最近 N 天）
+資料庫備份服務：建立 SQLite 備份、清掉超過保留天數的。
 """
 
 from contextlib import suppress
@@ -54,7 +50,7 @@ class BackupService:
         先寫到暫存檔（見 PARTIAL_SUFFIX），確認不是空檔才改成正式檔名（不檢查內容）；失敗時刪掉暫存檔。
 
         Returns:
-            備份檔案路徑，失敗時返回 None
+            備份檔案路徑，失敗時回傳 None
 
         """
         # 備份檔名帶 UTC 時間戳，格式見 BACKUP_TIMESTAMP_FORMAT
@@ -114,7 +110,7 @@ class BackupService:
             cutoff_date = datetime.now(timezone.utc) - timedelta(days=retention_days)
             deleted_count = 0
 
-            # 遍歷備份目錄。中途被砍的備份會留下暫存檔，寫入途中被砍還會多一個 SQLite 的 journal
+            # 中途被砍的備份會留下暫存檔，寫入途中被砍還會多一個 SQLite 的 journal
             # （`.partial-journal`）：它們不算備份，但一樣過期就清掉，否則會一直累積
             pattern = f"{self.db_path.stem}_*.db"
             leftovers = set(self.backup_dir.glob(f"{pattern}{PARTIAL_SUFFIX}*"))

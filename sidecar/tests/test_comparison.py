@@ -201,7 +201,7 @@ class TestNormalizeWithZeroBase:
 
     0 讀起來是「完全沒變」，跟「算不出來」是兩件事。真實資料裡就有兩個
     追蹤中的 repo 的 open_issues 是 0（deepseek-harness、doocs/advanced-java），
-    回 0 的話會在 Issue 視圖上畫出一條假的水平 0 線。
+    回 0 的話會在 Issue 圖表上畫出一條假的水平 0 線。
     """
 
     @staticmethod

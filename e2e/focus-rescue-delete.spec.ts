@@ -1,5 +1,5 @@
 /**
- * 經過確認框的刪除，按住 Enter 時只刪一列，刪完焦點落到下一列的刪除鈕。
+ * 經過確認框的刪除，按住 Enter 時只刪一列，刪完焦點移到下一列的刪除鈕。
  * 這支會連續建三個分類：別的 spec 剛好同時建的可能插進中間、讓落點不一樣，所以收在 playwright.config 的
  * DB_MUTATING_SPECS。一律用鍵盤操作。
  */
@@ -54,7 +54,7 @@ test.describe("Focus after deleting through a confirmation dialog", () => {
         await expect(dialog).toBeHidden();
       }
 
-      // 確認鈕上按住：第一下確認刪除，重讀回來那一列消失，焦點落到下一列的刪除鈕
+      // 確認鈕上按住：第一下確認刪除，重讀回來那一列消失，焦點移到下一列的刪除鈕
       await deleteOf(first).focus();
       await page.keyboard.press("Enter");
       await expect(dialog).toBeVisible();

@@ -227,7 +227,7 @@ class HackerNewsService:
 
     @property
     def client(self) -> httpx.AsyncClient:
-        """取得共用的 httpx.AsyncClient（連線池復用）。
+        """取得共用的 httpx.AsyncClient（重複使用連線）。
 
         每次呼叫都開新 client 等於每次都重跑一次 TLS 握手：94 個 repo 一個一個查（每個 2 次查詢），
         實測每個 repo 各開一個 client 要 104 秒，共用連線 80 秒。

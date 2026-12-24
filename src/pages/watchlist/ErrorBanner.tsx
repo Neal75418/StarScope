@@ -7,7 +7,7 @@ import { useI18n } from "../../i18n";
 import type { WatchlistNotice } from "../../contexts/watchlistReducer";
 import { focusRescueRef } from "../../lib/focusRescue";
 
-// 按 × 關掉、或逾時的寫入稍後確認做完而自己清掉時，焦點若在 × 上就落到頁首。不落到清單裡的按鈕：
+// 按 × 關掉、或逾時的寫入稍後確認做完而自己清掉時，焦點若在 × 上就移到頁首標題，不移到清單裡的按鈕：
 // 那是某一張卡的動作（移除、抓取），接著按 Enter 會做下去
 const bannerRescueRef = focusRescueRef({ to: ["page"] });
 

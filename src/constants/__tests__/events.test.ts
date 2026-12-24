@@ -1,7 +1,7 @@
 /**
  * Rust 送給前端的 Tauri 事件，兩邊的名稱要一致：對不上時 listen 收不到、也不會報錯，畫面就是沒反應。
  * 從兩邊的原始碼推導，不手列清單：
- * - src-tauri/src 的每個 emit，事件名都是 `const …: &str`（不是字面量），值在 TAURI_EVENTS 裡
+ * - src-tauri/src 的每個 emit，事件名都是 `const …: &str`（不是字面值），值在 TAURI_EVENTS 裡
  * - TAURI_EVENTS 的每一個，Rust 都有 emit
  * - 前端（測試以外）的 listen／once 一律用 TAURI_EVENTS 的名稱，TAURI_EVENTS 的每一個也都有人收
  *
@@ -34,8 +34,8 @@ const where = (file: string, line: number) => `${relative(ROOT, file)}:${line}`;
 type RustToken = { kind: "ident" | "string" | "char" | "punct"; text: string; line: number };
 
 /**
- * 依序試：行註解、區塊註解的開頭、raw string、一般字串（含 b""／c""）、字元字面量、識別字、空白、其他單一字元。
- * 字串與字元字面量整個吃掉，裡面的 //、/*、逗號、引號才不會被當成程式。生命週期（'a）不是字元字面量，落到單一字元
+ * 依序試：行註解、區塊註解的開頭、raw string、一般字串（含 b""／c""）、字元字面值、識別字、空白、其他單一字元。
+ * 字串與字元字面值整個吃掉，裡面的 //、/*、逗號、引號才不會被當成程式。生命週期（'a）不是字元字面值，落到單一字元
  */
 const RUST_LEXEME =
   /\/\/[^\n]*|\/\*|[bc]?r(#*)"[\s\S]*?"\1|[bc]?"(?:[^"\\]|\\[\s\S])*"|'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|[^\n])|[^\\'\n])'|[A-Za-z_]\w*|\s+|[\s\S]/y;
@@ -88,7 +88,7 @@ function rustSources() {
   }));
 }
 
-/** tokens[i] 是 const 的話，讀 `const NAME: &str = "…";`（&'static str 也算）；其他型別或不是字串字面量的回 null */
+/** tokens[i] 是 const 的話，讀 `const NAME: &str = "…";`（&'static str 也算）；其他型別或不是字串字面值的回 null */
 function strConstAt(tokens: RustToken[], i: number): { name: string; value: string } | null {
   let k = i + 1;
   const name = tokens[k++];
@@ -219,7 +219,7 @@ function tauriListens(file: string): FrontendListen[] {
   return found;
 }
 
-/** 前端測試以外的 .ts／.tsx：測試裡的 mock 本來就會用字面量或自己的名稱 */
+/** 前端測試以外的 .ts／.tsx：測試裡的 mock 本來就會用字面值或自己的名稱 */
 function frontendSources(): string[] {
   return filesUnder(FRONTEND_SRC, (path) => {
     const parts = relative(FRONTEND_SRC, path).split(sep);

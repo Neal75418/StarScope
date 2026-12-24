@@ -1,5 +1,5 @@
 /**
- * 分類被刪掉（或編輯時發現它已經不在）、那一列從樹上消失之後，以及新增分類的表單關掉之後，鍵盤焦點落到哪裡。
+ * 分類被刪掉（或編輯時發現它已經不在）、那一列從樹上消失之後，以及新增分類的表單關掉之後，鍵盤焦點移到哪裡。
  * 樹由 prop 傳入：重讀回來的樹用 rerender 換上，跟正式環境「確認框先關、重讀回來列才消失」的順序一樣。
  */
 import { Profiler, useState } from "react";
@@ -267,7 +267,7 @@ describe("CategorySidebar focus after a category disappears", () => {
       reread([FRONTEND]);
 
       // 編輯鈕沒有標 data-focus-key，不會去鄰列找同一顆；鄰列也沒有標成落點（標 data-focus-row 的那層要有
-      // tabindex=-1 才算）：落到區塊標題
+      // tabindex=-1 才算）：焦點移到區塊標題
       await waitFor(() =>
         expect(screen.getByRole("heading", { name: "Categories" })).toHaveFocus()
       );
@@ -308,7 +308,7 @@ describe("CategorySidebar focus after the add-category form closes", () => {
   }
 
   it("moves to the add button after the category is created", async () => {
-    // 不落到分類樹裡：「全部」與分類節點按 Enter 會選取
+    // 焦點不移到分類樹裡：「全部」與分類節點按 Enter 會選取
     const user = userEvent.setup();
     renderSidebar([FRONTEND]);
     const input = await openFormAndType(user, "Backend");

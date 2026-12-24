@@ -122,8 +122,8 @@ class TestUncheckedRepos:
         """放回追蹤清單（清掉 unstarred_at）只能走 db.soft_delete.restore：直接清掉的話不會記放回的時間，
         封存期間沒檢查到的會被算成檢查過。
 
-        白名單：soft_delete.py 以外寫 unstarred_at 的地方（屬性賦值、帶型別的賦值、`changes["unstarred_at"] = …`、
-        keyword、字典的 key、setattr），值只能是 utc_now()（封存）；認不出值的寫法（條件式、變數、tuple 賦值、sa.null()）
+        白名單：soft_delete.py 以外寫 unstarred_at 的地方（屬性指派、帶型別的指派、`changes["unstarred_at"] = …`、
+        keyword、字典的 key、setattr），值只能是 utc_now()（封存）；認不出值的寫法（條件式、變數、tuple 指派、sa.null()）
         一律算違規。查詢用的 filter_by 不是寫入，不看。以後讀取端要把它序列化（例如回應模型帶 unstarred_at=repo.unstarred_at）
         被擋下時，是縮小這裡的判斷，不是繞過
         """

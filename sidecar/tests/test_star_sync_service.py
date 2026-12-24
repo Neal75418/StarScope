@@ -139,7 +139,7 @@ async def test_a_starred_list_that_timed_out_says_so_in_the_log(test_db, caplog)
 
 
 async def test_missing_token_makes_no_request_at_all(test_db, monkeypatch):
-    """不依賴「回傳 0 筆」那道閘兜底——根本不該送出請求。設定裡有 token 也一樣：看的是 service 能不能寫
+    """不能靠「回傳 0 筆」那道閘來擋——根本不該送出請求。設定裡有 token 也一樣：看的是 service 能不能寫
     （改連假 GitHub 時 service 不帶 token、加入時也不寫 GitHub）"""
     monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({
         AppSettingKey.GITHUB_TOKEN: "gho_fake",
@@ -273,7 +273,7 @@ async def test_a_rename_that_frees_a_name_someone_else_took(test_db):
     """改名與新增撞在同一個名字上時，順序決定會不會整輪失敗。
 
     真實情境：你追蹤的 repo 改名了，而它原本的名字被另一個你也 star 的 repo 佔走。
-    先做新增就會在舊列還持有那個 full_name 時 INSERT，撞上唯一鍵，整輪同步回滾。
+    先做新增就會在舊列還持有那個 full_name 時 INSERT，撞上唯一鍵，整輪同步 rollback。
     """
     _tracked(test_db, 1, "a/old")
 

@@ -10,7 +10,7 @@ interface EmptyStateProps {
   actionLabel?: string;
   onAction?: () => void;
   icon?: ReactNode;
-  /** 清單刪到空、換成這個空狀態時，焦點落在標題（標題可由程式聚焦，並標成所在區塊的落點） */
+  /** 清單刪到空、換成這個空狀態時，焦點移到標題（標題可由程式聚焦，並標成所在區塊的落點） */
   focusLanding?: boolean;
 }
 

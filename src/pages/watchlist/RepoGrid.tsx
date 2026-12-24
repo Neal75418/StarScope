@@ -1,5 +1,5 @@
 /**
- * Grid 佈局的 Repo 列表（不使用虛擬滾動，適合少量 repos）。
+ * Grid 佈局的 Repo 列表（不用虛擬清單，適合少量 repos）。
  */
 
 import { useEffect, useMemo } from "react";
@@ -20,7 +20,7 @@ export function RepoGrid({
   selectedIds,
   onToggleSelection,
 }: RepoViewProps) {
-  // Grid 模式不使用虛擬滾動，直接設定整個範圍讓 batch preload 載入全部
+  // Grid 模式不用虛擬清單，直接設定整個範圍讓 batch preload 載入全部
   useEffect(() => {
     onVisibleRangeChange({ start: 0, stop: repos.length });
   }, [repos.length, onVisibleRangeChange]);

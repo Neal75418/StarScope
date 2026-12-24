@@ -105,12 +105,12 @@ class RepoResponse(BaseModel):
 
 
 class RepoWithSignals(RepoResponse):
-    """Repo 含最新信號的回應 schema。"""
+    """Repo 含最新訊號的回應 schema。"""
     # 目前的統計。stars 取最新快照；forks 取最新一次抓取寫下的快照（回填的列沒有 forks，見 RepoSnapshot.observed）
     stars: int | None = None
     forks: int | None = None
 
-    # 信號
+    # 訊號
     stars_delta_1d: float | None = None
     stars_delta_7d: float | None = None
     stars_delta_30d: float | None = None

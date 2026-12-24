@@ -1,5 +1,5 @@
 /**
- * PageTitle 是焦點救援的最後一個落點（page）：頁面上的東西被移除、附近又沒有別的落點時，焦點落到頁首標題。
+ * PageTitle 是焦點救援的最後一個落點（page）：頁面上的東西被移除、附近又沒有別的落點時，焦點移到頁首標題。
  * 換頁之後新頁的標題掛上時，焦點若掉了就接手（requestPageLanding）。
  */
 import { useState } from "react";

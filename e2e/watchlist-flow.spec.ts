@@ -71,7 +71,7 @@ test.describe("Watchlist Flow", () => {
   });
 
   test("refresh button is disabled when the watchlist is empty", async ({ page }) => {
-    // 空清單沒有東西可刷新，設計上按鈕就是 disabled（Toolbar.tsx: totalCount === 0）。
+    // 空清單沒有東西可以重新整理，設計上按鈕就是 disabled（Toolbar.tsx: totalCount === 0）。
     // 要在這裡點擊成功，得靠其他測試殘留的污染資料——那不是可依賴的前提。
     const btn = page.locator('[data-testid="refresh-all-btn"]');
     await expect(btn).toBeVisible();

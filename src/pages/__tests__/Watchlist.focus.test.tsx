@@ -1,5 +1,5 @@
 /**
- * 追蹤清單上一張卡片（或批次操作列）不見之後，鍵盤焦點落到哪裡。
+ * 追蹤清單上一張卡片（或批次操作列）不見之後，鍵盤焦點移到哪裡。
  * RepoCard、確認框、空狀態、批次操作列、工具列與選取模式用真的；追蹤清單的狀態換成一份假的 store：
  * 寫入只改「伺服器」那一份，測試呼叫 reread() 時畫面才換成伺服器上的清單，跟正式環境「確認框先關、
  * 重讀回來卡片才消失」的順序一樣。
@@ -468,7 +468,7 @@ describe("Watchlist focus after a card disappears", () => {
     }
 
     it("moves to the next card itself while other cards remain", async () => {
-      // 這顆按鈕不經確認框，鄰卡的同一顆是可以按的：不落過去（再按一次 Enter 就移出那一張），落到卡片本身
+      // 這顆按鈕不經確認框，鄰卡的同一顆是可以按的：焦點不移過去（再按一次 Enter 就移出那一張），移到卡片本身
       const user = userEvent.setup();
       renderWatchlist([A, B, C], { selectedCategoryId: 5 });
 
@@ -525,7 +525,7 @@ describe("Watchlist focus after a card disappears", () => {
     });
 
     it("moves to the selected count when nothing is selected any more but selection mode stays", async () => {
-      // 選的都不在清單上了（重讀之後）：批次操作列不畫，選取模式還在，「多選」鈕不在，落到「已選 0 項」
+      // 選的都不在清單上了（重讀之後）：批次操作列不畫，選取模式還在，「多選」鈕不在，焦點移到「已選 0 項」
       const user = userEvent.setup();
       renderWatchlist([A, B]);
       await user.click(screen.getByTestId("enter-selection-btn"));

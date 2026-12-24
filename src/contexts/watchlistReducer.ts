@@ -1,5 +1,5 @@
 /**
- * Watchlist Reducer：型別定義、初始狀態、純函數 reducer。
+ * Watchlist Reducer：型別定義、初始狀態、純函式 reducer。
  */
 
 import type { RepoWithSignals } from "../api/client";
@@ -187,7 +187,7 @@ export const initialState: WatchlistReducerState = {
 };
 
 /**
- * Watchlist Reducer - 純函數，集中管理所有狀態變更
+ * Watchlist Reducer - 純函式，集中管理所有狀態變更
  */
 export function watchlistReducer(
   state: WatchlistReducerState,
@@ -271,7 +271,7 @@ export function watchlistReducer(
         },
       };
 
-    // 刷新單一 Repo
+    // 重新整理單一 repo
     case "FETCH_REPO_START":
       return {
         ...state,
@@ -292,7 +292,7 @@ export function watchlistReducer(
         error: action.payload.error,
       };
 
-    // 刷新全部
+    // 全部重新整理
     case "REFRESH_ALL_START":
       return {
         ...state,

@@ -11,9 +11,9 @@ import { GridIcon, ListIcon } from "../../components/Icons";
 import { ExportDropdown } from "./ExportDropdown";
 import { focusRescueRef } from "../../lib/focusRescue";
 
-// 「多選」換成選取控制列：落到「已選 0 項」，報讀念出來就知道進了選取模式。不落到「全選」：再按一下 Enter 就全選了
+// 「多選」換成選取控制列：焦點移到「已選 0 項」，報讀念出來就知道進了選取模式。不移到「全選」：再按一下 Enter 就全選了
 const enterSelectionRescueRef = focusRescueRef({ to: ["@selection-count"] });
-// 「取消」之後控制列換回「多選」：落到它
+// 「取消」之後控制列換回「多選」：焦點移到它
 const exitSelectionRescueRef = focusRescueRef({ to: ["@selection-enter"] });
 
 interface ToolbarProps {

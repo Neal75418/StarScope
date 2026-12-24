@@ -1,5 +1,5 @@
 /**
- * 探索頁拿掉篩選標籤（一個或清除全部）、批次加入做完或批次加入列跟著背景重讀拿掉之後，鍵盤焦點落到哪裡。
+ * 探索頁拿掉篩選標籤（一個或清除全部）、批次加入做完或批次加入列跟著背景重讀拿掉之後，鍵盤焦點移到哪裡。
  * 頁面、篩選標籤、結果區、批次加入列與搜尋（含 300ms 的 debounce）用真的；篩選列換成幾顆直接套條件的按鈕，
  * 搜尋與批次加入的 API 換成假的：搜尋可以先不回，看「搜尋中」那段時間焦點在哪裡。
  */
@@ -134,7 +134,7 @@ describe("Discovery focus after a filter tag is removed", () => {
   });
 
   it("stays on the page title when removing the star range brings up a new max stars tag and the results start loading again", async () => {
-    // 範圍標籤拿掉的是最小值：冒出來的「≤ 最大值」是新的標籤，拿掉的當下沒有別的標籤可落
+    // 範圍標籤拿掉的是最小值：冒出來的「≤ 最大值」是新的標籤，拿掉的當下沒有別的標籤可以接焦點
     const user = userEvent.setup();
     renderPage();
     await applyFilters(user, "set-star-range");
@@ -156,7 +156,7 @@ describe("Discovery focus after a filter tag is removed", () => {
   });
 
   it("moves to the next tag itself when one of two tags is removed", async () => {
-    // 不落到下一個標籤的 ×：再按一次 Enter 就拿掉那一個
+    // 焦點不移到下一個標籤的 ×：再按一次 Enter 就拿掉那一個
     const user = userEvent.setup();
     renderPage();
     await applyFilters(user, "set-language-and-topic");
@@ -205,7 +205,7 @@ describe("Discovery focus after a batch add", () => {
   }
 
   it("moves to the results count once everything was added and the bar goes away", async () => {
-    // 不落到「選取」：再按一下 Enter 就又進入選取模式。結果數那時還在、內容不變（批次加入不改搜尋條件）
+    // 焦點不移到「選取」：再按一下 Enter 就又進入選取模式。結果數那時還在、內容不變（批次加入不改搜尋條件）
     const user = userEvent.setup();
     const add = await batchAddTwo(user, {
       total: 2,

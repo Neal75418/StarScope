@@ -1,5 +1,5 @@
 """
-For You feed 評分器 — 純函數，無 I/O。
+For You feed 評分器 — 純函式，無 I/O。
 
 score = interest_match × freshness × momentum_lite
 公式與權重的由來見 docs/superpowers/specs/2026-08-01-for-you-feed-design.md；freshness 幾天歸零（FRESH_ZERO_DAYS）
@@ -36,6 +36,8 @@ def compute_interest_match(
     description: str | None,
     interests: list[Interest],
 ) -> tuple[float, list[str]]:
+    """回傳（興趣分數合計, 對上的興趣 `kind:term`）。每個對上的興趣加 weight × KIND_MULTIPLIER；
+    topic 與語言要整個相同，關鍵字是名稱或描述裡有就算，都不分大小寫。"""
     topics_lower = {t.lower() for t in topics}
     name_lower = name.lower()
     desc_lower = (description or "").lower()
@@ -58,6 +60,7 @@ def compute_interest_match(
 
 
 def compute_freshness(pushed_at: datetime | None, now: datetime) -> float:
+    """上次 push 有多近，0～1：FRESH_FULL_DAYS 天內是 1，之後線性降到 FRESH_ZERO_DAYS 天的 0；沒有 pushed_at 時是 0。"""
     if pushed_at is None:
         return 0.0
     days = max(0.0, (now - pushed_at).total_seconds() / 86400)
@@ -69,6 +72,7 @@ def compute_freshness(pushed_at: datetime | None, now: datetime) -> float:
 
 
 def compute_momentum_lite(stars: int, created_at: datetime | None, now: datetime) -> float:
+    """建立至今平均每天的星數（不滿一天算一天）取 log1p；沒有 created_at 時是 0。"""
     if created_at is None:
         return 0.0
     age_days = max(1.0, (now - created_at).total_seconds() / 86400)
@@ -86,6 +90,7 @@ def score_candidate(
     interests: list[Interest],
     now: datetime,
 ) -> ScoreBreakdown:
+    """算一個候選 repo 的總分與各項分數（公式見檔頭）：三項相乘，任一項是 0 總分就是 0。"""
     interest_score, matched = compute_interest_match(topics, language, name, description, interests)
     freshness = compute_freshness(pushed_at, now)
     momentum = compute_momentum_lite(stars, created_at, now)

@@ -214,7 +214,7 @@ def _build_hn_signal_map(db: Session, thresholds: DetectionThresholds) -> dict[i
     """一次查詢預載所有 repo 的 HN 爆紅訊號：{repo_id: VIRAL_HN_CUTOFF_HOURS 內發文、score >= thresholds.viral_hn_min_score 的最高分那筆}。
 
     篩 published_at 而不是 fetched_at：後者是「StarScope 什麼時候抓的」，
-    而抓取排程每 30 分鐘就刷新它一次，所以「48 小時內」這個條件恆真。
+    而抓取排程每 30 分鐘就更新它一次，所以「48 小時內」這個條件恆真。
     實測：用 fetched_at 篩出 348 筆（含 2021 年的 uBlock Origin
     與 TensorFlow 舊聞），用 published_at 篩出 0 筆。
     """
@@ -368,7 +368,7 @@ class AnomalyDetector:
         所以快照序列本來就會有缺口——把跨三天的增量當成單日，數字會被膨脹三倍。
 
         真實資料的例子：tensorflow/tensorflow 相隔三天的兩筆快照之間增加 266 顆星。
-        當成「今天 +266」的話平均是 65，266 > 65×3 就觸發「暴增」；按實際天數歸一化
+        當成「今天 +266」的話平均是 65，266 > 65×3 就觸發「暴增」；除以實際相隔的天數
         之後是 88.7/天，而平均是 44/天——88.7 < 44×3，根本不該觸發。
 
         回傳 (latest_daily, avg_daily)，都是每天的星數。avg_daily 是歷史平均，不含最新那一對；算不出來的是 0。

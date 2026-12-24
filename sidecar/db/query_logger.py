@@ -15,7 +15,7 @@ from sqlalchemy.engine import Engine
 
 logger = logging.getLogger(__name__)
 
-# 慢查詢閾值（秒）
+# 慢查詢門檻（秒）
 SLOW_QUERY_THRESHOLD = 0.5  # 500ms
 
 # 查詢統計（thread-safe）
@@ -34,7 +34,7 @@ def setup_query_logging(engine: Engine) -> None:
         """查詢執行前的事件處理器"""
         conn.info.setdefault("query_start_time", []).append(time.perf_counter())
 
-        # 記錄查詢（DEBUG 級別，不記錄參數避免洩漏敏感資料）
+        # 記錄查詢（DEBUG 層級，不記錄參數避免洩漏敏感資料）
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(f"[查詢日誌] 執行 SQL:\n{statement}")
 
@@ -65,7 +65,7 @@ def setup_query_logging(engine: Engine) -> None:
                 f"Slow queries: {_query_stats['slow_queries']}"
             )
 
-        # 記錄正常查詢時間（DEBUG 級別，避免 INFO 刷屏）
+        # 記錄正常查詢時間（DEBUG 層級，避免 INFO 日誌被洗版）
         elif logger.isEnabledFor(logging.DEBUG):
             logger.debug(f"[查詢日誌] 查詢完成 ({elapsed:.3f}s)")
 

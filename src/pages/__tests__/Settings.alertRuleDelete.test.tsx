@@ -1,6 +1,6 @@
 /**
- * 設定頁刪掉一條警報規則、重讀回來那一列消失之後，鍵盤焦點落到哪裡：下一條（沒有就上一條）規則的刪除鈕，
- * 沒有可以聚焦的鄰列就落到警報區塊的標題。警報相關的 useAlertRules、AlertRuleList 與確認框用真的，
+ * 設定頁刪掉一條警報規則、重讀回來那一列消失之後，鍵盤焦點移到哪裡：下一條（沒有就上一條）規則的刪除鈕，
+ * 沒有可以聚焦的鄰列就移到警報區塊的標題。警報相關的 useAlertRules、AlertRuleList 與確認框用真的，
  * API、toast、系統通知與其他設定區塊換成假的（同 Settings.alertRuleEdit.test.tsx）。
  */
 
@@ -164,7 +164,7 @@ describe("Settings focus after an alert rule is deleted", () => {
   });
 
   it("moves to the section heading when the neighbouring delete button is locked for editing", async () => {
-    // 正在編輯的那一條，刪除鈕停用、拿不到焦點：不落到別的地方，退到區塊標題
+    // 正在編輯的那一條，刪除鈕停用、拿不到焦點：焦點移到區塊標題，不移到別的地方
     serverRules = [makeRule(1, "Rule A"), makeRule(2, "Rule B")];
     const user = userEvent.setup();
     renderSettings();

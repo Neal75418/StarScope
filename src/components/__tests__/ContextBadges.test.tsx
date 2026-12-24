@@ -747,7 +747,7 @@ describe("ContextBadges", () => {
     renderWithClient(<ContextBadges badges={[mockHnBadge]} repoId={1} />);
     const badge = screen.getAllByRole("button")[0];
 
-    await user.click(badge); // 展開 → 請求起飛
+    await user.click(badge); // 展開 → 送出請求
     await user.click(badge); // 收合（仍在途）
     await user.click(badge); // 再展開
     await settle();

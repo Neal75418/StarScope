@@ -58,7 +58,7 @@ export function Discovery() {
   const rememberAdded = useCallback((fullName: string, githubId: number | null) => {
     setLocallyAdded((prev) => new Map(prev).set(normalizeRepoName(fullName), githubId));
   }, []);
-  // 使用者是否曾主動點擊 Trending period 按鈕（決定是否切到搜尋結果視圖）
+  // 使用者是否曾主動點擊 Trending period 按鈕（決定是否切到搜尋結果）
   const [userBrowsedTrending, setUserBrowsedTrending] = useState(false);
 
   // 鍵盤快捷鍵：「/」聚焦搜尋框
@@ -83,7 +83,7 @@ export function Discovery() {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  // 建立 watchlist full_name 的 Set 以快速查找（含本地新增的）
+  // 建立 watchlist full_name 的 Set，以便快速比對（含本地新增的）
   const watchlistFullNames = useMemo(
     () =>
       new Set([...watchlist.map((r) => normalizeRepoName(r.full_name)), ...locallyAdded.keys()]),

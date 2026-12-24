@@ -415,7 +415,7 @@ describe("DiscoveryResults", () => {
   ])(
     "moves keyboard focus to the first new result when loading more works after a retry and %s",
     async (_, hasMoreAfter) => {
-      // 按載入更多時人在清單底部：新的第一筆接在舊的最後一筆下面，落在那裡不必捲動，報讀軟體也不會跳過整頁新內容。
+      // 按載入更多時人在清單底部：新的第一筆接在舊的最後一筆下面，焦點移到那裡不必捲動，報讀軟體也不會跳過整頁新內容。
       // 還有下一頁時重試鈕換成自動捲動的 sentinel（不能聚焦）；結果後面的東西（選取模式下的批次加入列）不是落點
       intersection.supported = true;
       const added = [78, 79].map((id): DiscoveryRepo => ({

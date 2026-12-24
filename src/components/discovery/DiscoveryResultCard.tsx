@@ -1,6 +1,6 @@
 /**
  * 探索結果的 repo 卡片。
- * 顯示相對更新時間，以及已追蹤 repo 的 StarScope 信號。
+ * 顯示相對更新時間，以及已追蹤 repo 的 StarScope 訊號。
  */
 
 import { memo } from "react";

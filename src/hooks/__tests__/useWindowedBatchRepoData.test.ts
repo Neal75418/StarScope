@@ -201,7 +201,7 @@ describe("useWindowedBatchRepoData", () => {
       expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(1);
     });
 
-    // 視窗移到新批次（B），B 成功落地
+    // 視窗移到新批次（B），B 先成功
     rerender({ ids: [3] });
     await waitFor(() => expect(result.current.dataMap[3]).toBeDefined());
 

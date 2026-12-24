@@ -9,7 +9,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { logger } from "../utils/logger";
 
-/** Promise singleton — 合併並發呼叫，僅觸發一次 invoke */
+/** 共用同一個 Promise：同時來的呼叫只觸發一次 invoke */
 let secretPromise: Promise<string | null> | null = null;
 
 /**

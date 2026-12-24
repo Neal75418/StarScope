@@ -32,7 +32,7 @@ import {
 import type { DashboardTimeRange } from "../api/types";
 import { focusRescueRef } from "../lib/focusRescue";
 
-// 重讀成功時錯誤畫面整個換成儀表板：焦點若在「重試」上，落到儀表板的標題
+// 重讀成功時錯誤畫面整個換成儀表板：焦點若在「重試」上，移到儀表板的標題
 const toPageTitle = focusRescueRef({ to: ["page"] });
 
 // 單一統計卡片
@@ -73,7 +73,7 @@ function StatCard({
   return <div className={className}>{body}</div>;
 }
 
-// 統計數據網格
+// 整組統計卡片
 const StatsGrid = memo(function StatsGrid({
   stats,
   hasAlertRules,
@@ -218,7 +218,8 @@ export function Dashboard() {
   // 「全部重新整理」走 WatchlistContext 的 action：失敗的說明與 isRefreshingAll 都在那裡管，跟追蹤清單頁、系統匣共用
   const { refreshAll } = useWatchlistActions();
   const { isRefreshingAll } = useWatchlistState();
-  // 兩個旗標都要看：本機的涵蓋按下去到 POST 返回；伺服器的是上一次讀 diagnostics 時後端在不在跑全量抓取，排程觸發的也算。
+  // 兩個旗標都要看：本機的涵蓋按下去到 POST 結束（成功、失敗或逾時）；伺服器的是上一次讀 diagnostics 時
+  // 後端在不在跑全量抓取，排程觸發的也算。
   // 只看本機的話，按下去撞到進行中的抓取時（後端立刻回 409）按鈕馬上恢復，看起來像已經更新完了
   const isRefreshing = isRefreshingAll || isFetchInProgress;
   // 面板只在下面三個提早 return 都沒發生時才渲染；沒顯示就不能標成看過
@@ -268,7 +269,7 @@ export function Dashboard() {
           <p className="subtitle">{t.dashboard.subtitle}</p>
         </header>
 
-        {/* 統計網格的骨架 */}
+        {/* 整組統計卡片的骨架 */}
         <div className="stats-grid">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="stat-card">

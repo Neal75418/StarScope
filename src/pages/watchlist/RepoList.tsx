@@ -1,5 +1,5 @@
 /**
- * 追蹤清單的虛擬滾動列表檢視（react-window）。
+ * 追蹤清單的列表檢視，用虛擬清單（react-window）。
  *
  * ⚠️ `rowComponent` 要是模組層級的函式，資料一律走 `rowProps`。react-window v2 用
  * `useMemo(() => memo(rowComponent), [rowComponent])` 產生列元件：換了引用就是新的元件型別，

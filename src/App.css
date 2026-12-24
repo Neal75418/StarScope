@@ -3604,7 +3604,7 @@ a:focus-visible {
   border-radius: 2px;
 }
 
-/* 由程式移過去的焦點（例如焦點救援落到的頁首、區塊標題、「已選 N 項」）。用鍵盤操作之後由程式移過去時
+/* 由程式移過去的焦點（例如焦點救援的落點：頁首標題、區塊標題、「已選 N 項」）。用鍵盤操作之後由程式移過去時
    :focus-visible 成立，要看得到焦點到了哪裡；用滑鼠點到時不成立，不畫外框 */
 [tabindex="-1"]:focus-visible {
   outline: 2px solid var(--accent-fg);

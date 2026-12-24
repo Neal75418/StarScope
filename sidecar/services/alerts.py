@@ -136,7 +136,7 @@ def check_all_alerts(db: Session) -> AlertCheckResult:
     # 一次載入所有規則用得到的 Signal，不用每組規則 × repo 各查一次
     signal_types = {r.signal_type for r in rules}
     all_signals = db.query(Signal).filter(Signal.signal_type.in_(signal_types)).all()
-    # signal_lookup: {(repo_id, signal_type): Signal} 查找表
+    # signal_lookup: {(repo_id, signal_type): Signal} 對照表
     signal_lookup: dict[tuple[int, str], Signal] = {}
     for s in all_signals:
         key = (s.repo_id, s.signal_type)

@@ -114,7 +114,7 @@ export function ForYouFeed({
   const visible = items.filter((item) => item.feedback !== "dismissed");
 
   return (
-    // 每一則都按了不感興趣時，焦點落到這一區的標題
+    // 每一則都按了不感興趣時，焦點移到這一區的標題
     <div className={styles.recSection} data-testid="for-you-feed" data-focus-region>
       <div className={styles.recSectionHeader}>
         <div>

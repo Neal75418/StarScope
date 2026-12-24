@@ -12,7 +12,7 @@ pytest>=8.3.3,<10.0.0
 pytest-asyncio>=0.24.0,<2.0.0
 pytest-cov>=6.0.0,<8.0.0
 pytest-timeout>=2.3.0,<3.0.0
-# starlette 1.x 的 TestClient 以 httpx2 為準：沒裝會退回 httpx 並發棄用警告，而且型別檢查看到的 TestClient 回應變成 Any。
+# starlette 1.x 的 TestClient 以 httpx2 為準：沒裝會退回 httpx、並發出棄用警告，而且型別檢查看到的 TestClient 回應變成 Any。
 # 只有測試用得到（正式的 GitHub client 用 httpx，打包也不會收進 starlette.testclient）
 httpx2>=2.13.0,<3.0.0
 

@@ -94,7 +94,7 @@ export function useWindowedBatchRepoData(
   // 兩個批次端點對每個要求的 id 都回一格（沒資料回空陣列），所以這些 id 的資料一定換成這批的
   const requestSeqRef = useRef<Map<number, number>>(new Map());
 
-  // Debounce visibleRange 更新，避免快速滾動時過多請求
+  // Debounce visibleRange 更新，避免快速捲動時過多請求
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedVisibleRange(visibleRange);

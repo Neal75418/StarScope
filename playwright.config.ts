@@ -44,7 +44,7 @@ export default defineConfig({
   //     要追蹤清單是空的
   //   - 改伺服器端的全域設定（settings-persistence）：三個瀏覽器同時改會互相覆寫、各自把過期的原值寫回去，
   //     這一輪剩下的時間可能停在錯的值
-  //   - 刪分類、看焦點落在哪一列（focus-rescue-delete）：它會連續建三個分類，別的 spec 剛好同時建的插進中間，
+  //   - 刪分類、看焦點移到哪一列（focus-rescue-delete）：它會連續建三個分類，別的 spec 剛好同時建的插進中間，
   //     落點就不一樣
   // 代價：這些 spec 只在 chromium 跑，且前面任一 project 失敗時不會執行。
   // 只新增自己專屬名稱的資料、跑完就清掉，斷言也不會因為別人的資料而紅的（category-management、for-you-feed）不用收，

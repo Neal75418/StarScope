@@ -441,7 +441,7 @@ async def fetch_all_repos(request: Request, db: Annotated[Session, Depends(get_d
 
     跟排程走同一份實作（services/scheduler.py 的 fetch_all_repos_holding_lock）：一個 repo 失敗只算它失敗、
     遇到限流或 token 被拒（401）就停下這一輪、失敗的不重試（等下一輪排程再抓），並更新診斷頁的抓取時間與早期訊號。
-    與排程共享 fetch_all_lock，防止並發全量抓取。
+    與排程共享 fetch_all_lock，防止兩個全量抓取同時跑。
     """
     _ = request  # 由 @limiter.limit decorator 隱式使用
 
@@ -754,7 +754,7 @@ class SyncStatusOut(BaseModel):
 async def sync_stars(request: Request, db: Annotated[Session, Depends(get_db)]) -> dict:
     """把追蹤清單對齊 GitHub 的 star。
 
-    限流理由：這支會逐頁拉取並可能建立上百列。連按不會更快：前一輪還在跑時，
+    限流理由：這支會逐頁抓取並可能建立上百列。連按不會更快：前一輪還在跑時，
     後來的直接回 skipped_reason 是 already_running 的結果。
     """
     _ = request  # 由 @limiter.limit decorator 隱式使用

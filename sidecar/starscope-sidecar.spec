@@ -30,7 +30,7 @@ a = Analysis(
         # httpx
         'httpx',
         'httpcore',
-        # App modules
+        # 這個專案自己的模組
         'routers',
         'services',
         'db',

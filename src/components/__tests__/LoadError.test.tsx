@@ -283,7 +283,7 @@ describe("LoadError", () => {
     const flush = () => act(async () => {});
 
     it("moves focus to the content that took its place", async () => {
-      // 區塊有標題可落時也一樣：先找附近可以 Tab 到的內容，沒有才落到標題
+      // 區塊的標題是落點時也一樣：先找附近可以 Tab 到的內容，沒有才把焦點移到標題
       const ui = (failed: boolean) => (
         <main data-focus-region>
           <section data-focus-region>
@@ -364,7 +364,7 @@ describe("LoadError", () => {
     });
 
     it("stays in the same card when nothing after it in the card can take focus", async () => {
-      // 換上的圖表不當落點：焦點不跳到下一張卡片（可能在畫面外），落到同一張卡片前面的控制項
+      // 換上的圖表不當落點：焦點不跳到下一張卡片（可能在畫面外），移到同一張卡片前面的控制項
       const ui = (failed: boolean) => (
         <main data-focus-region>
           <div>

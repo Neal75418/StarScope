@@ -29,7 +29,7 @@ STAR_MAGNITUDE_WEIGHT = 0.1
 # 兩者加起來也不得獨力越過門檻，否則兩個毫無共通點、只是都用 Python 且
 # 星數相近的專案就會被存成「相似」。實測 200 repos：門檻 0.1 時存 7,740 列、
 # 改成 0.35 仍存 4,994 列（全是語言＋星等的組合，因為 0.3+0.1=0.4 > 0.35）。
-# 寫成推導式而非常數，是為了讓日後調整權重時這個不變量自動維持。
+# 寫成推導式而非常數，是為了讓日後調整權重時這個不變式自動維持。
 MIN_SIMILARITY_THRESHOLD = LANGUAGE_WEIGHT + STAR_MAGNITUDE_WEIGHT + 0.01
 
 
@@ -274,7 +274,7 @@ class RecommenderService:
     def recalculate_all(self, db: Session) -> dict:
         """
         重新計算所有 repo 的相似度。
-        使用批量預載 + 上三角矩陣避免重複計算，大幅降低 DB 查詢次數。
+        使用批次預載 + 上三角矩陣避免重複計算，大幅降低 DB 查詢次數。
         回傳摘要統計。
         """
         repos, stars_map, topics_map = _preload_all_data(db)

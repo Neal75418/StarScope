@@ -1,5 +1,5 @@
 /**
- * 拿著焦點的元素被移除時，焦點落到哪裡。不經 React，照 React 刪除元素的順序呼叫：
+ * 拿著焦點的元素被移除時，焦點移到哪裡。不經 React，照 React 刪除元素的順序呼叫：
  * 先跑 ref cleanup（元素還在文件裡），再移除元素，最後等排程的 microtask 跑完。
  *
  * jsdom 對 hidden、display:none 與 disabled 的元素呼叫 focus() 不會生效，跟瀏覽器一樣。下面兩種由程式排除：
@@ -141,7 +141,7 @@ describe("row", () => {
   });
 
   it("only tries the row's first same-key control, not its children's", async () => {
-    // 樹的下一個節點自己的 × 停用：它子節點的 × 是另一個項目，不落過去
+    // 樹的下一個節點自己的 × 停用：它子節點的 × 是另一個項目，焦點不移過去
     mount(`
       <div data-focus-region>
         <div id="n0" data-focus-row="node"><button id="d0" data-focus-key="delete">Delete</button></div>

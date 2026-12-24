@@ -71,7 +71,7 @@ def weekly_summary(
     """
     取得最近 days 天的摘要，包含：
     - 新增 stars 總和與 Top gainers / losers（只算比對得了的 repo，數量在 repos_compared）
-    - 期間內觸發的警報與早期信號
+    - 期間內觸發的警報與早期訊號
     - 期間內發表的 HN 提及與新版本（各最多 10 筆）
     - 加速/減速的 repo 數（看目前的訊號，跟 days 無關）
     """

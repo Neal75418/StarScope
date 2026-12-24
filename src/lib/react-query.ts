@@ -71,7 +71,7 @@ export const queryKeys = {
     categoryTree: () => [...queryKeys.repos.all, "categories", "tree"] as const,
   },
 
-  // 早期信號
+  // 早期訊號
   signals: {
     all: ["signals"] as const,
     lists: () => [...queryKeys.signals.all, "list"] as const,

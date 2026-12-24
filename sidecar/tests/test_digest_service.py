@@ -197,7 +197,7 @@ class TestFiltering:
         assert digest["cursor"]["context_signal_id"] == new.id
 
     def test_refetching_a_seen_release_does_not_bring_it_back(self, test_db, mock_repo):
-        # 版本會定期重抓：upsert 刷新 fetched_at 與標題，id 不變
+        # 版本會定期重抓：upsert 更新 fetched_at 與標題，id 不變
         target = _ReleaseTarget(mock_repo.id, mock_repo.owner, mock_repo.name, mock_repo.full_name)
         release = {"id": 777, "tag_name": "v1.0.0", "name": "v1.0.0",
                    "html_url": "https://example.com/r", "published_at": "2026-09-20T00:00:00Z",

@@ -202,7 +202,7 @@ export function useAlertRuleOperations({
   const rulesRef = useRef(rules);
   rulesRef.current = rules;
 
-  // 防止同一規則被並發 toggle（快速雙擊防護）
+  // 防止同一條規則同時送出兩次切換（快速連按兩下）
   const togglingRef = useRef<Set<number>>(new Set());
 
   const handleToggle = useCallback(

@@ -1,5 +1,5 @@
 /**
- * 回填區塊離線時按「重試」、重新連上之後重試鈕拿掉，鍵盤焦點落到哪裡。
+ * 回填區塊離線時按「重試」、重新連上之後重試鈕拿掉，鍵盤焦點移到哪裡。
  * 回填區塊與 useBackfillStatus 用真的，回填狀態的 API 換成假的。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -60,7 +60,7 @@ describe("StarHistoryBackfill focus after the offline retry goes away", () => {
   });
 
   it("moves to the status it read", async () => {
-    // 不落到回填鈕：按下去會開始回填
+    // 焦點不移到回填鈕：按下去會開始回填
     await retryAfterOffline(() => Promise.resolve(status()));
 
     const badge = await screen.findByText(t.starHistory.eligible);
@@ -87,7 +87,7 @@ describe("StarHistoryBackfill focus after the offline retry goes away", () => {
 
 /**
  * 每張卡的星數圖表下面各有一個回填區塊，同一頁可能有好幾個：第一塊照 first 讀，第二塊第一次讀就連不上，
- * 用鍵盤按第二塊的重試，重讀的結果由 secondRetry 決定。落點都要在第二塊（或頁首），不落到第一塊
+ * 用鍵盤按第二塊的重試，重讀的結果由 secondRetry 決定。落點都要在第二塊（或頁首標題），焦點不移到第一塊
  */
 async function retrySecondOfTwo(
   first: () => Promise<BackfillStatus>,
@@ -166,7 +166,7 @@ describe("StarHistoryBackfill focus after the offline retry goes away, with anot
   });
 
   it("moves to the page title, not the other block's backfill button, when its repo cannot be backfilled", async () => {
-    // 落到別塊的回填鈕的話，按 Enter 會替另一個 repo 開始回填
+    // 焦點移到別塊的回填鈕的話，按 Enter 會替另一個 repo 開始回填
     const { firstBlock } = await retrySecondOfTwo(
       () => Promise.reject(new apiClient.ApiError(404, "Not found")),
       () => Promise.resolve(status({ repo_id: 2, can_backfill: false }))

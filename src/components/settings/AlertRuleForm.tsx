@@ -49,7 +49,7 @@ export function AlertRuleForm({
   onCancel,
 }: AlertRuleFormProps) {
   const { t } = useI18n();
-  // 表單關掉時焦點若在裡面，回到打開它的按鈕；那一列已經不在（編輯中被別的操作弄不見）就落到警報區塊的標題
+  // 表單關掉時焦點若在裡面，回到打開它的按鈕；那一列已經不在（編輯中被別的操作弄不見）就移到警報區塊的標題
   const rescueRef = useFocusRescue<HTMLFormElement>({
     to: [editingRuleId === undefined ? "@alert-create" : `@alert-edit-${editingRuleId}`, "region"],
   });
@@ -92,7 +92,7 @@ export function AlertRuleForm({
   };
 
   return (
-    // 可以給焦點：按「建立警報」之後落在表單本身。有名稱才是 form landmark，報讀念得出是哪一個表單
+    // 可以給焦點：按「建立警報」之後焦點移到表單本身。有名稱才是 form landmark，報讀念得出是哪一個表單
     <form
       className="alert-rule-form"
       onSubmit={handleSubmit}

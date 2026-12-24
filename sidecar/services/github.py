@@ -535,7 +535,7 @@ class GitHubService:
 
     @property
     def client(self) -> httpx.AsyncClient:
-        """取得共用的 httpx.AsyncClient（連線池復用）。"""
+        """取得共用的 httpx.AsyncClient（重複使用連線）。"""
         client = self._client
         if client is None or client.is_closed:
             # follow_redirects：GitHub 對改名或轉移過的 repo 回 301（例如 facebook/react → /repositories/10270250），

@@ -340,7 +340,7 @@ class TestDetectViralHN:
             url="https://news.ycombinator.com/item?id=123",
             score=200,
             # published_at 是判斷依據；fetched_at 只是「我們什麼時候抓的」，
-            # 排程每 30 分鐘就刷新它，拿它當時間窗口會恆真
+            # 排程每 30 分鐘就更新它，拿它當時間窗口會恆真
             published_at=utc_now(),
             fetched_at=utc_now(),
         )
@@ -364,7 +364,7 @@ class TestDetectViralHN:
             title="Old HN post",
             url="https://news.ycombinator.com/item?id=old",
             score=500,
-            # 關鍵：發文很舊，但「剛剛才抓到」——正是排程刷新後的真實狀態。
+            # 關鍵：發文很舊，但「剛剛才抓到」——正是排程重抓後的真實狀態。
             # 若判斷依據錯用 fetched_at，這個貼文就會被誤判成「48 小時內爆紅」
             published_at=old_time,
             fetched_at=utc_now(),
@@ -771,11 +771,11 @@ class TestViralHnUsesPublishTimeNotFetchTime:
     """
     「48 小時內上 HN」要看發文時間，不是 StarScope 的抓取時間。
 
-    篩 ContextSignal.fetched_at 的話，抓取排程每 30 分鐘就刷新它一次，
+    篩 ContextSignal.fetched_at 的話，抓取排程每 30 分鐘就更新它一次，
     那個條件恆真。實測：用 fetched_at 篩出 348 筆（含 2021 年的
     uBlock Origin 與 TensorFlow 舊聞），用 published_at 篩出 0 筆。
 
-    weekly_summary 的 HN 區塊有同款的約束：看發文時間，不看抓取時間。
+    weekly_summary 的 HN 區塊有同樣的約束：看發文時間，不看抓取時間。
     """
 
     @staticmethod
@@ -796,7 +796,7 @@ class TestViralHnUsesPublishTimeNotFetchTime:
             repo_id=repo.id, signal_type=ContextSignalType.HACKER_NEWS,
             external_id=f"hn{published_days_ago}", title="Some post",
             url="https://news.ycombinator.com/item?id=1", score=score,
-            # 關鍵：發文很久以前，但「剛剛才抓到」——正是排程刷新後的真實狀態
+            # 關鍵：發文很久以前，但「剛剛才抓到」——正是排程重抓後的真實狀態
             published_at=utc_now() - timedelta(days=published_days_ago),
             fetched_at=utc_now(),
         ))
@@ -901,7 +901,7 @@ class TestDeltasAreNormalisedByActualDaySpan:
     數字會變成三倍；每天都有快照的資料除不除都一樣，用那種資料測，看不出有沒有除。
 
     真實資料裡的誤報：tensorflow/tensorflow 相隔三天的兩筆快照之間增加 266 顆星，
-    不歸一化的偵測器報「今天 +266，平均 65」而觸發暴增。
+    沒有除以天數的偵測器會報「今天 +266，平均 65」而觸發暴增。
     """
 
     @staticmethod

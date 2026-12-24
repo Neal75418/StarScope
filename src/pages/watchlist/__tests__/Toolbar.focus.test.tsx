@@ -1,5 +1,5 @@
 /**
- * 追蹤清單工具列：按「多選」「取消」之後按鈕換掉，鍵盤焦點落到哪裡。
+ * 追蹤清單工具列：按「多選」「取消」之後按鈕換掉，鍵盤焦點移到哪裡。
  */
 import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
@@ -43,7 +43,7 @@ function SelectableToolbar() {
 
 describe("Toolbar focus when selection mode starts and ends", () => {
   it("moves to the selected count after Select is pressed", async () => {
-    // 不落到「全選」：再按一下 Enter 就全選了
+    // 焦點不移到「全選」：再按一下 Enter 就全選了
     const user = userEvent.setup();
     render(<SelectableToolbar />);
     screen.getByTestId("enter-selection-btn").focus();

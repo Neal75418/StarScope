@@ -344,7 +344,7 @@ class TestDiagnosticsBackupSurvivesRestart:
         """前端的「抓取中」讀這個欄位，不是自己的 promise。
 
         手動觸發撞到排程中的抓取時，POST 立刻回 409，本機 promise 當場結束，
-        但抓取還在跑——實測 POST 14ms 返回而真正的抓取 12 秒後才完成。少了這個
+        但抓取還在跑——實測 POST 14ms 就回應，真正的抓取 12 秒後才完成。少了這個
         欄位，畫面在那 12 秒裡會謊稱已完成。
         """
         import asyncio

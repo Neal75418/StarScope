@@ -601,7 +601,7 @@ describe("right after the focus rescue put focus on an element", () => {
   });
 
   it("Tab on it is not a repeat", () => {
-    // 剛落下就按 Tab 往下走是正常的連打
+    // 焦點剛移過去就按 Tab 往下走，是正常的連打
     mount('<button id="retry">Retry</button><button id="land">Export</button>');
     pressRetryThenLand(0);
 

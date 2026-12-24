@@ -36,7 +36,7 @@ from logging_config import setup_logging
 # 超過代表卡死（例如 DNS 黑洞），讓 launchd 下一輪重來比掛著好。
 RUN_TIMEOUT_SECONDS = 900
 
-# 備份補跑門檻：cron 02:00 只在 App 恰好開著時觸發，收集器負責兜底。
+# 備份補跑門檻：cron 02:00 只在 App 恰好開著時觸發，漏掉的由收集器補跑。
 BACKUP_STALE_HOURS = 24
 
 # launchd 以腳本執行，__name__ 是 "__main__"：寫死名稱，日誌裡才看得出是這個檔
@@ -68,7 +68,7 @@ async def run_once() -> str:
     try:
         result = await run_collection_cycle(caller="collector")
 
-        # 備份兜底：超過 24 小時沒備份就補一次
+        # 超過 24 小時沒備份就補跑一次
         backup_ok = _backup_if_stale()
 
         # 心跳不能對抓取失敗說「ok」：job 把可恢復錯誤吞掉是為了不讓排程中斷，

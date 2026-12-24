@@ -1,6 +1,6 @@
 /**
  * 資料引擎一直沒有回應時整頁是說明與「立即重試」：按了之後連上，說明整個換成頁面。
- * 焦點在按鈕上時落到頁面的標題。這時頁面一定還沒載入過（連上過才會掛頁面）：說明先被 Suspense 藏起來、標題晚一點才掛上。
+ * 焦點在按鈕上時移到頁面的標題。這時頁面一定還沒載入過（連上過才會掛頁面）：說明先被 Suspense 藏起來、標題晚一點才掛上。
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen, act, cleanup, fireEvent } from "@testing-library/react";

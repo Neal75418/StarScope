@@ -1,6 +1,6 @@
 /**
- * 通知中心清除一則通知、或全部標為已讀之後，鍵盤焦點落到哪裡；落到的那一則念出來的名稱分得出兩則一模一樣的警報；
- * 從通知導頁、下拉收起來時不救。
+ * 通知中心清除一則通知、或全部標為已讀之後，鍵盤焦點移到哪裡；移到的那一則念出來的名稱分得出兩則一模一樣的警報；
+ * 從通知導頁、下拉收起來時，救援不移動焦點（焦點掉到頁面本身），也不記警告。
  * 通知中心、useNotifications 與輪詢查詢用真的，API 與系統通知換成假的；假後端記得哪些清除過。
  */
 
@@ -110,7 +110,7 @@ afterEach(() => {
 
 describe("NotificationCenter focus after a notification is cleared", () => {
   it("moves to the next notification itself", async () => {
-    // 不落在下一則的本體：Enter 會導頁
+    // 焦點不移到下一則裡可以按的那一塊：按 Enter 會導頁
     const user = userEvent.setup();
     renderCenter();
     const dropdown = await openDropdown(user);
@@ -122,7 +122,7 @@ describe("NotificationCenter focus after a notification is cleared", () => {
   });
 
   it("moves to the dropdown title after the last notification is cleared", async () => {
-    // 不落到鈴鐺：鈴鐺上按 Enter 會收起下拉
+    // 焦點不移到鈴鐺：鈴鐺上按 Enter 會收起下拉
     alerts = [alert];
     const user = userEvent.setup();
     renderCenter();
@@ -188,7 +188,7 @@ describe("NotificationCenter focus after a notification is cleared", () => {
 
 describe("NotificationCenter focus after marking everything as read", () => {
   it("moves to the dropdown title once the button goes away", async () => {
-    // 不落到第一則通知：Enter 會導頁
+    // 焦點不移到第一則通知：按 Enter 會導頁
     const user = userEvent.setup();
     renderCenter();
     const dropdown = await openDropdown(user);

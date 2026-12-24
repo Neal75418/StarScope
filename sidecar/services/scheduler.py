@@ -116,7 +116,7 @@ _health_lock = threading.Lock()
 
 
 def _update_health(**kwargs: float | int | str | None) -> None:
-    """線程安全地更新排程健康狀態。"""
+    """更新排程健康狀態（執行緒安全）。"""
     with _health_lock:
         _scheduler_health.update(kwargs)
 
@@ -320,7 +320,7 @@ async def fetch_all_repos_job(skip_recent_minutes: int = 30) -> dict[str, int | 
     """
     背景工作：抓取追蹤清單中所有 repo。
     根據設定的間隔定期執行。
-    使用 fetch_all_lock 防止與 router 手動刷新同時跑。
+    使用 fetch_all_lock 防止與手動觸發的全量抓取（router）同時跑。
 
     Args:
         skip_recent_minutes: 跳過此分鐘數內已抓取的 repo（預設 30）。

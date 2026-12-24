@@ -259,7 +259,7 @@ class TestReposEndpoints:
 
         回 200 的話「我沒做」與「做完了」在呼叫端長得一模一樣——前端的 apiCall
         只取 data，message 會被丟掉——畫面因此會謊稱抓取已完成。實測：POST 14ms
-        返回而真正的抓取 12 秒後才結束。
+        就回應，真正的抓取 12 秒後才結束。
         """
         from services.scheduler import fetch_all_lock
 
