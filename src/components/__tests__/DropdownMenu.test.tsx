@@ -99,7 +99,6 @@ describe("DropdownMenu", () => {
   it("ArrowDown moves focus to next item", async () => {
     renderMenu();
     await userEvent.click(screen.getByTestId("trigger"));
-    // 初始 focus 在 JSON
     expect(screen.getByText("JSON")).toHaveFocus();
 
     await userEvent.keyboard("{ArrowDown}");

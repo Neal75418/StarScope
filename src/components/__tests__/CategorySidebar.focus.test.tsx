@@ -193,7 +193,8 @@ describe("CategorySidebar focus after a category disappears", () => {
 
   it("takes over when the dialog closes and the category disappears in the same commit", async () => {
     // handler 晚一個 microtask 才換掉樹：關框與列消失在同一次 commit，焦點還在框裡。
-    // 刪除流程日後在關框前多等一下，這條就變成跟上一條一樣（列先消失），同一次 commit 沒有測試走到：由 commits 擋
+    // 刪除流程若在關框前多等一個 setTimeout，列會先消失，這條就變得跟上一條一樣，這個檔就沒有測試走到
+    // 「同一次 commit」：最後一行用 commits 的紀錄確認兩者真的同時消失
     const user = userEvent.setup();
     const commits: string[] = [];
     render(
@@ -209,12 +210,13 @@ describe("CategorySidebar focus after a category disappears", () => {
     await deleteWithKeyboard(user, "Backend");
 
     await waitFor(() => expect(buttonOf("Tools", "Delete category")).toHaveFocus());
-    // 框開著的最後一次 commit 之後，下一次就是列與框一起不在（不論先消失的是列還是框都會紅）
+    // 列與框都還在的最後一次 commit 之後，下一次就是兩者一起不在（先消失的不論是列還是框都會紅）
     expect(commits[commits.lastIndexOf("row=true dialog=true") + 1]).toBe("row=false dialog=false");
   });
 
   describe("collapsing a parent", () => {
-    // fireEvent.click 不移動焦點，模擬點擊時焦點沒有跟著移動的情況。真的滑鼠點擊在兩個引擎都會先把焦點移出子分類
+    // fireEvent.click 不移動焦點，模擬點擊時焦點沒有跟著移動的情況。真的滑鼠點擊在 Chromium 與 macOS 的 WebKit
+    // 都會先把焦點移出子分類
     it("hands focus to the collapse button when focus was in one of the children", async () => {
       renderSidebar([FRONTEND, BACKEND]);
       fireEvent.click(screen.getByLabelText("Expand"));
@@ -264,7 +266,8 @@ describe("CategorySidebar focus after a category disappears", () => {
 
       reread([FRONTEND]);
 
-      // 編輯鈕沒有在別的列上找同一顆，那一列也不是落點：落到區塊標題
+      // 編輯鈕沒有標 data-focus-key，不會去鄰列找同一顆；鄰列也沒有標成落點（標 data-focus-row 的那層要有
+      // tabindex=-1 才算）：落到區塊標題
       await waitFor(() =>
         expect(screen.getByRole("heading", { name: "Categories" })).toHaveFocus()
       );

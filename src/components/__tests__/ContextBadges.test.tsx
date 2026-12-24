@@ -143,8 +143,6 @@ describe("ContextBadges", () => {
     expect(button).toHaveClass("context-badge-hn");
   });
 
-  // ==================== 未覆蓋分支的新測試 ====================
-
   it("formatValue falls back to the full label when it contains no number", () => {
     const unknownBadge: ContextBadge = {
       type: "hn",
@@ -320,7 +318,8 @@ describe("ContextBadges", () => {
   });
 
   it("collapse and re-expand also retries after a failure", async () => {
-    // 讀不到時沒有資料、算過期：收起再展開會重讀
+    // 讀不到之後收起再展開會重讀。app 裡是因為還沒有資料；這裡的 client staleTime 是 0，讀過的也會重讀，
+    // 看不出是哪個原因
     const user = userEvent.setup();
     mockGetContextSignals
       .mockRejectedValueOnce(new Error("boom"))

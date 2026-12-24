@@ -371,7 +371,7 @@ describe("the dashboard after the bell finds alerts triggered in the background"
   });
 
   it("counts an alert the bell finds on its own poll while the dashboard is open", async () => {
-    // 排程或背景收集器觸發的：app 裡沒有任何寫入，只有鈴鐺的輪詢讀得到
+    // 排程或背景收集器觸發的：app 裡沒有任何寫入，這裡由鈴鐺的輪詢讀到
     render(shell(<DashboardPage />));
     await dashboardShows("1");
     expect(
@@ -435,8 +435,9 @@ describe("the dashboard after the bell finds alerts triggered in the background"
   }
 
   it("still lets a re-read of both copies wait for the dashboard's new read", async () => {
-    // app 裡的寫入兩份一起重讀、讀完才 resolve（invalidateTriggeredAlerts）。儀表板那次讀取還在路上時鈴鐺讀到新警報：
-    // 要換成新的讀取，而且那次重讀要等到新的讀完，不能拿警報之前的那次結束
+    // 鈴鐺與儀表板都在畫面上、都讀到過時，invalidateTriggeredAlerts 把兩份一起重讀，都讀完才 resolve（例外見它的說明）。
+    // 儀表板那份還在路上時鈴鐺讀到新警報：儀表板要另外送一次新的讀取，invalidateTriggeredAlerts 也要等新的這次讀完，
+    // 不能提早 resolve（舊的那次是新警報之前送的）
     render(shell(<DashboardPage />));
     await dashboardShows("1");
     expect(
@@ -473,7 +474,8 @@ describe("the dashboard after the bell finds alerts triggered in the background"
   });
 
   it("counts an alert that arrives while a read of the dashboard was still on its way when it was left", async () => {
-    // 離開儀表板時那次讀取還在路上：沒掛著時 invalidate 不重讀，那次讀取回來會把「要重讀」清掉
+    // 離開儀表板時，新警報之前送的那次讀取還在路上。沒掛著時 invalidate 只標成要重讀、不會馬上重讀，
+    // 那次讀取回來又會把標記清掉：不先取消它的話，5 分鐘內回到儀表板看到的還是舊的
     const { rerender } = render(shell(<DashboardPage />));
     await dashboardShows("1");
     expect(

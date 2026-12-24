@@ -1,6 +1,9 @@
 /**
- * 通知中心按「全部標為已讀」時後端沒有確認成功：通知中心、useNotifications、輪詢查詢與 toast 用真的，
- * API 與系統通知換成假的。假的通知清單記得規則刪了沒：刪了之後觸發紀錄跟著不在，讀回來是空的。
+ * 通知中心標已讀、清除時畫面怎麼顯示、要不要說沒做成：
+ * - 按「全部標為已讀」，後端還沒回應、沒做成，或警報已經不在
+ * - 標一則已讀後又按清除，兩個都沒做成（這裡只驗回到未讀，沒驗提示），或只有標已讀沒做成
+ * 通知中心、useNotifications、輪詢查詢與 toast 用真的，API 與系統通知換成假的。假的通知清單記得規則刪了沒：
+ * 刪了之後觸發紀錄跟著不在，讀回來是空的。
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -143,7 +146,8 @@ describe("NotificationCenter when acknowledging does not go through", () => {
   });
 
   it("shows it unread again when marking it read and then clearing it both fail", async () => {
-    // 兩個確認都還在路上；清除失敗時加回的是按清除當下的樣子（已讀），重讀後要照後端改回未讀
+    // 標已讀與清除的請求都還在路上、之後都失敗：清除失敗時加回的是按清除當下的樣子（已讀），
+    // 最後要回到未讀（標已讀失敗時的還原、失敗後的重讀都會改回）
     const answers: ((reason: Error) => void)[] = [];
     const waitForAnswer = () =>
       new Promise<never>((_resolve, reject) => {

@@ -1,7 +1,7 @@
 /**
  * 按「重試」之後焦點在哪。恢復時整個錯誤畫面換成頁面：焦點若在按鈕上，落到頁面的標題。
  * 又失敗時 React 把錯誤畫面拆掉重建，按下去的按鈕不在了：落到新的錯誤畫面的標題。
- * 兩個錯誤畫面都要走：平常的那個（照語言設定）與拿不到語言設定時的備用（這裡固定英文）。
+ * 兩個錯誤畫面都要走：平常的那個（文字來自 I18nContext）與沒有 I18nContext 時的備用（自己讀語言設定，這裡設成英文）。
  */
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

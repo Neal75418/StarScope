@@ -394,7 +394,7 @@ describe("GitHubConnection writes", () => {
       withCause(copy.errors.startFailed, t.failure.githubUnavailable)
     );
     expect(screen.queryByText(/Failed to initiate/)).toBeNull();
-    // 卡片回到未連線、可以再按一次連結（不是重讀狀態的「連線錯誤」）
+    // 卡片回到未連線，可以再按一次連結
     expect(screen.getByRole("button", { name: copy.connect })).toBeInTheDocument();
   });
 
@@ -568,7 +568,7 @@ describe("GitHubConnection writes", () => {
     });
 
     it("does not say it is unclear again when it reads as connected later", async () => {
-      // 收起來之後又讀到連著（例如在別處又連上了）：講的還是早就做完的那一次
+      // 「不確定有沒有斷開」收起來之後又讀到連著（例如在別處又連上了）：不能再冒出來，它講的是早就斷開的那一次
       vi.mocked(getGitHubConnectionStatus)
         .mockResolvedValueOnce(CONNECTED)
         .mockResolvedValueOnce(DISCONNECTED)
@@ -587,7 +587,7 @@ describe("GitHubConnection writes", () => {
   });
 
   it("keeps saying disconnecting did not happen until it is dismissed, even once it reads as disconnected", async () => {
-    // 自己收起來的只有「不確定」：伺服器明說沒做成的，留給使用者關
+    // 讀到未連線時會自己收起來的只有逾時的「不確定」：伺服器回了錯誤的（這裡是 500），說明留給使用者關
     vi.mocked(getGitHubConnectionStatus)
       .mockResolvedValueOnce(CONNECTED)
       .mockResolvedValue({ connected: false });

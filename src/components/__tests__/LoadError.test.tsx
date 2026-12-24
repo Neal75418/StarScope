@@ -129,7 +129,7 @@ describe("LoadError", () => {
 
     it("does not take focus when the retry goes away later, after a press that already had its answer", () => {
       // webkit 用滑鼠按重試、這次是別的原因失敗、按鈕留著；之後沒有人按，按鈕自己消失
-      //（例如資料引擎重新連上後自動再產生）：不把焦點拉到說明、把它捲進畫面
+      //（例如資料引擎重新連上後自動再產生）：不把焦點搶到說明上
       const { rerenderWith } = renderLoadError();
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
       rerenderWith({ isRetrying: true });
@@ -223,7 +223,8 @@ describe("LoadError", () => {
     });
 
     it("does not take focus the next time the retry goes away, once it was used", () => {
-      // 按過、結果讓按鈕消失時焦點已經在搜尋框，沒有移；之後同一個實例又出現重試中的按鈕、再消失：這次沒有人用過
+      // 按過重試，但按鈕消失時焦點已經在搜尋框，所以沒有移到說明。之後同一個實例又出現重試中的按鈕、再消失：
+      // 這一次沒有人按過，不能把焦點移過去
       const onRetry = vi.fn();
       const ui = (retry: (() => void) | undefined, isRetrying: boolean) => (
         <>
@@ -282,7 +283,7 @@ describe("LoadError", () => {
     const flush = () => act(async () => {});
 
     it("moves focus to the content that took its place", async () => {
-      // 區塊有標題可落時也一樣：內容比標題近
+      // 區塊有標題可落時也一樣：先找附近可以 Tab 到的內容，沒有才落到標題
       const ui = (failed: boolean) => (
         <main data-focus-region>
           <section data-focus-region>
@@ -414,7 +415,7 @@ describe("LoadError", () => {
     });
 
     it("does not take focus when the retry was pressed without taking focus", async () => {
-      // webkit 用滑鼠按重試：焦點本來就在 body，不是使用者正在用鍵盤待的地方
+      // webkit 用滑鼠按重試時焦點本來就在 body：使用者沒有失去鍵盤位置，不用把焦點移到內容上
       const ui = (failed: boolean) => (
         <main data-focus-region>
           <section>

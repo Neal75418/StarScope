@@ -300,7 +300,7 @@ describe("AddRepoDialog", () => {
   });
 
   it("does not close on ESC while an input method is composing in the input", () => {
-    // 注音、日文等輸入法組字到一半按 Esc 是取消組字，對話框與已經打的字要留著
+    // 注音、日文等輸入法組字到一半按 Esc 是取消組字，不能關掉對話框（關掉的話，打好的字下次打開時就清空了）
     render(<AddRepoDialog isOpen={true} onClose={mockOnClose} onAdd={mockOnAdd} />);
 
     fireEvent.keyDown(screen.getByPlaceholderText("owner/repo or GitHub URL"), {

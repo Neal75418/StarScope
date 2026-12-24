@@ -478,7 +478,7 @@ describe("CategorySidebar", () => {
         'Changes to "Backend" were not saved. Try again.'
       )
     );
-    // 對話框留著，打好的內容還在
+    // 對話框留著讓人重試（打好的內容還在不在，這裡沒有驗）
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
@@ -796,7 +796,6 @@ describe("CategorySidebar", () => {
       await Promise.resolve(); // flush stale promise 的 .then 鏈
     });
 
-    // stale 回應已完整落地後，斷言它沒有覆寫
     expect(nameInput.value).toBe("Backend-fresh");
   });
 });
