@@ -305,7 +305,7 @@ describe("useBackfillStatus", () => {
     await waitFor(() => expect(result.current.isOffline).toBe(false));
     expect(result.current.error).toBeNull();
     expect(result.current.statusLoad.failed).toBe(true);
-    // 讀不到不算更新過：「上次更新」不能變成剛剛
+    // 讀不到不算更新過：畫面上的更新時間不能變成剛剛
     expect(result.current.lastUpdated).toBeNull();
   });
 

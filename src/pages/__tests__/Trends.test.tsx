@@ -283,7 +283,7 @@ describe("Trends", () => {
   });
 
   it("does not claim 'nothing tracked' before the watchlist has been read", () => {
-    // 追蹤清單還在讀或讀不到時 repos 也是 []：不看 reposLoad.ready 的話會先說「你還沒追蹤任何儲存庫」
+    // 追蹤清單還在讀或讀不到時 repos 也是 []：不看 reposLoad.ready 的話會先說「你還沒有追蹤任何儲存庫」
     mockWatchlistRepos = [];
     mockWatchlistReady = false;
     renderTrends();
@@ -662,7 +662,7 @@ describe("Trends", () => {
     async (_state, load, checkTable, label) => {
       // 開著篩選、換了語言或最低星數之後換成另一批：篩選鈕若跟著消失，表格停在空的、也關不掉
       const user = userEvent.setup();
-      // 有追蹤（排行榜上的就是追蹤清單裡的）：不然空狀態先說「還沒追蹤任何儲存庫」
+      // 有追蹤（排行榜上的就是追蹤清單裡的）：不然空狀態先說「你還沒有追蹤任何儲存庫」
       mockWatchlistRepos = [{ full_name: "facebook/react" }, { full_name: "vuejs/vue" }];
       mockTrendsReturn.trends = [
         makeTrending({ id: 1, rank: 1, full_name: "facebook/react" }),

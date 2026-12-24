@@ -275,7 +275,7 @@ test.describe("Status colors", () => {
       .locator('button:has-text("Create Alert"), button:has-text("建立警報")')
       .click();
     const form = page.locator(".alert-rule-form");
-    // 名稱與門檻有 required，瀏覽器會先擋；選「指定儲存庫」卻不選，才會走到表單自己的驗證
+    // 名稱與門檻有 required，瀏覽器會先擋；選「選定儲存庫」卻不挑是哪一個，才會走到表單自己的驗證
     await form.locator("input").first().fill("e2e-probe-alert");
     await form.locator('input[type="number"]').fill("1");
     await form.locator('input[type="radio"]').nth(1).check();

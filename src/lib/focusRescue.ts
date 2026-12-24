@@ -4,7 +4,8 @@
  * 標記元素在 ref cleanup 時（元素還在文件裡）記下原位置與鄰列，等同一輪 commit 結束後的 microtask 看最終的 DOM，
  * 焦點真的掉了才依序嘗試落點。對話框陷阱還焦點的目標被移除時，也由這裡依同樣的規則接手。
  * 放好焦點之後的一小段時間，落點上的 Enter／Space 由擋重複當成重複（protectRescueLanding）。
- * 換頁與整頁換掉時落點是新頁的標題，它晚很多才掛上：先記下「等標題接手」，由 PageTitle 掛上時取走（requestPageLanding）。
+ * 換頁與整頁換掉時落點是新頁的標題，它可能晚很多才掛上（頁面要先載入）：先記下「等標題接手」，由 PageTitle 掛上時取走
+ * （requestPageLanding）。
  *
  * 標記：
  * - `data-focus-region`：區塊。限定鄰列與 next／prev／near 的範圍；區塊裡自己的 `data-focus-landing` 是 region 落點
@@ -319,7 +320,8 @@ function* candidates(target: FocusTarget, plan: Plan): Generator<Element> {
 
 /**
  * 換頁時呼叫（App 的 handlePageChange）：新頁的標題掛上時，焦點若掉了（舊頁連同拿著焦點的控制項一起不在、
- * 或被 Suspense 藏起來）就落到標題。新頁 lazy 載入、中間還可能先經過載入畫面，等不到同一輪的 microtask
+ * 或被 Suspense 藏起來）就落到標題。第一次造訪的頁面要先載入、中間還可能經過載入畫面，等不到同一輪的 microtask；
+ * 造訪過的頁也靠它（例如在儀表板的警報卡片上按 Enter 換到設定頁）
  */
 export function requestPageLanding(): void {
   pendingPageLanding = true;

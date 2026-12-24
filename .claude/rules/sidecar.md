@@ -132,7 +132,7 @@ TriggeredAlert、RepoSnapshot、Signal、ContextSignal、EarlySignal…）沒有
   擋不住同一使用者的程式（macOS 量過讀得到 sidecar 的環境變數，範圍見 `session_auth.py` 的 docstring）
 - `LocalRequestGuardMiddleware`：不分模式，Host 必須是 loopback、帶 Origin 就必須在 `ALLOWED_ORIGINS`
 - ⚠️ `add_middleware` 後加的在外層：`CORSMiddleware` 必須**最後** add。沒接住的例外由 `UnhandledErrorMiddleware`
-  轉成 500 才會經過 CORS。順序錯了，內層的 403／500 不帶 CORS header，前端只顯示「Network error」
+  轉成 500 才會經過 CORS。順序錯了，內層的 403／500 不帶 CORS header，前端讀不到、只能當成連不上資料引擎
   （`tests/test_cors_on_error_responses.py` 守住）
 - ⚠️ 第二層擋不住跨站 GET（`<img src>` 不帶 Origin）⇒ **GET 端點不能改資料、不能寫 GitHub**
 - ⚠️ 改 Tauri 平台或 scheme 時同步 `get_allowed_origins()`：漏一個＝那個平台每個請求 403（Windows 是 `http://tauri.localhost`）

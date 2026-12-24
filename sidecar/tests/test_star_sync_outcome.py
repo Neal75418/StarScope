@@ -287,7 +287,7 @@ def test_a_repo_gone_from_github_does_not_block_starring_the_rest(client, test_d
 
 
 def test_names_not_found_locally_are_reported(client, test_db):
-    """列出之後被改名的：回應說是哪幾個，畫面才說得出「名稱變了，按同步重新列出」，不是按了沒反應"""
+    """列出之後被改名的：回應說是哪幾個，畫面才說得出它們改了名、要按「立即同步」重新列出，不是按了沒反應"""
     repo = _tracked(test_db, 1, "a/one")
     github = FakeGitHub(stars=[_star(3, "a/remote")])
     _sync_via_settings_page(client, github)

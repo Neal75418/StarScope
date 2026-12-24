@@ -455,7 +455,7 @@ ALLOWED_ORIGINS = get_allowed_origins()
 
 # ⚠️ 後 add 的在外層。由外到內：CORS → Logging → UnhandledError → LocalRequestGuard → SessionAuth。
 # CORS 一定要最外層：內層 middleware 自己回的 403／500 不帶 CORS header 的話，前端讀不到，
-# 只會顯示「Network error」。有測試守住的順序：CORS 在會自己回錯誤的三層（UnhandledError、LocalRequestGuard、
+# 只能當成連不上資料引擎。有測試守住的順序：CORS 在會自己回錯誤的三層（UnhandledError、LocalRequestGuard、
 # SessionAuth）外面、UnhandledError 在 Logging 內層（tests/test_cors_on_error_responses.py），LocalRequestGuard 在
 # Logging 內層（tests/test_local_request_guard.py）。其他幾對的先後沒有測試。
 

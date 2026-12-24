@@ -871,7 +871,7 @@ describe("Compare when the watchlist cannot be read", () => {
   });
 
   it("says the watchlist failed to load instead of saying 0 repositories are tracked", () => {
-    // 讀不到時說「至少要追蹤 2 個，目前 0 個」再給一顆去探索的按鈕，等於叫使用者從頭來過
+    // 讀不到時說「對比需要至少 2 個追蹤中的儲存庫（目前 0 個）」再給一顆去探索的按鈕，等於叫使用者從頭來過
     mockReposQueryState = { data: undefined, isError: true, errorUpdateCount: 1 };
     render(<Compare />);
 

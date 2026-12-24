@@ -956,7 +956,7 @@ def resolve_github_token() -> str | None:
     """從 Keyring/資料庫（OAuth）或環境變數解析 GitHub token。
 
     這是「目前用哪個 token」的單一來源：GitHubService 與連線狀態查詢都必須走它，
-    否則會出現「API 打得通但設定頁顯示未連接」這種不一致（env token 情境）。
+    否則會出現「API 打得通但設定頁顯示未連線」這種不一致（env token 情境）。
 
     Raises:
         TokenUnreadableError: Keyring 讀不到，環境變數也沒有：不能當成沒連結 GitHub

@@ -115,7 +115,7 @@ async def get_connection_status() -> dict:
 
     回傳是否已連線、使用者名稱及 API 速率限制資訊。
     不是純讀取：GitHub 不接受存著的 token（401）時會清掉它與同步紀錄，回 connected false；
-    Keyring 裡的卻刪不掉時回 503 TOKEN_NOT_DELETED（main.py），什麼都不清。
+    Keyring 裡的卻刪不掉、或確認不了刪掉沒有時回 503 TOKEN_NOT_DELETED（main.py），什麼都不清。
     確認不了（逾時、連不上、GitHub 回了其他狀態）時回 502，不回 connected false；
     讀不到 Keyring，而且環境變數沒有 token、或 GitHub 回 401 時，回 503 TOKEN_UNREADABLE。細節見 GitHubAuthService.get_connection_status。
     """
@@ -140,7 +140,7 @@ def disconnect() -> dict:
 
     從 Keyring（與舊版留在資料庫的）移除 OAuth token。
     斷開之後 GitHub 服務改用環境變數的 token（有設的話），沒有就不帶 token。
-    Keyring 裡的 token 刪不掉時回 503 TOKEN_NOT_DELETED（main.py），什麼都不清。
+    Keyring 裡的 token 刪不掉、或確認不了刪掉沒有時回 503 TOKEN_NOT_DELETED（main.py），什麼都不清。
     """
     auth_service = get_github_auth_service()
     was_connected = auth_service.disconnect()

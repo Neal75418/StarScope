@@ -138,7 +138,7 @@ async function connectToRust(gen: number) {
 
 /**
  * 探測失敗記一筆，同一個原因只記一次：冷啟動期間每 FAST_PROBE_MS 就落空一次，
- * 換了原因（例如程式錯誤而不是連線被拒）才再記，否則「永遠連不上」會查不到線索。
+ * 換了原因（例如程式錯誤而不是連線被拒）才再記，開發時才查得到連不上的原因（正式版的 logger 不輸出）。
  */
 function noteProbeFailure(reason: string) {
   if (reason === lastProbeError) return;

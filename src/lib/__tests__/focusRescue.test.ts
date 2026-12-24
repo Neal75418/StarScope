@@ -1169,7 +1169,7 @@ describe("return targets (dialogs closing)", () => {
 });
 
 describe("waiting for the page title", () => {
-  // 換頁時新頁的標題晚很多才掛上：PageTitle 掛上時呼叫 takePendingPageLanding()，拿到 true 才接手焦點
+  // 換頁時新頁的標題可能晚很多才掛上：PageTitle 掛上時呼叫 takePendingPageLanding()，拿到 true 才接手焦點
   const ENTER = { key: "Enter", code: "Enter" };
   const dispatchKey = (target: EventTarget, type: "keydown" | "keyup", init: KeyboardEventInit) => {
     const event = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });

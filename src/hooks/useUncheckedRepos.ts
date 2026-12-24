@@ -8,7 +8,10 @@ import { getSyncStatus } from "../api/client";
 import type { UncheckedRepos } from "../api/types";
 import { queryKeys } from "../lib/react-query";
 
-/** 同步狀態還沒讀到、讀不到或舊版 sidecar 沒回時是 null：畫面不說「沒有」，也不說「還沒檢查」 */
+/**
+ * 同步狀態從沒讀到過，或舊版 sidecar 沒回這一欄時是 null：畫面不說「沒有」，也不說「還沒檢查」。
+ * 讀到過之後重讀失敗的話，留著上一次的數字。
+ */
 export function useUncheckedRepos(): UncheckedRepos | null {
   const { data } = useQuery({
     queryKey: queryKeys.repos.syncStatus(),

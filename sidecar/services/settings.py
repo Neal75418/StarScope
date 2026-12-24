@@ -77,7 +77,7 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
     Raises:
         TokenUnreadableError: GITHUB_TOKEN 在 Keyring 讀不到，不論 DB 裡有沒有
         RuntimeError: Keyring 不算讀不到（裡面沒有 GITHUB_TOKEN，或沒有可用的密碼儲存），
-            而 DB 裡舊版留下的 token 搬不進 Keyring
+            而 DB 裡舊版留下的 token 沒搬成：寫不進 Keyring，或寫進去了但 DB 那一份刪不掉
     """
     # GITHUB_TOKEN 使用 Keyring 特殊處理
     if _is_token_key(key):

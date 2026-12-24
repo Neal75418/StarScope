@@ -255,7 +255,8 @@ def _configure(repo: Path, config: str, attributes: str = "") -> None:
     ],
 )
 def test_blocks_tokens_whatever_the_diff_settings(repo: Path, config: str, attributes: str):
-    """外部 diff 工具（例如 difftastic）、textconv、binary 屬性、強制上色都會讓 git diff 不給 + 開頭的新增行。"""
+    """外部 diff 工具（例如 difftastic）、binary 屬性、強制上色都會讓 git diff 不給 + 開頭的新增行；
+    textconv 給的是轉換過的文字（這裡的 true 什麼都不輸出）。"""
     _configure(repo, config, attributes)
     _stage(repo, "notes.txt", f"{_token('gho')}\n")
 

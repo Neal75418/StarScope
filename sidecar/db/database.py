@@ -150,7 +150,7 @@ class SchemaNeedsMigration(RuntimeError):
 def _needs_migration_reason(table: Table, col: Column) -> str | None:
     """這個缺少的欄位能不能用 ADD COLUMN 補齊；不能就回傳原因。
 
-    SQLite 的 ADD COLUMN 只接受「可為空、或有常數預設值」的欄位。UNIQUE 它本來就補不上
+    表裡有資料時，SQLite 的 ADD COLUMN 只接受「可為空、或有常數預設值」的欄位。UNIQUE 它本來就補不上
     （非唯一索引不在此列：ensure_columns 的索引階段會另外補）；FOREIGN KEY 其實 SQLite
     接受 `ADD COLUMN … REFERENCES`，但 SQLAlchemy 的 CreateColumn 不會產出 REFERENCES
     子句——所以這兩種若放行，都會靜默補成沒有約束的欄位，新資料庫（create_all）與既有
@@ -185,18 +185,17 @@ def ensure_columns(target_engine: Engine | None = None, metadata: MetaData | Non
 
     能力邊界——做兩件事：對既有表 ADD COLUMN，以及把**非唯一索引**對齊 model
     （缺的建立，同名但欄位不同或是 partial 的先 DROP 再建；新欄位、既有欄位都算；對既有資料不會失敗、冪等）。
-    原則：能安全補的一律補，補了會炸資料的一律拒絕。
     下列差異**偵測得到**，會拋 SchemaNeedsMigration 讓啟動當場失敗而不是默默跳過：
       - 新欄位 NOT NULL 且沒有 server_default（既有列沒有值可填）
-      - 新欄位帶 FOREIGN KEY、unique=True／唯一索引，或被任何表級約束涵蓋
+      - 新欄位帶 FOREIGN KEY、unique=True／唯一索引，或被表級約束涵蓋（用文字寫的 CHECK 除外，見下）
       - 同名的索引在資料庫裡是唯一、在 model 是非唯一
     下列差異**偵測不到**，會靜默留著（不只這些）：改型別、改名（新名字被當成新欄位：補得上就補，補不上就拋錯；
     舊欄位留著）、刪欄位、在既有欄位上加唯一約束或唯一索引、拿掉它們（上面那種同名索引除外）、
-    文字型 CheckConstraint、需要回填的資料。這些只能靠人判斷——
+    用文字寫的表級 CHECK（寫在欄位上的會跟著欄位補上）、需要回填的資料。這些只能靠人判斷——
     `.claude/rules/sidecar.md` 的「schema 變更」一節列了該引入 alembic 的條件。
 
     NOT NULL + server_default 會補成 `DEFAULT <常數> NOT NULL`（SQLite 接受常數
-    預設值；CURRENT_TIMESTAMP 這類非常數會被 SQLite 拒絕而大聲失敗）。
+    預設值；CURRENT_TIMESTAMP 這類非常數，表裡有資料時會被 SQLite 拒絕而大聲失敗）。
 
     不是原子的：pysqlite 不會為 DDL 開交易，每個 ADD COLUMN 各自生效。中途 raise
     時已補上的欄位會留著——它們各自都是合法的，下次啟動從缺的那個繼續。

@@ -134,7 +134,8 @@ describe("useFocusTrap", () => {
   });
 
   it("blocks Tab when the container has nothing focusable", () => {
-    // 確認框處理中：兩顆按鈕都停用，焦點落在 body。Tab 不能走到框後面的頁面
+    // 框裡沒有地方可以停（按鈕全部停用、焦點在 body）時，Tab 也不能走到框後面的頁面。
+    // 現在的對話框處理中都還有只標 aria-disabled、能聚焦的按鈕，走不到這裡，這條是保險
     const container = createContainer("button", "button");
     container.querySelectorAll("button").forEach((button) => {
       button.disabled = true;

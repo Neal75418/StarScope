@@ -1,7 +1,7 @@
 /**
  * 批次取得一組 repo 的早期訊號，並整理出有未確認訊號的 repo（reposWithBreakouts：哪一種訊號都算，不只 breakout）。
  *
- * 讀不到時兩份都是空的，畫面看起來跟沒有訊號一樣：呼叫端要看 load 說出來。
+ * 這組 repo 從沒讀到過時兩份都是空的，畫面看起來跟沒有訊號一樣：呼叫端要看 load 說出來。
  */
 
 import { useMemo } from "react";

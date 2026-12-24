@@ -118,7 +118,7 @@ describe("InterestsSection", () => {
   });
 
   it("says the interests failed to load instead of asking the user to add some", async () => {
-    // 讀不到時說「尚無興趣項目，新增 3–5 個」，使用者會以為清單不見了而重加一遍
+    // 讀不到時說「尚無興趣項目」、請他新增 3–5 個，使用者會以為清單不見了而重加一遍
     vi.mocked(apiClient.getInterests).mockRejectedValue(new Error("boom"));
     renderSection();
 

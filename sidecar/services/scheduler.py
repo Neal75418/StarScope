@@ -488,7 +488,7 @@ async def fetch_all_repos_holding_lock(
             #    「啟動」與「定期」兩條路徑（背景收集器跑的也是那一輪）。
             #
             # 這裡是 run_detection 唯一的呼叫端：拿掉的話不會再有新的訊號，既有的過期（3 或 7 天）後，記過偵測完成時間的
-            # 資料庫一直顯示「上次檢查了 N 個專案，目前沒有訊號」（時間不再更新），看不出偵測停了。成本：94 個 repo 實測 22 ms。
+            # 資料庫一直顯示「上次檢查了 N 個專案，目前沒有訊號」，看不出偵測停了。成本：94 個 repo 實測 22 ms。
             try:
                 from services.anomaly_detector import run_detection
                 detection = run_detection(db)
@@ -537,7 +537,7 @@ def check_alerts_job() -> str | None:
 
                 problem: str | None = None
                 if result.failed_rule_ids:
-                    # 不記為已檢查：診斷頁的「最近警報檢查」會說剛檢查過
+                    # 不記為已檢查：診斷頁的「最近做完的定時警報檢查」會說剛檢查過
                     log.error(
                         f"{len(result.failed_rule_ids)} 條規則沒有檢查完"
                         f"（rule id: {result.failed_rule_ids}），這輪不記為已檢查"

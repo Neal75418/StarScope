@@ -2,7 +2,7 @@
 錯誤回應也要帶 CORS header。
 
 前端對 sidecar 是跨來源請求：回應沒有 Access-Control-Allow-Origin 時，瀏覽器不讓 fetch
-讀到它，前端只拿到 TypeError，顯示成「Network error」，看起來跟 sidecar 掛掉一模一樣。
+讀到它，前端只拿到 TypeError，只能當成連不上資料引擎，跟 sidecar 掛掉分不出來。
 CORS header 是 CORSMiddleware 加的，在它外面產生的回應就沒有：middleware 自己回的 403 與沒接住的例外變成的 500
 最容易落在外面。
 

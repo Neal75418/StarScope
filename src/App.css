@@ -1784,7 +1784,7 @@ main
 }
 
 /* 不用 text-transform: uppercase：中文表頭不受影響，只有含拉丁字母的
-   「Fork 7天Δ」「Issue 7天Δ」會被大寫成 FORK／ISSUE，變成一排表頭裡
+   「Fork 7 天 Δ」「Issue 7 天 Δ」會被大寫成 FORK／ISSUE，變成一排表頭裡
    只有那兩欄長得不一樣 */
 .trends-table th {
   font-size: 12px;
@@ -4170,7 +4170,7 @@ button.stat-card {
   color: var(--danger-fg);
 }
 
-/* 值是說明文字（例如「尚未設定規則」）時縮小字級。必須排在 .stat-value 之後：
+/* 值是說明文字（例如「未設定規則」）時縮小字級。必須排在 .stat-value 之後：
    同特異度靠順序決勝，放在前面等於沒寫（Chromium／WebKit 實測會以
    25px/600 全尺寸渲染）。.trend-* 是兩個 class 的選擇器、特異度更高，顏色仍由它決定；
    muted 卡片不帶 trend，所以不衝突。 */

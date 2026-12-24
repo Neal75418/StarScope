@@ -3,7 +3,7 @@
 
 Starlette 對沒接住的例外由最外層的 ServerErrorMiddleware 回 500，它在所有
 add_middleware 的外面，那個回應不會帶 CORS header。前端是跨來源呼叫 sidecar，
-讀不到回應就只能顯示「Network error」，跟 sidecar 掛掉分不出來。
+讀不到回應就只能當成連不上資料引擎，跟 sidecar 掛掉分不出來。
 @app.exception_handler(Exception) 也一樣掛在 ServerErrorMiddleware 上，繞不開。
 
 回應不帶例外訊息：訊息裡可能有本機路徑或 SQL，traceback 只進日誌。

@@ -181,7 +181,7 @@ class TestAlertRules:
         assert data["operator"] == rule.operator
 
     def test_update_rule_applies_to_all_repos_when_repo_id_is_null(self, client, test_db, mock_repo):
-        """編輯表單把「指定儲存庫」改成「所有儲存庫」時送 repo_id: null。"""
+        """編輯表單把「選定儲存庫」改成「全部儲存庫」時送 repo_id: null。"""
         rule = _create_rule(test_db, mock_repo)
 
         response = client.patch(f"/api/alerts/rules/{rule.id}", json={"repo_id": None})

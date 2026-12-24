@@ -33,7 +33,7 @@ struct SidecarState {
 
 /// sidecar 固定的 port：與 sidecar/main.py 的 PORT 預設、前端 src/config.ts 一致
 const SIDECAR_PORT: u16 = 8008;
-/// 檢查 port 被誰佔著的總時間上限（連線加讀回應）：對方慢慢回也不能拖住 sidecar 的啟動
+/// 檢查 port 被誰佔著的總時間上限（連線加讀回應）：對方慢慢回也不能一直等，等到有結果才能回報 port 被佔著
 const PORT_PROBE_BUDGET: Duration = Duration::from_secs(1);
 /// 佔著 port 的是 StarScope 時，等它放開的上限。上一個 app 剛關：cleanup_sidecar 在 Unix 送 SIGTERM，
 /// 沒結束的話 SIDECAR_STOP_TIMEOUT（3 秒）後 SIGKILL（Windows 直接 kill）；
@@ -170,8 +170,8 @@ fn get_session_secret(state: tauri::State<'_, SessionSecretState>) -> String {
 #[cfg(target_os = "macos")]
 use objc2_app_kit::{NSWindow, NSWindowButton, NSWindowCollectionBehavior};
 
-/// 停用 macOS 原生全螢幕按鈕，繞過 macOS 26 beta 全螢幕切換時的當機問題。
-/// See: https://github.com/tauri-apps/tauri/issues/11336
+/// 停用 macOS 原生的全螢幕按鈕：macOS 26 beta 上切換全螢幕時，app 會在系統的 SkyLight 框架裡當掉。
+/// macOS 26 正式版還會不會，沒驗過。
 #[cfg(target_os = "macos")]
 fn disable_fullscreen_button(window: &tauri::WebviewWindow) {
     if let Err(e) = window.with_webview(|webview| {
@@ -603,7 +603,7 @@ mod tests {
 
     #[test]
     fn port_holder_gives_up_on_a_holder_that_never_finishes_answering() {
-        // 接了連線卻一點一點慢慢回：探測要有總時間上限，不能拖住 sidecar 的啟動
+        // 接了連線卻一點一點慢慢回：總時間上限一到就當成別的程式佔著，不一直等
         use std::io::{Read, Write};
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();

@@ -49,7 +49,7 @@ export interface AppStatus {
 /** Rate limit 橫幅自動消失時間（毫秒）。 */
 const RATE_LIMIT_BANNER_DURATION_MS = 60_000;
 
-/** Rust 回報的原因決定橫幅說什麼；沒有原因就是一般的「沒有回應，正在重試」 */
+/** Rust 回報的原因決定橫幅說什麼；沒有原因就是一般的「資料引擎沒有回應，正在自動重試…」 */
 function downMessage(block: SidecarBlock | null): StatusMessageKey {
   switch (block?.kind) {
     case "port_in_use":

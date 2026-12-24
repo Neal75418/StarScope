@@ -3,7 +3,7 @@
  * 捲動的是整個文件；追蹤清單的清單檢視另外在自己的框裡捲。jsdom 沒有版面，捲動位置只有真的瀏覽器量得到。
  * 不需要進 DB_MUTATING_SPECS：會寫入的請求都攔下、不送到 sidecar；追蹤清單用 route 回固定資料，斷言也不看別的 spec
  * 會改的資料。
- * 一律用鍵盤操作：螢幕鎖定時 WebKit 收不到滑鼠事件。
+ * 不用滑鼠操作：螢幕鎖定時 WebKit 收不到滑鼠事件。
  */
 
 import { test, expect, type Page } from "@playwright/test";

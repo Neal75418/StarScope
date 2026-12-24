@@ -107,8 +107,6 @@ class TestStartupResilience:
         async with lifespan(app):
             await asyncio.sleep(0.01)  # 讓 task 執行並失敗
 
-        # 如果到這裡沒拋出，表示 shutdown 正確消化了 task 的例外
-
 
 class TestStartupRoundCleansSnapshots:
     """App 啟動那一輪收集的最後清快照，不看上次什麼時候清過：App 的 24 小時排程每次啟動都從「現在＋24 小時」重新計時，

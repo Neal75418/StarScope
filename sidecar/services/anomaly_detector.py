@@ -248,7 +248,7 @@ def _build_prev_weeks_span_map(db: Session, repo_ids: list[int]) -> dict[int, in
     見 analyzer._backtrack_days）。這裡回的是那兩筆舊快照之間隔了幾天（20–30 天）。
 
     舊快照照 analyzer 的規則重找（_snapshot_pair）。「當天」用這兩筆訊號 calculated_at 的 UTC 日期，不用偵測當下的日期：
-    calculate_signals 在寫當天快照的同一個交易裡算出並寫入這兩筆；這一輪抓取失敗或略過的 repo，訊號是之前某天算的。
+    calculate_signals 在寫當天快照的同一個交易裡算出並寫入這兩筆；這一輪抓取失敗或略過的 repo，訊號是上一次抓取成功時算的，可能是更早的日子。
 
     不在結果裡的 repo，detect_breakout 退回名目的 BREAKOUT_NOMINAL_PREV_WEEKS_DAYS：
     - 找不到當時的快照：那兩筆舊快照有一筆被快照清理刪掉（保留天數最少 30 天），而這個 repo 之後沒有抓成功、訊號沒有重算；
@@ -639,7 +639,7 @@ class AnomalyDetector:
         return signals
 
     def detect_all_counting_checked(self, db: Session) -> tuple[list["EarlySignal"], int]:
-        """同 detect_all，另外回傳檢查完的 repo 數：有快照、detect_all_for_repo 也沒丟例外的。某個 repo 失敗時只記一行就繼續，
+        """同 detect_all，另外回傳檢查完的 repo 數：有快照、detect_all_for_repo 也沒丟例外的。某個 repo 失敗時記進日誌就繼續，
         回來的訊號清單看不出有沒有真的檢查過（每個都失敗時跟「都沒有訊號」一樣是空的）；
         沒有快照的（星標同步剛匯入、抓取還沒成功過）照樣跑偵測，但只檢查得到 HN 熱門（不需要星數），不算檢查過：
         「上次檢查了 N 個」說的是看星數變化的那幾種檢查"""

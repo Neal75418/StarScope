@@ -1,6 +1,8 @@
 """
-時間工具函式，確保日期時間處理一致。
-所有時間戳皆為 UTC naive datetime（無 tzinfo），與 SQLite 儲存格式一致。
+時間工具函式。
+
+資料庫的 DateTime 欄位一律存不帶時區的 UTC（naive datetime）。
+feed_date 與 local_time_text 寫出來的文字用本機時區。
 """
 
 from datetime import datetime, timezone, date
@@ -8,9 +10,8 @@ from datetime import datetime, timezone, date
 
 def utc_now() -> datetime:
     """
-    取得當前 UTC 時間，回傳 naive datetime（無 tzinfo）。
-    SQLite 儲存不帶時區資訊的 datetime，因此所有時間戳
-    必須為 naive 以確保比較一致。
+    現在的 UTC 時間，不帶時區，跟資料庫的 DateTime 欄位同一種。
+    帶時區的跟不帶的比大小或相減會丟 TypeError。
     """
     return datetime.now(timezone.utc).replace(tzinfo=None)
 

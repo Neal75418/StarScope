@@ -30,8 +30,8 @@ trap 'rm -rf "$work_dir"' EXIT
 diff_file="$work_dir/diff"
 
 # diff 先寫進暫存檔，不接管線：git 自己出錯時 set -e 會中止，不會被當成「沒找到」而放行。
-# 一律要 unified diff 的文字：外部 diff 工具、textconv、binary 屬性、含 NUL 的檔案、強制上色，
-# 都會讓 git diff 不給以 + 開頭的新增行。-M：純改名不算新增，不受使用者的 diff.renames 設定影響
+# 一律要 unified diff 的原文：外部 diff 工具、binary 屬性、含 NUL 的檔案、強制上色，都會讓 git diff 不給以 + 開頭的新增行；
+# textconv 給的是轉換過的文字，token 可能已經變樣或不見。-M：純改名不算新增，不受使用者的 diff.renames 設定影響
 staged_diff() {
   git diff --cached --no-color --no-ext-diff --no-textconv --text -M --unified=0 "$@" > "$diff_file"
 }

@@ -482,7 +482,7 @@ describe("BatchAddBar", () => {
   });
 
   it("rejected for going too fast: says nothing was added and to wait a moment", async () => {
-    // 被本機的節流擋下時伺服器一筆都沒處理，不能說「可能只加入了一部分」
+    // 被本機的節流擋下時伺服器一筆都沒處理，不能說「不確定加入了幾個」
     mockBatchAddRepos.mockRejectedValue(
       new ApiError(429, "Rate limit exceeded: 5 per 1 minute", "LOCAL_RATE_LIMIT")
     );
@@ -498,7 +498,7 @@ describe("BatchAddBar", () => {
   });
 
   it("stopped because the keyring can't be read: says nothing was added and why", async () => {
-    // 伺服器停在第一筆要寫 GitHub 的，前面的不用寫：一筆都沒加，不能說「不確定加了幾個」
+    // 伺服器停在第一筆要寫 GitHub 的，前面的不用寫：一筆都沒加，不能說「不確定加入了幾個」
     mockBatchAddRepos.mockRejectedValue(
       new ApiError(503, "GitHub token could not be read from the keyring", "TOKEN_UNREADABLE")
     );

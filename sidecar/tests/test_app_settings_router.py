@@ -292,7 +292,7 @@ class TestResetAllData:
 
 
 class TestDiagnosticsAlertCheckProblem:
-    """「最近警報檢查」只有時間時，分不出排程沒跑與每輪都有規則沒檢查完：最近一輪沒做完就說出來"""
+    """「最近做完的定時警報檢查」只有時間時，分不出排程沒跑與每輪都有規則沒檢查完：最近一輪沒做完就說出來"""
 
     @staticmethod
     def _health(failure, failed_rules):

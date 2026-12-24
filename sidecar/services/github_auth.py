@@ -284,11 +284,11 @@ class GitHubAuthService:
             TokenUnreadableError: 讀不到 Keyring，而且環境變數沒有 token、或 GitHub 回 401（main.py 回 503）
             httpx.TransportError: 問 GitHub 時逾時或連不上（main.py 回 502）
             GitHubAPIError: GitHub 回了 200、401 以外的狀態，或改連時回了 200 以外的狀態（main.py 回 502；403 帶 GITHUB_FORBIDDEN）
-            TokenDeleteError: GitHub 回 401，但 Keyring 裡的 token 刪不掉（main.py 回 503）
+            TokenDeleteError: GitHub 回 401，但 Keyring 裡的 token 刪不掉，或確認不了刪掉沒有（main.py 回 503）
             其他刪 token 時的錯誤（例如 Keyring 刪掉了、刪資料庫那一份時出錯）照樣往上丟，見 _delete_stored_token
         """
         # 必須與 GitHubService 用同一套解析（Keyring → DB → 環境變數）。
-        # 只查 get_setting 會漏掉 env token：API 明明打得通，設定頁卻顯示「未連接」。
+        # 只查 get_setting 會漏掉 env token：API 明明打得通，設定頁卻顯示「未連線」。
         token = resolve_github_token()
         # 讀得到 Keyring 了：之前因為讀不到而沒有 token 的 service 跟著換上（沒有 token 也換，這時是沒連結）。
         # 不等 GitHub 回應：確認不了（502、逾時）時也讀得到。跟連結或中斷交錯時的情形見 note_github_token_readable
