@@ -5,7 +5,8 @@
  * - 處理中的按鈕與欄位用 aria-disabled（欄位再加唯讀），不用 disabled：停用正拿著焦點的元素，瀏覽器會把焦點移到 body
  * - 按 Esc 收起選單時焦點交回打開它的按鈕：選單裡拿著焦點的元素跟著選單拿掉，焦點同樣會掉到 body
  *
- * 寫入的請求一律攔住，量完才讓它失敗（route.abort），不會送到 sidecar：不寫資料庫
+ * 測試的操作會送出的寫入一律攔住，量完才讓它失敗（route.abort），不會送到 sidecar。例外是開探索頁的那一條：別的 spec 剛好
+ * 加了興趣時，前端會自己送「產生推薦」，這裡沒有攔，斷言也不看它
  */
 
 import { test, expect, type Page, type Route } from "@playwright/test";

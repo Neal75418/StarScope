@@ -8,23 +8,20 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(async () => ({
   plugins: [
     react(),
-    // Bundle 分析器（僅在 build 時生成）
+    // Bundle 分析報告：只有 npm run build:analyze（設了 ANALYZE）才產生
     process.env.ANALYZE &&
       visualizer({
         filename: "dist/stats.html",
         open: true,
         gzipSize: true,
         brotliSize: true,
-        template: "treemap", // sunburst, treemap, network
+        template: "treemap",
       }),
   ].filter(Boolean),
 
-  // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
-  //
-  // 1. prevent Vite from obscuring rust errors
+  // 不清畫面：tauri dev 時 vite 跟 cargo 印在同一個終端機，清掉的話 Rust 的錯誤訊息會被推到畫面外
   clearScreen: false,
 
-  // Build optimizations
   build: {
     // Safari 照 src-tauri/tauri.conf.json 宣告的最低 macOS：12.3 內建的是 15.4，兩個要一起改。其餘是 Vite 7 的預設目標。
     // 不能用 Vite 8 的預設（safari16.4／chrome111）：CSS 的 media query 會被改寫成 range 語法 (width<=768px)，
@@ -46,7 +43,7 @@ export default defineConfig(async () => ({
   // 兩邊仍共用 node_modules/.vite/deps，會互相刪掉重打
   cacheDir: process.env.STARSCOPE_E2E ? "node_modules/.vite-e2e" : undefined,
 
-  // 2. tauri expects a fixed port, fail if that port is not available
+  // src-tauri/tauri.conf.json 的 devUrl 寫死 1420：port 被佔時直接失敗，不要換下一個
   server: {
     port: 1420,
     strictPort: true,
@@ -59,7 +56,7 @@ export default defineConfig(async () => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
+      // src-tauri 由 tauri dev 自己監看、重編。
       // 另外排除測試產物：npm run test:coverage 會在 coverage/ 寫出約 400 個
       // HTML 檔，vite 預設會監看它們，於是跑完覆蓋率之後 npm run dev 會被
       // 幾百次 page reload 洗版，每次都重掛整個 app 並重抓所有 API。

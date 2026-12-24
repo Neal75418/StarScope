@@ -42,7 +42,7 @@ stop_sidecar() {
     kill -0 "$PID" 2>/dev/null || return 0
     sleep 1
   done
-  # 子行程也一起收：萬一哪天換回 onefile，它會多一個 bootloader 父行程
+  # 子行程也一起收：打包成 onefile 的 binary（目前打包成 onedir）會多一個行程，$PID 是 bootloader、Python 在它的子行程裡
   pkill -9 -P "$PID" 2>/dev/null || true
   kill -9 "$PID" 2>/dev/null || true
 }

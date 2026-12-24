@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 /**
  * 跳至主要內容的連結（skip link）：讓用鍵盤的人略過整排導覽列。
  * 平時隱形、拿到焦點才顯示，壞了從畫面看不出來，靠這支守住。
- * 只讀不寫，不需要進 DB_MUTATING_SPECS。
+ * 只讀不寫，斷言也不看資料庫裡的資料，不需要進 DB_MUTATING_SPECS。
  */
 test.describe("Skip to content", () => {
   test.beforeEach(async ({ page }) => {

@@ -50,7 +50,9 @@ added_lines_match() {
 }
 
 # 要印的檔名、commit 標題、ref 名稱（$1）放進 shown；本身疑似 token 時換成 $2 的說明，照印等於印出 token。
-# 檔名裡有 token、又有新增內容的檔一定會列到：diff 的 +++ 那行以 + 開頭，這種改動會被擋。標題與 ref 名稱則沒有別的地方會擋。
+# 檔名含 token 的檔只要改了內容（只刪一行也算）就會走到這裡：diff 的 +++ 那行帶著檔名、又以 + 開頭，會被當成新增 token，
+# 接著要印出這個檔名。
+# commit 標題與 ref 名稱裡的 token 這支腳本不擋，只是不印。
 # grep 自己出錯時分不出是不是，也不印
 name_to_show() {
   local rc=0
@@ -61,22 +63,22 @@ name_to_show() {
 }
 
 # 一個 commit 自己有沒有新增 token，結果放在 added（true／false）。後面接 -- 與路徑的話只看那幾個檔（逐檔列出是哪個檔時用）。
-# 用跟擋 staged 內容時同一個比對（added_lines_match）、同樣讓 git 一律給出新增行的參數：另外寫一份 git log -G 的話，
-# 改名、binary 檔、textconv、跟 token 同一行的非 UTF-8 位元組（macOS 的 git 在 UTF-8 locale 下比不到）都要各補一次，漏一種就看不到。
-# - --remerge-diff（git 2.36 起）：merge commit 只看它自己多做的改動（跟 git 自動 merge 的結果比）。預設的 dense-combined
-#   在解衝突時把兩邊都留下的話，被合併那邊原有的 token 行也是 + 開頭，會把沒加 token 的 merge commit 算進來。
-#   例外是 binary 檔衝突時改用對方含 token 的版本：git 自動 merge 留的是目前分支的版本，這個 merge commit 也會被算進來
-#   （多算一個，加 token 的那個 commit 照樣找得到）
-# - octopus merge（parent 超過兩個）git 不做 remerge-diff，只印一行警告、沒有 diff。--cc 也不行：它不吃 --text（binary、
-#   含 NUL 的檔只印 Binary files differ），octopus 在同一段也改了東西時，parent 帶進來的 token 行也印成 + 開頭。
-#   改成跟每個 parent 各比一次，每個都比得到新增的 token 才算：token 從某個 parent 帶進來的話，跟那個 parent 比就沒有。
-#   至少兩個 parent 各帶進別的 parent 沒有的 token 行（同一個 token 放在不同檔也算），或 octopus 改名又大改、
-#   改名偵測認不出來時，會多算這個 merge commit（帶進 token 的 commit 照樣找得到）
-# - --root：使用者設了 log.showRoot=false 時，git show 不給 root commit 的 diff（合併沒有共同歷史的分支、推新的 orphan 分支時會有）
+# ⚠️ 只能當一般的指令呼叫，不能放進 if、while、&&、|| 的條件裡：在條件裡跑的函式 set -e 不生效，git 出錯時會拿沒寫完的 diff 比、
+# 當成沒找到。呼叫它的 find_token_commits、list_files_adding_token 也一樣。
+# - 比對跟擋 staged 內容時是同一套（added_lines_match，加上讓 git 一律給出新增行的參數）：另外寫一份 git log -G 的話，
+#   改名、binary 檔、textconv、跟 token 同一行的非 UTF-8 位元組（macOS 的 git 在 UTF-8 locale 下比不到）都要各補一次，漏一種就看不到
+# - --remerge-diff（git 2.36 起）：merge commit 只看它自己多做的改動（跟 git 自動 merge 的結果比），不算被合併那邊原有的 token 行
+# - octopus merge（parent 超過兩個）git 不做 remerge-diff、沒有 diff，--cc 又不吃 --text（binary、含 NUL 的檔看不到內容）：
+#   改成跟每個 parent 各比一次，每個都比得到新增的 token 才算。token 從某個 parent 帶進來的話，跟那個 parent 比就沒有
+# - --root：使用者設了 log.showRoot=false 時，git show 不給 root commit 的 diff
 # - --no-show-signature：使用者設了 log.showSignature、commit 有簽章時，git show／git log 會多印簽章檢查的結果
-#   （沒設 gpg.ssh.allowedSignersFile 時每個 commit 還在 stderr 多一行 error:，看起來像檢查本身壞了）
-# 只能當一般的指令呼叫，不能放進 if、while、&&、|| 的條件裡：在條件裡跑的函式 set -e 不生效，git 出錯時會拿沒寫完的 diff 比、
-# 當成沒找到。下面兩個呼叫它的函式也一樣
+# 下面的情況會多算，沒加 token 的 commit 也被當成加了（真正加 token 的那個在要看的範圍裡時照樣找得到；不在範圍裡，
+# 例如已經推過的，就只列出多算的這個）：
+# - 原本就有的 token 又出現在新增的行：改到或搬動那一行（只改縮排、換行字元也算）、複製檔案、改名又大改到改名偵測認不出來。
+#   一般 commit 與 merge commit 都會
+# - 檔名含 token 的檔改了內容（見 name_to_show）
+# - merge 時 binary 檔衝突，改用對方含 token 的版本：git 自動 merge 留的是目前分支的版本
+# - octopus 至少兩個 parent 各帶進別的 parent 沒有的 token 行（同一個 token 放在不同檔也算）
 commit_adds_token() {
   local commit="$1" parents="$2" parent
   shift 2
@@ -172,38 +174,18 @@ if [ "${1:-}" = "--merged-commits" ]; then
   exit 0
 fi
 
-# --pre-push <URL>：由 .husky/pre-push 呼叫，<URL> 是 git 給 hook 的第二個參數（這次推送的目的地）；stdin 是 git 給的
-# 「<local ref> <local sha> <remote ref> <remote sha>」，一行一個要推的 ref。cherry-pick、rebase、快轉 merge 都不經過
-# pre-commit 與 pre-merge-commit；被合併那邊先加 token、之後又刪掉時，pre-merge-commit 比的 merge 結果裡也沒有 token。
-# 不管哪一種，加了 token 的 commit 在 push 時都會送出去，所以這裡逐一看這次要送出、目的地還沒有的 commit
-# （每個 commit 怎麼判斷見 commit_adds_token），只印 commit id 與檔名。
-# - 目的地還沒有的：從要推的 commit 往回走，目的地已經有的 commit 走得到的不看。目的地有什麼從兩處來：
-#   - 每一行的 remote sha：git 從推送的那一側拿到的，一定在目的地上（新的 ref 是全 0，跟本機沒有的 sha 一起濾掉）。
-#     刪除 ref 的那幾行也算：hook 跑的時候那個 ref 還在目的地上
-#   - git ls-remote 問目的地現在有哪些 ref。git 決定送哪些物件時看的也是目的地給的 ref。本機的 remote-tracking ref
-#     代替不了：遠端刪了分支之後它還在，set-url 換了 repo、設了 pushurl 時它記的是另一個 repo
-# - ls-remote 拿到 URL 會再解析一次：先看是不是某個遠端的名稱，再套 url.<base>.insteadOf（fetch 那一側的改寫，
-#   push 那一側用的是 pushInsteadOf）。git 給 hook 的 URL 已經改寫過，再解析一次可能變成別的 repo：例如 fetch 走鏡像、
-#   push 回正本的設定，問到的是鏡像，鏡像有、目的地沒有的 commit 就沒看就送出去。所以先用 ls-remote --get-url
-#   （只在本機算、不連線）確認 URL 不會變才問；會變的話不問，只用 remote sha 排除：多看、不漏看，只推新分支時整段歷史都看。
-#   只比字串：同一個 repo 換一種寫法也算會變（例如 https 抓、ssh 推，兩種寫法的遠端都設了改寫），照樣不問。
-#   這種設定下，歷史裡有早就推過的舊 token 時，每推一個新分支都會被擋，要用 git push --no-verify
-# - 跟 git 實際送的還是可能不同：ls-remote 拿的是讓人 fetch 的那份 ref，伺服器可以讓 push 時看到的少一些
-#   （receive.hideRefs）；只有那些 ref 走得到的 commit，git 會再送一次、這裡不看（它們已經在目的地上）。
-#   目的地借用別的 repo 的物件（alternates，例如 fork）時，git 知道那些不用送，這裡照看。
-#   不問 ls-remote 的時候，目的地其他 ref 走得到的也照看。目的地是空的時整段歷史都要看
-# - 目的地有、本機沒有的 sha（別人推的、自己沒 fetch）先濾掉：拿來排除的話 rev-list 會出錯，
-#   rev-list 的 --ignore-missing 又會連要推的那邊一起略過。ref 可能上千個（tag），一律從 stdin 給 rev-list，不放在參數裡。
-#   問本機有沒有時設 GIT_NO_LAZY_FETCH（git 2.45 起；更舊的 git 不認得，照樣會抓）：partial clone 裡本機沒有的物件
-#   預設會一個個去 promisor 遠端抓，目的地的 ref 多時很慢，promisor 也沒有時還印出 fatal:。只設在那一行：
-#   後面比 diff 時，要推的 commit 本機缺的檔案內容還是要抓
-# - ls-remote 失敗時（只開 push、不開 fetch 的目的地，或一時連不上）也只用 remote sha 排除，不擋：git 先連上目的地、
-#   拿到每一行的 remote sha 才跑 hook（目的地不存在、連不上時 push 在那之前就失敗了），排除它們不會漏看。
-#   ls-remote 印到一半的輸出不用
-# - 每一行從右邊切：後三欄不會有空白，local ref 是使用者寫的來源，可以有（git push origin ':/fix 0:refs/heads/x'）。
-#   兩個 sha 看不懂就擋下
-# - local sha 全 0 是刪除遠端的 ref，沒有要送的 commit
-# - tag 指向 tree 或 blob 時 rev-list 什麼都不給、也不出錯：看不到裡面的內容，擋下、不當成沒找到
+# --pre-push <URL>：由 .husky/pre-push 呼叫。<URL> 是 git 給 hook 的第二個參數（這次推送的目的地）；stdin 也是 git 給的，
+# 一行一個要推的 ref：「<local ref> <local sha> <remote ref> <remote sha>」。找到 token 時只印 commit id 與檔名。
+# - 看哪些 commit：這次要送出、目的地還沒有的每一個（每個怎麼判斷見 commit_adds_token）。cherry-pick、rebase、快轉 merge 不經過
+#   pre-commit 與 pre-merge-commit；被合併那邊先加 token、之後又刪掉時，pre-merge-commit 比的 merge 結果裡也沒有。
+#   不管哪一種，加了 token 的那個 commit 都會送出去，所以逐個看
+# - 目的地有什麼：每一行的 remote sha，加上 git ls-remote 問到的 ref（git 決定送哪些物件時看的也是目的地給的 ref）。
+#   不用本機的 remote-tracking ref：遠端刪了分支之後它還在，set-url 換了 repo、設了 pushurl 時它記的是另一個 repo
+# - ls-remote 問不到、或問到的可能不是目的地時，只用 remote sha 排除：多看、不漏看。代價是只推新分支時整段歷史都看，
+#   歷史裡有早就推過的舊 token 時，每推一個新分支都會被擋，要用 git push --no-verify
+# - 看不懂的行、指向的不是 commit 的 ref（tag 指向 tree 或 blob）：擋下
+# - 跟 git 實際送的可能差一點：伺服器可以讓 push 時看到的 ref 比 ls-remote 少（receive.hideRefs），只有那些 ref 走得到的 commit
+#   git 會再送一次、這裡不看（它們已經在目的地上）；目的地借用別的 repo 的物件（alternates，例如 fork）時，git 知道不用送的這裡照看
 if [ "${1:-}" = "--pre-push" ]; then
   url="${2:-}"
   if [ -z "$url" ]; then
@@ -227,6 +209,7 @@ if [ "${1:-}" = "--pre-push" ]; then
   : > "$work_dir/remote_shas"
   not_commits=""
   unreadable=""
+  # 從右邊切：後三欄不會有空白，local ref 是使用者寫的來源，可以有（git push origin ':/fix 0:refs/heads/x'）
   while IFS= read -r line; do
     remote_sha="${line##* }"
     rest="${line% *}"
@@ -238,11 +221,14 @@ if [ "${1:-}" = "--pre-push" ]; then
       unreadable="${unreadable}   ${shown}"$'\n'
       continue
     fi
+    # 刪除 ref 的行也算：hook 跑的時候那個 ref 還在目的地上
     echo "$remote_sha" >> "$work_dir/remote_shas"
+    # local sha 全 0 是刪除遠端的 ref，沒有要送的 commit
     case "$local_sha" in
       *[!0]*) ;;
       *) continue ;;
     esac
+    # tag 指向 tree 或 blob 時 rev-list 什麼都不給、也不出錯：不在這裡擋的話會被當成沒找到
     if ! git rev-parse -q --verify "$local_sha^{commit}" > /dev/null; then
       name_to_show "$local_ref" "（ref 名稱疑似 token，不印出；用 git for-each-ref 自己看（會印出名稱））"
       not_commits="${not_commits}   ${shown}"$'\n'
@@ -250,8 +236,13 @@ if [ "${1:-}" = "--pre-push" ]; then
     fi
     echo "$local_sha" >> "$work_dir/revs"
   done
+  # git 給 hook 的 URL 已經改寫過，ls-remote 會再解析一次（遠端的名稱、url.<base>.insteadOf），可能變成別的 repo：
+  # 例如 fetch 走鏡像、push 回正本的設定，問到的是鏡像，鏡像有、目的地沒有的 commit 就沒看就送出去。
+  # 所以先用 --get-url 看 URL 會不會變（只在本機算、不連線），會變就不問。只比字串：同一個 repo 換一種寫法也算會變
+  # （例如 https 抓、ssh 推，兩種寫法的遠端都設了改寫）
   ls_remote_url="$(git ls-remote --get-url "$url")"
-  # ls-remote 放在條件裡：失敗時 set -e 不中止，改走 else
+  # ls-remote 放在條件裡：失敗時（只開 push、不開 fetch 的目的地，或一時連不上）set -e 不中止，改走 else。不擋：git 先連上目的地、
+  # 拿到每一行的 remote sha 才跑 hook，只用它們排除不會漏看。ls-remote 印到一半的輸出不用
   if [ "$ls_remote_url" != "$url" ]; then
     echo "ℹ️  這次推送的 URL 交給 git ls-remote 會變成另一個 URL（設了 url.<base>.insteadOf，或 URL 剛好是某個遠端的名稱），問到的可能不是推送的目的地：不問，改成只用 git 給的 remote sha 排除，要看的 commit 比較多（只推新分支時整段歷史都看），會比較久"
   elif git ls-remote "$url" < /dev/null > "$work_dir/remote_refs"; then
@@ -259,8 +250,12 @@ if [ "${1:-}" = "--pre-push" ]; then
   else
     echo "ℹ️  git ls-remote 問不到目的地現在有哪些 ref（見上面的訊息）：改成只用 git 給的 remote sha 排除，要看的 commit 比較多（只推新分支時整段歷史都看），會比較久"
   fi
+  # 本機沒有的 sha（別人推的、自己沒 fetch，還有新 ref 的全 0）先濾掉：拿來排除的話 rev-list 會出錯。
+  # GIT_NO_LAZY_FETCH（git 2.45 起；更舊的 git 不認得，照樣會抓）：partial clone 裡本機沒有的物件預設會一個個去 promisor 遠端抓，
+  # 目的地的 ref 多時很慢，promisor 也沒有時還印出 fatal:。只設在這一行：後面比 diff 時，要推的 commit 本機缺的檔案內容還是要抓
   GIT_NO_LAZY_FETCH=1 git cat-file --batch-check < "$work_dir/remote_shas" > "$work_dir/remote_objects"
   awk '$2 != "missing" { print "^" $1 }' "$work_dir/remote_objects" >> "$work_dir/revs"
+  # 從 stdin 給：目的地的 ref 可能上千個（tag），不放在參數裡。
   # 只刪 ref 的 push 只有要排除的、沒有要推的：rev-list 什麼都不給、也不出錯
   find_token_commits --stdin < "$work_dir/revs"
   if [ -s "$work_dir/token_commits" ]; then

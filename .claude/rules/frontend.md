@@ -16,9 +16,10 @@ paths:
   只守得到 class 名那一層。要驗實際外觀得在瀏覽器量 `getComputedStyle()`
 - E2E selector：**斷言目標**一律用 `data-testid`（class 名會隨改版消失，測試會變成假綠）；單純要框出一塊範圍再往裡面找時可以用
   class（`page.locator(".alert-rule-form")`）——這種用法壞掉時會直接找不到元素而紅，不會靜默通過
-- ⚠️ **新增會寫入共用資源的 E2E spec，要加進 `playwright.config.ts` 的 `DB_MUTATING_SPECS`**——那組 spec 只在 chromium 串行跑、
-  用專屬 port 8009/1421 與獨立 DB，`reuseExistingServer: false` 是刻意的：否則會接管你正在跑的真實 sidecar，把當天 feed 提前
-  消耗掉，而 `seen_repos` 是永久的（推薦過的 repo 不會再出現）
+- ⚠️ **新增 E2E spec 時，同時跑的話一支寫的資料會影響另一支（不同瀏覽器跑的同一支也算）、又沒辦法用專屬名稱隔開的，
+  要把其中一邊加進 `playwright.config.ts` 的 `DB_MUTATING_SPECS`**（例子見該檔 projects 的說明）——那組 spec 只在 chromium 串行跑
+- 所有 E2E 都用專屬 port 8009/1421 與獨立 DB，`reuseExistingServer: false` 是刻意的：否則會接管你正在跑的真實 sidecar，把當天
+  feed 提前消耗掉，而 `seen_repos` 是永久的（推薦過的 repo 不會再出現）
 - Context Provider 包裹順序：`WatchlistProvider` 在 `I18nContext` 和 `ThemeContext` 內部，也在 `ToastProvider` 內部（它呼叫
   `useToast()`，在 Provider 外會拋錯）。⚠️ `ToastProvider` 要在 `I18nContext` 內：toast 的關閉鈕用 `useI18n`，而容器掛在
   ErrorBoundary 外——放錯時平常沒 toast 看不出來，第一個 toast 跳出就整個視窗白屏。單元測試用全域 i18n mock 抓不到，

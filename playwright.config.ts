@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Playwright E2E test configuration for StarScope
+ * StarScope 的 Playwright e2e 設定
  * @see https://playwright.dev/docs/test-configuration
  */
 /**
@@ -13,7 +13,7 @@ const E2E_SIDECAR_PORT = 8009;
 const E2E_FAKE_GITHUB_PORT = 8010;
 const E2E_WEB_PORT = 1421;
 
-/** 會寫入共用狀態（DB / 伺服器端設定）的 spec —— 見下方 projects 的說明。 */
+/** 不能跟別的測試同時跑、要單獨依序跑的 spec；怎麼判斷要不要加進來見下方 projects 的說明 */
 const DB_MUTATING_SPECS = [
   "**/compare-flow.spec.ts",
   "**/watchlist-add.spec.ts",
@@ -38,14 +38,17 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
 
-  // 會寫入「共用狀態」的 spec 一律收進 db-mutating：
-  //   - 播種 repo（compare-flow、watchlist-add）與依賴「空清單」斷言的 spec
-  //     （dashboard onboarding）天生互斥
-  //   - 改伺服器端全域設定（settings-persistence）三瀏覽器齊發會互相覆寫，
-  //     各自把 stale 原值寫回去，終態可能永久停在錯的值
-  // 它們排在三個瀏覽器 project 之後、串行單 worker 執行。
+  // 所有 spec 寫同一個資料庫。同時跑時一支寫的資料會影響另一支（不同瀏覽器跑的同一支也算）、又沒辦法用專屬名稱隔開的，
+  // 把其中一邊收進 db-mutating：它排在其他瀏覽器 project 之後、串行單 worker 執行，兩邊就不會同時跑。收了這些：
+  //   - 播種 repo（compare-flow、watchlist-add）：dashboard-widgets（引導卡）、watchlist-flow（重新整理鈕停用）的斷言
+  //     要追蹤清單是空的
+  //   - 改伺服器端的全域設定（settings-persistence）：三個瀏覽器同時改會互相覆寫、各自把過期的原值寫回去，
+  //     這一輪剩下的時間可能停在錯的值
+  //   - 刪分類、看焦點落在哪一列（focus-rescue-delete）：它會連續建三個分類，別的 spec 剛好同時建的插進中間，
+  //     落點就不一樣
   // 代價：這些 spec 只在 chromium 跑，且前面任一 project 失敗時不會執行。
-  // 判準：新增 spec 若會 POST/PUT/DELETE 共用資源，就要加進 DB_MUTATING_SPECS。
+  // 只新增自己專屬名稱的資料、跑完就清掉，斷言也不會因為別人的資料而紅的（category-management、for-you-feed）不用收，
+  // 規則見 e2e/helpers.ts 開頭
   projects: [
     {
       name: "chromium",
@@ -76,18 +79,12 @@ export default defineConfig({
     },
   ],
 
-  /* Run local dev server before starting tests */
-  // e2e 一律跑自己的 sidecar（port 8009 + /tmp 資料目錄）與自己的 vite（1421），
-  // 而且不重用既有 server。理由：reuseExistingServer 會接管開發者正在跑的 sidecar，
-  // 那是真實資料庫——測試進到探索頁就會用使用者的真實興趣清單觸發當日 feed 產生，
-  // 把當天的 feed 提前用掉（seen_repos 是永久的），配額吃緊時甚至會把縮水的 feed
-  // 鎖成當天結果。用專屬 port，開著 app 也能安全跑 e2e。
-  // sidecar 只連本機的假 GitHub（STARSCOPE_GITHUB_API_BASE），而且一律不帶 token：不打真的 GitHub
-  // （CI 的匿名配額是 runner 共用 IP 的，常被別人用光），也不會用到開發者的 token、在 GitHub 上真的按 star。
-  // 也不讀開發者的 .env（PYTHON_DOTENV_DISABLED）：裡面的設定會讓同一個 spec 在每台機器上結果不同。
-  // GITHUB_TOKEN 照樣要給空字串：shell 裡可能設了，python-dotenv 1.2 以前也不認這個變數、照樣會讀 .env
+  // e2e 跑自己的 sidecar（port 8009、/tmp 的資料目錄）與 vite（1421），不重用既有的 server：接管開發者正在跑的 sidecar
+  // 就是動真實資料庫，測試進探索頁會用真實的興趣清單產生當天的 feed，把它提前用掉（seen_repos 是永久的）。
+  // sidecar 只連本機的假 GitHub、不帶 token：不受 GitHub 匿名配額影響，也不會真的在 GitHub 上按 star。
+  // 不讀開發者的 .env（PYTHON_DOTENV_DISABLED），GITHUB_TOKEN 給空字串蓋掉 shell 裡設的：同一個 spec 在每台機器上結果才會一樣
   webServer: process.env.CI
-    ? undefined // Skip webServer in CI - servers are started manually or tests are skipped
+    ? undefined // CI 的 server 由 test.yml 的步驟起
     : [
         {
           command: `sidecar/.venv/bin/python e2e/fake_github/server.py --port ${E2E_FAKE_GITHUB_PORT}`,

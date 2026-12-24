@@ -29,7 +29,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 改 target 要一起改 scripts/release_assets.py 的 INSTALLERS 與預期檔名
+        # 改 target 要一起改：scripts/release_assets.py 的 INSTALLERS 與預期檔名、scripts/check_sidecar_binary.py 的 EXPECTED、
+        # verify-sidecar.yml 的 matrix
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
@@ -59,8 +60,8 @@ jobs:
           rustup toolchain install stable --profile minimal --target "${{ matrix.target }}" --no-self-update
           rustup default stable
 
-      # 正式發版不用快取：快取裡是編好的依賴，cargo 不驗內容，而 default branch 上其他 workflow 寫的快取
-      # tag 的 run 讀得到。預演照樣用（產物不發佈），省時間
+      # 正式發版不用 Rust 快取：裡面是編好的依賴，cargo 不驗內容，而 tag 的 run 讀得到 default branch 上寫的快取
+      # （npm 與 pip 的快取照用：安裝時會對鎖檔裡的雜湊）。預演照樣用（產物不發佈），省時間
       - name: Cache Rust dependencies
         if: github.ref_type != 'tag'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

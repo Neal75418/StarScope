@@ -6,22 +6,18 @@ set -e
 
 BUDGET_KB=400  # gzipped JS 總大小上限（KB）
 
-# 建置
 echo "📦 建置前端..."
 npm run build --silent
 
-# 驗證產出檔案存在
 if [ ! -d dist/assets ] || [ -z "$(find dist/assets -name '*.js' 2>/dev/null)" ]; then
   echo "❌ dist/assets 中找不到 JS 檔案，建置可能失敗"
   exit 1
 fi
 
-# 計算 JS gzipped 總大小
 TOTAL=$(find dist/assets -name '*.js' -exec gzip -c {} \; | wc -c | awk '{printf "%.1f", $1/1024}')
 
 echo "📊 JS bundle (gzipped): ${TOTAL} KB / ${BUDGET_KB} KB budget"
 
-# 比較
 OVER=$(echo "$TOTAL $BUDGET_KB" | awk '{if ($1 > $2) print 1; else print 0}')
 
 if [ "$OVER" -eq 1 ]; then

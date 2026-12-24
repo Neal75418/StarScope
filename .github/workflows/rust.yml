@@ -1,6 +1,7 @@
 name: Rust
 
-# test.yml 不編譯 Rust：src-tauri 有變動時在這裡跑 clippy（警告也算失敗）與 lib 測試，不用等到打 tag 前的預演才發現。
+# test.yml 不編譯 Rust：src-tauri 有變動時在這裡跑格式檢查、clippy（警告也算失敗）與 lib 測試，
+# 編不過或測試失敗不用等到打 tag 前的預演才發現。
 # 只在 Linux 上跑；四個平台的編譯與測試仍在 release.yml 的預演
 on:
   push:

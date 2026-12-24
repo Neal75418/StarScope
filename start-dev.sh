@@ -58,7 +58,6 @@ lsof -tiTCP:8008 -sTCP:LISTEN | xargs kill -9 2>/dev/null || true
 
 echo "=== Starting StarScope Development Environment ==="
 
-# 確認 sidecar 的 venv 存在
 if [ ! -d "$SIDECAR_DIR/.venv" ]; then
     echo "Error: Virtual environment not found. Please run:"
     # 版本以 repo 根目錄的 .python-version 為準（系統 python3 在 macOS 是 3.9，缺 StrEnum）
@@ -66,7 +65,6 @@ if [ ! -d "$SIDECAR_DIR/.venv" ]; then
     exit 1
 fi
 
-# 在背景啟動 sidecar
 echo "[1/2] Starting Python sidecar..."
 cd "$SIDECAR_DIR"
 source .venv/bin/activate
@@ -90,7 +88,6 @@ if [ "$SIDECAR_READY" = false ]; then
     exit 1
 fi
 
-# 啟動 Tauri 開發模式
 echo "[2/2] Starting Tauri GUI..."
 cd "$SCRIPT_DIR"
 # tauri dev 結束（關掉 app）時腳本跟著結束，由 EXIT 的 trap 收掉 sidecar。後面不能接 wait：背景的 sidecar 不會自己結束，腳本會停住

@@ -17,9 +17,8 @@ concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
 
-# CodeQL（actions/missing-workflow-permissions）：不宣告的話 GITHUB_TOKEN 拿到的是
-# repo 預設的全套權限。這三個 job 只需要 checkout；artifact / cache 走 runtime token，
-# 不受這裡影響。
+# CodeQL（actions/missing-workflow-permissions）要求宣告：不宣告的話 GITHUB_TOKEN 的權限跟著 repo 設定走，
+# 那邊放寬，這裡也跟著變大。這三個 job 只需要 checkout；artifact / cache 走 runtime token，不受這裡影響。
 permissions:
   contents: read
 
@@ -185,9 +184,8 @@ jobs:
           exit 1
 
       - name: Start sidecar
-        # port/資料目錄必須與 playwright.config.ts 的 E2E_* 一致。
-        # 日誌導向檔案：不導的話 sidecar 的輸出無處可去，E2E 失敗時看不到後端
-        # 發生什麼（token 有沒有讀到、GitHub 有沒有限流），只能靠猜
+        # port 必須與 playwright.config.ts 的 E2E_SIDECAR_PORT、e2e/helpers.ts 的 SIDECAR 一致；資料目錄跟本機 e2e 用同一個路徑。
+        # 日誌導向檔案，E2E 失敗時由下面的 Dump sidecar log 印出來
         run: cd sidecar && python main.py > /tmp/sidecar-e2e.log 2>&1 &
         env:
           ENV: test
@@ -254,10 +252,9 @@ jobs:
           exit "$status"
 
       - name: Dump sidecar log
-        # E2E 的失敗多半是後端造成的（GitHub 限流、token 沒讀到、寫入失敗），
-        # 但錯誤訊息只看得到前端症狀（dialog 關不掉）。失敗時直接把後端日誌印出來
-        # 每個 request 都有一行 INFO，早期的錯誤大概率在 tail 200 行之外：
-        # 先把錯誤、警告、traceback 篩出來，再附尾段與 Vite 的日誌；完整檔案進 artifact
+        # E2E 失敗時畫面只看得到前端症狀（例如 dialog 關不掉），原因可能在後端（例如寫入失敗），所以把後端日誌也印出來。
+        # 幾乎每個 request 都寫日誌，早期的錯誤多半在最後 200 行之外：先把錯誤、警告、traceback 與提到 GitHub 的行篩出來，
+        # 再附尾段與 Vite 的日誌；完整檔案進 artifact
         if: failure()
         run: |
           echo "::group::sidecar 錯誤／警告／traceback（全檔）"

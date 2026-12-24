@@ -2,8 +2,8 @@
 
 PyInstaller 只產出執行中架構的 binary：Intel 版在 arm64 runner 上打包，架構就是錯的，
 而 Tauri 照樣產出安裝檔。資料夾不完整（忘了 stage、只剩 repo 的 README、少了 _internal）
-或留著 symlink（Tauri 會把指向資料夾的默默丟掉）時也一樣。smoke test 跑的是
-PyInstaller 的產物，不是 Tauri 實際取用的那一份，所以這裡另外檢查。
+或留著 symlink（Tauri 會把指向資料夾的默默丟掉）時也一樣。setup-sidecar 的 smoke test 跑的是
+PyInstaller 的產物，不是 Tauri 實際取用的那一份，所以包進安裝檔之前在這裡另外檢查。
 
 macOS 上另外讀每個 Mach-O 標的最低版本，高於 tauri.conf.json 宣告的就失敗：依賴的 wheel 升版會默默墊高它，
 而系統只看 app 宣告的版本，舊 macOS 上裝得起來、打得開，資料引擎卻載入不了。在本機打包、只在本機跑的加

@@ -5,5 +5,4 @@ echo "🔍 檢查敏感資料..."
 scripts/check-staged-secrets.sh || exit 1
 echo "✅ 敏感資料檢查通過"
 
-# 執行 lint-staged
 npx lint-staged

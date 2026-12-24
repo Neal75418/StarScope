@@ -1,4 +1,4 @@
-# Logs
+# 日誌
 logs
 *.log
 npm-debug.log*
@@ -13,7 +13,7 @@ dist-ssr
 src/api/types.generated.ts
 *.local
 
-# Editor directories and files
+# 編輯器
 .vscode/*
 !.vscode/extensions.json
 .idea
@@ -25,7 +25,7 @@ src/api/types.generated.ts
 *.sw?
 
 # ===================
-# Python / Sidecar
+# Python／sidecar
 # ===================
 __pycache__/
 *.py[cod]
@@ -48,7 +48,7 @@ build/
 src-tauri/sidecar/*
 !src-tauri/sidecar/README.md
 
-# SQLite database
+# SQLite 資料庫
 *.db
 *.sqlite
 *.sqlite3
@@ -69,7 +69,7 @@ htmlcov/
 .mypy_cache/
 
 # ===================
-# Secrets / Sensitive
+# 憑證與敏感檔
 # ===================
 *.pem
 *.key
@@ -79,14 +79,14 @@ credentials.json
 *.credential
 
 # ===================
-# OS Generated
+# 作業系統產生的檔
 # ===================
 Thumbs.db
 ehthumbs.db
 Desktop.ini
 
 # ===================
-# Tauri Build Output
+# Tauri 建置產物
 # ===================
 src-tauri/target/
 src-tauri/gen/
@@ -94,7 +94,7 @@ coverage/
 # Vitest 5 的 html／json／junit reporter 與 attachments 預設輸出目錄
 .vitest/
 
-# TypeScript incremental build info (composite projects)
+# TypeScript 增量編譯的快取（composite 專案）
 *.tsbuildinfo
 
 # tauri icon 會一併產出 iOS/Android 圖示，但這是桌面專用專案
