@@ -124,7 +124,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
   // ── React Query：repos 資料（連線成功後才啟用）──
   const reposQuery = useReposQuery({ enabled: isConnected });
 
-  // ── 背景星標同步（sidecar 啟動時、launchd 收集器）與抓取（排程、收集器）完成後重取追蹤名單與儀表板：它們不會通知前端 ──
+  // ── 背景工作（星標同步、抓取、HN 與新版本、訊號偵測、快照清理）有新結果時重取追蹤名單與儀表板：它們不會通知前端 ──
   useBackgroundStarSync(isConnected);
 
   // ── 合併 React Query 資料與 reducer UI 狀態 ──

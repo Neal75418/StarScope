@@ -184,7 +184,6 @@ const GITHUB_REFUSALS = new Set<string>([
   ERROR_CODES.GITHUB_FORBIDDEN,
 ]);
 
-// API 呼叫輔助函式（含重試）
 /** 逾時與重試的每次呼叫覆寫：跑得久的寫入要 timeoutMs，用 POST 帶參數的唯讀查詢要 retries。 */
 interface ApiCallConfig {
   timeoutMs?: number;
@@ -196,6 +195,7 @@ interface ApiCallConfig {
   retries?: number;
 }
 
+/** 送出請求（doFetch），加上重試與限流廣播。哪些錯誤不重試見函式內 */
 async function apiCall<T>(
   endpoint: string,
   options: RequestInit = {},
@@ -250,9 +250,8 @@ async function apiCall<T>(
       }
     }
   }
-  // 放棄 429 時廣播 rate-limited 事件（供 AppStatus 消費）。
-  // 只有 GitHub 的配額才該顯示全域橫幅；本機 slowapi 節流是「你點太快」，
-  // 顯示「GitHub API 配額用盡」會誤導。未帶 code 的舊端點維持原行為。
+  // 因為 429 放棄時廣播 rate-limited 事件，AppStatus 靠它顯示全域橫幅。橫幅說的是 GitHub 限流，
+  // 本機節流（slowapi）是點太快，不廣播。後端的 429 都帶 code；萬一沒帶，當成 GitHub 的
   if (lastError?.status === 429 && lastError.code !== ERROR_CODES.LOCAL_RATE_LIMIT) {
     window.dispatchEvent(new CustomEvent(RATE_LIMITED_EVENT));
   }
@@ -316,8 +315,8 @@ export interface ResolveResult {
 }
 
 /**
- * 處理首次同步列出的「本機有、GitHub 沒有」的 repo。
- * star = 推上 GitHub 讓它進入鏡像；archive = 接受它已不在清單裡。
+ * 處理首次同步列出的「本機有、GitHub 上沒有 star」的 repo。
+ * star：在 GitHub 加星，留在追蹤清單；archive：只在本機封存，資料保留。
  * 清單長的話由呼叫端分批（RESOLVE_LOCAL_ONLY_CHUNK），一批一個請求。
  */
 export async function resolveLocalOnly(
@@ -411,7 +410,7 @@ export async function getContextBadgesBatch(
 }
 
 /**
- * 取得儲存庫的 context signal；給 signalType 就只要那一種。
+ * 取得儲存庫的 context signal，新的在前，最多 50 筆（後端的預設）；給 signalType 就只要那一種。
  */
 export async function getContextSignals(
   repoId: number,
@@ -549,7 +548,7 @@ export async function removeRepoFromCategory(
 // 早期信號 API 函式
 
 /**
- * 列出所有早期信號。
+ * 列出早期信號，嚴重度高的在前。預設只有未確認、未過期的，最多 50 筆。
  */
 export async function listEarlySignals(options?: {
   signal_type?: EarlySignalType;
@@ -953,7 +952,7 @@ export async function getDigest(signal?: AbortSignal): Promise<DigestResponse> {
   return apiCall<DigestResponse>("/digest", { signal });
 }
 
-/** 推進游標到這批回應的 cursor（不是送出當下的最大 id，見 spec） */
+/** 推進游標到這批回應帶的 cursor，不是送出當下的最大 id：讀取之後才寫入的事件，使用者還沒看到 */
 export async function markDigestSeen(cursor: DigestCursor): Promise<DigestCursor> {
   return apiCall<DigestCursor>("/digest/seen", {
     method: "POST",
@@ -1068,7 +1067,7 @@ export async function getRecentLogs(signal?: AbortSignal): Promise<{ logs: strin
   return apiCall<{ logs: string }>("/settings/logs", { signal });
 }
 
-/** 清除後端快取。 */
+/** 設定頁的「清除快取」。後端什麼都不清、直接回 ok：畫面換成新資料靠呼叫端接著做的 invalidateQueries */
 export async function clearCache(signal?: AbortSignal): Promise<{ status: string }> {
   return apiCall<{ status: string }>("/settings/clear-cache", { method: "POST", signal });
 }
@@ -1117,8 +1116,8 @@ export async function getTrendingProgress(signal?: AbortSignal): Promise<Trendin
 /**
  * 重新計算熱門主題。
  *
- * 首次約 135 秒（36 次搜尋 × 節流），全站總量命中週快取後約 36 秒——
- * 所以逾時要放到 4 分鐘，且不重試：後端同時只跑一輪，逾時後重送只會接上還在跑的那一輪、再等一次 4 分鐘。
+ * 實測首次約 135 秒（最多 36 次搜尋，每次先等 2.2 秒節流，再加 GitHub 的回應時間），全站總量命中快取後約 36 秒，
+ * 所以逾時放到 4 分鐘。不重試：後端同時只跑一輪，逾時後重送只會接上還在跑的那一輪、再等一次 4 分鐘。
  */
 export async function refreshTrendingTopics(): Promise<TrendingResponse> {
   return apiCall<TrendingResponse>(
@@ -1182,8 +1181,7 @@ export async function sendFeedFeedback(
 /**
  * 記錄使用者點開了這則 feed 的連結。
  *
- * 不重試：這是統計訊號，漏掉一筆的代價遠低於讓失敗的請求排隊拖住後續操作。
- * 呼叫端也不該 await 它——見 markFeedItemOpened 的使用處。
+ * 不重試，呼叫端也不等它、不處理失敗（見 FeedItemCard）：這是統計訊號，漏掉一筆沒關係，不能拖住或弄壞開連結。
  */
 export async function markFeedItemOpened(itemId: number): Promise<void> {
   return apiCall<void>(`/feed/items/${itemId}/opened`, { method: "POST" }, { retries: 0 });

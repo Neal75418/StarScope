@@ -1,9 +1,9 @@
 /**
  * Per-session secret 管理。
  *
- * Tauri 啟動時產生隨機 secret 並傳給 sidecar，
- * 前端透過 Tauri command 取得後附加至每個 API 請求 header，
- * sidecar 驗證 header 確保呼叫者為本機 Tauri 前端。
+ * 正式版的 Tauri 啟動 sidecar 時給它一個隨機 secret，前端透過 Tauri command 取得同一個，
+ * 附在每個 API 請求的 header（health 探測不帶）。開發時的 sidecar 沒有 secret，不驗。
+ * 用來擋拿不到 secret 的請求者，例如瀏覽器裡的網頁；擋得住與擋不住什麼見 sidecar/middleware/session_auth.py。
  */
 
 import { invoke } from "@tauri-apps/api/core";

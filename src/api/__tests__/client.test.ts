@@ -1444,7 +1444,7 @@ describe("retry policy: writes are sent once, reads retry", () => {
     await outcome;
   });
 
-  // 後端的加星每筆至少隔 1 秒：逐筆加星的請求每筆多等這麼久，逾時跟著加，沒有間隔時做得完的照樣做得完
+  // 後端的加星每筆至少隔 1 秒：逐筆加星的請求，逾時每筆多給這麼久，抵掉後端的等待
   it.each([
     [
       "batchAddRepos",

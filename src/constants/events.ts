@@ -1,6 +1,7 @@
 /**
  * 事件名稱，分兩種：
- * - DOM 事件：前端自己在 window 上送、自己收，用於跨元件樹的通訊（例如 Settings → NotificationStorage / WatchlistProvider）。
+ * - DOM 事件：前端自己在 window 上送、自己收，用於跨元件樹的通訊（例如設定頁重設資料之後，
+ *   通知清單與追蹤清單要清掉自己記著的狀態）。
  * - Tauri 事件：Rust（src-tauri/src）送給前端，前端用 `@tauri-apps/api/event` 的 listen 收。
  */
 

@@ -272,11 +272,12 @@ export function probeSidecarNow(): void {
   void probe();
 }
 
-/** 目前的連線階段；只在 phase 變動時通知 */
+/** 目前的連線階段 */
 export function getSidecarPhase(): SidecarPhase {
   return phase;
 }
 
+/** phase 變了、或收到 Rust 回報的 block 時通知。下面三個 hook 共用 */
 export function subscribeSidecarPhase(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

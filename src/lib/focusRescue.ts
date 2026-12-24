@@ -30,7 +30,7 @@ export type FocusTarget =
    * 不出區塊。最外層等於 next 再 prev
    */
   | "near"
-  /** 由內往外第一個還在的區塊自己的落點 */
+  /** 區塊自己的落點：由內往外一層層試，第一個落得上去的 */
   | "region"
   /** 頁首標題 */
   | "page"
@@ -79,6 +79,7 @@ interface Position {
 let queue: Plan[] = [];
 const returnTargets = new Set<Element>();
 const returnPlans = new Map<Element, Plan>();
+/** 作用中的對話框陷阱，由下到上 */
 const traps: HTMLElement[] = [];
 /** 等新頁的標題掛上時接手焦點（見 requestPageLanding） */
 let pendingPageLanding = false;
@@ -353,7 +354,7 @@ export function runReturnPlan(el: Element): boolean {
   return plan !== undefined && lost() && shouldRun(plan) && execute(plan);
 }
 
-/** 作用中的對話框陷阱，由下到上 */
+/** useFocusTrap 打開時把對話框疊到最上層 */
 export function pushTrap(el: HTMLElement): void {
   traps.push(el);
 }

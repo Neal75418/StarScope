@@ -1,7 +1,5 @@
 /**
- * React Query 配置
- *
- * 提供統一的查詢快取、重試邏輯和資料同步策略。
+ * React Query 設定：共用的 QueryClient、查詢 key、寫入之後哪些資料要重讀，以及讀取狀態怎麼判斷。
  */
 
 import { QueryClient, matchQuery, onlineManager } from "@tanstack/react-query";
@@ -12,23 +10,21 @@ import { nextRequestSeq } from "../utils/requestSeq";
 /**
  * 建立 QueryClient 實例
  *
- * 配置說明：
+ * 設定說明：
  * - staleTime: 5 分鐘內資料視為新鮮，不會觸發背景重新取得
  * - gcTime: 30 分鐘後清除未使用的快取
  * - refetchOnWindowFocus: 關閉視窗重新聚焦時的自動重新取得（避免不必要的請求）
- * - retry: 讀取的重試交給 apiCall（GET 與帶 retries 的唯讀 POST 遇到 5xx、逾時、連不上與不帶 code 的 429 重試 MAX_RETRIES 次；
- *   其餘 4xx、本機節流，以及 GitHub 已經拒絕的〔限流、授權失效、被拒絕〕不重試）；
- *   這裡再重試的話，一份資料最多 6 個請求，等到說讀不到的時間也變兩倍以上。只有一種例外：讀不到時 sidecar 已經被判定
- *   連不上就再讀一次——讀取途中斷了的話，apiCall 每次連不上都會觸發探測，會重試的讀取放棄時 sidecarConnection 通常
- *   已經把 onlineManager 設成離線（例外見 sidecarConnection 檔頭）。React Query 重試前看到離線會暫停，連上後才接著讀，
- *   畫面不先說讀不到；refetchOnReconnect 關掉的查詢（useDigest）也才會在連上後自己讀回來
+ * - retry: 讀取的重試由 apiCall 做（規則見 api/client.ts），這裡再試一輪的話，一份資料最多 6 個請求，說讀不到也要等約兩倍的時間。
+ *   只有一種例外：讀不到時 onlineManager 已經離線，就再讀一次。React Query 重試前看到離線會先暫停，連上後才讀，畫面不先說讀不到；
+ *   refetchOnReconnect 關掉的查詢（useDigest）也靠這一次在連上後讀回來。讀取途中斷線時，放棄的當下通常已經判定離線
+ *   （原因與例外見 sidecarConnection 檔頭）
  */
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       // 快取策略
       staleTime: 1000 * 60 * 5, // 5 分鐘
-      gcTime: 1000 * 60 * 30, // 30 分鐘（原 cacheTime）
+      gcTime: 1000 * 60 * 30, // 30 分鐘
 
       // 自動重新取得
       refetchOnWindowFocus: false,
@@ -220,18 +216,17 @@ export function repoCardsInvalidatedAt(client: QueryClient): number {
 }
 
 /**
- * 重取 repo 清單。要重取時用這支，不要只 invalidate repos.all：
- * 警報規則看不看得到跟著 repo 走（後端把綁在封存 repo 上的規則當成不存在），
- * 規則清單留著舊資料的話，切換、編輯、刪除那條規則都會 404，復原的 repo 的規則也不會回來。
- * 分類樹在 repos 前綴底下會一起重讀（分類成員就是各 repo 的 category_ids）；沒有畫面顯示的分類樹也先在背景重讀，
- * 回到 Watchlist 或 Dashboard 時第一眼就是新的數量。早期訊號同理不算封存的 repo，
- * 取消追蹤或復原之後「有訊號」要跟著變。已觸發警報也是（封存的不列、永久刪除連帶刪掉），見 invalidateTriggeredAlerts。
- * 卡片的徽章與訊號（repoCard）平常由追蹤清單的批次帶著重抓（見 useWindowedBatchRepoData 的 dataVersion），
- * 批次失敗、卡片改走自己抓時用的是卡片自己的查詢，所以也要一起失效；卡片上展開的 HN 討論列表也在 repoCard 底下。
- * 從快照算的星數圖表、比較圖表、趨勢列表、回填狀態與探索頁的推薦也一起：抓取、全部重新整理（寫快照）與背景偵測（發現別處寫了快照）
- * 都經過這裡。
- * 同步狀態（repos.syncStatus）也在 repos 底下、預設一起重讀；exceptSyncStatus 給偵測背景變化的那支（useBackgroundStarSync）用：
- * 它靠同步狀態發現變化，跟著重讀的話，抓取逐筆寫快照的那幾秒裡會讀到新的值、又觸發一次
+ * 重取 repo 清單。追蹤名單變了、或抓取寫了快照時用這支，不要只 invalidate repos.all，跟著變的還有：
+ * - 分類樹（在 repos 底下，成員就是各 repo 的 category_ids）：沒有畫面在用也先在背景重讀，
+ *   回到 Watchlist 或 Dashboard 時第一眼就是新的數量
+ * - 警報規則：後端把綁在封存 repo 上的當成不存在。留著舊清單的話，切換、編輯、刪除那條規則都會 404，
+ *   復原的 repo 的規則也不會回來
+ * - 早期訊號與已觸發警報：不列封存的 repo，取消追蹤或復原之後要跟著變（警報見 invalidateTriggeredAlerts）
+ * - 卡片自己的查詢，以及從快照算的圖表、趨勢、回填狀態與推薦：理由見函式內
+ * 回填也寫快照，但名單沒變、也不重算訊號，只重讀受影響的那幾份（見 useBackfillAction）。
+ *
+ * exceptSyncStatus 給 useBackgroundStarSync 用：同步狀態也在 repos 底下、預設一起重讀，而它靠同步狀態發現變化，
+ * 跟著重讀的話，抓取逐筆寫快照的那幾秒裡會讀到新的值、又觸發一次
  */
 export function invalidateTrackedRepos(
   client: QueryClient,
@@ -251,7 +246,8 @@ export function invalidateTrackedRepos(
   });
   void client.refetchQueries({ queryKey: queryKeys.repos.categoryTree(), type: "inactive" });
   void client.invalidateQueries({ queryKey: queryKeys.signals.all });
-  // 卡片自己的查詢：徽章與訊號在批次負責時是停用的，只標過期、不多發請求；批次失敗、卡片改走自己抓時才會重抓。
+  // 卡片自己的查詢：徽章與訊號平常由追蹤清單的批次重抓（見 useWindowedBatchRepoData 的 dataVersion），卡片的查詢是停用的，
+  // 只標過期、不多發請求；批次失敗、卡片改走自己抓時才會重抓。
   // 展開中的 HN 討論列表會跟著重讀（每個展開的面板一個請求），收著的下次展開才重讀。
   // 跟分類查詢一樣先中止：卡片第一次自己抓還沒回來時只失效的話，會併進那個寫入前送出的請求。
   // 父層批次還在途中、或讀到了還沒交給卡片的，由這個號碼判斷（見 repoCardsInvalidatedAt）
@@ -311,7 +307,7 @@ export function forgetRepo(client: QueryClient, repoId: number): void {
 /**
  * 重讀已觸發警報。有兩份快取：鈴鐺（一分鐘輪詢一次）與 Dashboard（啟用中的警報數、近期活動；不輪詢，掛著時不會自己重讀，
  * 離開再回來也要過了 5 分鐘才重讀）。改到它的寫入之後兩份都要重讀：刪改規則（觸發紀錄跟著刪、標題是規則名）、立即檢查、
- * 封存或刪掉 repo（見 invalidateTrackedRepos）、通知中心的確認與清除。畫面上有的重讀結束（成功或失敗）才 resolve，
+ * 封存或復原 repo（見 invalidateTrackedRepos）、通知中心的確認與清除。畫面上有的重讀結束（成功或失敗）才 resolve，
  * 不會 reject；沒有的只標成過期，下次掛上時重讀；呼叫當下已經暫停的（sidecar 連不上）不等。例外：Dashboard 那份還沒有
  * 資料、或已經不在畫面上時，鈴鐺讀到新警報會取消它還在路上的讀取（在畫面上就重來，不在就等下次掛上；見
  * useNotificationPolling），這裡會在重讀結束前就 resolve

@@ -22,7 +22,7 @@ export interface RepoWithSignals {
   updated_at: string;
   stars: number | null;
   forks: number | null;
-  /** 單日 star 變化量。七日快照尚未累積時，「在動」面板改用這個窗口 */
+  /** 單日 star 變化量。有七日變化的 repo 比有單日變化的少時，「在動」面板改用它（見 utils/movers.ts 的 pickWindow） */
   stars_delta_1d: number | null;
   stars_delta_7d: number | null;
   stars_delta_30d: number | null;
@@ -160,8 +160,9 @@ export interface StarHistoryResponse {
 // 圖表型別
 
 /**
- * 數字是 null 時不能當成 0：正規化且基期為 0 的算不出百分比（整條都是 null），回填的日子沒有 forks 與 open_issues。
- * 比較頁的圖表把中間的 null 連過去，開頭與結尾的那幾天沒有線，整條都是 null 就整條不畫
+ * 比較圖表：數字是 null 時不能當成 0。正規化且基期為 0 的算不出百分比（整條都是 null），回填的日子沒有 forks 與 open_issues。
+ * 畫的時候把中間的 null 連過去，開頭與結尾的那幾天沒有線，整條都是 null 就整條不畫。
+ * 星數圖表：只有 stars 能用。回填的日子 forks 是 0 不是 null，後端也不回 open_issues；「全部」的這兩欄由 useStarsChart 填 0
  */
 export interface ChartDataPoint {
   date: string;
@@ -313,14 +314,13 @@ export interface SignalSummary {
   by_severity: Record<string, number>;
   repos_with_signals: number;
   /**
-   * 最早的快照到今天涵蓋幾天。用來區分「檢查過但沒訊號」與「某些檢查還沒到期」——
-   * breakout 需要 stars_delta_30d，追蹤新專案的頭一個月裡它永遠算不出來。
+   * 最早的快照到今天涵蓋幾天。用來區分「檢查過但沒訊號」與「某些檢查的歷史還不夠」：
+   * breakout 要有約 30 天前的快照，剛加入、沒回填過 star 歷史的專案，頭一個月算不出來。
    */
   snapshot_days_covered: number;
   /**
-   * 早期訊號偵測做完過沒有（至少一個 repo 檢查完）。偵測在每一輪抓取全部 repo 的最後才跑（App 啟動、定時更新、
-   * 全部重新整理、launchd 收集器；追蹤清單空著時那一輪直接跳過、不偵測）：沒做過時沒有訊號不代表檢查過了，
-   * 新安裝後加入第一批專案、還沒經過這幾種抓取，或偵測每次都失敗時就是這樣
+   * 早期訊號偵測做完過沒有（至少一個 repo 檢查完）。沒做過時沒有訊號不代表檢查過了：新安裝後加入第一批專案、
+   * 還沒有一輪抓取做到偵測，或偵測每次都失敗時就是這樣。偵測什麼時候跑見 sidecar/routers/early_signals.py 的同名欄位
    */
   detection_ran: boolean;
   /**
@@ -358,8 +358,8 @@ export interface TrendsResponse {
   total: number;
   sort_by: string;
   /**
-   * 目前完全沒有訊號的排序鍵。按下去只會得到空榜單，而空狀態的文案講的是
-   * 「放寬語言或最低星數」，對這個情境是錯的建議——真正的原因是歷史資料還不夠。
+   * 目前沒有任何 repo 算得出來的排序鍵，選它只會得到空榜單：前端停用這些頁籤，不叫人放寬語言或最低星數。
+   * 多半是歷史資料還不夠；加速度在上週星數沒動、本週有動時也算不出來
    */
   empty_sorts: string[];
 }
@@ -533,7 +533,8 @@ export interface WeeklySummaryResponse {
   period_end: string;
   total_repos: number;
   total_new_stars: number;
-  /** 有幾個 repo 存在可比對的 7 天前快照。0 = total_new_stars 與 movers 都不具意義。
+  /** 有幾個 repo 算得出星數差值：今天有快照，days 天前（或再往前幾天內）也有。條件見 weekly_summary.py 的
+   *  _fetch_snapshot_deltas。0 時 total_new_stars、top_gainers、top_losers 都不具意義。
    *  標成 optional 是因為舊版 sidecar 不會回這個欄位（開發時前後端版本會錯開），
    *  消費端必須把「缺席」和 0 當同一件事處理。 */
   repos_compared?: number;
@@ -650,11 +651,11 @@ export interface ResetDataResponse {
 
 export interface TrendingTopic {
   topic: string;
-  /** 最近 60 天新專案中有幾個標了這個 topic */
+  /** 取樣到的新專案（最近 60 天建立、30 星以上，最多 600 個）裡有幾個標了它 */
   sample_count: number;
   /** 全 GitHub 有幾個 repo 標了它 */
   global_count: number;
-  /** 升溫比值：每十萬個 repo 中有幾個是這波新的。排序用，不是精確指標 */
+  /** 升溫比值：每十萬個標了它的 repo 中，有幾個在這次的樣本裡。排序用，不是精確指標 */
   heat: number;
   already_added: boolean;
 }
@@ -776,7 +777,7 @@ export interface SyncResult {
 }
 
 /**
- * 追蹤中（沒封存）的專案有幾個還沒被各種檢查涵蓋：在最後一次版本抓取、HN 抓取、訊號偵測之後才加入的，
+ * 追蹤中（沒封存）的專案有幾個還沒被各種檢查涵蓋：在最後一次版本抓取、HN 抓取、訊號偵測之後才加入或從封存放回的，
  * 或那種檢查從沒做完過。不看那一輪裡個別專案的失敗
  */
 export interface UncheckedRepos {
@@ -867,7 +868,7 @@ export type DigestItem = DigestReleaseItem | DigestHnItem | DigestSignalItem | D
 
 export interface DigestResponse {
   items: DigestItem[];
-  /** 其他更新的總數；items 裡最多只有 50 條 */
+  /** tier 是 other 的總數，可能比 items 裡的多：後端一次最多放 50 條 other（highlight 全列） */
   other_total: number;
   cursor: DigestCursor;
   last_seen_at: string | null;
