@@ -1,5 +1,6 @@
 /**
- * InterestsSection 測試：列表渲染、新增、移除。
+ * InterestsSection 的列出、新增、移除，以及清單讀不到、查詢暫停、重讀失敗時怎麼說。
+ * 寫入失敗、送出中再按、移除後的焦點分別在 write、inFlight、focus 三個檔。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
@@ -186,7 +187,7 @@ describe("InterestsSection", () => {
   });
 
   it("still says the excluded terms failed to load when reloading an empty list fails", async () => {
-    // 黑名單是空的時候本來就什麼都不畫：重讀失敗時畫面上沒有之前讀到的東西，照樣說讀不到
+    // 黑名單是空的時候沒有清單、也沒有空的說明：重讀失敗時畫面上沒有之前讀到的東西，照樣說讀不到
     vi.mocked(apiClient.getExclusions).mockResolvedValue({ exclusions: [] });
     const { client } = renderSection();
     expect(await screen.findByText("tauri")).toBeInTheDocument();

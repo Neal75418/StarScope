@@ -90,7 +90,7 @@ describe("InterestsSection write failures", () => {
   });
 
   it("says an interest that is already there is there, as info, and clears the input", async () => {
-    // 409＝已經在清單裡：結果就是使用者要的（例如在別的視窗加過）
+    // 409＝已經在清單裡：結果就是使用者要的（例如上一次加入逾時，其實伺服器已經做完）
     vi.mocked(createInterest).mockRejectedValue(new ApiError(409, "Interest already exists"));
     const onToast = renderSection();
     await addInterest("rust");
@@ -138,7 +138,7 @@ describe("InterestsSection write failures", () => {
   });
 
   it("says which weight an existing interest has when it is added again with another weight", async () => {
-    // 後端只比詞與種類：選了別的權重再加一次多半是想改權重，不能說成已經在、清掉輸入
+    // 後端只比詞與種類：選了別的權重再加一次多半是想改權重，要說現在的權重是多少，輸入也要留著
     vi.mocked(createInterest).mockRejectedValue(new ApiError(409, "Interest already exists"));
     const onToast = renderSection();
     await addInterest("Tauri");
@@ -241,7 +241,7 @@ describe("InterestsSection write failures", () => {
   });
 
   it("does not take a 422 without the validation code for the too-short rule", async () => {
-    // 只認量到的形狀（422＋VALIDATION_ERROR）；其他照一般的說法
+    // 帶 VALIDATION_ERROR 的 422 才說成「去掉標點後太短」；沒帶代碼的 422 照一般的失敗說明
     vi.mocked(addExclusion).mockRejectedValue(new ApiError(422, "Unprocessable"));
     const onToast = renderSection();
     await addExclude("spam");

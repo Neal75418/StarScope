@@ -293,8 +293,8 @@ function deferredRead() {
 
 describe("TrendingTopics 進行中的回饋", () => {
   it("shows progress instead of the empty prompt while refreshing", async () => {
-    // 這條守的是一個真實回報：按下更新後，畫面正中央仍寫著「尚未查詢過」，
-    // 只有按鈕在轉，使用者以為沒按到。兩分鐘的操作不能讓內容區看起來沒反應。
+    // 擋的是使用者回報過的情況：按下更新後，畫面正中央還是空狀態提示（「按「更新」看看…」），只有按鈕在轉，
+    // 看起來像沒按到。要跑一兩分鐘的操作，內容區不能沒有反應
     vi.mocked(client.getTrendingTopics).mockResolvedValue({ topics: [], computed_at: null });
     vi.mocked(client.refreshTrendingTopics).mockReturnValue(new Promise(() => {}));
 

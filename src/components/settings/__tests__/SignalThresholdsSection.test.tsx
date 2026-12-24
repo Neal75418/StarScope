@@ -122,7 +122,7 @@ describe("SignalThresholdsSection", () => {
     });
 
     // 用 fireEvent.change 直接觸發 change：jsdom 會把 number 欄位的 "abc" 清成空字串，草稿變成 ""，parseFloat 得到 NaN
-    // （jsdom 裡 user.type 在 number 欄位打不進英文字母，值不會變）
+    // （user.type 打不進 "abc"：user-event 自己會擋掉 number 欄位不收的字，值不會變）
     const input = screen.getByLabelText(/Rising Star/);
     fireEvent.change(input, { target: { value: "abc" } });
 

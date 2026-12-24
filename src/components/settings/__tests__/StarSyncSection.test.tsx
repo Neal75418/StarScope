@@ -1,9 +1,15 @@
 /**
- * Star 同步設定區塊。
+ * Star 同步設定區塊：
+ * - 同步完說改了什麼，略過時說得出原因
+ * - 「上次同步」那一行說同步過了沒有；同步狀態還沒讀到、讀不到時怎麼說
+ * - 首次同步待決清單的分批處理，與沒處理到的說明
+ * - 名稱被佔住而沒加入的
+ * - 同步與清單動作不會同時跑，連按同步也只送一次
+ * - 同步與清單動作之後重讀追蹤清單與警報規則
+ * - 重設資料、連結或中斷 GitHub 之後清掉舊結果
+ * - 失敗與逾時怎麼說、什麼時候收起來
  *
- * 重點在「什麼都沒發生」也要說得出原因：同步在沒有 token、取得失敗、回傳 0 筆、
- * 或已有一輪在跑時都會刻意不做任何移除。這些情況下只顯示「完成」會讓使用者
- * 以為 GitHub 上真的沒有變動。
+ * 待決清單拿掉之後的焦點在 StarSyncSection.focus.test.tsx。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
@@ -125,8 +131,8 @@ describe("StarSyncSection", () => {
   });
 
   it("後端會產生的每個 skipped_reason 都有對應文案（新 reason 不得塌回計數顯示）", async () => {
-    // 後端建立了可區分的狀態、前端卻查無 key 的話，會靜默顯示
-    // 「新增 0 · 復原 0 …」——正是這個元件 docstring 說要消滅的平靜假象
+    // 後端多回了一種原因、前端沒有對應文案的話，畫面會退回顯示「新增 0 · 復原 0 …」，看起來像同步做完了、只是沒有變動。
+    // rate_limited 不在這裡：只有背景同步會回，設定頁按的拿不到
     const backendReasons = [
       "no_token",
       "token_unreadable",
@@ -163,7 +169,8 @@ describe("StarSyncSection", () => {
   });
 
   describe("lists the backend kept from the latest sync, background or manual", () => {
-    // 清單存在後端、從同步狀態讀：背景跑的首次同步列出的也看得到，按了同步還沒回來就離開設定頁再回來也還在
+    // 清單存在後端、從同步狀態讀，所以沒按同步也看得到背景同步列出的
+    // （按了同步還沒回來就離開設定頁再回來，靠的也是這個，這裡沒有驗）
     it("shows a background first sync's pending list without pressing sync, and says the first sync is not done", async () => {
       server = { ...server, last_sync_at: null, pending_local_only: ["a/one"] };
       renderWithClient(<StarSyncSection />);
@@ -470,7 +477,8 @@ describe("StarSyncSection", () => {
   });
 
   it("drops the last sync's result once GitHub is connected or disconnected", async () => {
-    // 未連結時按同步說要先連結；接著在同一頁上方連結成功，這句與上一個帳號的計數不能留著
+    // 未連結時按同步說要先連結；接著在同一頁上方連結成功，這句不能留著
+    // （上一個帳號的同步計數存在同一份結果裡，會一起清掉，這裡沒有驗）
     syncReturns({ ...NOTHING, skipped_reason: "no_token" });
     renderWithClient(<StarSyncSection />);
     fireEvent.click(await screen.findByTestId("star-sync-btn"));
@@ -536,7 +544,7 @@ describe("StarSyncSection", () => {
       fireEvent.click(await screen.findByTestId("star-sync-pending-star"));
       await screen.findByTestId("star-sync-pending-not-on-github");
 
-      // 使用者到 GitHub 上把它處理掉、背景同步重算之後換成另一個
+      // 使用者在追蹤清單取消追蹤了 a/gone，背景同步重算之後待決清單上換成另一個
       server = { ...server, pending_local_only: ["a/other"] };
       await act(() => qc.invalidateQueries({ queryKey: queryKeys.repos.syncStatus() }));
 
@@ -631,7 +639,7 @@ describe("StarSyncSection", () => {
   });
 
   it("drops the pending list once a pending-list action is done", async () => {
-    // 動作做完，同步結果裡的待決清單就過期了
+    // 清單從同步狀態讀：動作做完要重讀狀態，處理掉的才會從畫面上消失
     syncReturns({ ...NOTHING, pending_local_only: ["a/one"] });
     resolveSucceeds();
     renderWithClient(<StarSyncSection />);
@@ -920,7 +928,8 @@ describe("StarSyncSection write failures", () => {
     interpolate(t.failure.withCause, { outcome, cause });
 
   it("says the sync did not go through, in the user's words, and reads the watchlist again", async () => {
-    // 同步碰到 GitHub 那端的問題時後端回 200＋skipped_reason；真的會失敗的是本機限流（每分鐘 4 次）、500 與逾時
+    // GitHub 回錯誤或連不上時後端回 200＋skipped_reason，不算失敗。會走到失敗的例如本機限流（每分鐘 4 次）、500、
+    // 連不上 sidecar，以及等太久而逾時（GitHub 太慢也會）
     vi.mocked(client.syncStars).mockRejectedValue(
       new ApiError(429, "Rate limit exceeded: 4 per 1 minute", "LOCAL_RATE_LIMIT")
     );
@@ -1141,7 +1150,7 @@ describe("StarSyncSection: a sync that got no response", () => {
   });
 
   it("keeps saying the sync did not go through when a background sync finishes afterwards", async () => {
-    // 自己收起來的只有「不確定」：伺服器明說沒做成的那一次，就是沒做成
+    // 之後的背景同步做完時，只收起逾時的「不確定」；伺服器回了錯誤的這一次，照樣說同步沒有完成
     vi.mocked(client.syncStars).mockImplementation(() => {
       server = { ...server, last_sync_at: "2026-08-16T03:00:00Z" };
       return Promise.reject(new ApiError(500, "boom"));
@@ -1248,8 +1257,8 @@ describe("StarSyncSection: a pending-list action that got no response", () => {
     await waitFor(() => expect(screen.queryByTestId("star-sync-pending")).toBeNull());
     await settle();
 
-    // 檢查 GitHub 連線拿到 401、同步紀錄被刪（還沒重新連結）：確認的條件不再成立，收掉的也不能冒回來。
-    // 在 app 裡重新連結會整個重設，冒不回來；這裡是它之前的那段
+    // 檢查 GitHub 連線拿到 401 時後端刪掉同步紀錄，上次同步時間（判斷清單動作後來做完了沒的依據）就沒了：已經收起來的
+    // 「不確定」不能又跑出來。測的是還沒重新連結的時候（在 app 裡重新連結會把清單動作的結果清掉，本來就不會再出現）
     server = { ...server, last_sync_at: null, pending_local_only: [] };
     await act(async () => {
       await qc.invalidateQueries({ queryKey: queryKeys.repos.syncStatus() });
@@ -1261,7 +1270,8 @@ describe("StarSyncSection: a pending-list action that got no response", () => {
   });
 
   it("keeps saying it did not go through when the names leave the list some other way", async () => {
-    // 例如背景同步發現它們又在 GitHub 上加了星：伺服器明說沒做成的那一次，就是沒做成
+    // 清單空了、但沒有上次同步時間（例如檢查 GitHub 連線拿到 401，同步紀錄被刪）：伺服器回了錯誤的這一次，
+    // 照樣說沒有全部封存。背景同步後來把清單清空時會寫上時間，那種情況這裡沒有驗
     vi.mocked(client.resolveLocalOnly).mockImplementation(() => {
       server = { ...server, pending_local_only: [] };
       return Promise.reject(new ApiError(500, "boom"));

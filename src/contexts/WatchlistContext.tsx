@@ -343,7 +343,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
             );
           }
         } catch (err) {
-          // 409 = 後端已經在抓（排程觸發的，或另一個視窗按的）。使用者要的結果
+          // 409 = 後端已經在抓（背景的那一輪，或上一次按的還在跑）。使用者要的結果
           // 正在發生，這不是失敗——報錯會讓他再按一次，而那次同樣會撞到鎖。
           // 從儀表板按的，進行中的狀態由 diagnostics 的 fetch_in_progress 接手顯示；追蹤清單頁的按鈕直接恢復。
           if (err instanceof ApiError && err.status === 409) {

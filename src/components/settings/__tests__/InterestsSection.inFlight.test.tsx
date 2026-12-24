@@ -86,9 +86,9 @@ const writes: Record<Write, () => ReturnType<typeof vi.fn>> = {
 const cases: {
   name: string;
   write: Write;
-  /** 等清單讀到、把要送的詞填好；回傳按下去的那顆按鈕 */
+  /** 等清單讀到、需要的話把要送的詞填好；回傳送出中要標成不能按的那顆按鈕（用 Enter 送的案例不按它，只看它的狀態） */
   prepare: () => Promise<HTMLElement>;
-  /** 再送一次（按按鈕或在輸入框按 Enter） */
+  /** 送出一次（按按鈕，或在輸入框按 Enter） */
   press: (button: HTMLElement) => void;
   done: string;
 }[] = [
@@ -287,8 +287,8 @@ describe.each(typedInputs)(
   }
 );
 
-// 按住 Enter 時 keydown 會一直重複。沒做成、輸入留著的時候（這裡是立刻 500），每一下都會再送一次、再跳一次說明；
-// 送出中的重送由 useInFlight 擋，這裡要看的是送完之後的重複
+// 按住 Enter 時 keydown 會一直重複。沒做成時輸入會留著（這裡是立刻 500），不擋的話，送完之後的重複又會再送一次、
+// 再跳一次說明。送出中的重送由 useInFlight 擋，不是這裡要看的
 describe.each(typedInputs)("InterestsSection: holding Enter in the $name input", (c) => {
   async function ready() {
     writes[c.write]().mockRejectedValue(new ApiError(500, "Internal server error"));
