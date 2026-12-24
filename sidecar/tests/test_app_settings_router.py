@@ -281,7 +281,7 @@ class TestResetAllData:
         assert test_db.query(AppSetting).filter_by(key=AppSettingKey.FETCH_INTERVAL_MINUTES).count() == 1
 
     def test_clears_the_digest_cursor(self, client, test_db):
-        # 三張表清空後 id 從頭算；游標留著的話摘要會空到 id 追上舊值為止
+        # 摘要的三張來源表（情境訊號、早期訊號、已觸發警報）清空後 id 從頭算；游標留著的話，摘要會空到 id 追上舊值為止
         from services.digest import DigestCursor, load_cursor, save_cursor
         save_cursor(DigestCursor(500, 40, 3), test_db)
 

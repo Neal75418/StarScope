@@ -75,7 +75,6 @@ class TestReposEndpoints:
         response = client.get("/api/repos")
         assert response.status_code == 200
         data = response.json()
-        # 驗證統一的 API 回應格式
         assert data["success"] is True
         assert data["data"]["repos"] == []
         assert data["data"]["total"] == 0

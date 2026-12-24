@@ -312,7 +312,7 @@ class TestFindLatestBackup:
         )
 
     def test_ignores_directories(self, tmp_path):
-        """我手動建的 pre-feed-regen-* 是目錄，不該被當成備份檔。"""
+        """名字剛好符合備份檔名格式的目錄，不算備份。"""
         from services.backup import find_latest_backup
 
         db = self._make(tmp_path, "starscope_20260821_180000.db")
@@ -340,11 +340,9 @@ class TestFindLatestBackup:
 class TestWriteReadRoundTrip:
     """create_backup 寫出來的檔案，find_latest_backup 必須找得到。
 
-    本檔其他測試都是手工拼檔名（starscope_20260822_180000.db）來驗讀取端，
-    等於測試自己編碼了一份格式——寫入端的格式改了，它們照樣過（實測：只把
-    create_backup 的 strftime 換成 "%Y-%m-%d_%H-%M-%S"，本檔只有這個 class 的兩條紅），
-    而 find_latest_backup 會靜默回 None，診斷頁就會說「明明有備份卻說沒有」，
-    正是 find_latest_backup 要防的。
+    TestFindLatestBackup 的檔名是手工拼的（例如 starscope_20260822_180000.db），只驗讀取端：寫入端的格式改了，
+    它們照樣過（實測：只把 create_backup 的 strftime 換成 "%Y-%m-%d_%H-%M-%S"，本檔只有這個 class 的兩條紅），
+    診斷頁卻會在有備份時顯示沒有備份。
     """
 
     def test_a_freshly_created_backup_is_found(self, service, temp_db, backup_dir):
@@ -368,8 +366,7 @@ class TestWriteReadRoundTrip:
     def test_the_newest_of_several_real_backups_wins(self, service, temp_db, backup_dir):
         """連續建立多份，回傳的必須是最後那份。
 
-        create_backup 的時間戳精度到秒，所以直接連做兩次可能同名；
-        這裡沿用既有 test_multiple_backups_unique_names 的做法確保檔名不同。
+        create_backup 的時間戳精度到秒，連做兩次可能同名，所以中間等 1 秒多。
         """
         import time
 

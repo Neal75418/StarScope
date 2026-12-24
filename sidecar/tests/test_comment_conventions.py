@@ -4,12 +4,9 @@
 只收常見的幾種寫法，同一類的別種說法（含英文、跨行的）抓不到；反過來，少數講現況的句子
 也會被抓（例如「覆蓋先前寫入的快照」），遇到時換個說法即可。「它原本的名字」「先前的焦點」
 這類不在清單內。逐行比對、不要求同一行有註解符號：區塊註解與 docstring 的接續行沒有符號。
-只掃這幾處：SOURCE_DIRS 底下 SUFFIXES 列的副檔名（含 sidecar/tests、src 底下的各個 __tests__、e2e/、
-.github 的 workflow 與 composite action、scripts/）、.husky 的 git hook、根目錄的 .ts／.js／.sh（vite.config.ts、
-start-dev.sh 等）。SOURCE_DIRS 底下不掃的是測試基建 src/test（只排除這個路徑）、alembic 的模板產物、翻譯檔、
-這支絆線自己（NARRATION_EXAMPLES 就是例句），以及 .venv、node_modules 這類套件與建置目錄。
-其餘都不掃，例如 src-tauri 的 build.rs 與 Cargo.toml、sidecar 底下的 .ini、
-.toml 與 PyInstaller 的 .spec、index.html、launchd 的 plist、requirements 這類清單檔、JSON 與 Markdown 文件。
+掃哪些、不掃哪些見下面的常數（SOURCE_DIRS、SUFFIXES、ROOT_SUFFIXES、HOOK_DIR 與 EXCLUDED_ 開頭的幾個）。
+沒列到的都不掃，例如 src-tauri 的 build.rs 與 Cargo.toml、sidecar 底下的 .ini、.toml 與 .spec、index.html、plist、
+requirements 這類清單檔、JSON 與 Markdown。
 """
 
 import re

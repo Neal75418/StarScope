@@ -37,8 +37,9 @@ def test_a_dotenv_file_cannot_bring_the_token_back(tmp_path):
     dotenv_file = tmp_path / ".env"
     dotenv_file.write_text(f"{GITHUB_TOKEN_ENV_VAR}=fake_token_from_dotenv\n")
 
-    # patch.dict 離開時整份還原（新加的 key 也會移掉、拿掉的會放回）：萬一洩漏了，別讓後面的測試帶著它跑。
-    # monkeypatch.delenv(raising=False) 在 key 不存在時不留還原紀錄，正好在會洩漏的那種情況失效
+    # patch.dict 離開時整份還原（新加的 key 也會移掉、拿掉的會放回）：萬一洩漏了，別讓後面的測試帶著 token 跑。
+    # 不用 monkeypatch：GITHUB_TOKEN 不在環境變數裡時才會洩漏，而 monkeypatch.delenv(raising=False) 對不存在的 key
+    # 不留還原紀錄，load_dotenv 寫進來的值就會留著
     with patch.dict(os.environ):
         os.environ.pop("PYTHON_DOTENV_DISABLED", None)
         load_dotenv(dotenv_file)

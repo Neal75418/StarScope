@@ -90,14 +90,13 @@ def test_missing_columns_are_restored_without_touching_rows(tmp_path):
 
 
 def test_source_of_truth_is_the_model_not_a_hand_written_list(tmp_path):
-    """任一個可為空的欄位被刪掉都補得回來——不需要在任何地方登記。
+    """可為空、沒有外鍵也沒有唯一約束的欄位，少了就補得回來，不需要在任何地方登記（這裡取 early_signals 的三個）。
 
     靠手工維護的清單的話，漏登記時開發者的空資料庫由 create_all() 建好、
     一切正常，只有既有使用者會炸，而那是本機重現不出來的。從 model
     metadata 推導，「忘了登記」這個失敗模式就不存在。
     """
-    # 刻意挑「從來沒有出現在任何登記清單裡」的欄位——它們從初始 schema
-    # 就存在，所以手工登記清單永遠不會補它們。能補回來才證明來源是 model 而非清單。
+    # 取建表時就有的欄位：如果補欄位靠手寫清單，清單只會列後來才加的，這三個補不回來。
     # （被索引或約束涵蓋的欄位 SQLite 不允許 DROP，所以取樣限於可刪的那些）
     never_registered = ["velocity_value", "star_count", "percentile_rank"]
 
@@ -159,7 +158,7 @@ def _insert_repo(conn, id_: int) -> None:
 
 
 def test_not_null_with_server_default_keeps_both_constraints(tmp_path):
-    """文件承諾支援「NOT NULL + server_default」，補上去的欄位就必須真的帶著這兩個約束。
+    """ensure_columns 的 docstring 說支援「NOT NULL + server_default」，補上去的欄位就必須真的帶著這兩個約束。
 
     DDL 只產型別的話，NOT NULL 與 DEFAULT 都被丟掉：既有列全 NULL、ORM 省略該欄位的
     INSERT 也寫 NULL，而 SQLite 對此完全不吭聲——正是這套機制要消滅的「開發者的
@@ -190,12 +189,11 @@ def test_not_null_with_server_default_keeps_both_constraints(tmp_path):
     (lambda: sa.Column("parent_id", sa.Integer, sa.ForeignKey("repos.id")), "foreign-key"),
 ])
 def test_constrained_new_column_fails_loudly(tmp_path, make_column, reason):
-    """UNIQUE 是 SQLite 的 ADD COLUMN 補不上；FOREIGN KEY 則是 SQLAlchemy 產的 DDL 不含
-    REFERENCES。兩種放行的結果一樣：補成沒有約束的欄位。（非唯一索引不在此列——
-    索引階段會用 CREATE INDEX IF NOT EXISTS 補上，見下面的測試。）
+    """新欄位帶 UNIQUE 或 FOREIGN KEY 要當場拋錯（ensure_columns 的 docstring 列了哪些差異會拋錯）。
 
-    靜默放行的話，新資料庫有 sqlite_autoindex、既有使用者沒有，
-    而三份文件都宣稱會拋錯。實作要對得上文件，不然文件就是在說謊。
+    UNIQUE 是 SQLite 的 ADD COLUMN 補不上；FOREIGN KEY 則是 SQLAlchemy 產的 DDL 不含 REFERENCES。
+    放行的話兩種都會補成沒有約束的欄位：新建的資料庫有約束，既有使用者的沒有。
+    非唯一索引不在此列，見 test_indexed_new_column_gets_both_column_and_index。
     """
     engine = _old_db(tmp_path / f"{reason}.db", {})
     column = make_column()

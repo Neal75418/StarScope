@@ -3,7 +3,8 @@
 
 前端對 sidecar 是跨來源請求：回應沒有 Access-Control-Allow-Origin 時，瀏覽器不讓 fetch
 讀到它，前端只拿到 TypeError，顯示成「Network error」，看起來跟 sidecar 掛掉一模一樣。
-middleware 自己回的 403 與沒接住的例外造成的 500 都不經過 route，最容易漏掉 CORS。
+CORS header 是 CORSMiddleware 加的，在它外面產生的回應就沒有：middleware 自己回的 403 與沒接住的例外變成的 500
+最容易落在外面。
 
 一律打 main.app：middleware 的順序寫在 main.py，自己組的 app 測不到它。
 """
@@ -50,7 +51,7 @@ class TestRejectedRequests:
         assert accepted.status_code == 200
 
     def test_foreign_origin_still_gets_no_cors_header(self, client):
-        # CORS 移到外層後也不能替別的網站開門
+        # CORS 在最外層，Guard 擋下的 403 也會經過它；不在允許清單裡的 Origin 仍然不能拿到 header
         resp = client.get(ENDPOINT, headers={"Origin": "https://evil.example"})
 
         assert resp.status_code == 403

@@ -47,7 +47,7 @@ def test_reports_a_package_that_disappeared(tmp_path: Path):
 
 
 def test_matches_names_the_way_pip_does(tmp_path: Path):
-    """pip freeze 與 Dependabot 寫的名字大小寫、底線可能不同（jaraco.classes／jaraco-classes）。"""
+    """pip freeze 與 Dependabot 寫的名字，大小寫與分隔符號（. - _）可能不同（例如 jaraco.classes／jaraco-classes）。"""
     old = _write(tmp_path / "old.txt", "jaraco-classes==3.4.0\nSQLAlchemy==2.1.2\n")
     new = _write(tmp_path / "new.txt", "jaraco.classes==3.4.0\nsqlalchemy==2.1.2\n")
 

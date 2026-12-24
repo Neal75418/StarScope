@@ -1,12 +1,12 @@
 """封存的 repo 不該弄壞既有功能。
 
-每一條都對應一個實測過的失敗，不是推測：
+這幾處對封存的 repo 有特別處理，少了那段處理就會：
 
-- relationship 載入指向封存 repo 時回 None，而兩處消費端直接當 Repo 使用
-  （services/recommender.py 的 find_similar_repos 與 get_personalized_recommendations）
-- comparison 把封存成員收進 missing，讓整個請求 404 而不是少一項
-- 新增 repo 的存在性檢查看不到封存的列，INSERT 會撞 full_name 唯一鍵回 500
-- feed 的已追蹤排除集少了封存的，刻意取消 star 的東西會重新被推薦
+- 相似推薦（services/recommender.py 的 find_similar_repos 與 get_personalized_recommendations）：
+  指向封存 repo 的 relationship 載入成 None，沒先濾掉就當 Repo 用，AttributeError
+- 比較（routers/comparison.py）：把封存的當成不存在，整個請求 404，而不是少一項
+- 新增 repo（routers/repos.py）：存在性檢查看不到封存的列，INSERT 撞 full_name 唯一鍵回 500
+- feed 的排除清單（services/feed_generator.py 的 collect_watchlist_keys）：不含封存的，取消 star 的 repo 可能又被推薦
 """
 from datetime import date, datetime
 
@@ -26,7 +26,6 @@ def archived_and_live(test_db):
                 unstarred_at=datetime(2026, 8, 16))
     test_db.add_all([live, gone])
     test_db.flush()
-    # 相似度計分會讀星數，沒有快照時兩者都拿不到分數
     today = date(2026, 8, 16)
     test_db.add_all([
         RepoSnapshot(repo_id=live.id, stars=100, forks=1, snapshot_date=today),
@@ -89,9 +88,8 @@ def test_adding_an_archived_repo_restores_the_same_row(client, test_db,
                                                        archived_and_live, monkeypatch):
     """存在性檢查必須看得到封存的列。
 
-    看不到的話會一路往下 INSERT，撞上 full_name 唯一鍵回 500。看得到之後的行為是
-    「復原」而不是報錯——封存的列代表使用者取消過又反悔，回 400 說「已經在清單裡」
-    會讓他被永久擋住，因為畫面上根本沒有那一列。
+    看不到的話會一路往下 INSERT，撞上 full_name 唯一鍵回 500。看得到之後要復原，不是回 400 說「已經在清單裡」：
+    那樣的話追蹤清單上沒有它、從加入這邊又加不回來，使用者得自己想到去設定頁的封存清單。
     """
     from db.soft_delete import include_archived
     from tests.test_star_push import FakeGitHub
@@ -109,9 +107,9 @@ def test_adding_an_archived_repo_restores_the_same_row(client, test_db,
 
 
 def test_feed_does_not_recommend_an_archived_repo(test_db, archived_and_live):
-    """刻意取消 star 的東西不該下週又被推薦。
+    """產生推薦時的排除清單（collect_watchlist_keys）要包含封存的 repo。
 
-    SeenRepo 擋不住這種：當初從 star 匯入、未經 feed 的那些沒有 SeenRepo 記錄。
+    SeenRepo 擋不住這種：從 star 匯入、沒經過 feed 的 repo 沒有 SeenRepo 記錄。
     """
     from services.feed_generator import collect_watchlist_keys
 
@@ -134,10 +132,9 @@ LISTING_ENDPOINTS = [
 
 @pytest.mark.parametrize("endpoint", LISTING_ENDPOINTS)
 def test_archived_repo_does_not_leak_into_any_listing(client, archived_and_live, endpoint):
-    """封存的 repo 不得從任何列出 repo 的端點滲出來。
+    """LISTING_ENDPOINTS 這四個端點不能帶出封存的 repo（其他 GET 端點由 test_archived_repos_hidden.py 掃）。
 
-    這一條掃的是「預設排除」這個機制本身。個別端點的作者不需要記得加條件，
-    但如果哪天有人在某支端點用了 include_archived 又忘了濾回來，這裡會抓到。
+    這四個都直接查 Repo，封存的預設就被排除、不用自己加條件；要是用了 include_archived 又忘了濾回來，這裡會紅。
     """
     resp = client.get(endpoint)
 

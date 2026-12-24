@@ -23,7 +23,7 @@ class TestChartEndpoints:
             assert data["repo_id"] == repo.id
             assert data["time_range"] == time_range
             assert len(data["data_points"]) == expected
-            # 資料點按時間遞增、數值與 fixture 一致
+            # fixture 的星數逐日增加：由小到大就代表照日期排，最後一點是今天的 2500（每一點帶的日期沒有驗）
             stars = [p["stars"] for p in data["data_points"]]
             assert stars == sorted(stars)
             assert data["min_stars"] == stars[0]

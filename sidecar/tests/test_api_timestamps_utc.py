@@ -6,8 +6,9 @@ DB 存 naive UTC；不帶時區的 "2026-09-25T12:00:00" 會被前端 new Date()
 都應該寫清楚。兩道防線：
 - 結構：所有 route 的 response model 裡，datetime 欄位都要用 schemas.time.UtcDateTime
   （欄位剛好是 null 時，行為測試看不到）
-- 行為：塞好資料後打遍所有 GET endpoint，回應裡不能出現不帶時區的日期時間
-  （手寫 isoformat() 的地方，結構測試看不到）
+- 行為：塞好資料後打每個 GET endpoint，回 200 的回應裡不能出現不帶時區的日期時間
+  （手寫 isoformat() 的地方，結構測試看不到）。這一道不檢查 NOT_API_TIMESTAMPS 列的端點，也看不到沒回 200 的
+  （例如缺必填 query 參數的 /api/discovery/search）
 """
 
 import importlib
@@ -82,7 +83,7 @@ def _declared_routes() -> list[tuple[str, frozenset[str]]]:
     declared = [(r.path, frozenset(r.methods)) for r in main.app.routes if isinstance(r, APIRoute)]
     for info in pkgutil.iter_modules(routers.__path__):
         router = getattr(importlib.import_module(f"routers.{info.name}"), "router", None)
-        if isinstance(router, APIRouter):  # dependencies.py 是注入 helper，沒有 router
+        if isinstance(router, APIRouter):  # dependencies.py 是端點直接呼叫的共用查詢函式，沒有 router
             declared += [(r.path, frozenset(r.methods)) for r in router.routes if isinstance(r, APIRoute)]
     return sorted(declared)
 
@@ -153,7 +154,7 @@ def test_no_get_endpoint_returns_an_offset_less_datetime(client, test_db, mock_r
             continue
         resp = client.get(route.path.format(**ids))
         if resp.status_code != 200:
-            continue  # 需要 query 參數、要打 GitHub（測試擋掉網路）的端點
+            continue  # 例如缺必填 query 參數的端點
         answered.add(route.path)
         naive += [f"{route.path}: {m.group(0)}" for m in NAIVE_DATETIME.finditer(resp.text)]
 

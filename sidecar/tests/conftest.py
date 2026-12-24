@@ -8,12 +8,8 @@ import shutil
 import sys
 import tempfile
 
-# 沒拿到 STARSCOPE_DATA_DIR 就指到暫存目錄，而且要在 import db.database 之前：它在 import 時就
-# 固定資料庫路徑，預設是真實資料所在的 ~/.starscope（安裝版、開發模式、collector 共用）。
-# APScheduler 的 jobstore 用的是真的 DATABASE_URL：沒 mock 排程器就跑 lifespan 的話會把排程寫進去，測排程器本身、
-# 自己跑 lifespan 的測試也會在這裡建資料庫檔（tests/test_suite_isolation.py 守住）
 # 開發者 shell 裡要是 export 了改連假 GitHub 的網址，整個 session 的 GitHubService 都會被改連（還會丟掉 token）：
-# 同樣要在 import services.github 之前清掉
+# 要在 import services.github 之前清掉
 os.environ.pop("STARSCOPE_GITHUB_API_BASE", None)
 # main.py 在 import 時呼叫 load_dotenv()：從 main.py 所在目錄往上找第一個 .env（設了 trace function 時改從 cwd 找），
 # 把裡面不存在的 key 補進環境變數。開發者的 .env 會讓測試走的路徑跟沒有 .env 的 CI 不同（DEBUG 為 true 時不寫 log 檔），
@@ -25,6 +21,10 @@ os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 # 已經在環境變數裡的 key（空字串也算）它不覆蓋。shell 裡 export 的 token 也一併蓋掉，這個行程的測試看不到
 os.environ["GITHUB_TOKEN"] = ""
 
+# 沒拿到 STARSCOPE_DATA_DIR 就指到暫存目錄，而且要在 import db.database 之前：它在 import 時就固定資料庫路徑，
+# 預設是真實資料所在的 ~/.starscope（安裝版、開發模式、collector 共用）。沒指開的話，自己跑 lifespan 的測試
+# （tests/test_main_lifecycle.py）會改到真實的資料庫，例如最後開啟的 app 版本；要是有測試沒 mock 排程器就跑 lifespan，
+# 連排程也會寫進去（APScheduler 的 jobstore 直接用 DATABASE_URL）。tests/test_suite_isolation.py 守住
 if "STARSCOPE_DATA_DIR" not in os.environ:
     _data_dir = tempfile.mkdtemp(prefix="starscope-tests-")
     os.environ["STARSCOPE_DATA_DIR"] = _data_dir
@@ -53,8 +53,8 @@ from db.models import Base
 from db.database import get_db, set_sqlite_pragma
 from db.soft_delete import install_archive_filter
 
-# 正式環境在 init_db() 註冊，但測試不走 init_db——不在這裡裝的話，測試看到的是
-# 沒有封存過濾的行為，等於整組滲漏測試都在測一個不存在的預設
+# 正式環境由 init_db() 裝上封存過濾；測試不走 init_db，所以在這裡自己裝。少了它，檢查「封存的 repo 不會出現」的測試
+# （test_archived_repos_hidden.py 等）跑的是沒有過濾的查詢
 install_archive_filter()
 
 
@@ -139,7 +139,7 @@ def isolate_github_credentials() -> Generator[None, None, None]:
 @pytest.fixture
 def no_credential_store() -> Generator[None, None, None]:
     """這台電腦沒有任何可用的密碼儲存（例如沒有 Secret Service 的 Linux）：keyring 找不到能用的 backend 時選的就是
-    fail.Keyring，每個操作都丟 NoKeyringError。換上真的 backend，結束時換回 null backend"""
+    fail.Keyring，每個操作都丟 NoKeyringError。這裡裝的就是那個 fail.Keyring（不是 mock），結束時換回 null backend"""
     import keyring
     from keyring.backends.fail import Keyring as FailKeyring
 
@@ -279,9 +279,8 @@ def client(test_db, test_session_local, inert_lifespan) -> Generator[TestClient,
     """
     建立覆寫了資料庫依賴的測試 client。
     lifespan 的排程器與啟動時那一輪收集由 inert_lifespan mock 掉，測試期間不跑背景工作。
-    SessionLocal 也 patch 成測試資料庫，給繞過 DI 的服務用。
+    SessionLocal 也 patch 成測試資料庫，給 settings.py 等繞過 DI 的服務用。
     """
-    # lifespan 在背景做的事由 inert_lifespan 擋下。SessionLocal 也 patch：settings.py 等繞過 DI 的服務才會用測試的資料庫
     with patch("main.init_db"), \
          patch("db.database.SessionLocal", test_session_local), \
          patch("services.settings.SessionLocal", test_session_local):

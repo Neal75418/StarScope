@@ -486,7 +486,8 @@ class TestAlertCheck:
 
     @staticmethod
     def _trigger_then(test_db, mock_repo, monkeypatch, after_check):
-        """觸發一則警報；check_all_alerts 回來之後、router 組回應之前先做 after_check（模擬別處的寫入）。
+        """放好一條會觸發的規則與訊號；之後打 /api/alerts/check 時，check_all_alerts 回來、router 組回應之前先做 after_check
+        （模擬別處的寫入）。
 
         測試的 session 設了 expire_on_commit=False，正式環境沒有：commit 之後 ORM 物件都會過期、再讀會重新查詢。
         這裡先 expire_all 才是正式環境組回應時的樣子

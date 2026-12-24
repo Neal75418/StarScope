@@ -252,7 +252,7 @@ class TestNormalizeWithZeroBase:
         assert [p["open_issues"] for p in target["data_points"]] == [0.0, 20.0]
 
     def test_genuine_no_change_is_zero_not_null(self, client, test_db):
-        """真的沒變化要回 0——修法不能把「沒變」也變成「算不出來」。"""
+        """真的沒變化要回 0，不能跟「算不出來」（基期為 0）一樣回 None。"""
         repo = self._seed(test_db, base_issues=5, later_issues=5)
         other = self._seed(test_db, base_issues=5, later_issues=6, slug="b")
 

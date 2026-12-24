@@ -1,8 +1,8 @@
 """constraints.txt 要涵蓋 requirements 檔宣告的每一個套件，鎖的版本也要落在宣告的範圍內。
 
 CI 用 `pip install -r requirements-dev.txt -c constraints.txt`（它再用 -r 帶進打包用的 requirements.txt），
-裝到的版本跟開發機一樣。漏掉的套件會在 CI 上悄悄裝到最新版——正是 constraints 要擋的事；
-版本不在範圍內則 pip 直接失敗。
+宣告的套件裝到的版本跟開發機一樣（只有其他平台才裝的間接依賴鎖不到，見 constraints.txt 開頭）。
+漏掉的套件會在 CI 上悄悄裝到最新版——正是 constraints 要擋的事；版本不在範圍內則 pip 直接失敗。
 """
 
 from pathlib import Path

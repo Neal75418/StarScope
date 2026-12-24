@@ -199,7 +199,7 @@ async def test_cancelling_stops_at_the_step_in_progress(steps, step):
 
 @pytest.mark.parametrize("step", ["alerts", "cleanup"])
 async def test_cancelling_during_a_threaded_step_lets_the_thread_finish(steps, step):
-    """警報與快照清理在執行緒裡跑：取消只停得了等它的這一端，執行緒跑到做完；後面的步驟不跑（警報之後的 HN 與新版本）"""
+    """警報與快照清理在執行緒裡跑：取消只停得了等它的這一端，執行緒跑到做完；後面的步驟不跑（警報之後的 HN、新版本與快照清理）"""
     entered = threading.Event()
     release = threading.Event()
     finished = threading.Event()

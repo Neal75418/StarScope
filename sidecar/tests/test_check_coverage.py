@@ -48,7 +48,11 @@ class TestUncheckedRepos:
 
     @pytest.mark.parametrize("late", ["releases", "hn", "signals"])
     def test_a_repo_added_after_one_check_is_unchecked_for_that_check(self, test_db, late):
-        """重設資料後再加入、↻ 只做了偵測：舊的時間還在，但現在追蹤的是之後才加入的（移除後再加回來的見放回的那幾條）。"""
+        """某一種檢查上次做完之後才加入的專案，那一種就還沒涵蓋它。
+
+        會發生在重設資料後再加入（版本與 HN 的檢查時間不會清掉），或加入後只按了「全部重新整理」（會做訊號偵測，不抓版本與 HN）。
+        移除後再加回來的見 test_a_repo_put_back_from_the_archive_is_not_checked_yet。
+        """
         now = utc_now()
         _repo(test_db, "old", added_at=now - timedelta(hours=3))
         _all_checked_at(test_db, now - timedelta(hours=2))
@@ -230,7 +234,10 @@ class TestUncheckedRepos:
         assert unchecked_repos(test_db) == {"releases": 1, "hn": 1, "signals": 1, "any": 1, "tracked": 1}
 
     def test_detection_without_a_checked_count_has_not_run(self, test_db):
-        """訊號摘要的 detection_ran 也這樣判斷：只記下時間、沒有檢查數時不算做完過。"""
+        """檢查數讀不成數字時不算做完過；訊號摘要的 detection_ran 用同一個判斷。
+
+        沒有檢查數時也一樣，由 test_signal_detection_ran.py 守。
+        """
         now = utc_now()
         _repo(test_db, "a", added_at=now - timedelta(hours=2))
         _all_checked_at(test_db, now - timedelta(hours=1))

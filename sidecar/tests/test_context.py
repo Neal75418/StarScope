@@ -17,8 +17,7 @@ class TestContextEndpoints:
         assert response.status_code == 404
 
     def test_get_context_signals_with_type(self, client):
-        """帶類型篩選取情境訊號。"""
-        # repo 不存在，所以回 404
+        """repo 不存在時，帶 signal_type 也回 404（篩選本身這裡沒有驗）。"""
         response = client.get("/api/context/99999/signals?signal_type=hacker_news")
         assert response.status_code == 404
 
@@ -27,7 +26,6 @@ class TestContextEndpoints:
         response = client.get(f"/api/context/{mock_repo.id}/badges")
         assert response.status_code == 200
         data = response.json()
-        # 驗證統一的 API 回應格式
         assert data["success"] is True
         assert "data" in data
         badges_response = data["data"]
@@ -39,7 +37,6 @@ class TestContextEndpoints:
         response = client.get(f"/api/context/{mock_repo.id}/signals")
         assert response.status_code == 200
         data = response.json()
-        # 驗證統一的 API 回應格式
         assert data["success"] is True
         assert "data" in data
         signals_response = data["data"]
@@ -52,7 +49,6 @@ class TestContextEndpoints:
         response = client.post("/api/context/badges/batch", json={"repo_ids": []})
         assert response.status_code == 200
         data = response.json()
-        # 驗證統一的 API 回應格式
         assert data["success"] is True
         assert "data" in data
         batch_response = data["data"]
