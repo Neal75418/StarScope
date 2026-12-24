@@ -1,7 +1,7 @@
 /**
  * 設定頁警報區塊裡的按鈕按下之後被拿掉（「建立警報」換成表單、表單存好或取消、「啟用系統通知」換成「已啟用」），
  * 鍵盤焦點落到哪裡。警報相關的 useAlertRules、表單、清單與系統通知的 hook 用真的，
- * API、toast、Tauri 通知外掛與其他設定區塊換成假的（同 Settings.alertRuleDelete.test.tsx）。
+ * API、toast、Tauri 通知外掛與其他設定區塊換成假的。
  */
 
 import { createElement } from "react";

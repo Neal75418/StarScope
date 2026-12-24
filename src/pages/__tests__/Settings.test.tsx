@@ -55,7 +55,7 @@ vi.mock("../../components/GitHubConnection", () => ({
   GitHubConnection: () => <div data-testid="github-connection">GitHub Connection</div>,
 }));
 
-// 診斷區塊另有測試；在這裡渲染真的會打真的網路（開發時 8008 上的 sidecar 會拿真的 token 去問 GitHub）
+// 診斷區塊另有測試，這裡換成假的：真的那個要 AppStatusProvider，一掛上還會發請求（afterEach 的 unexpectedFetch 檢查會紅）
 // noinspection JSUnusedGlobalSymbols
 vi.mock("../../components/settings/DiagnosticsSection", () => ({
   DiagnosticsSection: () => <div data-testid="diagnostics-section">Diagnostics</div>,
@@ -392,7 +392,7 @@ describe("Settings", () => {
   });
 
   it("does not claim no rules are configured before the rules are loaded", () => {
-    // 查詢暫停時沒有東西在讀，但規則還沒讀到
+    // 規則還沒讀到，現在也沒有在讀：沒在讀不等於讀到了，不能說「尚未設定警報規則」
     mockAlertsReturn.rulesLoad = { ready: false, failed: false, inProgress: false, retry: vi.fn() };
     renderWithClient(<Settings />);
 
@@ -401,8 +401,7 @@ describe("Settings", () => {
   });
 
   it("keeps the page and the load error in place while a retry of the alert data runs", () => {
-    // 重試進行中，頁面與錯誤列都要留在原位：整頁換成「載入中」的話重試鈕跟著消失，
-    // 再失敗一次錯誤又掉回頁尾
+    // 重試中也不能整頁換成「載入中」：重試鈕與說明會跟著消失，其他區塊打到一半的字、捲動位置也會不見
     const retrying = { ready: false, failed: true, inProgress: true, retry: vi.fn() };
     mockAlertsReturn.rulesLoad = retrying;
     mockAlertsReturn.dataLoad = retrying;

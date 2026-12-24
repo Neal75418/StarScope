@@ -249,7 +249,8 @@ describe("Trends focus after the open export menu is disabled", () => {
 
 describe("Trends focus after the open export menu closes on a press outside", () => {
   it("leaves the page title alone", async () => {
-    // 直接派 mousedown：沒有瀏覽器照按到的地方移焦點那一步，救援有沒有把頁首聚焦看得到
+    // 在外面按下而收起選單時不該救援焦點。救援了的話，瀏覽器裡頁首標題會先拿到一下焦點，才照按到的地方移走。
+    // 這裡只送 mousedown、沒有後面那一步：救援錯了，焦點就停在頁首標題上
     const user = userEvent.setup();
     renderTrends([1, 2]);
     const trigger = await screen.findByTestId("trends-export-btn");

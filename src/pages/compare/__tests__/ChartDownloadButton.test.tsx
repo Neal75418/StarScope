@@ -244,7 +244,7 @@ describe("ChartDownloadButton", () => {
   });
 
   it("does nothing and says nothing when pressed while there is no chart on screen", async () => {
-    // 骨架、讀不到、沒有資料時圖區沒有東西可存：按了只會說「下載失敗」
+    // 骨架、讀不到、沒有資料時圖區沒有東西可存：按了不會去轉 PNG，也不說「下載失敗」
     mockImageTrigger("onload");
     render(<Wrapper chart={null} />);
     const button = screen.getByTestId("compare-download-btn");

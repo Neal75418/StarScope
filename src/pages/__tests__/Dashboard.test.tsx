@@ -70,8 +70,7 @@ vi.mock("../../contexts/NavigationContext", () => ({
   }),
 }));
 
-// 與 NavigationContext 同樣的處理：正式 app 有 WatchlistProvider 包著頁面
-// （App.tsx:100），這裡只需要 Dashboard 真正用到的兩個出口
+// 正式 app 由 App.tsx 的 WatchlistProvider 包著頁面；這裡只給 Dashboard 用到的 refreshAll 與 isRefreshingAll
 vi.mock("../../contexts/WatchlistContext", () => ({
   useWatchlistActions: () => ({ refreshAll: mockRefreshAll }),
   useWatchlistState: () => ({ isRefreshingAll: mockIsRefreshingAll }),
@@ -199,10 +198,8 @@ vi.mock("../../components/Skeleton", () => ({
   Skeleton: () => <span data-testid="skeleton" />,
 }));
 
-// 段三維持 stub：WeeklySummary 內部的 useWeeklySummary 會打真的 react-query，
-// 組裝測試不需要真的版本清單內容，只需要一個穩定的位置標記代表「段三在哪裡」。
-// weekly-releases 這個 testid 借用真實 ReleasesList 的名字，是段三在排序測試裡
-// 的定位點；清單本身的渲染邏輯已經由 WeeklyReleases.test.tsx 等既有測試涵蓋。
+// WeeklySummary（段三）換成假的：真的那個會自己發查詢，這裡只看它有沒有畫、排在哪裡、拿到什麼 props。
+// weekly-releases 沿用真元件的 testid，排序測試靠它定位；版本清單的內容由 WeeklyReleases.test.tsx 驗
 vi.mock("../../components/dashboard/WeeklySummary", () => ({
   WeeklySummary: (props: { unchecked: UncheckedRepos | null }) => {
     mockWeeklySummaryProps(props);
@@ -238,12 +235,9 @@ vi.mock("../../components/dashboard/CategorySummary", () => ({
   CategorySummary: () => <div data-testid="category-summary" />,
 }));
 
-// DigestPanel 與 MoversPanel 刻意不 mock，跟既有的 SignalSpotlight 待遇一致——
-// 組裝測試要驗證的正是這兩個元件真的被放進頁面、真的吃到對的 props，
-// mock 掉反而測不出「有沒有接上」這件事。
-
-// 段一與段二現在會渲染真的內容，movers 不能再缺席：
-// 缺席時 MoversPanel 會對 undefined 取 .window，直接讓整個測試檔炸掉
+// DigestPanel、SignalSpotlight 與 MoversPanel 用真的元件。MoversPanel 在這個檔拿到的一律是空的排行：看得出它有沒有
+// 放進頁面、排在哪裡，看不出接的是不是 useDashboard 的 movers；排行的內容由 MoversPanel.test.tsx 驗。
+// movers 不能不給：MoversPanel 讀 result.window 會丟例外，儀表板主畫面整個畫不出來
 const EMPTY_MOVERS: MoversResult = {
   window: null,
   risers: [],
@@ -252,10 +246,9 @@ const EMPTY_MOVERS: MoversResult = {
   totalDelta: null,
 };
 
-// 大部分 widget 預設是關的（見 WidgetCustomizer 的 DEFAULT_VISIBILITY）。下面這些測試驗的是各 widget 自己的
-// 渲染邏輯，要它們都畫出來：用 localStorage 把全部打開（使用者在 WidgetCustomizer 也能這樣設），
-// 不必逐條測試加開關。
-// 真正的「預設狀態長怎樣」由下面的「三段排列」describe 另外驗證。
+// 大部分 widget 預設是關的（見 WidgetCustomizer 的 DEFAULT_VISIBILITY），下面不少測試要它們畫出來才驗得到：
+// 用 localStorage 把全部打開（使用者在 WidgetCustomizer 也能這樣設），不必逐條測試加開關。
+// 「三段排列」那兩條改回預設值
 const ALL_WIDGETS_VISIBLE: WidgetVisibility = {
   statsGrid: true,
   signalSpotlight: true,
@@ -294,8 +287,6 @@ describe("Dashboard", () => {
       movers: EMPTY_MOVERS,
       hasAlertRules: true,
       acknowledgeSignal: mockAcknowledgeSignal,
-      // 固定在遙遠的過去：formatCompactRelativeTime 對它的輸出（locale 日期字串）
-      // 不會跟任何一條既有測試斷言的相對時間文字（"Just now"／"2h"／"3d"……）撞在一起
       lastFetchAt: "2024-01-20T12:00:00Z",
       isFetchInProgress: false,
       lastReadFetchInProgress: false,
@@ -312,8 +303,8 @@ describe("Dashboard", () => {
     mockDashboard.stats = { totalRepos: 0, totalStars: 0, weeklyStars: 0, activeAlerts: 0 };
     render(<Dashboard />);
     expect(screen.getByTestId("dashboard-onboard")).toBeInTheDocument();
-    // 監測層的模組一個都不該渲染——testid 全部取自本檔上方的 mock，
-    // 打錯或元件改名時這幾條會變成必然通過的空包彈
+    // 引導卡出現時，換成假元件的這五個區塊都不該渲染（統計卡、訊號、排行、近期活動這裡沒看，摘要面板由下面另一條驗）。
+    // testid 要跟本檔上方的 mock 一致：打錯的話「找不到」永遠成立
     expect(screen.queryByTestId("weekly-summary")).not.toBeInTheDocument();
     expect(screen.queryByTestId("daily-stars-chart")).not.toBeInTheDocument();
     expect(screen.queryByTestId("velocity-chart")).not.toBeInTheDocument();
@@ -500,10 +491,7 @@ describe("Dashboard", () => {
   });
 
   it("clicking the digest panel's refresh actually fetches from GitHub, then invalidates — invalidating alone re-reads the same local rows and changes nothing on screen", async () => {
-    // DigestPanel 是真的元件（不 mock），跟下面 acknowledge 那條測試對 SignalSpotlight
-    // 的待遇一致：onAcknowledge 有端對端點擊測試釘住，onRefresh 也要有。沒有的話，
-    // 錯接一個什麼都不做的函式會 tsc 通過、沒有任何測試發現——按鈕還在、還能點，
-    // 只是點了沒反應，畫面上也不會有任何提示。
+    // 真的點一次：onRefresh 接成什麼都不做的函式時，型別檢查照樣過、按鈕也能點，只是點了沒反應
     const user = userEvent.setup();
     render(<Dashboard />);
     const button = screen.getByRole("button", { name: /refresh/i });
@@ -764,7 +752,7 @@ describe("Dashboard", () => {
   });
 
   it.each([
-    // 偵測與版本抓取做完了，但兩個之後才加入的專案還沒查過 HN
+    // 有兩個專案新版本與訊號都檢查過了，只差還沒查 HN
     [{ releases: 0, hn: 2, signals: 0, any: 2, tracked: 10 }, "2 to go"],
     // 三個還沒抓過新版本，其中一個也還沒檢查過訊號：數的是任一種沒涵蓋的
     [{ releases: 3, hn: 0, signals: 1, any: 3, tracked: 10 }, "3 to go"],

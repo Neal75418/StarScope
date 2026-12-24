@@ -42,7 +42,7 @@ vi.mock("../../components/motion", () => ({
   ),
 }));
 
-// 資料管理與警報以外的區塊各自會打 API，這裡用不到：逐檔換掉（不 mock barrel）
+// 資料管理與警報以外的區塊這裡用不到，用真的多半會發請求或要別的 provider：逐檔換掉（不 mock barrel）
 vi.mock("../../components/GitHubConnection", () => ({ GitHubConnection: () => null }));
 vi.mock("../../components/settings/ImportSection", () => ({ ImportSection: () => null }));
 vi.mock("../../components/settings/StarSyncSection", () => ({ StarSyncSection: () => null }));

@@ -167,7 +167,7 @@ describe("Compare chart loading", () => {
   });
 
   describe("the PNG download", () => {
-    // 圖還沒在畫面上時（骨架、讀不到、沒有資料）沒有東西可存：按了只會說「下載失敗」，圖讀到之後那句還留著
+    // 圖還沒在畫面上時（骨架、讀不到、沒有資料）沒有東西可存：按鈕標成不能按，按了也不能冒出「下載失敗」
     const download = () => screen.getByTestId("compare-download-btn");
 
     it("can't be pressed while the chart is loading, and can once the chart is on screen", async () => {

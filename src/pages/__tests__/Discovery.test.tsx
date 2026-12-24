@@ -40,7 +40,7 @@ let mockWatchlistRepos: {
 /** 推薦區顯示的儲存庫；repo_id 是本機 id */
 let mockRecs: { repo_id: number; full_name: string }[];
 let mockReposLoad: { ready: boolean; failed: boolean; inProgress: boolean; retry: () => void };
-/** 最近一次渲染的批次列拿到的 onDone：批次列離開選取模式就卸載，處理中的那一批做完時呼叫的還是這一個 */
+/** 最近一次渲染的批次列拿到的 onDone。離開選取模式再進入會換成新的：要模擬「離開前送出的那一批做完」，得在再進入前先存下來 */
 let mockBatchDone: ((ids: number[]) => void) | null = null;
 
 // noinspection JSUnusedGlobalSymbols
@@ -444,7 +444,8 @@ describe("Discovery", () => {
   });
 
   it("shows initial state before search", () => {
-    // 有關鍵字才會渲染 DiscoveryResults；此處驗證 DiscoveryResults 自身尚未搜尋完成時的狀態
+    // 設了關鍵字就換成結果區，頁面把 hasSearched（這裡是 false）傳進去。
+    // 「Start searching」是本檔假元件的字，真的 DiscoveryResults 這時說什麼這裡看不到
     mockDiscoveryReturn.keyword = "react";
     renderDiscovery();
     expect(screen.getByText("Start searching")).toBeInTheDocument();

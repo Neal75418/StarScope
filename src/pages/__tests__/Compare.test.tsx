@@ -20,7 +20,7 @@ let mockComparisonReturn: {
   load?: MockLoad;
 };
 
-// spy 捕捉 useComparison 收到的參數：正規化是否預設開啟，只有從這裡看得出來
+// 記下 useComparison 收到的參數：回傳的圖表資料是假的，送出去的選取與正規化對不對從畫面上看不出來
 const useComparisonSpy = vi.hoisted(() => vi.fn());
 vi.mock("../../hooks/useComparison", () => ({
   useComparison: (...args: unknown[]) => {
@@ -531,7 +531,7 @@ describe("Compare", () => {
         renderWithComparison([1, 2], { ...state, inProgress: false, retry });
         const notice = screen.getByTestId("compare-signals-load-error");
         expect(notice).toHaveTextContent(message);
-        // 重試的是突破訊號，不是圖表
+        // 按下去重試的是突破訊號；有沒有連圖表一起重讀，這裡沒看
         await user.click(within(notice).getByRole("button", { name: "Retry" }));
         expect(retry).toHaveBeenCalledTimes(1);
       } finally {
@@ -596,7 +596,7 @@ describe("Compare", () => {
     mockNavigationState = { preselectedIds: [2, 3] };
     render(<Compare />);
     expect(mockConsumeNavigationState).toHaveBeenCalled();
-    // repo 2、3 的 chip 是已選（帶 ×）
+    // 有兩個 chip 是已選（帶 ×）；是不是 2、3 這裡沒看
     const removeButtons = screen.getAllByText("×");
     expect(removeButtons.length).toBe(2);
   });
@@ -642,7 +642,8 @@ describe("Compare", () => {
   });
 
   it("keeps only the numbers of a saved selection that has other things in it", () => {
-    // 追蹤清單讀到之前就拿選取去讀圖表：不是數字的要在讀的時候拿掉，也不能占掉五個的名額
+    // 追蹤清單還沒讀到，就會先拿存下的選取去讀圖表：從 localStorage 取出時就要拿掉不是數字的，
+    // 而且先拿掉再截到 5 個，不能讓它們占掉名額
     localStorage.setItem(
       "starscope-compare-repos",
       JSON.stringify(["1", null, { id: 2 }, "4", [5], 1, 2])

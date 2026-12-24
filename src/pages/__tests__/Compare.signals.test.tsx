@@ -149,7 +149,7 @@ describe("Compare breakout signals", () => {
   });
 
   it("does not read the signals while only one repo is selected, and reads them once a second one is", async () => {
-    // 只選一個時沒有指標表、也不顯示突破徽章：讀了也用不到，讀不到時還會說讀不到
+    // 只選一個時沒有指標表，突破徽章沒有地方顯示：讀了也用不到
     renderCompare();
     expect(await screen.findByText(t.compare.minRepos)).toBeInTheDocument();
     // 查詢在訂閱時送出：等排好的工作都跑過一輪再看
