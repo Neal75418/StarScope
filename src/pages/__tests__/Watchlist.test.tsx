@@ -707,7 +707,7 @@ describe("Watchlist", () => {
   it.each([
     // 重連後清單第一次讀取：先換成載入中，那裡沒有標題
     ["through the loading screen", true],
-    // 讀過、失敗過的清單重連後不算初始化，直接換成清單頁
+    // 沒讀到過、但失敗過的清單，重連後再讀不算初始化（見 WatchlistContext 的 isInitializing）：直接換成清單頁
     ["straight", false],
   ])(
     "moves focus from Retry Now to the watchlist title once it is connected again (%s)",
@@ -944,7 +944,7 @@ describe("Watchlist", () => {
     mockState.error = { message: "No response yet", tone: "warning" };
     render(<Watchlist />);
     expect(screen.getByRole("status")).toHaveTextContent("No response yet");
-    // 警告色靠這個 class（jsdom 看不到 CSS，顏色本身由 App.css 的 .error-banner.warning 給）
+    // 警告色靠這個 class（測試沒有載入 CSS，顏色本身由 App.css 的 .error-banner.warning 給）
     expect(screen.getByRole("status")).toHaveClass("error-banner", "warning");
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -1131,8 +1131,8 @@ describe("Watchlist", () => {
   });
 
   it("says it was already on the watchlist when it was there when pressed, as the server would have", async () => {
-    // 先在沒有訊號時畫過一次：對話框叫的要是有訊號那一次 render 的 callback。舊的 callback 拿到的是 null、會說加入了，
-    // 所以只有這條分得出來
+    // 先在 dialogAddedMeanwhile 還是 null 時畫過一次：對話框要呼叫它有值之後那次 render 的 callback。
+    // 舊的 callback 拿到的是 null、會說成已加入，所以要用 alreadyTracked 才分得出來
     const { rerender } = render(<Watchlist />);
     mockState = { ...mockState, dialogAddedMeanwhile: "alreadyTracked" };
     rerender(<Watchlist />);

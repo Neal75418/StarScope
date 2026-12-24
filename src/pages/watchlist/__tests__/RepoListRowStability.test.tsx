@@ -1,12 +1,10 @@
 /**
- * 守住 react-window 的三件事：rowComponent 的 remount、row key、列高用量測的（不寫死）。
+ * 守住給 react-window 的三樣東西：
+ * - rowComponent 的引用不變：換了就是新的元件型別，整組可見的列會卸載重掛（見 RepoList.tsx 檔頭）
+ * - rowKey 用 repo id：react-window 預設拿 index 當 key，位置變了（排序、篩選、新增、刪除），列裡的 state 會換給別的 repo
+ * - 列高用量測的，不寫死
  *
- * react-window v2 內部是 useMemo(() => memo(rowComponent), [rowComponent])，
- * rowComponent 換引用就是新的元件型別 → 整組可見 row 卸載重掛。
- * 沒給 rowKey 時預設拿 index 當 key：位置變了（排序、篩選、新增、刪除），列裡的 state 會換給別的 repo。
- * 這條測試不經過 src/test/setup.ts 的 react-window mock（那個 mock 會把
- * 所有 row 直接渲染成 div，虛擬滾動的行為完全測不到），改用自己的 mock
- * 直接捕捉 List 收到的 rowComponent 與 rowKey。
+ * 用自己的 mock 記下 List 收到的 props：src/test/setup.ts 的 mock 只把列渲染出來，拿不到這些 props。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render } from "@testing-library/react";
@@ -69,7 +67,8 @@ describe("RepoList 的 rowComponent 穩定性與 row key", () => {
 
   it("sizes rows by what they actually measure, not by fixed heights", () => {
     // 寫死的列高蓋不住會變的內容（HN 討論面板、回填列換行、重讀失敗多一列）：超出的部分被裁掉、下一張卡貼上來。
-    // jsdom 量不到版面，這裡只守「給 List 的是 useDynamicRowHeight 的量測快取」，實際高度在 Chromium 驗
+    // jsdom 量不到版面，這裡只守「給 List 的是 useDynamicRowHeight 的量測快取」。
+    // e2e/focus-rescue.spec.ts 只驗圖表收合、描述一行、沒有徽章的卡片沒有被裁；更高的要自己在瀏覽器裡看
     render(
       <RepoList
         repos={[makeRepo(1)]}
@@ -128,7 +127,7 @@ describe("RepoList 的 rowComponent 穩定性與 row key", () => {
     };
     const { rerender } = render(<RepoList {...props} />);
 
-    // 模擬批次到貨：batchData 換成新物件（實際情境每 150ms 一次）
+    // 模擬批次到貨：每讀到一批，batchData 就換成新物件
     rerender(<RepoList {...props} batchData={{ 1: { badges: [], signals: [], requestSeq: 1 } }} />);
     // 模擬勾選：selectedIds 換新 Set
     rerender(

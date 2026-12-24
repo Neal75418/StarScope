@@ -3,8 +3,8 @@ import { render, screen } from "@testing-library/react";
 import { BreakoutBadge } from "../BreakoutBadge";
 import type { EarlySignal } from "../../../api/types";
 
-// 保留真實模組（formatSignalDescription 需要 interpolate 與完整的 t.dashboard），
-// 只覆寫這組測試斷言用的自訂 breakout 標籤
+// 保留真實模組：formatSignalDescription 要用 interpolate 與 t.dashboard.signals.copy。
+// 只把 breakout 標籤固定在這裡（值跟英文翻譯相同）：翻譯改了標籤的字，這裡的斷言不必跟著改
 vi.mock("../../../i18n", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../i18n")>();
   const en = actual.getTranslations("en");
@@ -85,7 +85,7 @@ describe("BreakoutBadge", () => {
 
     render(<BreakoutBadge signals={signals} />);
 
-    // 只顯示前 2 種不重複的類型
+    // 前 2 種各顯示一個標記
     expect(screen.getByText("Breakout")).toBeInTheDocument();
     expect(screen.getByText("Spike")).toBeInTheDocument();
 
@@ -146,7 +146,6 @@ describe("BreakoutBadge", () => {
     const descId = badge.getAttribute("aria-describedby") ?? "";
     expect(descId).not.toBe("");
 
-    // sr-only span 存在且 id 對應
     const descSpan = document.getElementById(descId);
     expect(descSpan).toBeInTheDocument();
     expect(descSpan).toHaveClass("sr-only");
@@ -162,7 +161,7 @@ describe("BreakoutBadge", () => {
   });
 
   it("shows all signal type labels correctly", () => {
-    // 每種類型各自 render 一次
+    // 一次最多顯示 2 種，所以每種各自 render
     const types: Array<{ type: EarlySignal["signal_type"]; label: string }> = [
       { type: "breakout", label: "Breakout" },
       { type: "sudden_spike", label: "Spike" },
@@ -178,8 +177,7 @@ describe("BreakoutBadge", () => {
   });
 
   it("renders the template description when the structured params are present", () => {
-    // 其餘 fixture 全是 null 參數，每條都走 fallback：formatSignalDescription 換回
-    // match.description 的話上面十條照樣全綠。這條釘住模板路徑真的被用到。
+    // 其他測試的 breakout 訊號沒有 baseline_value，顯示的是後端給的 description；只有這條看模板產生的文字
     const signals = [
       makeSignal({ signal_type: "breakout", velocity_value: 12.3, baseline_value: 2 }),
     ];

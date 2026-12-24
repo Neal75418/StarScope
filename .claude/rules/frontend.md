@@ -12,7 +12,7 @@ paths:
 
 ## 測試
 
-- ⚠️ **jsdom 不處理 CSS**：`toHaveClass("negative")` 對「有對應規則」與「規則根本不存在」完全無法區分，顏色／版面類的回歸測試
+- ⚠️ **單元測試沒有載入 CSS**（vitest 預設把 CSS 匯入換成空字串）：`toHaveClass("negative")` 對「有對應規則」與「規則根本不存在」完全無法區分，顏色／版面類的回歸測試
   只守得到 class 名那一層。要驗實際外觀得在瀏覽器量 `getComputedStyle()`
 - E2E selector：**斷言目標**一律用 `data-testid`（class 名會隨改版消失，測試會變成假綠）；單純要框出一塊範圍再往裡面找時可以用
   class（`page.locator(".alert-rule-form")`）——這種用法壞掉時會直接找不到元素而紅，不會靜默通過

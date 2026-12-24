@@ -67,8 +67,8 @@ describe("TrendCard", () => {
   });
 
   // 這張卡的 7 天 Δ 若寫死 className="trend-card-metric-value positive"，
-  // 掉星的 repo 會顯示綠字。斷言 class 而非顏色：jsdom 不處理 CSS，
-  // class 對應的顏色是在 Chrome 裡量過的
+  // 掉星的 repo 會顯示綠字。斷言 class 而非顏色：測試沒有載入 CSS，
+  // 顏色本身由 App.css 的 .trend-card-metric-value.positive／.negative 給
   it("掉星時用負向色，不是寫死的正向色", () => {
     render(<TrendCard repo={makeTrending({ stars_delta_7d: -58 })} t={mockT} />);
     const el = screen.getByText("-58");

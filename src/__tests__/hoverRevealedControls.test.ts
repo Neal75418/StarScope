@@ -1,7 +1,7 @@
 /**
  * 只在滑鼠滑過時才出現的控制項，鍵盤焦點進來時也要出現。
  *
- * jsdom 看不到 CSS，這裡直接讀 src 底下所有 .css：Y 平常藏著（opacity 0、display none、visibility hidden），
+ * 測試沒有載入 CSS，這裡直接讀 src 底下所有 .css：Y 平常藏著（opacity 0、display none、visibility hidden），
  * 祖先的 `:hover` 又讓它出現的話（`X:hover Y`、`X:hover > Y`、`X.a:hover .b Y`…），同一條規則也要列出
  * 把那個 `:hover` 換成 `:focus-within` 的選擇器。不然用 Tab 移到 Y 上時它是隱形的。
  *

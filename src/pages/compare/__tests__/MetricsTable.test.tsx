@@ -155,7 +155,6 @@ describe("MetricsTable", () => {
         t={mockT as never}
       />
     );
-    // delta 是 0 時不加趨勢的 class
     expect(container.querySelector(".trend-up")).not.toBeInTheDocument();
     expect(container.querySelector(".trend-down")).not.toBeInTheDocument();
   });

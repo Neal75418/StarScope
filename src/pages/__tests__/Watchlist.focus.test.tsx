@@ -509,7 +509,8 @@ describe("Watchlist focus after a card disappears", () => {
     }
 
     it("moves to the Select button after a batch remove succeeds and selection mode ends", async () => {
-      // 確認框開著時批次操作列（連同打開確認框的移除鈕）一起卸載：由確認框還焦點的計畫接手
+      // 做完時批次操作列連同確認框、打開確認框的移除鈕一起卸載：焦點還不回移除鈕，
+      // 改放到移除鈕被拿掉時記下的落點（見 focusRescue 的 returnPlans）
       const user = userEvent.setup();
       renderWatchlist([A, B]);
       await enterSelectionAndSelectAll(user);

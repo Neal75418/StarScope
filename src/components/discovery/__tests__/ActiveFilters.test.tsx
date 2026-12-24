@@ -33,7 +33,7 @@ describe("ActiveFilters star tags", () => {
   });
 
   it("keeps the star, its label and the number in one piece inside the tag", () => {
-    // 標籤是 inline-flex＋gap（jsdom 看不到 CSS，這裡守結構）：拆成各自的 flex item 的話，
+    // 標籤是 inline-flex＋gap（測試沒有載入 CSS，這裡守結構）：拆成各自的 flex item 的話，
     // ★ 與數字之間的空白會被吃掉、改成 gap 的寬度，比原本的空白寬
     render(<ActiveFilters {...handlers} minStars={100} />);
 

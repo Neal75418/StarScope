@@ -1444,7 +1444,7 @@ main
 }
 
 /* 沒有這條規則的話，停用的排序頁籤跟可用的計算樣式完全一樣——同一個顏色、同樣的
-   cursor: pointer。測試斷言 toBeDisabled() 會過，但 jsdom 不處理 CSS，
+   cursor: pointer。單元測試斷言 toBeDisabled() 會過，但它們沒有載入 CSS，
    看不出「這個狀態沒有任何外觀」。沿用 .btn:disabled 的表現方式 */
 .sort-tab:disabled {
   opacity: 0.45;

@@ -104,7 +104,7 @@ describe("CategoryEditModal", () => {
   });
 
   it("renders as an overlay dialog on document.body with the shared dialog styles", () => {
-    // jsdom 看不到 CSS：這裡只守「用的是有樣式規則的那組 class、而且掛在 body」。
+    // 測試沒有載入 CSS：這裡只守「用的是有樣式規則的那組 class、而且掛在 body」。
     // 真的蓋住頁面由 e2e/category-management.spec.ts 在瀏覽器裡量
     render(<CategoryEditModal {...defaultProps} />);
 
@@ -252,7 +252,7 @@ describe("CategoryEditModal", () => {
       expect(screen.queryByRole("button", { name: "Clear color" })).not.toBeInTheDocument();
       // 名稱就帶著「未設定」：報讀軟體先唸名稱，不會先聽到取色器的值 #000000
       expect(screen.getByLabelText("Color")).toHaveAccessibleName("Color Not set");
-      // 色塊畫成空的靠這個 class（jsdom 看不到 CSS，只守得到 class 這一層）
+      // 色塊畫成空的靠這個 class（測試沒有載入 CSS，只守得到 class 這一層）
       expect(screen.getByLabelText("Color")).toHaveClass("category-color-unset");
     });
 

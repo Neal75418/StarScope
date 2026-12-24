@@ -164,7 +164,8 @@ describe("Trends loading", () => {
   });
 
   it("keeps showing the chosen language while the results for it load", async () => {
-    // 語言選項從讀到的結果算：還沒讀到時只剩「所有語言」，選單跟實際篩選對不上；讀不到時還改不回來
+    // 目前選的語言要一直在選單裡：選項只從讀到的結果算的話，還沒讀到時只剩「所有語言」、跟實際篩選對不上，
+    // 讀不到時還改不回來
     vi.mocked(getTrends)
       .mockResolvedValueOnce(
         response([trending(), trending({ id: 2, full_name: "rust-lang/rust", language: "Rust" })])
@@ -182,7 +183,8 @@ describe("Trends loading", () => {
   });
 
   it("keeps the sorts that have no data at all disabled while another sort loads", async () => {
-    // 哪些排序鍵整份資料都沒有是後端的全域值、跟篩選無關：讀取中變成可按的話，按下去是空榜單加上錯的建議
+    // 後端回的「哪些排序鍵整份資料都沒有」跟篩選無關，讀取中沿用上一次讀到的：
+    // 這些鍵要是在讀取中變成可按，按下去只會是空榜單
     vi.mocked(getTrends)
       .mockResolvedValueOnce({ ...response([trending()]), empty_sorts: ["acceleration"] })
       .mockReturnValueOnce(new Promise(() => {}));
@@ -216,7 +218,7 @@ describe("Trends loading", () => {
   });
 
   it("says there is not enough history, not to loosen filters, for a sort found to have no data", async () => {
-    // 第一次讀取還沒回來就按了沒有資料的排序鍵（還不知道哪些鍵是空的，所以都可按）
+    // 預設的排序鍵（velocity）剛好整份都沒有資料：第一次讀到之前不知道哪些鍵是空的，要靠這次回應說對原因
     vi.mocked(getTrends).mockResolvedValueOnce({ ...response([]), empty_sorts: ["velocity"] });
     renderTrends();
 

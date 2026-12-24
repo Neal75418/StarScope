@@ -70,9 +70,7 @@ describe("RepoCardStats", () => {
     expect(dashes.length).toBe(4);
   });
 
-  // 以下斷言 class 而不是實際顏色：jsdom 不處理 CSS，取不到 computed color。
-  // class 對應的顏色是在 Chrome 裡量過的（.stat-value.positive #3fb950、
-  // .stat-value.negative #f85149），用的是全站共用的 deltaClass 詞彙。
+  // 以下斷言 class 而不是實際顏色：測試沒有載入 CSS，顏色本身由 App.css 的 .stat-value.positive／.negative 給
   describe("增量的顏色由值決定", () => {
     it("負成長不能是綠色——pathwaycom/pathway 掉了 58 顆星卻顯示綠字", () => {
       render(<RepoCardStats repo={makeRepo({ stars: 62458, stars_delta_7d: -58 })} />);

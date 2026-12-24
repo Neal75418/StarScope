@@ -311,8 +311,7 @@ describe("Trends", () => {
     expect(screen.getByTestId("trends-export-btn")).toBeDisabled();
   });
 
-  // 整個 signals 表都沒有這個指標時，按下去只會是空榜單，而空狀態那句話
-  // 叫人「放寬語言或最低星數」——對這個情境是錯的建議
+  // 整份資料都沒有這個指標時，按下去只會是空榜單
   it("停用整份資料都沒有的排序鍵，並說明原因", () => {
     mockTrendsReturn.emptySorts = ["stars_delta_30d", "acceleration"];
     renderTrends();
@@ -421,7 +420,6 @@ describe("Trends", () => {
     renderTrends();
     // "Stars/Day" 同時出現在排序分頁與欄位標題，所以用 getAllByText
     expect(screen.getAllByText("Stars/Day").length).toBeGreaterThanOrEqual(1);
-    // "7d Delta" 與 "30d Delta" 也同時出現在排序分頁與欄位標題
     expect(screen.getAllByText("7d Delta").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("30d Delta").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Acceleration")).toBeInTheDocument();

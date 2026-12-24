@@ -76,9 +76,8 @@ export const DiffSummaryPanel = memo(function DiffSummaryPanel({ repos }: DiffSu
       });
 
       // 追趕/拉開 — 領先者與追趕者的速度差。
-      // 主詞會換人：「追趕中」講的是第二名（他在逼近），「拉開中」講的是領先者
-      // （他在甩開）。兩種情況都用第二名的話，被甩開的那個會被標成「拉開中」——
-      // 例：Python 26.4/天、metasploit 3.9/天時，會寫成「拉開中 metasploit 22.6/天」，跟事實相反。
+      // 主詞會換人：「追趕中」講的是第二名（它在逼近），「拉開中」講的是領先者（它在甩開）。
+      // 兩種情況都用第二名的話，被甩開的那個會被標成「拉開中」，跟事實相反。
       // 有一邊算不出速度（快照不夠）就不比：那不是每天 0 顆，當成 0 會把另一邊每天漲的全算成追趕或拉開
       const leaderVel = sortedByStars[0].velocity;
       const runnerVel = sortedByStars[1].velocity;

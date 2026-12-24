@@ -204,7 +204,7 @@ describe("RepoSelector", () => {
         t={mockT as never}
       />
     );
-    // 不可能完成的指令與搜空集合的輸入框都不該出現
+    // 只追蹤 1 個時湊不到 2 個來比：不顯示「至少選擇 2 個」，也不顯示搜尋框
     expect(screen.queryByPlaceholderText("Search watchlist...")).not.toBeInTheDocument();
     expect(screen.queryByText("Select at least 2 repos")).not.toBeInTheDocument();
     expect(screen.getByText(/you have 1/)).toBeInTheDocument();

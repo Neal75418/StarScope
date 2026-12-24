@@ -277,7 +277,6 @@ describe("BatchActionBar", () => {
     render(<BatchActionBar {...defaultProps} />);
 
     await user.click(screen.getByTestId("batch-remove"));
-    // ConfirmDialog 應出現
     const confirmBtn = screen.getByRole("button", { name: "Confirm" });
     expect(confirmBtn).toBeInTheDocument();
     await user.click(confirmBtn);
@@ -290,7 +289,6 @@ describe("BatchActionBar", () => {
     render(<BatchActionBar {...defaultProps} />);
 
     await user.click(screen.getByTestId("batch-remove"));
-    // ConfirmDialog 應出現，點取消
     const cancelBtn = screen.getByRole("button", { name: "Cancel" });
     await user.click(cancelBtn);
     expect(defaultProps.onBatchRemove).not.toHaveBeenCalled();
@@ -442,8 +440,9 @@ describe("BatchActionBar", () => {
     expect(defaultProps.onError).not.toHaveBeenCalled();
   });
 
-  // 處理中離開選取模式時批次列卸載，重新進入時掛上新的一個、拿到新一段選取的 onDone／onDeselect（見 useSelectionMode）：
-  // 舊的那一個做完時要用自己按下時那一個，只動那一段的選取（取消追蹤處理中有確認框擋著碰不到，照樣用按下時那一個）
+  // 處理中離開選取模式，批次列會卸載；再進入時掛上新的一列，拿到新一段選取的 onDone／onDeselect（見 useSelectionMode）。
+  // 舊的批次做完時要呼叫按下當時的 onDone／onDeselect，才不會動到新一段的選取。
+  // 取消追蹤處理中有確認框擋著、按不到離開選取模式的按鈕，這裡照樣一起驗
   describe("when selection mode is left and entered again while a batch runs", () => {
     type Batch = "refresh" | "addToCategory" | "remove";
     const batchProp = {
@@ -465,9 +464,9 @@ describe("BatchActionBar", () => {
     }
 
     /**
-     * 按下 batch、它還沒回來時把批次列換成新的一個（給它 later），再讓它回來。
-     * 舊的已經卸載、拿不到新的 props，later 沒被呼叫是重新掛載本來就保證的；這裡守的是卸載之後還在跑的批次
-     * 照樣用按下時那一個交出結果（「動不到新一段的選取」由 useSelectionMode 的 session 與 Watchlist 頁的測試守）
+     * 按下 batch、它還沒回來時把批次列換成新的一列（props 是 later），再讓它回來。
+     * 舊的那一列已經卸載、拿不到新的 props，later 沒被呼叫是重新掛載本來就保證的；這裡守的是卸載之後還在跑的批次
+     * 照樣呼叫按下當時的 onDone／onDeselect（「動不到新一段的選取」由 useSelectionMode 的 session 與 Watchlist 頁的測試守）
      */
     async function runAcrossRemount(
       batch: Batch,
@@ -604,7 +603,6 @@ describe("BatchActionBar", () => {
     const confirmBtn = screen.getByRole("button", { name: "Confirm" });
     await user.click(confirmBtn);
 
-    // 確認框還在，沒有提早關掉
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 

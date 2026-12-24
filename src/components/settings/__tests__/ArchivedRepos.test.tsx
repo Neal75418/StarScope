@@ -292,7 +292,7 @@ describe("ArchivedRepos", () => {
       expect(await screen.findByRole("status")).toHaveTextContent(
         translations.en.settings.archived.restarFailed.timedOut
       );
-      // 警告色靠這個 class（jsdom 看不到 CSS）
+      // 警告色靠這個 class（測試沒有載入 CSS）
       expect(screen.getByRole("status")).toHaveClass("settings-error", "warning");
       await waitFor(() => expect(client.getArchivedRepos).toHaveBeenCalledTimes(2));
 
@@ -339,7 +339,7 @@ describe("ArchivedRepos", () => {
       expect(await screen.findByRole("status")).toHaveTextContent(
         translations.en.settings.archived.deleteFailed.timedOut
       );
-      // 警告色靠這個 class（jsdom 看不到 CSS）
+      // 警告色靠這個 class（測試沒有載入 CSS）
       expect(screen.getByRole("status")).toHaveClass("settings-error", "warning");
       await waitFor(() => expect(client.getArchivedRepos).toHaveBeenCalledTimes(2));
 
