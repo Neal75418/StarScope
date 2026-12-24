@@ -1,5 +1,5 @@
 """Python 版本只寫在 repo 根目錄的 .python-version：CI 每個 setup-python 都讀它、mypy 跟著執行它的
-直譯器、文件裡寫到的版本號都要等於它、本機 venv 也要是它。
+直譯器、README 與 CLAUDE.md 裡寫這個專案用哪一版的那幾處都要等於它、本機 venv 也要是它。
 
 CI 寫 3.12、本機 venv 是 3.13 的話，constraints.txt 從本機產生，CI 卻用另一個版本去裝；
 本機全綠的東西到 CI 才第一次在別的版本上跑。版本號多寫一份，就多一個會漂走的地方。

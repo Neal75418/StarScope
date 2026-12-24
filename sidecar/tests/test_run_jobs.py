@@ -32,7 +32,7 @@ def _mocks(order: list) -> dict:
         return m
     return {
         "sync": rec("sync"),
-        # 心跳讀抓取計數：預設給「全成功」讓既有的 ok 斷言維持語意
+        # 心跳讀抓取計數：預設給全成功，心跳才會是 ok
         "fetch": rec("fetch", returns={"success": 94, "errors": 0, "skipped": 0}),
         "alerts": rec("alerts", async_=False),
         "context": rec("context"),
@@ -83,8 +83,7 @@ class TestRunOnce:
             order.append("sync")
             return MagicMock(skipped_reason=None)
 
-        # sync 必須進 order——只驗後四個的話，把 sync 移到 fetch 之後照樣綠，
-        # 而「sync 先於 fetch」正是這條測試存在的理由
+        # sync 也要記進 order：只比後面五個的話，把 sync 移到 fetch 之後這條照樣綠
         m["sync"].side_effect = _sync_and_record
         assert _run(m, sync_result="recorded") == "ok"
         assert order == ["sync", "fetch", "alerts", "context", "releases", "cleanup"]
@@ -160,8 +159,7 @@ class TestRunOnce:
 
 
 class TestHeartbeatHonesty:
-    """心跳是 launchd 側唯一的診斷面。94/94 抓取失敗還寫 ok 的話，
-    就成了「心跳正常、資料黑洞」的盲區。"""
+    """心跳是每輪唯一的結果摘要：94/94 抓取失敗還寫 ok 的話，看起來一切正常，其實一個 repo 都沒更新。"""
 
     def test_partial_fetch_failure_reads_degraded(self):
         order: list = []
@@ -279,7 +277,7 @@ class TestHeartbeatHonesty:
 class TestSnapshotCleanupInTheRound:
     """背景收集器的每一輪最後清快照（照設定的保留天數，services/scheduler.py 的 cleanup_snapshots_for_collection）。
     App 的 24 小時排程每次啟動都重新計時，常關的 App 輪不到它：沒有這一步的話，保留天數對這種使用方式不生效。
-    這裡讓真的清理跑在測試資料庫上，其他四步照樣換掉"""
+    這裡讓真的清理跑在測試資料庫上，其他五步照樣換掉"""
 
     @staticmethod
     def _rows(db, repo, *days_ago):
@@ -316,7 +314,7 @@ class TestSnapshotCleanupInTheRound:
     def test_old_snapshots_are_deleted_and_the_cleanup_is_recorded(self, test_db, mock_repo, caplog):
         """刪到東西時記下清理時間：最新快照的寫入時間不會因為刪了舊的而變，App 的前端靠同步狀態裡的這個時間重讀圖表。
         收集器是另一個行程，記在同一個資料庫裡 App 才讀得到。jobs.log 多兩行：寫設定時 set_setting 記的那一行、說刪了幾筆的那一行
-        （其他四步換掉了，這一輪自己只寫「收集開始」）"""
+        （其他五步換掉了，這一輪自己只寫「收集開始」）"""
         from db.models import AppSettingKey
         from services.scheduler import cleanup_snapshots_for_collection
         from services.settings import get_setting
@@ -361,7 +359,8 @@ class TestSnapshotCleanupInTheRound:
         assert with_cleanup == without_cleanup
 
     def test_a_failed_cleanup_reads_degraded_and_the_round_still_finishes(self, test_db, mock_repo):
-        """清理碰到資料庫錯誤時連刪除一起退回、回一句說明：心跳標成 degraded，前面四步照樣跑完，後面的備份補跑照樣做"""
+        """清理碰到資料庫錯誤時連刪除一起退回、回一句說明：心跳標成 degraded，前面的抓取、警報、HN、新版本
+        與後面的備份補跑都照樣做"""
         from sqlalchemy.exc import SQLAlchemyError
 
         from services.scheduler import cleanup_snapshots_for_collection

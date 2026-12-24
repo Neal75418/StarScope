@@ -106,7 +106,7 @@ RELEASE_NOTE_TAGS: dict[str, tuple[str, ...]] = {
     # 「breaking」單獨出現太浮濫（"breaking down"、"record breaking"），要求它接著變更語意
     "breaking": ("breaking change", "breaking:", "backwards incompatible",
                  "backward incompatible", "incompatible change"),
-    # 「security」同理：security fix/advisory/release 才算，單一個字不算
+    # 「security」同理：後面要接 fix、advisory 這類字，或寫出 CVE 編號才算，單一個字不算
     "security": ("security fix", "security advisory", "security release",
                  "security update", "security patch", "cve-"),
     "deprecation": ("deprecated", "deprecation"),

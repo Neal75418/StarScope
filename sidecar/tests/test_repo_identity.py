@@ -25,7 +25,7 @@ def _tracked(db) -> Repo:
 
 
 def test_a_different_repo_under_the_old_name_is_refused(test_db):
-    """舊名被別人佔走時，那個人的資料不得覆蓋你的列。"""
+    """舊名被別人佔走時，那個 repo 的描述與語言不得寫進你的列。星數寫在快照裡，這裡沒看。"""
     repo = _tracked(test_db)
 
     update_repo_from_github(repo, {

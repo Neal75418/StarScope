@@ -63,8 +63,8 @@ class TestCalculateTrend:
         assert calculate_trend(2.0, -0.05) == 1
 
     def test_high_velocity_with_collapsed_growth_is_downward(self):
-        """docstring 的招牌案例：每日仍 +363 顆星，但成長率掉 75% ⇒ -1。既有的 -1 測試
-        velocity 都很低，把「先看 velocity 再看 acceleration」寫反了也抓不到。"""
+        """velocity 很高也要看 acceleration：成長率掉 75% 就是 -1（calculate_trend 說明裡 deepseek-harness 的比例）。
+        上升那一段漏看 acceleration 的話，這裡會變成 1。"""
         assert calculate_trend(363.0, -0.75) == -1
 
     def test_acceleration_thresholds_are_exact(self):
@@ -130,11 +130,10 @@ class TestCalculateAcceleration:
 class TestAccelerationDirectionAndMagnitude:
     """加速度的**方向**與**量級**，不是「有回傳數字」。
 
-    唯一的既有測試用線性成長（每天固定 50 顆星）⇒ 本週 velocity == 上週 ⇒
-    加速度為 0。而 0 對每一種寫錯都是不變量：兩週對調是 0、正負整個反轉是 0、
-    分母拿掉 abs() 還是 0。實測那條測試對四種突變全部不動聲色。
+    等速成長的資料（test_calculate_acceleration_with_data）加速度是 0，而兩週對調、正負反轉、分母拿掉 abs()
+    算出來也都是 0，分不出對錯。
 
-    加速度會存成 SignalType.ACCELERATION，被警報規則、對比頁與匯出消費——
+    加速度會存成 SignalType.ACCELERATION，被警報規則、對比頁與匯出消費：
     正負號寫反的話，減速中的 repo 會看起來在加速，而數字本身完全合理。
     """
 
@@ -181,8 +180,7 @@ class TestAccelerationDirectionAndMagnitude:
         assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) == 0.0
 
     def test_stale_sentinel_row_is_removed_when_acceleration_becomes_undefined(self, test_db, mock_repo):
-        # signals 裡可能留著舊版本寫的 ±1.0 暗號：acceleration 變成沒有定義時只是「不寫」的話，
-        # 那筆舊列會永遠留著，畫面一直顯示 ±100%（docker-elk 那種零活動的 repo 是 -100%）
+        # 上一輪有值（這裡放 1.0）、這一輪沒有定義：只是「不寫」的話，上一輪那筆會留著，畫面一直顯示過時的百分比
         from constants import SignalType
         from db.models import Signal
         from utils.time import utc_now
@@ -221,7 +219,7 @@ class TestCalculateSignals:
 
         assert isinstance(signals, dict)
 
-        # 訊號寫進了資料庫（算得出來的每種 SignalType 各一筆）
+        # 訊號寫進了資料庫
         db_signals = test_db.query(Signal).filter(Signal.repo_id == repo.id).all()
         assert len(db_signals) >= 1
         signal_types = {s.signal_type for s in db_signals}
@@ -245,10 +243,9 @@ class TestCalculateSignals:
 
 
 class TestBacktrackScalesWithWindow:
-    """回溯上限寫死七天時，單日窗會拿七天前的快照冒充「一天」。
+    """回溯上限要跟窗口成比例：寫死七天的話，昨天沒有快照時，單日窗會拿好幾天前（最遠八天）的快照冒充「一天」。
 
-    段二的排行完全按相對成長排序，被放大七倍的成長會直接變成假的第一名，
-    而畫面上看不出任何異常。
+    儀表板的漲幅排行（MoversPanel）按相對成長排序，被放大好幾倍的成長會直接排到第一名，畫面上看不出異常。
     """
 
     @staticmethod
@@ -300,16 +297,11 @@ class TestBacktrackScalesWithWindow:
         assert calculate_delta(beyond, 30) is None
 
     def test_current_snapshot_requires_an_exact_match_regardless_of_window(self):
-        """current 側的回溯上限寫死是 0（_find_snapshot(snap_by_date, today, 0)），
-        不隨 days 變動——這條專門把它釘住。
+        """今天那一端要剛好是今天：回溯上限是 0，不隨 days 放寬。
 
-        現有的 test_one_day_window_requires_an_exact_match 測不出這件事：那條測試
-        today 本身就有快照，就算 current 側的 0 被誤改成別的數字，「今天」的精確
-        比對還是會先命中，數字不會變。這裡刻意讓 today 完全沒有快照，只在
-        today-3（days=7 的回溯上限 min(7//2,7)=3 之內）跟 today-7（baseline 的
-        精確落點）放快照：如果 current 側的上限被放寬到 >= 3，就會錯把 today-3
-        的快照當成「現在」，算出一個非 None 的值；只有維持精確比對才會整體回
-        None。
+        這裡今天沒有快照，只放 today-3（在 days=7 的回溯上限 3 天內）與 today-7（過去那一端剛好是這天）：
+        今天那一端也能回溯 3 天的話，會拿 today-3 當「現在」、算出 500。
+        test_one_day_window_requires_an_exact_match 的資料裡今天有快照，看不出這件事。
         """
         today = utc_today()
         snap_by_date = {
@@ -335,10 +327,9 @@ class TestBacktrackScalesWithWindow:
 
 
 class TestAccelerationBacktrackCaps:
-    """驗證 calculate_acceleration 的回溯上限實際生效。
+    """calculate_acceleration 三個時間點各自的回溯上限：今天 0 天、一週前 3 天、兩週前 7 天。
 
-    加速度計算調用 _find_snapshot 三次：today (backtrack=0)、one_week_ago (backtrack=3)、two_weeks_ago (backtrack=7)。
-    當快照有間隙時，這些上限需要被強制執行，不能因為快照密集就忽略。
+    每天都有快照的資料用不到回溯，要留缺口才測得到。
     """
 
     @staticmethod
@@ -351,7 +342,7 @@ class TestAccelerationBacktrackCaps:
         from services.analyzer import calculate_acceleration
 
         today = utc_today()
-        # 今天有、一週前時間點沒有，但往前 3 天內（day -7 到 day -10 之間）有
+        # 今天有、一週前（day -7）沒有，再往前最近的一筆是 day -9（near）或 day -11（far）
         near = {today: self._snap(today, 1000),
                 today - timedelta(days=9): self._snap(today - timedelta(days=9), 500),
                 today - timedelta(days=14): self._snap(today - timedelta(days=14), 200)}
@@ -372,7 +363,7 @@ class TestAccelerationBacktrackCaps:
         from services.analyzer import calculate_acceleration
 
         today = utc_today()
-        # 今天、一週前、兩週前都有
+        # 今天、一週前都有，兩週前（day -14）沒有，再往前最近的一筆是 day -20（near）或 day -22（far）
         near = {today: self._snap(today, 1000),
                 today - timedelta(days=7): self._snap(today - timedelta(days=7), 900),
                 today - timedelta(days=20): self._snap(today - timedelta(days=20), 500)}
@@ -389,13 +380,9 @@ class TestAccelerationBacktrackCaps:
         assert result_far is None
 
     def test_current_snapshot_requires_an_exact_match_regardless_of_the_other_caps(self):
-        """current（今天）的回溯上限寫死是 0，跟 week_ago(3) / two_weeks_ago(7)
-        不一樣——那兩個本來就非零，這條專門釘住「今天」不能被放寬。
+        """今天那一端要剛好是今天，不能回溯。
 
-        today 完全沒有快照，只在 today-2（一個小的、容易被誤放寬吃進去的距離）
-        放一筆；week_ago 與 two_weeks_ago 兩側都給精確命中，排除其他兩個上限
-        造成 None 的可能性，這樣結果如果不是 None，唯一原因只能是 current 側
-        的 0 被放寬了。
+        今天沒有快照，只有 today-2；一週前與兩週前那兩天都有，所以 None 只可能來自今天那一端。
         """
         from services.analyzer import calculate_acceleration
 
@@ -413,7 +400,7 @@ class TestAccelerationBacktrackCaps:
 
 class TestOneDayStarDelta:
     def test_signals_include_a_one_day_star_delta(self, test_db, mock_repo):
-        """段二在七日資料出現前只有單日窗可用。"""
+        """calculate_signals 要給 stars_delta_1d：還沒有七日資料的期間，儀表板的漲幅排行只有單日窗可用。"""
         from datetime import timedelta
 
         from db.models import RepoSnapshot
@@ -434,7 +421,7 @@ class TestOneDayStarDelta:
         assert signals["stars_delta_1d"] == 100.0
 
     def test_one_day_delta_is_absent_without_yesterday(self, test_db, mock_repo):
-        """只存有值的訊號是既有行為，缺資料時該鍵不存在而不是 0。"""
+        """昨天沒有快照時，回傳裡沒有 stars_delta_1d 這個鍵，不是 0。"""
         from db.models import RepoSnapshot
         from services.analyzer import calculate_signals
         from utils.time import utc_today
@@ -447,22 +434,14 @@ class TestOneDayStarDelta:
 
 
 class TestRatesAreNormalisedByActualDaySpan:
-    """速率（velocity／acceleration）必須除以兩個快照的實際間隔，不是「要求的天數」。
+    """速率（velocity、acceleration）要除以兩個快照的實際間隔，不是要求的天數。
 
-    抓取只在 App 或 collector 執行時進行，所以快照缺口是常態而非例外——
-    過去那一端會在回溯上限內（_find_snapshot 的 backtrack）取到更早的快照，
-    這時要是除以**名目**天數，跨了 9 天的成長被當成 7 天，速率就多算 29%。
+    快照只在 App 或背景收集器執行時抓，缺幾天是常態。過去那一天沒有快照時會往前找更早的一筆：跨 9 天的成長除以 7，
+    速率多算 29%。上週那一端這樣多算的話，本週只放緩一成多的 repo 就會被標成「動能下降」（真實資料的數字見
+    calculate_acceleration 裡的註解）。
 
-    AnomalyDetector 有同一個 bug class 的守門（見 test_services_anomaly_detector.py 的
-    TestDeltasAreNormalisedByActualDaySpan：不歸一化的話，tensorflow 跨三天的增量被當成單日，觸發假的暴增）。
-
-    today-14 與 today-15 兩天沒有快照時，上週那一端回溯到 today-16；這時仍除以 7 的話，
-    上週 velocity 被灌水 9/7 倍。真實資料裡這樣算會讓 97 個 repo 有 55 個被標成「動能下降」（三天前是 30 個），
-    畫面上完全看不出那是量測假象。
-
-    計數類（calculate_delta）刻意不在此列：它回報的是「我實際有的兩個快照之間增加了
-    多少」，把 9 天的真實成長縮放成 7 天等於發明資料。回溯上限本身就是那個近似的界線
-    （見 weekly_summary._fetch_snapshot_deltas 的同款註解）。
+    計數（calculate_delta）刻意不縮放，理由寫在它裡面。異常偵測的同一件事由 test_services_anomaly_detector.py 的
+    TestDeltasAreNormalisedByActualDaySpan 守。
     """
 
     @staticmethod
@@ -489,14 +468,13 @@ class TestRatesAreNormalisedByActualDaySpan:
         assert calculate_velocity(_preloaded(test_db, mock_repo.id), days=7) == pytest.approx(10.0)
 
     def test_delta_keeps_the_raw_count_over_the_real_gap(self, test_db, mock_repo):
-        """對照組：計數不縮放。同一份資料，delta 仍是 90——
-        它們一起改才是錯的，這條釘住「只有速率被正規化」。"""
+        """對照組：同一份資料，計數照實回 90，不縮放。"""
         self._seed(test_db, mock_repo.id, [(9, 1000), (0, 1090)])
 
         assert calculate_delta(_preloaded(test_db, mock_repo.id), 7) == pytest.approx(90.0)
 
     def test_acceleration_uses_each_weeks_real_span(self, test_db, mock_repo):
-        """重現上面的量測假象：today-14 缺，回溯到 today-16。
+        """上週那一端多算的例子：today-14 與 today-15 都沒有快照，回溯到 today-16。
 
         兩週的**每日**速率其實一模一樣（都是 10.0/天），所以加速度應該是 0。
         兩邊都除以 7 的話：本週 70/7=10、上週 90/7=12.857
@@ -507,9 +485,9 @@ class TestRatesAreNormalisedByActualDaySpan:
         assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) == pytest.approx(0.0)
 
     def test_the_artifact_does_not_flip_trend_to_declining(self, test_db, mock_repo):
-        """同一份資料端到端走 calculate_signals：不該被標成「動能下降」。
+        """同一份資料端到端走 calculate_signals：要判成上升。照 7 天除的話加速度是 -0.222，會變成穩定。
 
-        這是使用者實際看到的東西——Watchlist 與 Trends 的 ↓ 箭頭讀的是 trend。
+        使用者看到的是這個值：Trends 頁的箭頭讀的是 trend。
         """
         from constants import SignalType
 

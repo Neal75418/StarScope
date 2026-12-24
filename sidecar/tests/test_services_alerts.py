@@ -526,9 +526,8 @@ class TestCheckAllAlerts:
         assert len(result.triggered) == 1
         assert result.failed_rule_ids == []
 
-    # 註：「同 repo 多筆同型 Signal 取最新」不需要測——schema 的
-    # UNIQUE(repo_id, signal_type) 約束使該狀態不可能存在，
-    # signal_lookup 的 calculated_at 比較是防禦性代碼。
+    # 「同 repo 多筆同型 Signal 取最新」不需要測：schema 的 UNIQUE(repo_id, signal_type) 讓這種狀態不可能存在，
+    # signal_lookup 比 calculated_at 只是多一層保險
 
 
 class TestGetUnacknowledgedAlerts:

@@ -175,7 +175,7 @@ class TestReposEndpoints:
     def test_delete_refuses_a_tracked_repo(self, client, mock_repo):
         """永久刪除只接受已封存的 repo。
 
-        追蹤清單上的「移除」現在是取消追蹤（POST /unstar），會保留快照與訊號。
+        追蹤清單上的「移除」是取消追蹤（POST /unstar），會保留快照與訊號。
         永久刪除會 cascade 掉快照、訊號與警示規則且不可復原，所以只能從封存清單
         發動，不能是追蹤清單上的一次誤點。
         """
@@ -337,7 +337,7 @@ class TestFetchAllSurvivesGitHubFailures:
 
     def test_a_rejected_token_stops_the_round(self, client, mock_multiple_repos):
         """token 失效（401）不會自己好：剩下的 repo 不再送、也不重試，沒送的算失敗。
-        重試會讓每個 repo 多等一分鐘，期間抓取鎖被佔著、排程被跳過。"""
+        照送只會拿到同一個錯誤；無效的驗證送多了，GitHub 還會暫時連正確的 token 也拒絕。"""
         with patch("services.scheduler.FETCH_CONCURRENCY", 1), \
              patch("services.scheduler.fetch_repo_data", new_callable=AsyncMock) as mock_fetch:
             mock_fetch.side_effect = GitHubAPIError("GitHub API authentication failed - check token", 401)
@@ -348,7 +348,8 @@ class TestFetchAllSurvivesGitHubFailures:
         assert response.json()["data"]["failed_count"] == 3
 
     def test_a_token_rejected_before_is_still_tried_when_asked(self, client, mock_multiple_repos):
-        """背景遇到被拒絕過的 token 整輪不送，使用者自己按的照送：成功了背景也跟著恢復"""
+        """token 之前被拒絕過，使用者自己按的照送。背景整輪不送由 test_services_scheduler.py 驗；
+        成功一次就不再當成被拒絕（背景跟著恢復），由 test_github_service.py 的 TestARejectedTokenIsRemembered 驗"""
         async def fetch(owner, name, github_id=None):
             return _github_payload(owner, name)
 
@@ -443,10 +444,9 @@ class TestGitHubFailuresSayWhatKind:
 
 
 class TestStarsDelta1dOnTheWire:
-    """service 層的測試（test_services_analyzer.py）驗不到 stars_delta_1d 真的活著走出
-    RepoWithSignals 這個 response_model：response_model 濾掉欄位時完全沒有錯誤訊息。掉了的話
-    computeMovers 會永遠回傳一個 null 窗口，movers 面板會永遠卡在
-    「Building history」，沒有任何地方會報錯。
+    """service 層的測試（test_services_analyzer.py）驗不到 stars_delta_1d 有沒有走出 RepoWithSignals 這個
+    response_model：欄位被濾掉時不會有錯誤。掉了的話，還沒有七日資料的期間 computeMovers 找不到窗口，
+    儀表板的漲幅排行（MoversPanel）一直顯示「Building history」。
     """
 
     def test_stars_delta_1d_survives_the_repos_endpoint(self, client, mock_repo, test_db):
@@ -512,8 +512,8 @@ class TestInputValidation:
 
 class TestSyncStatusRespectsLockExpiry:
     def test_stale_lock_reads_not_running(self, client, test_db):
-        """行程被殺時鎖會殘留。bool(非空) 會永遠顯示「同步中」把同步按鈕鎖住
-        最長一小時——過期規則只在 star_sync 一處定義，狀態端點必須用同一套。"""
+        """行程被殺時鎖會殘留。只看是不是空字串的話，狀態端點會把過期的鎖也回報成同步中：
+        過期規則只在 star_sync 定義（STALE_LOCK_MINUTES），狀態端點要用同一套。"""
         from datetime import timedelta
         from services.settings import set_setting
         from db.models import AppSettingKey
@@ -539,7 +539,7 @@ class TestSyncStatusRespectsLockExpiry:
         ("offset_hours", "minutes_ago", "running"),
         [
             pytest.param(0, 1, True, id="fresh-utc"),
-            # 牆上時間比現在早八小時、晚八小時：比的是那個時刻
+            # 照字面的時分比的話，下面第一筆會變成八小時前、被當成過期；第二筆會落在未來、被當成還沒過期
             pytest.param(-8, 1, True, id="fresh-wall-clock-hours-behind"),
             pytest.param(8, 11, False, id="stale-wall-clock-hours-ahead"),
         ],
@@ -610,7 +610,8 @@ class TestSyncStatusUncheckedRepos:
 
 
 class TestSyncStatusCleanupAndAlerts:
-    """背景寫入但最新快照、情境訊號的時間都不會變的兩種：前端靠這兩個時間變了沒。"""
+    """快照清理與警報檢查在背景寫資料時，最新快照與情境訊號的寫入時間都不會變：同步狀態另外回
+    清理時間與最晚一筆警報的觸發時間，前端看它們變了沒，決定要不要重讀。"""
 
     def test_reports_when_old_snapshots_were_last_cleaned_up(self, client, test_db):
         # 清理只刪舊快照：範圍比保留天數長的圖表與回填的「已有 N 天」要重讀
@@ -626,7 +627,7 @@ class TestSyncStatusCleanupAndAlerts:
         assert body["last_snapshot_cleanup_at"] == "2026-12-05T03:00:00+00:00"
 
     def test_reports_when_an_alert_was_last_triggered(self, client, test_db, mock_repo):
-        # 警報檢查（排程、收集器）不持有抓取的鎖：「自上次以來」靠它補上剛觸發的警報
+        # 「自上次以來」看最晚觸發的時間變了沒，補上剛觸發的警報
         from datetime import datetime
         from db.models import AlertRule, TriggeredAlert
 
@@ -1064,7 +1065,7 @@ class TestArchivedRowsAreIdentifiedByGithubIdBeforeWritingGitHub:
         github.star_repo.assert_not_called()
 
     def test_resolving_a_local_only_repo_stars_the_current_name_found_by_github_id(self, client, test_db):
-        """首次同步列出「本機有、GitHub 上沒有」的追蹤中的列：抓取時 id 對不上會略過、不改名，名稱一樣可能過期"""
+        """首次同步列出「本機有、GitHub 上沒有」的追蹤中的列：名稱一樣可能過期，例如改名時新名稱被本機另一列佔著、先保留了舊名"""
         from db.models import Repo
 
         repo = Repo(owner="a", name="old", full_name="a/old", url="https://github.com/a/old", github_id=1)

@@ -4,22 +4,10 @@
 依賴）；CI 的 e2e 只裝 requirements.txt。本機 venv 與 CI 的後端測試裝了 requirements-dev.txt，本機打包
 （scripts/run-packaged-app.sh）用的也是這個 venv，跟安裝版的環境不同。import 了只在 dev 依賴裡的套件（pytest、mypy 這類），
 本機與後端測試都照樣綠，e2e 也只擋得住它走得到的路徑；沒走到的那條路會跟著安裝版出貨，使用者走到才 ImportError。
+跑測試的環境裝的比閉包多，所以比的是 requirements.txt 的閉包，不是已安裝的集合。
 
-比的是 requirements.txt 的閉包，不是已安裝的集合：從每個列出的套件往下展開 `importlib.metadata.requires`，照
-environment marker 評估，extra 只展開 requirements 有寫的（例如 uvicorn[standard]）。CI 的後端測試裝了 dev 依賴，
-已安裝的集合比閉包大，拿它比就擋不住。
-
-掃描範圍從結構推導、不手列：sidecar 自己的模組是根目錄的 .py 與有 __init__.py 的頂層目錄，扣掉 tests（測試不出貨）；
-掃的就是這些模組的 .py，目錄往下遞迴，點開頭的目錄與 __pycache__ 不進。沒有 __init__.py 的目錄（alembic、scripts、
-在 sidecar/ 底下打包時產生的 build 與 dist、venv）不是 sidecar 的模組，也不掃。app 程式 import 了它們或 tests 時，
-那個頂層名照第三方檢查，要閉包裡有發行版提供同名的頂層模組才會過。函式裡、`if sys.platform == ...`、
-`if TYPE_CHECKING:` 底下的 import 都算。
-
-平台限定的 import 如果是標準庫，不需要例外：`sys.stdlib_module_names` 列的是所有平台的標準庫。第三方套件的 marker 照跑
-測試的平台評估，兩個方向的結果不同：只在別的平台裝的，在這個平台上 import 會紅（不在這個平台的閉包裡）；只在這個平台
-裝的（例如 uvicorn[standard] 帶的 uvloop，Windows 不裝），程式無條件 import 它時這裡照樣綠，壞的是別的平台的安裝版。
-
-只認 import 敘述：字串形式的動態 import（`importlib.import_module("x")`、`__import__("x")`）偵測不到。
+只認 import 敘述（函式裡、`if sys.platform == ...`、`if TYPE_CHECKING:` 底下的都算）：字串形式的動態 import
+（`importlib.import_module("x")`、`__import__("x")`）偵測不到。
 """
 
 import ast
@@ -37,7 +25,11 @@ SIDECAR = Path(__file__).resolve().parents[1]
 
 
 def _packages() -> list[Path]:
-    """sidecar 自己的 package：有 __init__.py 的頂層目錄，扣掉 tests（測試不出貨）。"""
+    """sidecar 自己的 package：有 __init__.py 的頂層目錄，扣掉 tests（測試不出貨）。從結構推導，不手列。
+
+    沒有 __init__.py 的目錄（alembic、scripts、在 sidecar/ 底下打包時產生的 build 與 dist、venv）不是 sidecar 的模組，
+    也不掃。app 程式 import 了它們或 tests 時，那個頂層名照第三方檢查，要閉包裡有發行版提供同名的頂層模組才會過。
+    """
     return sorted(p for p in SIDECAR.iterdir() if (p / "__init__.py").is_file() and p.name != "tests")
 
 
@@ -68,13 +60,18 @@ def _imports(path: Path) -> list[tuple[int, str]]:
 
 
 def _applies(requirement: Requirement, extras: frozenset[str]) -> bool:
-    """在跑測試的平台上、要了這些 extra 時，這條依賴要不要裝。"""
+    """在跑測試的平台上、要了這些 extra 時，這條依賴要不要裝。
+
+    只看得到這個平台：只在別的平台裝的套件，在這裡 import 會紅；只在這個平台裝的（例如 uvicorn[standard] 帶的 uvloop，
+    Windows 不裝），程式無條件 import 它時這裡照樣綠，壞的是別的平台的安裝版。
+    """
     marker = requirement.marker
     return marker is None or any(marker.evaluate({"extra": extra}) for extra in ("", *extras))
 
 
 def _runtime_closure() -> set[str]:
-    """requirements.txt 的依賴閉包（正規化過的發行版名稱）。"""
+    """requirements.txt 的依賴閉包（正規化過的發行版名稱）：從每個列出的套件往下展開 `importlib.metadata.requires`，
+    extra 只展開有人要的（例如 requirements.txt 寫的 uvicorn[standard]）。"""
     closure: set[str] = set()
     expanded: set[tuple[str, frozenset[str]]] = set()
     pending = [(requirement, frozenset[str]()) for requirement in _requirements(SIDECAR / "requirements.txt")]
@@ -112,6 +109,7 @@ def test_every_third_party_import_is_a_runtime_dependency():
     offenders: list[str] = []
     for path in _app_files():
         for lineno, module in _imports(path):
+            # 平台限定的標準庫不用例外：stdlib_module_names 列的是所有平台的
             if module in sys.stdlib_module_names or module in local:
                 continue
             checked.add(module)

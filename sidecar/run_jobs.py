@@ -73,7 +73,7 @@ async def run_once() -> str:
 
         # 心跳不能對抓取失敗說「ok」：job 把可恢復錯誤吞掉是為了不讓排程中斷，
         # 但 launchd 這邊每輪的結果摘要只有這一行——全部失敗還寫 ok 的話，
-        # 看心跳會以為一切正常，其實一筆資料都沒收到。警報有規則沒檢查完、HN 與版本沒抓完、快照沒清成、補跑的備份失敗也一樣：
+        # 看心跳會以為一切正常，其實一個 repo 都沒更新。警報有規則沒檢查完、HN 與版本沒抓完、快照沒清成、補跑的備份失敗也一樣：
         # 同目錄的備份是本機資料唯一的保護
         outcome = _describe_fetch(result.fetch_counts)
         for problem in (result.alert_problem, result.context_problem, result.release_problem, result.cleanup_problem):

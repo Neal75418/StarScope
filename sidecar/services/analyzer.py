@@ -44,7 +44,7 @@ def calculate_delta(
 
     # 刻意不按實際跨距縮放：這是「我實際有的兩個快照之間增加了多少」的計數，
     # 把 9 天的真實成長縮成 7 天等於發明資料。回溯上限就是這個近似的界線
-    # （weekly_summary._fetch_snapshot_deltas 有同款的取捨說明）。
+    # （weekly_summary._fetch_snapshot_deltas 的差值也不縮放）。
     # 速率類（velocity / acceleration）不同，它們必須除以實際跨距。
     return float(getattr(current_snapshot, field) - getattr(past_snapshot, field))
 

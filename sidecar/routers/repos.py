@@ -307,7 +307,7 @@ async def _move_aside(repo: Repo, github: GitHubService, db: Session) -> None:
 
 
 async def _current_name_on_github(repo: Repo, github: GitHubService) -> tuple[str, str, dict | None]:
-    """寫 GitHub 用的名稱。本機名稱可能過期（封存的列不會被抓取；抓取時 id 對不上會略過、不改名），
+    """寫 GitHub 用的名稱。本機名稱可能過期（封存的列不會被抓取；抓取時發現改名了，新名稱被本機另一列佔著就先不改），
     有 github_id 時用它問 GitHub 現在叫什麼，連同回應一起回傳（給呼叫端改名）；沒有 github_id 的舊資料問不了，用本機的名稱。
     """
     if repo.github_id is None:
@@ -772,7 +772,7 @@ def sync_status(db: Annotated[Session, Depends(get_db)]) -> dict:
     outcome = read_star_sync_outcome(db)
     return success_response(SyncStatusOut(
         last_sync_at=get_setting(AppSettingKey.LAST_STAR_SYNC_AT, db),
-        # 不能用 bool(非空)：行程被殺時鎖會殘留，那樣會永遠顯示「同步中」。
+        # 不能用 bool(非空)：行程被殺時鎖會殘留，那樣會把過期的鎖也回報成同步中。
         # 過期規則只在 star_sync 一處定義，這裡重用。
         running=sync_is_running(db),
         last_snapshot_at=latest_snapshot_written_at(db),

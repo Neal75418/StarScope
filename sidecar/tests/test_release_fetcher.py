@@ -46,8 +46,8 @@ class TestTagReleaseNotes:
         assert tag_release_notes("Security Fix included") == "security"
 
     @pytest.mark.parametrize("body", [
-        # anchore/grype 是漏洞掃描工具，每一版的 notes 都在講 vulnerability。
-        # 要求 security 後面接 fix/advisory/patch 才算，就是為了不讓這種 repo 每次都亮
+        # anchore/grype 是漏洞掃描工具，notes 常提到 vulnerability：單獨出現 vulnerability 或 security 都不算
+        # （算的字串見 RELEASE_NOTE_TAGS），這種 repo 才不會動不動就亮
         "Improved vulnerability matching for Alpine and added security scanning docs",
         # 「breaking」在英文裡到處都是
         "Record breaking performance: 2x faster than the previous release",
@@ -109,7 +109,7 @@ class TestStoreRelease:
         assert test_db.query(ContextSignal).one().tags == "breaking"
 
     def test_identity_is_the_release_id_not_the_tag(self, test_db, target):
-        """tag 可以被刪掉重推同名的，id 不會變。"""
+        """release 可以刪掉、用同名的 tag 重發，那是另一個 release、id 不同：兩筆都要存，不能用 tag 名稱認。"""
         store_release(target, make_release(id=1, tag_name="v1.0"), test_db)
         store_release(target, make_release(id=2, tag_name="v1.0"), test_db)
         test_db.commit()
@@ -122,10 +122,10 @@ class TestStoreRelease:
         assert test_db.query(ContextSignal).count() == 0
 
     @pytest.mark.parametrize("tag,name,expected", [
-        # 三種寫法都是實測到的
+        # name 留空，或跟 tag 一模一樣
         ("v0.19.1", "", "v0.19.1"),
         ("v6.2.0", "v6.2.0", "v6.2.0"),
-        # 實際遇到的：tag 帶 v 前綴、name 沒有，接起來會變成「v8.0.0 8.0.0」
+        # tag 帶 v 前綴、name 沒有：直接接起來會變成「v8.0.0 8.0.0」
         ("v8.0.0", "8.0.0", "v8.0.0"),
         ("v1.9.0", "v1.9.0 - Command Code & safer specs", "v1.9.0 - Command Code & safer specs"),
         # 同一個版本號的兩種寫法。區分大小寫的子字串比對看不出來，會接成
@@ -460,8 +460,9 @@ class TestSkipGuard:
         ("offset_hours", "minutes_ago", "recent"),
         [
             pytest.param(0, 5, True, id="utc"),
-            # 牆上時間比現在早八小時、晚八小時：比的是那個時刻
+            # 照字面的時分比的話，這筆會變成八小時前
             pytest.param(-8, 5, True, id="wall-clock-hours-behind"),
+            # 這筆照字面比會落在未來。未來的時間本來就不算剛抓過，所以照字面比在這筆看不出來
             pytest.param(8, 4 * 60, False, id="wall-clock-hours-ahead"),
         ],
     )
