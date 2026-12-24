@@ -1,13 +1,10 @@
 /**
  * 追蹤清單的虛擬滾動列表檢視（react-window）。
  *
- * ⚠️ `rowComponent` 必須是「模組層級的穩定引用」，資料一律走 `rowProps`。
- * react-window v2 內部是 `useMemo(() => memo(rowComponent), [rowComponent])`
- * （見 node_modules/react-window/dist/react-window.js）——rowComponent 換引用
- * 就產生新的元件型別，React 會把整組可見 row **卸載重掛**而不是重繪：
- * 每張卡的 React Query observer 全部重新註冊、DOM 子樹重建，展開中的圖表
- * 時間範圍也會被重置。用 useCallback 包起來一樣會換引用（它有十幾個依賴，
- * 批次資料每到貨一次、勾選任一 checkbox 都會變）。
+ * ⚠️ `rowComponent` 要是模組層級的函式，資料一律走 `rowProps`。react-window v2 用
+ * `useMemo(() => memo(rowComponent), [rowComponent])` 產生列元件：換了引用就是新的元件型別，
+ * 畫出來的列會全部卸載重掛，每張卡重新註冊 React Query observer，展開中的圖表選的時間範圍也被重置。
+ * 直接讀資料的函式包 useCallback 也不行：批次資料到貨、勾選一張卡片都會換引用。
  */
 import { useCallback, useMemo, useState } from "react";
 import type { RefObject } from "react";
@@ -20,7 +17,7 @@ import type { BatchRepoData } from "../../hooks/useWindowedBatchRepoData";
 
 // 列高照每一列實際量到的（useDynamicRowHeight 用 ResizeObserver 量 .virtual-repo-item，含上下 padding 的間距）：
 // 展開的圖表、回填列換行、重讀失敗多一列、HN 討論面板打開，高度都跟著內容走，不會被裁掉。
-// 這個值只是還沒量到之前的估計：收合的卡片（≤2 行描述）約 218px＋間距 16px
+// 這個值只是還沒量到之前的估計：收合、沒有徽章的卡片連間距 16px，描述一行約 210px、兩行約 231px
 const ESTIMATED_ROW_HEIGHT = 236;
 
 /** 傳給 row 的所有資料。react-window 對 rowProps 做逐值淺比較，所以每個值要引用穩定。 */
@@ -127,7 +124,7 @@ export function RepoList({
   // 高度快取以位置（index）為 key：順序變了，react-window 會在 rowProps 換了之後重新觀察每一列、照新的位置量一次
   const rowHeight = useDynamicRowHeight({ defaultRowHeight: ESTIMATED_ROW_HEIGHT });
 
-  // 穩定化 onRowsRendered 回調，避免每次渲染都創建新函數
+  // 引用要穩定：react-window 的 effect 依賴它，每次 render 都給新的話會一直回報可見範圍，父層跟著一直重畫、停不下來
   const handleRowsRendered = useCallback(
     (range: { startIndex: number; stopIndex: number }) => {
       onVisibleRangeChange({

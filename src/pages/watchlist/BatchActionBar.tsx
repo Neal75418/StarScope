@@ -193,7 +193,6 @@ export const BatchActionBar = memo(function BatchActionBar({
     }
   }, [onBatchRemove, onDeselect, onDone, onError, reportFailures, t]);
 
-  // 攤平所有分類（包含子分類），memoize 避免每次 render 重建
   const flatCategories = useMemo(() => {
     const result: { id: number; name: string; depth: number }[] = [];
     function flatten(nodes: typeof tree, depth: number) {

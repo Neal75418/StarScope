@@ -1,5 +1,6 @@
 /**
- * Discovery 頁面，搜尋與探索 GitHub repo，支援關鍵字＋時間區間＋語言篩選。
+ * 探索頁面：沒有搜尋條件時顯示每日的「為你推薦」，有關鍵字、期間或篩選時顯示 GitHub 搜尋結果；
+ * 另外有一區依追蹤清單推薦。
  */
 
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
@@ -121,7 +122,7 @@ export function Discovery() {
   );
 
   // full_name -> 本機 repo id。取消追蹤要打本機 id：先用 GitHub id 找（watchlistIdByGithubId），找不到才用名稱。
-  // 剛加入但 watchlist 尚未重取時兩個都查不到，那時取消會被略過——下一次重取就有了。
+  // 剛加入、追蹤清單還沒重讀到時兩個都查不到，那時不送請求，請使用者再試一次（見 handleFeedUnstar）
   const watchlistIdByName = useMemo(
     () => new Map(watchlist.map((r) => [normalizeRepoName(r.full_name), r.id])),
     [watchlist]
@@ -321,7 +322,7 @@ export function Discovery() {
           next.delete(key);
           return next;
         });
-        // 同上：本機那一列已經改好，重抓整份清單只是讓使用者多等
+        // 只重讀本機清單，不用 refreshAll 跟 GitHub 重抓：本機那一列已經改好（同 handleFeedAdd）
         invalidateRepos();
         toast.success(t.toast.repoRemoved);
         return true;
@@ -344,10 +345,8 @@ export function Discovery() {
     [watchlistIdByGithubId, watchlistIdByName, toast, t, invalidateRepos, aboutRepo]
   );
 
-  // 是否「仍在」瀏覽使用者主動點選的 trending：以 period 目前是否還有值作為衍生條件，
-  // 而非單純依賴 userBrowsedTrending 這個持久旗標——這樣無論是按 Clear all、還是用
-  // ActiveFilters 個別的「×」移除 period chip（discovery.removePeriod），只要 period
-  // 被清空，這裡就會自動跟著變回 false，不會有旗標與實際條件脫鉤、卡在 DiscoveryResults 回不去 feed 的問題。
+  // 點過期間按鈕、而且期間還在，才算在瀏覽 trending。用期間標籤的「×」拿掉期間時 userBrowsedTrending 還是 true，
+  // 只看它的話會停在搜尋結果、回不去推薦
   const isBrowsingTrending = userBrowsedTrending && Boolean(discovery.period);
 
   // 是否有搜尋關鍵字、篩選條件、或使用者主動瀏覽 trending：決定顯示搜尋結果還是 For You feed
@@ -375,10 +374,11 @@ export function Discovery() {
     [discovery.repos, selection.selectedIds]
   );
 
-  // 換了搜尋條件，選取只留下現在結果裡還有的：上一組的選取看不到也不會送出，留著的話回到那組條件時又冒出來，
-  // 批次做完也會因為還有選取而停在選取模式。這組條件還沒讀到結果時不修剪：新條件（含切換介面語言）讀到之前
-  // （讀取中、等連線恢復、讀不到）結果是空的，這時修剪會連新結果裡也有的一起清掉，讀不到之後重試成功也回不來。
-  // 正在重讀時也不修剪：回到看過但過期的條件時，畫面上先是以前讀到的快取。回到推薦時清掉
+  // 換了搜尋條件，選取只留下新結果裡還有的：其餘的看不到也不會送出，留著的話回到那組條件時又冒出來，
+  // 批次做完也會因為還有選取而停在選取模式。回到推薦時全部清掉。
+  // 兩種時候不修剪：
+  // - 這組條件還沒讀到結果（讀取中、等連線恢復、讀不到；切換介面語言也算換條件）：結果是空的，會連新結果裡也有的一起清掉
+  // - 正在重讀：回到看過但過期的條件時，畫面上先是以前讀到的快取
   const resultIdSet = useMemo(() => new Set(discovery.repos.map((r) => r.id)), [discovery.repos]);
   const resultsLoaded =
     !discovery.status.load.inProgress && (discovery.status.load.ready || !hasActiveSearch);

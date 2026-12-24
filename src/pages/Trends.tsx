@@ -234,14 +234,14 @@ export function Trends() {
     }
   }, []);
 
-  // 視圖模式：List / Grid
+  // 檢視模式：列表或格狀
   const { viewMode, setViewMode } = useViewMode(STORAGE_KEYS.TRENDS_VIEW_MODE);
 
   // Watchlist 狀態 — 從 Context 讀取，避免重複 API 請求
   const watchlistState = useWatchlistState();
   const { navigateTo } = useNavigation();
 
-  // 展開狀態 — 同一時間只展開一行（僅 list 模式）
+  // 展開的那一列：同一時間只展開一列（只有列表檢視）
   const [expandedRepoId, setExpandedRepoId] = useState<number | null>(null);
 
   const { level } = useAppStatus();
@@ -288,9 +288,8 @@ export function Trends() {
           aria-label={t.trends.filters.sortLabel}
         >
           {SORT_KEYS.map((key) => {
-            // 整個 signals 表都沒有這個指標時停用。按下去只會是空榜單，
-            // 而空狀態那句話叫人「放寬語言或最低星數」——對這個情境是錯的建議，
-            // 真正的原因是歷史資料還不夠（加速度要 14 天、30 天增量要 30 天）。
+            // 沒有任何 repo 算得出這個指標時停用：選它只會得到空榜單。多半是歷史資料還不夠
+            //（加速度要 14 天前的快照、30 天增量要 30 天前的），其他情況見 TrendsResponse 的 empty_sorts。
             // 由後端判斷：前端只拿得到目前排序下的前 N 筆，看不到全貌
             const empty = emptySorts.includes(key);
             return (
@@ -456,7 +455,7 @@ export function Trends() {
               {watchlistState.reposLoad.ready &&
               !watchlistState.reposLoad.failed &&
               watchlistState.repos.length === 0 ? (
-                // 沒追蹤任何東西：這頁排的是 watchlist，導向取得 repo 的主線（與儀表板/追蹤清單同一敘事）
+                // 沒追蹤任何東西：這頁排的是追蹤清單，帶使用者到探索頁找 repo（儀表板、追蹤清單的空狀態也一樣）
                 <>
                   <p>{t.trends.emptyNoRepos}</p>
                   <button
@@ -481,11 +480,13 @@ export function Trends() {
                       : t.trends.breakouts.empty}
                 </p>
               ) : emptySorts.includes(sortBy) ? (
-                // 整份資料都沒有這個指標（歷史還不夠）：叫人放寬語言或最低星數是錯的建議。
-                // 還沒讀到過任何回應時排序鍵都可按，按到這種鍵時靠這次回應說對原因
+                // 沒有任何 repo 算得出這個指標：放寬語言或最低星數也沒有用，要說這個排序現在不能用。
+                // 空的排序鍵會停用，還是走得到這裡：例如預設的 velocity 本身就是空的，或第一次讀到之前
+                //（還不知道哪些是空的，每顆都可按）就按了
                 <p>{t.trends.filters.notEnoughData}</p>
               ) : (
-                // 有追蹤但被條件排除：原因與解法都不同，不能與上面共用同一句話
+                // 有 repo 算得出這個指標，是語言或最低星數篩到一筆都沒有。符合篩選的可能是剛加入、
+                // 還沒有訊號的，所以文案兩種都說
                 <p>{t.trends.emptyFiltered}</p>
               )}
             </div>

@@ -4294,7 +4294,7 @@ button.stat-card {
 /* Dashboard Page Header */
 /* 其他五頁的 .page-header 都是 text-align: center。儀表板要在右上角放
    自訂區塊的齒輪：用 flex + space-between 的話標題會被推到左邊，只有這一頁
-   跟別人不一樣；而且載入中的骨架屏用的是沒有這個 class 的 .page-header，
+   跟別人不一樣；而且載入中的骨架用的是沒有這個 class 的 .page-header，
    資料到位時標題會從置中跳到左邊。
 
    三欄格線讓標題留在正中間、齒輪待在右欄：兩側都是 minmax(32px, 1fr)，
@@ -5926,7 +5926,7 @@ button.stat-card {
   color: var(--danger-fg);
 }
 
-/* Dashboard 空狀態引導卡：說明 + 單一出口，不渲染六個各自空白的模組 */
+/* Dashboard 空狀態引導卡：一張說明加一顆到探索頁的按鈕 */
 .dashboard-onboard p {
   /* 同 .empty-state：收行長不收框寬 */
   max-width: 44rem;

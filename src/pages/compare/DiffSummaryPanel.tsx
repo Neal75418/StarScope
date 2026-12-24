@@ -1,6 +1,6 @@
 /**
- * Diff Summary Panel — 自動比較 repos 的核心指標差異。
- * 顯示 leader（最多星數）、fastest（最高 velocity）、most gained（最高 7d delta）。
+ * 對比頁的摘要卡：星數最多、成長最快、7 天增加最多的 repo，前兩名差幾顆星，以及第二名正在追近還是被拉開。
+ * 算不出來的那張不出現。
  */
 
 import { useMemo, memo } from "react";

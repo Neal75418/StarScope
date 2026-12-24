@@ -172,8 +172,8 @@ const RecentActivityList = memo(function RecentActivityList({
               )}
             </div>
             <div className="activity-time">
-              {/* 全相對時間（2w、3mo），不落回絕對日期：清單裡混著
-                  「14h」與「2026/8/15」兩種格式，掃讀時要換兩次腦 */}
+              {/* 一律用相對時間（14h、12d、3mo），不落回絕對日期：同一份清單混著「14h」與「2026/8/15」，
+                  要換算才比得出先後 */}
               {formatRelativeTime(activity.timestamp, {
                 justNowText: t.dashboard.activity.justNow,
               })}
@@ -215,11 +215,11 @@ export function Dashboard() {
   const showErrorPage = !load.ready && load.failed;
   const showSkeleton = !load.ready && !load.failed;
 
-  // 寫入操作一律走 WatchlistContext action，不在元件裡直接呼叫 mutation
+  // 「全部重新整理」走 WatchlistContext 的 action：失敗的說明與 isRefreshingAll 都在那裡管，跟追蹤清單頁、系統匣共用
   const { refreshAll } = useWatchlistActions();
   const { isRefreshingAll } = useWatchlistState();
-  // 兩個來源都要：本機旗標涵蓋「按下去到第一次輪詢回來」的空窗，伺服器旗標涵蓋
-  // 「POST 已經返回但抓取還在跑」——只看本機的話撞到排程中的抓取會謊稱已完成
+  // 兩個旗標都要看：本機的涵蓋按下去到 POST 返回；伺服器的是上一次讀 diagnostics 時後端在不在跑全量抓取，排程觸發的也算。
+  // 只看本機的話，按下去撞到進行中的抓取時（後端立刻回 409）按鈕馬上恢復，看起來像已經更新完了
   const isRefreshing = isRefreshingAll || isFetchInProgress;
   // 面板只在下面三個提早 return 都沒發生時才渲染；沒顯示就不能標成看過
   const digest = useDigest({
@@ -237,7 +237,7 @@ export function Dashboard() {
     await appendNew();
   }, [refreshAll, refresh, appendNew]);
 
-  // Portfolio History 的時間範圍（獨立 state，不影響 WeeklySummary）
+  // 「每日新增星數」圖選的天數
   const [portfolioDays, setPortfolioDays] = useState<DashboardTimeRange>(30);
 
   // 小工具顯示/隱藏
@@ -245,11 +245,11 @@ export function Dashboard() {
 
   const { level } = useAppStatus();
   const { navigateTo } = useNavigation();
-  // 內聯箭頭每次 render 都是新函式，會讓 memo(StatsGrid) 失效
+  // inline 箭頭函式每次 render 都是新的，會讓 memo(StatsGrid) 失效
   const handleSetupRules = useCallback(() => navigateTo("settings"), [navigateTo]);
 
-  // 讀到過、之後重讀失敗：引導卡與主畫面都要說。引導卡只靠追蹤清單，只看清單那份（上次讀到的清單是空的、這次重讀失敗時
-  // 只顯示引導卡的話，看起來像真的沒追蹤任何專案；清單剛讀成功、是其他份失敗時，引導卡上說沒有更新成功反而是錯的）
+  // 讀到過、之後重讀失敗時要說沒有更新成功。主畫面五份資料都看（傳 load）；引導卡只看追蹤清單那一份（傳 reposLoad）：
+  // 清單重讀失敗卻不說的話，看起來像真的沒追蹤任何專案；清單剛讀成功、失敗的是別份時也說的話，反而是錯的
   const refreshErrorFor = (status: LoadStatus) =>
     status.failed && (
       <LoadError
@@ -268,7 +268,7 @@ export function Dashboard() {
           <p className="subtitle">{t.dashboard.subtitle}</p>
         </header>
 
-        {/* 統計網格骨架屏 */}
+        {/* 統計網格的骨架 */}
         <div className="stats-grid">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="stat-card">
@@ -279,13 +279,13 @@ export function Dashboard() {
         </div>
 
         <div className="dashboard-grid">
-          {/* Velocity 圖表骨架屏 */}
+          {/* Velocity 圖表的骨架 */}
           <div className="dashboard-section">
             <Skeleton width={150} height={24} style={{ marginBottom: 16 }} />
             <Skeleton width="100%" height={180} variant="rounded" />
           </div>
 
-          {/* 活動列表骨架屏 */}
+          {/* 活動列表的骨架 */}
           <div className="dashboard-section">
             <Skeleton width={150} height={24} style={{ marginBottom: 16 }} />
             <div className="activity-list">
@@ -333,8 +333,7 @@ export function Dashboard() {
     );
   }
 
-  // watchlist 為空時整個監測層都沒有資料——與其渲染六個各自喊「沒資料」的模組，
-  // 收斂成一張說明 + 出口的引導卡，把人導向唯一每天有新內容的探索頁
+  // 追蹤清單是空的：下面的區塊講的都是追蹤中的 repo，這時沒什麼可看，只放一張說明，帶使用者到探索頁
   if (stats.totalRepos === 0) {
     return (
       <AnimatedPage className="page dashboard-page">
@@ -358,13 +357,12 @@ export function Dashboard() {
     );
   }
 
-  // 顯示的是後端最後一次真的跟 GitHub 對過的時間（lastFetchAt），不是前端最後一次
-  // 收到 HTTP 回應的時間——後者重讀一次本機 DB 就會變「剛剛」，跟資料新舊無關
-  // 用 formatRelativeTime 而非同頁其他地方的 formatCompactRelativeTime：後者一小時內
-  // 一律回「剛剛」，而排程預設每小時抓一次——沒有分鐘刻度的話這個標籤幾乎永遠是
-  // 「剛剛」，換了資料來源也還是分不出「剛抓完」與「已經 59 分鐘沒抓」
-  // 「尚未抓取」只在讀到 diagnostics、後端確實沒抓過時才說：還沒讀到時 lastFetchAt 也是 null，
-  // 讀取中說正在確認、讀不到說不知道；讀到過之後重讀失敗，上一次讀到的時間還是對的，照樣顯示
+  // 用後端上次整輪抓取成功的時間（lastFetchAt，定義見 useDashboard），不用前端上次收到回應的時間：
+  // 後者重讀一次本機資料庫就變成「剛剛」，跟資料新舊無關。
+  // 格式用 formatRelativeTime，不用 SignalSpotlight 的 formatCompactRelativeTime：後者不到一小時都回「剛剛」，
+  // 而排程預設每小時抓一次，會看不出是剛抓完還是 59 分鐘前抓的。
+  // 還沒讀到 diagnostics 時 lastFetchAt 也是 null：讀取中說正在確認，讀不到說無法確認；讀到了、但這次啟動後
+  // 還沒有一輪成功的，才說「尚未抓取」。讀到過之後重讀失敗時，照樣顯示上次讀到的時間
   const freshnessLabel = !fetchStatusLoad.ready
     ? fetchStatusLoad.failed
       ? t.dashboard.attention.freshnessUnknown
@@ -421,7 +419,7 @@ export function Dashboard() {
         <MoversPanel result={movers} />
       </FadeIn>
 
-      {/* 段三：可讀（固定 7 天，與 Portfolio History 的時間範圍獨立） */}
+      {/* 段三：近 7 天摘要。天數固定，不跟著「每日新增星數」選的變 */}
       {widgetVisibility.weeklySummary && (
         <FadeIn delay={0.18}>
           <WeeklySummary unchecked={uncheckedRepos} />
@@ -435,7 +433,6 @@ export function Dashboard() {
         </FadeIn>
       )}
 
-      {/* Velocity 分佈 + 語言分佈（並排，至少一個可見才渲染） */}
       {(widgetVisibility.velocityChart || widgetVisibility.languageDistribution) && (
         <FadeIn delay={0.22}>
           <div className="dashboard-grid">
@@ -449,7 +446,6 @@ export function Dashboard() {
         </FadeIn>
       )}
 
-      {/* 分類摘要 + 近期活動（並排，至少一個可見才渲染） */}
       {(widgetVisibility.categorySummary || widgetVisibility.recentActivity) && (
         <FadeIn delay={0.25}>
           <div className="dashboard-grid">

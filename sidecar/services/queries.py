@@ -25,12 +25,11 @@ TREND_SORT_SIGNAL_MAP: dict[str, str] = {
 
 def find_empty_trend_sorts(db: Session) -> list[str]:
     """
-    找出目前完全沒有訊號的排序鍵。
+    找出目前沒有任何追蹤中的 repo 算得出來的排序鍵。
 
-    這些鍵按下去只會得到空榜單，而前端的空狀態文案講的是「放寬語言或最低星數」
-    ——對這個情境是錯的建議，真正的原因是歷史資料還不夠（acceleration 要 14 天
-    前的快照、30 天增量要 30 天前的）。前端據此停用對應頁籤並說明原因，
-    資料補齊後這個清單會自己變空。
+    選它們只會得到空榜單，放寬語言或最低星數也沒有用：前端據此停用對應頁籤並說明原因。
+    多半是歷史資料還不夠（acceleration 要 14 天前的快照、30 天增量要 30 天前的）；
+    acceleration 在上週星數沒動、本週有動時也算不出來。
     """
     # join：只有封存 repo 算得出某種訊號時，那個排序鍵照樣只會得到空榜單
     present = {row[0] for row in db.query(Signal.signal_type).join(Signal.repo).distinct()}

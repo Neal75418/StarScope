@@ -1,5 +1,5 @@
 /**
- * 對比頁面 — 多 repo 星數/forks 趨勢對比。
+ * 對比頁面：把 2 到 5 個追蹤中的 repo 的星數、fork 數或 issue 數趨勢畫在同一張圖上比較。
  */
 
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
@@ -58,10 +58,8 @@ export function Compare() {
   const { t } = useI18n();
   const [selectedIds, setSelectedIds] = useState<number[]>(loadSavedRepoIds);
   const [timeRange, setTimeRange] = useState<ComparisonTimeRange>("30d");
-  // 預設開啟：這頁的副標寫的是「比較…趨勢」，而趨勢是形狀。不正規化時
-  // 兩個規模差 6 倍的 repo 只會畫出兩條平行的水平線——實測資料線的垂直
-  // 跨度只有 0px 與 0.2px（繪圖區 289px），第一眼沒有任何資訊。
-  // 絕對值沒有因此消失：摘要卡仍然給「領先者 223.9K」與「星數差距 185.1K」
+  // 預設開啟：畫絕對值時縱軸從 0 開始，漲 1% 的線最多只高 3px 左右（繪圖區不到 300px），看起來是平的，看不出趨勢。
+  // 星數的絕對值看下面的指標表；fork 數與 issue 數的要關掉這個選項才看得到
   const [normalize, setNormalize] = useState(true);
   const [metric, setMetric] = useState<CompareMetric>("stars");
   const [chartType, setChartType] = useState<CompareChartType>("line");

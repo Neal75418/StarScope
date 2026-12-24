@@ -62,8 +62,7 @@ class TrendsResponse(BaseModel):
     repos: list[TrendingRepo]
     total: int
     sort_by: str
-    # 目前完全沒有訊號的排序鍵。前端據此停用對應頁籤——按下去只會是空榜單，
-    # 而空狀態的文案講的是「放寬語言或最低星數」，對這個情境是錯的建議。
+    # 目前沒有任何 repo 算得出來的排序鍵，前端據此停用對應頁籤（見 find_empty_trend_sorts）。
     # ⚠️ 這個欄位必須宣告在這裡：response_model 會靜默丟掉未宣告的欄位。
     empty_sorts: list[str] = []
 

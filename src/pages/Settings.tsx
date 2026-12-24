@@ -97,7 +97,6 @@ export function Settings() {
         </nav>
 
         <div className="settings-content">
-          {/* GitHub 連線 */}
           <section id="github" className="settings-section" data-testid="github-section">
             <GitHubConnection />
           </section>
@@ -111,37 +110,30 @@ export function Settings() {
             <ArchivedRepos />
           </div>
 
-          {/* 定時更新 */}
           <div id="scheduled-refresh">
             <ScheduledRefreshSection onToast={handleDataToast} />
           </div>
 
-          {/* 快照保留期限 */}
           <div id="snapshot-retention">
             <SnapshotRetentionSection onToast={handleDataToast} />
           </div>
 
-          {/* Early Signal 偵測門檻 */}
           <div id="signal-thresholds">
             <SignalThresholdsSection onToast={handleDataToast} />
           </div>
 
-          {/* 興趣清單 */}
           <div id="interests">
             <InterestsSection onToast={handleDataToast} />
           </div>
 
-          {/* 匯入 */}
           <div id="import">
             <ImportSection />
           </div>
 
-          {/* 資料管理 */}
           <div id="data-management">
             <DataManagementSection onToast={handleDataToast} />
           </div>
 
-          {/* 警示規則 */}
           <section
             id="alerts"
             className="settings-section"
@@ -182,7 +174,6 @@ export function Settings() {
               </div>
             </div>
 
-            {/* OS 通知設定 */}
             <div className="os-notification-settings">
               <h3>{t.settings.osNotification.title}</h3>
               <p className="os-notification-desc">
@@ -266,10 +257,8 @@ export function Settings() {
             )}
           </section>
 
-          {/* 系統診斷 */}
           <DiagnosticsSection />
 
-          {/* 關於 */}
           <div id="about">
             <AboutSection />
           </div>

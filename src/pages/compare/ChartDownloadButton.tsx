@@ -7,7 +7,7 @@ import type { RefObject } from "react";
 import { useI18n } from "../../i18n";
 import { saveFile } from "../../utils/saveFile";
 
-// 用 FileReader 而不是 blob.arrayBuffer()：兩者在 WebView 裡都有，但測試用的 jsdom 只有前者
+// 測試靠假的 FileReader 模擬讀取失敗（見 ChartDownloadButton.test.tsx）：改用 blob.arrayBuffer() 的話那條要一起改
 function blobToBytes(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

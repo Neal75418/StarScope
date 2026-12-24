@@ -769,7 +769,7 @@ describe("Watchlist", () => {
     const user = userEvent.setup();
     render(<Watchlist />);
     expect(screen.getByText("No repositories in your watchlist yet.")).toBeInTheDocument();
-    // 主線是「feed → ⭐」；手動新增的入口在工具列，說明文字負責指路
+    // 主按鈕帶到探索頁；手動新增的入口在工具列，說明文字負責指路
     expect(screen.getByText(/Head over to Discover/)).toBeInTheDocument();
     await user.click(screen.getByTestId("empty-action"));
     expect(mockNavigateTo).toHaveBeenCalledWith("discovery");

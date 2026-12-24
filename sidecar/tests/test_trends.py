@@ -152,8 +152,8 @@ class TestTrendsReportsWhichSortsHaveNoData:
     """
     空的排序鍵要回報給前端。
 
-    只做 INNER JOIN 的話，按下「30天變化」會落到前端的 emptyFiltered 文案
-    ——那句話叫使用者「放寬語言或最低星數」，但真正的原因是歷史資料還不夠。
+    不回報的話，選「30 天變化」這種鍵會落到前端的 emptyFiltered 文案：那句話叫人放寬語言或最低星數，
+    但沒有任何 repo 算得出這個指標時，放寬也不會有東西。
     """
 
     def test_empty_sorts_lists_metrics_with_no_signals(self, client, test_db):

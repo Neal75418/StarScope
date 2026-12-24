@@ -1,5 +1,5 @@
 /**
- * 工具列元件，包含搜尋、排序、新增、刷新、重新計算和匯出功能。
+ * 追蹤清單的工具列：搜尋、新增、全部重新整理、重算相似度、匯出、檢視切換、多選與排序。
  */
 
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -38,7 +38,7 @@ interface ToolbarProps {
   onExitSelectionMode?: () => void;
   onSelectAll?: () => void;
   selectedCount?: number;
-  /** 目前每一筆都沒有值的排序鍵。按了不會有任何變化，所以停用 */
+  /** 目前每一筆都沒有值的排序鍵。按了等於沒有排序，所以停用 */
   emptySortKeys?: WatchlistSortKey[];
   onExportSaved: (message: string) => void;
   onExportFailed: (message: string) => void;
@@ -98,7 +98,6 @@ export function Toolbar({
     [onSearchChange]
   );
 
-  // 清理 debounce timer
   useEffect(() => () => clearTimeout(debounceRef.current), []);
 
   const sortLabels = t.watchlist.sort;
@@ -126,8 +125,8 @@ export function Toolbar({
         >
           + {t.watchlist.addRepo}
         </button>
-        {/* 處理中用 aria-disabled、不用 disabled：按下之後焦點在它上面，停用的話焦點會掉到 body；按了也不做。
-            清單是空的維持原生 disabled：按下這兩顆不會讓清單變空，焦點不會在它們被停用的當下拿在上面 */}
+        {/* 處理中用 aria-disabled、不用 disabled（理由見 useInFlight），再按不做事。
+            清單是空的時用 disabled：按這兩顆不會讓清單變空，不會因為按了就被停用、弄丟焦點 */}
         <button
           data-testid="refresh-all-btn"
           onClick={isRefreshing ? undefined : onRefreshAll}
@@ -214,8 +213,8 @@ export function Toolbar({
         <span className="sort-label">{t.watchlist.sort.label}</span>
         <div className="sort-tabs" role="toolbar" aria-label={t.watchlist.sort.label}>
           {SORT_OPTIONS.map((key) => {
-            // 每一筆都沒值的鍵排出來順序不會變，但按鈕會亮起方向箭頭，
-            // 看起來像生效了。停用並說明原因，資料補齊後會自己恢復
+            // 每一筆都沒值的鍵按了等於沒有排序（變回新加入的在前，升序降序都一樣），但按鈕會亮起方向箭頭，
+            // 看起來像生效了：停用並說明原因（什麼時候會這樣見 findEmptySortKeys）
             const empty = emptySortKeys?.includes(key) ?? false;
             return (
               <button

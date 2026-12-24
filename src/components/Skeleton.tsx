@@ -1,5 +1,5 @@
 /**
- * 骨架屏元件，載入中的佔位顯示。
+ * 骨架元件：載入中的佔位顯示。
  */
 
 import type { CSSProperties } from "react";

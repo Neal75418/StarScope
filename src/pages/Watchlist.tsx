@@ -49,7 +49,6 @@ export function Watchlist() {
   const actions = useWatchlistActions();
   const { navigateTo } = useNavigation();
 
-  // 排序 + 檢視模式 hooks
   const { sortKey, sortDirection, setSort } = useWatchlistSort();
   const { viewMode, setViewMode } = useViewMode(STORAGE_KEYS.WATCHLIST_VIEW_MODE);
 
@@ -78,7 +77,6 @@ export function Watchlist() {
     dataVersion: reposVersion,
   });
 
-  // 批次操作
   const selection = useSelectionMode();
   const batchActions = useWatchlistBatchActions(selection.selectedIds, actions);
 
@@ -129,7 +127,7 @@ export function Watchlist() {
   // 把 repo 移出分類：成功與失敗都重讀追蹤清單，失敗的說明（逾時用警告、已經不在用 info）走 toast
   const categoryOps = useCategoryOperations(actions.invalidateRepos, actions.showToast);
 
-  // Memoize handlers 以避免不必要的 re-render
+  // handleRemove 會傳給每張卡片：每次 render 都給新的函式的話，RepoCard 的 memo 全部失效
   const handleRemove = useCallback(
     (repoId: number) => {
       const repo = state.repos.find((r) => r.id === repoId);

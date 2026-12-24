@@ -15,9 +15,8 @@ export function EmptyStateView({ hasRepos, hasSearch, onGoDiscover }: EmptyState
   const { t } = useI18n();
 
   if (!hasRepos) {
-    // 主按鈕導向探索頁：取得 repo 的主線是「feed → ⭐」（與儀表板引導卡同一敘事）。
-    // 手動輸入仍可用，但入口是工具列上方的「新增儲存庫」，說明文字有指路——
-    // 面板裡不再放第二顆按鈕，避免與正上方的工具列按鈕同屏做同一件事。
+    // 主按鈕帶使用者到探索頁按 ⭐ 追蹤（跟儀表板的引導卡一樣）。手動輸入用上方工具列的「新增儲存庫」，
+    // 說明文字有指路，這裡不放第二顆做同一件事的按鈕
     return (
       <EmptyState
         title={t.watchlist.empty.noRepos}

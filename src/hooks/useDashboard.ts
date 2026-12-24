@@ -308,8 +308,9 @@ export function useDashboard() {
      */
     lastFetchAt: diagnosticsQuery.data?.last_fetch_success ?? null,
     /**
-     * 後端此刻正在跑全量抓取（含排程觸發的，不只使用者按的那次），給畫面用。讀不到、或連不上資料引擎而暫停讀取時不算：
-     * 照上一次讀到的說還在抓的話，重新整理鈕會一直不能按
+     * 上一次讀 diagnostics 時後端在跑全量抓取（含排程觸發的，不只使用者按的那次），給畫面用。讀到沒在抓就不輪詢，
+     * 之後才開始的要到下一次讀才知道。讀不到、或連不上資料引擎而暫停讀取時不算：照上一次讀到的說還在抓的話，
+     * 重新整理鈕會一直不能按
      */
     isFetchInProgress:
       lastReadFetchInProgress &&

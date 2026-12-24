@@ -1,5 +1,5 @@
 /**
- * 趨勢表格列，從 Trends.tsx 提取，支援展開/收合。
+ * 趨勢表格的一列，可展開／收合。
  */
 
 import { memo } from "react";
