@@ -49,7 +49,8 @@ export async function saveFile(
   anchor.href = href;
   anchor.download = name;
   anchor.click();
-  // 延後釋放：WebKit 在 click 之後立刻 revoke 會讓下載失敗
+  // 延後釋放：舊版 WebKit 在按下載後馬上釋放網址，下載會失敗（https://bugs.webkit.org/show_bug.cgi?id=211234，
+  // 之後的版本修好了）
   setTimeout(() => URL.revokeObjectURL(href), 1000);
   return "saved";
 }

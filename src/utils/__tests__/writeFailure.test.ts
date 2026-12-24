@@ -1,5 +1,6 @@
 /**
- * describeWriteFailure 的單元測試：每一種失敗各給哪一句。
+ * writeFailure 的單元測試：describeWriteFailure 每一種原因各給哪一句、哪些不給重試鈕、
+ * 怎麼認出連不上資料引擎與逾時。
  */
 
 import { describe, it, expect } from "vitest";
@@ -56,8 +57,8 @@ describe("describeWriteFailure", () => {
   });
 
   it("names both possible reasons when GitHub refuses the action", () => {
-    // 非限流的 403 多半是權限或封鎖，但 GitHub 的次級限流也可能不帶限流標頭而落在這裡：
-    // 兩種都要講，不能只指向權限
+    // 後端判定不是限流的 403 多半是權限不足或被封鎖，但次級限流沒帶限流標頭、訊息也沒寫 secondary rate 時
+    // 也會落在這裡：兩種都要講，不能只指向權限
     const error = new ApiError(502, "GitHub API error: GitHub API forbidden", "GITHUB_FORBIDDEN");
 
     expect(describeFailure(error)).toBe(
@@ -66,7 +67,7 @@ describe("describeWriteFailure", () => {
   });
 
   it("says to connect GitHub first when there is no connection to write with", () => {
-    // 要寫 GitHub 卻沒有 token：重試不會好，不能說「再試一次」
+    // 要寫 GitHub 卻沒有 token：要先連結，不能只說再試一次
     const error = new ApiError(409, "GitHub is not connected", "GITHUB_NOT_CONNECTED");
 
     expect(describeFailure(error)).toBe(
@@ -88,7 +89,8 @@ describe("describeWriteFailure", () => {
   });
 
   it("says the stored token could not be removed and how to fix it, when the keyring refused to delete it", () => {
-    // Keyring 裡的 token 刪不掉（被鎖住、沒有允許存取）：token 還在，解鎖或允許存取之後再試才刪得掉
+    // Keyring 裡的 token 刪不掉，或確認不了刪掉沒有（被鎖住、沒有允許存取）：要當成 token 還在，
+    // 解鎖或允許存取之後再試
     const error = new ApiError(
       503,
       "GitHub token could not be removed from the keyring",
@@ -122,7 +124,7 @@ describe("describeWriteFailure", () => {
   });
 
   it("says what to clear first when another project still holds the name", () => {
-    // 本機另一列（多半是 GitHub 上已經不在的舊專案）佔著名稱、讓不開：重試永遠不會好，不能說「再試一次」
+    // 本機另一列（多半是 GitHub 上已經不在的舊專案）佔著名稱、讓不開：要先處理那一列，不能只說再試一次
     const error = new ApiError(
       409,
       "Another repository in your watchlist or archive still uses the name a/old",
@@ -135,7 +137,8 @@ describe("describeWriteFailure", () => {
   });
 
   it("says to change the search when GitHub rejects the query itself", () => {
-    // GitHub 對查詢回 422（太長、AND／OR／NOT 超過五個、不存在的使用者、篩選值不對）：再搜一次永遠不會好
+    // GitHub 對查詢回 422（太長、AND／OR／NOT 超過五個、不存在的使用者、篩選值不對）：
+    // 同樣的條件再搜多半也不會好，要改條件
     const error = new ApiError(400, "GitHub rejected the search query", "SEARCH_QUERY_REJECTED");
 
     expect(
@@ -149,7 +152,8 @@ describe("describeWriteFailure", () => {
   });
 
   it("says to edit the interests when GitHub rejects every one of them as a search", () => {
-    // 產生每日推薦時每個興趣都被 GitHub 拒收（例如關鍵字興趣寫了 user: 不存在的帳號）：重試永遠不會好
+    // 產生每日推薦時每個興趣都被 GitHub 拒收（例如關鍵字興趣寫了 user: 不存在的帳號）：
+    // 當天不改興趣的話，再試也一樣
     const error = new ApiError(
       400,
       "GitHub rejected every interest as a search query",
@@ -167,7 +171,8 @@ describe("describeWriteFailure", () => {
   });
 
   it("says to reopen the app when the data engine refuses requests from this window", () => {
-    // session secret 對不上（連到另一個 app 的資料引擎）：重試永遠不會好
+    // session secret 對不上，多半是連到另一個 app 的資料引擎：再試不會好，要重新開啟 app。
+    // 沒拿到 secret 時也是這個代碼，那種再試就會好（重試鈕為什麼留著見 retryWontHelp）
     const error = new ApiError(403, "Forbidden: invalid session secret", "SESSION_REJECTED");
 
     expect(describeFailure(error)).toBe(
@@ -246,8 +251,7 @@ describe("describeWriteFailure", () => {
 });
 
 describe("retryWontHelp", () => {
-  // 讀不到的說明旁不給重試鈕的那幾種，要剛好是說明叫使用者改條件的那幾種：
-  // 不給按鈕卻說「請再試一次」，或叫人改條件卻又給重試，都是說法跟按鈕對不上
+  // 重試鈕要跟說明對得上：說明叫使用者改搜尋條件或興趣的那兩種不給重試鈕，其餘的都給
   const asksToChangeConditions = (error: unknown) => {
     const message = describeFailure(error);
     return (
@@ -283,7 +287,7 @@ describe("isEngineUnreachable", () => {
     expect(isEngineUnreachable(new ApiError(0, "Network error: Load failed"))).toBe(true);
   });
 
-  // 伺服器回了錯誤、或只是慢：引擎連得到
+  // 前四種引擎連得到：回了錯誤，或只是慢。最後一種不是 ApiError，訊息開頭一樣也不算連不上
   it.each([
     ["a timeout", new ApiError(0, "Request timed out")],
     ["a server error", new ApiError(500, "Internal server error")],

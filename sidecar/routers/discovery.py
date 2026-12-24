@@ -37,7 +37,7 @@ router = APIRouter(prefix="/api/discovery", tags=["discovery"])
 
 class SearchQueryRejectedError(Exception):
     """GitHub 不收這組搜尋條件（回 422）：超過 256 字、AND／OR／NOT 超過五個、user: 指定的使用者不存在、篩選值不對等。
-    重試永遠不會好，要改搜尋條件。main.py 轉成 400＋code（HTTPException 帶不了 code）：4xx 前端才不會自動重試。
+    同樣的條件再搜多半也不會好，要改搜尋條件。main.py 轉成 400＋code（HTTPException 帶不了 code）：4xx 前端才不會自動重試。
     起點超過前 1000 筆的頁 GitHub 也回 422，但 has_more 不讓前端要到那一頁（見 GITHUB_SEARCH_RESULT_LIMIT）"""
 
 

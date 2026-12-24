@@ -84,17 +84,14 @@ describe("computeMovers 的相對成長", () => {
 
 describe("computeMovers 的門檻與取樣", () => {
   it("門檻是中位數的十倍，母體含零與負值", () => {
-    // 三種元素都必須包含：負值、零、正值。中位數必須同時取決於這三者。
-    // 濾掉任一類都會改變中位數，測試才能抓到三種突變：
-    // 1. filter(m => m.relative >= 0) 濾掉負值 → [0, 0.01] → 中位數 0.005 → threshold = 0.05 ✗
-    // 2. filter(m => m.relative !== 0) 濾掉零 → [-0.0098, 0.01] → 中位數 0.0001 → threshold = 0.001 ✗
-    // 3. filter(m => m.relative > 0) 只保留正值 → [0.01] → 中位數 0.01 → threshold = 0.1 ✗
+    // 負值、零、正值都要有：中位數剛好是 0，門檻是 null。程式的母體漏了負值或零的話，中位數變成正數、算得出門檻：
+    // 漏了負值是 0.05，漏了零約 0.00098，兩種都漏是 0.1。漏了正值門檻還是 null，要靠下面兩條抓
     const repos = [
       repo({ id: 1, stars: 1010, stars_delta_1d: -10 }), // base=1020, relative=-10/1020≈-0.0098
       repo({ id: 2, stars: 1000, stars_delta_1d: 0 }), // base=1000, relative=0
       repo({ id: 3, stars: 1010, stars_delta_1d: 10 }), // base=1000, relative=10/1000=0.01
     ];
-    // 母體: [-0.0098, 0, 0.01] (3 elements, odd) → 中位數 = sorted[1] = 0 → threshold = null
+    // 母體是 [-0.0098, 0, 0.01]，中位數是中間的 0
     expect(computeMovers(repos).threshold).toBeNull();
   });
 
@@ -109,9 +106,7 @@ describe("computeMovers 的門檻與取樣", () => {
   });
 
   it("母體為偶數時取中間兩個的平均——那是實際上跑的那條路", () => {
-    // 追蹤 94 個 repo 時母體是偶數，所以正式環境每次都走 median() 的平均分支，
-    // 測試資料全是 3 個元素（奇數）的話，那條路就沒有被斷言到。
-    // 畫出雜訊線的門檻就是這裡算出來的。
+    // 上面兩條驗門檻的，資料都是 3 個（奇數）：中位數是中間那個，驗不到取平均
     const repos = [
       repo({ id: 1, stars: 1010, stars_delta_1d: 10 }), // base=1000, relative=0.01
       repo({ id: 2, stars: 1020, stars_delta_1d: 20 }), // base=1000, relative=0.02

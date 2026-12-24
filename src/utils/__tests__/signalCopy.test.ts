@@ -1,6 +1,6 @@
 /**
- * formatSignalDescription 測試：結構化參數齊全時依語系渲染模板，
- * 缺任一參數（舊資料列）時 fallback 顯示 DB 裡的英文 description。
+ * formatSignalDescription 測試：結構化參數齊全時依語系渲染模板；缺參數（舊資料列）時 fallback 顯示 DB 裡的
+ * 英文 description，只驗 sudden_spike 缺 baseline_value 與 viral_hn 缺 context_title 兩種。
  */
 import { describe, it, expect } from "vitest";
 import { formatSignalDescription } from "../signalCopy";

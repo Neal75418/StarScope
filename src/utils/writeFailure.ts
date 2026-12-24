@@ -132,11 +132,11 @@ function knownCause(error: ApiError, t: TranslationKeys): string | null {
   if (error.status === 403 && error.code === ERROR_CODES.SESSION_REJECTED) {
     return t.failure.sessionRejected;
   }
-  // GitHub 不收這組搜尋條件（太長、AND／OR／NOT 超過五個、user: 不存在…）：再搜一次不會好，要改條件
+  // GitHub 不收這組搜尋條件（太長、AND／OR／NOT 超過五個、user: 不存在…）：同樣的條件再搜多半也不會好，要改條件
   if (error.status === 400 && error.code === ERROR_CODES.SEARCH_QUERY_REJECTED) {
     return t.failure.searchQueryRejected;
   }
-  // 產生每日推薦時每個興趣都被 GitHub 當成不收的搜尋條件：重試不會好，要到設定頁改興趣
+  // 產生每日推薦時每個興趣都被 GitHub 當成不收的搜尋條件：當天再試也一樣（後端記下後不再搜），要到設定頁改興趣
   if (error.status === 400 && error.code === ERROR_CODES.INTERESTS_REJECTED) {
     return t.failure.interestsRejected;
   }

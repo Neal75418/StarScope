@@ -124,7 +124,7 @@ describe("saveFile / saveExport", () => {
         { href: "blob:mock", download: "starscope_watchlist_20260925.json" },
       ]);
       expect(invoke).not.toHaveBeenCalled();
-      // WebKit 在 click 之後立刻 revoke 會讓下載失敗
+      // 舊版 WebKit 在按下載後馬上釋放網址，下載會失敗（見 saveFile.ts）
       expect(revokeObjectURL).not.toHaveBeenCalled();
       vi.runAllTimers();
       expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock");

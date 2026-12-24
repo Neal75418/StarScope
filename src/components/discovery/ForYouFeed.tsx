@@ -103,7 +103,7 @@ export function ForYouFeed({
     }
     // 真的是空的時不給重試。沒有興趣：產生只會回 0。有興趣卻一筆都沒有（搜到的都推薦過、已追蹤或被排除）：這一天算產生過，
     // 再送也是 0，改了興趣或排除字詞、或明天的排程才再找。例外：某幾個興趣暫時沒搜成（例如 GitHub 出錯；
-    // 條件被 GitHub 拒收的不算，再搜也一樣）時不算產生過，下次進探索頁會再產生
+    // 條件被 GitHub 拒收的不算，當成再搜也一樣）時不算產生過，下次進探索頁會再產生
     return (
       <div className={styles.emptyState} data-testid="feed-empty-state">
         <p>{hasInterests ? copy.nothingNew : copy.empty}</p>

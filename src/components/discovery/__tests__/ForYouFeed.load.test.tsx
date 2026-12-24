@@ -283,7 +283,7 @@ describe("ForYouFeed building today's feed", () => {
   });
 
   it("sends the user to settings without a retry when GitHub rejects every interest", async () => {
-    // 再按一次只會把每個興趣再搜一遍、多半照樣被拒
+    // 當天不改興趣的話，再按一次也一樣：後端記下了，不再搜
     vi.mocked(getFeed).mockResolvedValue(feed([]));
     vi.mocked(generateFeed).mockRejectedValueOnce(
       new ApiError(400, "every interest was rejected", "INTERESTS_REJECTED")

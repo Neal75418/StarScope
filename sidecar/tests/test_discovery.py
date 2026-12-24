@@ -200,7 +200,7 @@ class TestDiscoverySearch:
         assert response.json().get("code") == code
 
     def test_search_query_github_rejects_is_a_4xx_with_its_own_code(self, client):
-        """GitHub 不收的查詢（太長、AND／OR／NOT 超過五個、不存在的使用者、篩選值不對）回 422，重試永遠不會好：
+        """GitHub 不收的查詢（太長、AND／OR／NOT 超過五個、不存在的使用者、篩選值不對）回 422，同樣的條件再搜多半也不會好：
         要回 4xx（前端對讀取的 5xx 會自動重試）並帶 code，前端才說得出要改搜尋條件"""
         mock_service = AsyncMock()
         mock_service.search_repos = AsyncMock(

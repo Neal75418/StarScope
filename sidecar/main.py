@@ -331,7 +331,7 @@ async def search_query_rejected_handler(_request: Request, _exc: discovery.Searc
 
 @app.exception_handler(InterestsRejectedError)
 async def interests_rejected_handler(_request: Request, exc: InterestsRejectedError):
-    # 產生每日推薦時每個興趣都被 GitHub 當成不收的條件：重試不會好，code 讓前端說到設定頁改興趣
+    # 產生每日推薦時每個興趣都被 GitHub 當成不收的條件：當天再試也一樣（記下後不再搜），code 讓前端說到設定頁改興趣
     return JSONResponse(status_code=400, content={"detail": str(exc), "code": "INTERESTS_REJECTED"})
 
 

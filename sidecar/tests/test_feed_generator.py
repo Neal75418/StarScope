@@ -559,7 +559,7 @@ async def test_a_refused_search_does_not_stop_the_others(test_db):
 
 @pytest.mark.asyncio
 async def test_every_interest_rejected_by_github_says_to_edit_interests(test_db):
-    """每個興趣都被 GitHub 當成不收的條件（422，例如 user: 後面的帳號不存在）：重試永遠不會好，說成 GitHub 出錯會誤導"""
+    """每個興趣都被 GitHub 當成不收的條件（422，例如 user: 後面的帳號不存在）：要說到設定頁改興趣，說成 GitHub 出錯會誤導"""
     test_db.add(Interest(term="user:nobody-here", kind=InterestKind.KEYWORD, weight=2))
     test_db.add(Interest(term="org:not-mine", kind=InterestKind.KEYWORD, weight=2))
     test_db.commit()
@@ -780,7 +780,7 @@ async def test_a_failed_generation_is_tried_again(test_db, error):
 
 @pytest.mark.asyncio
 async def test_a_condition_github_never_accepts_does_not_keep_the_day_open(test_db):
-    """有興趣的條件被 GitHub 拒收（422）、其餘沒有新的：再搜也一樣，照樣記下產生過"""
+    """有興趣的條件被 GitHub 拒收（422）、其餘沒有新的：當成再搜也一樣，照樣記下產生過"""
     for term in ("rust", "tauri"):
         test_db.add(Interest(term=term, kind=InterestKind.TOPIC, weight=2))
     test_db.add(SeenRepo(github_id=1, full_name="a/one"))
@@ -876,7 +876,7 @@ async def _generate_with_every_interest_rejected(db) -> _FailingSearch:
 
 @pytest.mark.asyncio
 async def test_a_day_with_every_interest_rejected_is_not_searched_again(test_db):
-    """再搜一遍照樣被拒，只會多打 GitHub。記號跟產生過分得開：算成產生過的話，畫面會說今天沒有新的推薦"""
+    """再搜一遍多半照樣被拒，只會多打 GitHub。記號跟產生過分得開：算成產生過的話，畫面會說今天沒有新的推薦"""
     github = await _generate_with_every_interest_rejected(test_db)
 
     assert is_feed_rejected(test_db, TODAY)

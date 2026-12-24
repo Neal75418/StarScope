@@ -126,7 +126,7 @@ def _is_excluded(item: dict, patterns: list[re.Pattern[str]]) -> bool:
 
 class InterestsRejectedError(GitHubAPIError):
     """每個興趣都沒搜到，而且全是 GitHub 不收的條件（搜尋回 422，例如關鍵字興趣寫了 user: 不存在的帳號）。
-    重試多半沒用（例外見 _is_query_rejected），要到設定頁改興趣。main.py 轉成 400＋code（4xx 前端不自動重試）；
+    當天再試也一樣（記下後不再搜，見 generate_feed），要到設定頁改興趣。main.py 轉成 400＋code（4xx 前端不自動重試）；
     繼承 GitHubAPIError：排程把它當成 GitHub 那端的失敗記下，不當成未預期的錯誤"""
 
     def __init__(self) -> None:
@@ -180,7 +180,7 @@ async def _fetch_candidates(
     - ``unsearched_error``：每個興趣都因為配額以外的原因沒搜到時要拋出的錯誤（見 _explain_unsearched）；
       有任何一個搜到就是 None
     - ``incomplete``：有興趣沒搜完、而且再搜可能就有結果（配額中止、GitHub 出錯、連不上、授權失效、
-      GitHub 搜尋逾時只回了一部分）；條件被 GitHub 拒收的再搜也一樣，不算
+      GitHub 搜尋逾時只回了一部分）；條件被 GitHub 拒收的當成再搜也一樣，不算
 
     中間三個，呼叫端必須據此決定要不要讓錯誤浮出去，否則前端會把沒搜到（例如配額用盡）說成今天沒有新的推薦
     """
@@ -307,7 +307,7 @@ async def generate_feed(db: Session, github, feed_date: date,
                         now: datetime | None = None) -> int:
     """產生指定日期的 feed。當日已存在則回傳既有數量（不重打 API）。
 
-    做完、每個興趣都搜過（條件被 GitHub 拒收的除外，再搜也一樣）就記下這一天與當時的興趣、排除字詞：
+    做完、每個興趣都搜過（條件被 GitHub 拒收的除外，當成再搜也一樣）就記下這一天與當時的興趣、排除字詞：
     寫入 0 筆（搜到的都推薦過、已追蹤或被排除）時，之後同一天、興趣與排除字詞沒變就直接回 0，不再把每個興趣搜一遍
     （只用「當日已有 FeedItem」短路的話，前端每次掛上探索頁都會再產生一次）。有興趣沒搜完、再搜可能就有結果
     （見 _fetch_candidates 的 incomplete）時不記：今天是空的話，下次進探索頁再搜

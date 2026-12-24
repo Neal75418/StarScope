@@ -62,10 +62,9 @@ describe("searchHelpers", () => {
     });
 
     it("separates qualifiers with spaces — GitHub search needs that exact shape", () => {
-      // 上面幾條都用 toContain 逐片段檢查，那對「分隔符」是瞎的：
-      // "react,language:TypeScript" 一樣包含 "react" 與 "language:TypeScript"。
-      // 實測把 join(" ") 改成 join(",")，全套 1437 個測試依然綠。
-      // 而逗號會讓整串被 GitHub 當成單一搜尋詞，回傳的結果毫無關係。
+      // 上面帶條件的三條用 toContain 逐片段檢查，看不出分隔符："react,language:TypeScript" 一樣包含
+      // "react" 與 "language:TypeScript"。分隔符要是空格：改成逗號的話 GitHub 不把 language: 當成篩選條件，
+      // 別的語言也會搜到
       expect(buildCombinedQuery("react", undefined, "TypeScript")).toBe(
         "react language:TypeScript"
       );
