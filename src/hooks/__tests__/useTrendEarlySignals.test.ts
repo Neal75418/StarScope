@@ -166,11 +166,10 @@ describe("useTrendEarlySignals", () => {
 
     await waitFor(() => expect(getRepoSignalsBatch).toHaveBeenCalledWith([1, 2, 3]));
 
-    // 同一組 ID 換個順序 rerender，不會重新讀取
+    // 同一組 ID 換個順序：query key 用排序過的 ID，所以相同、不會重新讀取
     vi.mocked(getRepoSignalsBatch).mockClear();
     rerender({ ids: [2, 3, 1] });
 
-    // query key 排序過所以相同，不會多呼叫
     expect(getRepoSignalsBatch).not.toHaveBeenCalled();
   });
 

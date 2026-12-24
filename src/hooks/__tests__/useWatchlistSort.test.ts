@@ -77,7 +77,7 @@ describe("useWatchlistSort", () => {
     ["no direction", { key: "stars" }],
     ["nothing", null],
   ])("falls back to default when the saved sort has %s", (_what, saved) => {
-    // 照用的話清單不會照任何欄位排，也沒有一顆排序鈕亮著
+    // 欄位不認得時照用的話等於沒有排序，也沒有一顆排序鈕亮著；方向不認得或沒有方向時會一律當成降序
     localStorage.setItem(STORAGE_KEYS.WATCHLIST_SORT, JSON.stringify(saved));
 
     const { result } = renderHook(() => useWatchlistSort());

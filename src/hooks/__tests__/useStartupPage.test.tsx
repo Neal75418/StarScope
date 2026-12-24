@@ -113,7 +113,7 @@ describe("resolveStartupPage", () => {
 
 describe("resolveStartupPage default wait", () => {
   it("waits for the sidecar as long as the startup window, not less", async () => {
-    // 比啟動時間短的話，第 30–45 秒才連上的人就不看 digest、錯過「有重點就落在 Dashboard」
+    // 等 sidecar 的上限比啟動時間短的話，過了上限才連上的人就不看 digest、錯過「有重點就落在 Dashboard」
     vi.useFakeTimers();
     try {
       let settled = false;

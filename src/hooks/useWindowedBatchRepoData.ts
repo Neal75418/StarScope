@@ -83,8 +83,8 @@ export function useWindowedBatchRepoData(
   // 世代計數：error 同時是 batchOwnsData（=false 時整頁掉回每卡自抓的 N+1 模式），
   // 只允許「最新一批」的失敗寫入，否則被取代批次的暫時性失敗會蓋掉當前視窗的健康狀態
   const generationRef = useRef(0);
-  // 被取代的批次失敗時加一，讓 missingIds 重算、還要的 id 再抓一次（loadingIdsRef 是 ref，變了不會重畫）。兩種情況不加：
-  // - 還有別的批次在路上：等它回來時處理。這時就加的話，兩批都一直失敗時會互相重送、永遠設不了 error
+  // 被取代的批次失敗時加一，讓 missingIds 重算、還要的 id 再抓一次（loadingIdsRef 是 ref，變了不會讓它重算）。兩種情況不加：
+  // - 還有別的批次在路上：等它回來時處理。這時就加的話，兩批都一直失敗、時間又錯開時會互相重送，一直設不了 error
   // - 最新一批失敗過：卡片已經改走自己讀，再抓會清掉 error、卡片又改回等批次
   const [supersededFailures, setSupersededFailures] = useState(0);
   const latestFailedRef = useRef(false);

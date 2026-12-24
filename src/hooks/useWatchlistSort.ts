@@ -37,7 +37,7 @@ function loadSort(): WatchlistSortState {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.WATCHLIST_SORT);
     if (raw) {
-      // 欄位與方向都認得才用：照不認得的欄位排，清單的順序不會動，也沒有一顆排序鈕亮著
+      // 欄位與方向都認得才用：照不認得的欄位排等於沒有排序，也沒有一顆排序鈕亮著
       const saved = JSON.parse(raw) as { key?: unknown; direction?: unknown };
       const key = SORT_KEYS.find((known) => known === saved.key);
       const { direction } = saved;

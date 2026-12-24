@@ -290,7 +290,7 @@ describe("useSectionNav", () => {
   });
 
   it("stays on the picked item when sections above it keep loading", () => {
-    // 對準之前開始等的那一次，等完時不能再拿來判斷
+    // 重新對準時要取消先前那次「等捲動停下來」：它量的是對準之前的位置，不取消的話等完會被當成捲走了
     const nav = renderNav();
     nav.pick("c");
     scrollTo(100);
@@ -451,7 +451,7 @@ describe("useSectionNav", () => {
       }
 
       it("leaves the page where it is when a section gets taller", () => {
-        // 例如在那一區打開表單
+        // 例如在 d 打開表單，把下面的 e 往下推
         reachAndTouch("e");
 
         heights.d += 300;

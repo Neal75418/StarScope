@@ -97,7 +97,7 @@ describe("useWindowedBatchRepoData", () => {
 
   it("handles API error gracefully", async () => {
     const { getContextBadgesBatch } = await import("../../api/client");
-    // 用 mockImplementation 確保所有呼叫都 reject（包含 debounce 後的延遲呼叫）
+    // 每次呼叫都要失敗：下面每次 render 都是新的陣列，失敗後重畫會再送一次，只排一次失敗的話第二次就成功、error 被清掉
     vi.mocked(getContextBadgesBatch).mockImplementation(() =>
       Promise.reject(new Error("Network error"))
     );
@@ -141,8 +141,8 @@ describe("useWindowedBatchRepoData", () => {
   });
 
   it("in-flight 批次不因視窗改變而中止（regression：中止會讓這些 id 卡死）", async () => {
-    // 死鎖序列：批次起飛 → 視窗改變使 missingIds 變空 → 舊碼在 cleanup abort
-    // 並清掉 loadingSet → 之後沒有任何 re-render 會把這些 id 撿回來。
+    // 批次還在路上時可見範圍變了、但沒有新的 id 要抓：這一批要跑完、資料要存起來。
+    // 在 effect 的 cleanup 中止的話，清單陣列不變時這些 id 會停在沒載入，直到可見範圍再變動或清單更新
     const { getContextBadgesBatch } = await import("../../api/client");
     let resolveBadges: (() => void) | undefined;
     vi.mocked(getContextBadgesBatch).mockImplementation(
@@ -158,7 +158,7 @@ describe("useWindowedBatchRepoData", () => {
       expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalled();
     });
 
-    // 批次仍在途時改變視窗：target 內容不變但 missingIds 變空 → effect 重跑
+    // 批次還在路上時改變可見範圍：要的還是 1、2，沒有新的要抓
     act(() => {
       result.current.setVisibleRange({ start: 0, stop: 1 });
     });
@@ -166,7 +166,7 @@ describe("useWindowedBatchRepoData", () => {
       expect(result.current.loading).toBe(true);
     });
 
-    // 放行第一批 — 結果必須落地（舊碼因已 abort 而整批丟棄）
+    // 放行第一批：結果要進到 dataMap（視窗改變時就 abort 的話，會整批被丟掉）
     await act(async () => {
       resolveBadges?.();
     });
@@ -215,7 +215,8 @@ describe("useWindowedBatchRepoData", () => {
   });
 
   describe("when a batch fails", () => {
-    // 兩個批次端點對每個要求的 id 都回一格：只回一部分的話，沒回的那幾個一直算沒載入、一直重抓
+    // 兩個批次端點對每個要求的 id 都回一格，這裡照做：只回一部分的話，沒回的那幾個算沒載入、會再抓一次，
+    // 送出的次數就不對了
     const badgesFor = (ids: number[]) =>
       Object.fromEntries(ids.map((id) => [String(id), { repo_id: id, badges: [] }]));
     const signalsFor = (ids: number[]) =>
@@ -228,7 +229,8 @@ describe("useWindowedBatchRepoData", () => {
     });
 
     it("fetches again what a replaced batch failed to load while it is still in view", async () => {
-      // A 抓 1、2 還沒回來，視窗多了 3 由 B 抓、B 先成功；A 才失敗：1、2 放回了，但沒有 state 變，不重抓的話一直沒有資料
+      // A 抓 1、2 還沒回來，視窗多了 3 由 B 抓、B 先成功；A 才失敗：1、2 從載入中的記號（ref）拿掉了，
+      // 但 ref 變了不會讓 missingIds 重算，要另外觸發重抓才有資料
       const { getContextBadgesBatch, getRepoSignalsBatch } = await import("../../api/client");
       let rejectA: ((e: Error) => void) | undefined;
       vi.mocked(getRepoSignalsBatch).mockImplementation((ids) => Promise.resolve(signalsFor(ids)));
@@ -321,7 +323,8 @@ describe("useWindowedBatchRepoData", () => {
     }
 
     it("stops when both batches on their way fail", async () => {
-      // A 失敗時 B 還在路上：B 回來時本來就會重算，這時重抓的話，每一批失敗當下都已被另一批取代，兩邊一直互相重送
+      // A 失敗時 B 還在路上：交給 B 回來時處理（成功會重算還缺的；失敗就設 error、卡片改走自己讀）。
+      // A 失敗當下就重抓的話，兩批失敗的時間錯開時會輪流取代對方、一直重送
       const { result, getContextBadgesBatch, failA, failB } = await twoBatchesOnTheirWay();
       await failA();
       await failB();

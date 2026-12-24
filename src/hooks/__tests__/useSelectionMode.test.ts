@@ -152,7 +152,7 @@ describe("useSelectionMode", () => {
       result.current.reconcile(new Set([1, 2, 3]));
     });
 
-    // 要是同一個參考，免得多一次重新渲染
+    // 必須是同一個參考，否則會多一次重新渲染
     expect(result.current.selectedIds).toBe(prevIds);
   });
 
@@ -308,7 +308,7 @@ describe("useSelectionMode", () => {
     });
 
     it("came back meanwhile and hasn't selected anything yet: stays in selection mode", () => {
-      // 拿掉的不是這一次選的：離開的話，剛按的「選取」會自己跳回去
+      // 這一批是上一次進入選取模式時送出的，跟現在這一次無關：離開的話，使用者剛按下「選取」，選取模式就自己關掉
       const { result } = renderHook(() => useSelectionMode());
       act(() => {
         result.current.enter();

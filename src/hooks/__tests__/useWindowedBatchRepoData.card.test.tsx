@@ -164,7 +164,7 @@ describe("卡片跟著批次重抓", () => {
     expect(vi.mocked(getRepoSignalsBatch).mock.calls[1][0]).toEqual([2]);
 
     // 那批要等這個 act 結束才 render、寫進卡片的查詢；寫入後 React Query 用 setTimeout 通知畫面，
-    // 要在下一個 act 裡等過才看得到（只等一個 act 的話改動前也會是 3，斷言空過）
+    // 要在下一個 act 裡等過才看得到：只等一個 act 的話，就算被蓋成 1，畫面上也還是 3，斷言空過
     await act(async () => {
       answerFirstBatch(signals(1));
     });
@@ -525,7 +525,7 @@ describe("卡片跟著批次重抓", () => {
 
   it("a card that mounts during the fallback with data read after the last re-read does not read it again", async () => {
     // 退路期間掛上的卡片，手上那格是重讀之後送出的那批讀到的（失敗的是另一批）：已經是最新的，不必每張再讀一次。
-    // 先失效、重讀一次：失效號碼還是 0 的話，「失效過就一律算過期」也會綠
+    // 先失效並重讀一次：從沒失效過的話（repoCardsInvalidatedAt 是 0），把判斷誤寫成「失效過就一律算過期」也驗不出來
     vi.mocked(getRepoSignalsBatch)
       .mockResolvedValueOnce(signals(1) as never)
       .mockResolvedValueOnce(signals(2) as never)

@@ -125,7 +125,7 @@ describe("useTrends", () => {
   });
 
   it("reports a failed load without data", async () => {
-    // 後端的原字不往外給：頁面照 load 說明讀不到，不顯示 error.message
+    // 頁面照 load 說明讀不到，hook 不回傳錯誤訊息（這條只驗 load 與空清單）
     const { result } = await renderAndWaitForError(new Error("HTTP 500"));
 
     expect(result.current.load).toMatchObject({ ready: false, failed: true, inProgress: false });
