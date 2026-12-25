@@ -99,6 +99,17 @@ describe("importHelpers", () => {
       });
     });
 
+    // 從瀏覽器複製的網址常帶著分頁或錨點（README 旁的分頁是 ?tab=readme-ov-file）
+    it.each(["?tab=readme-ov-file", "#installation", ".git?x=1", "/issues?q=is%3Aopen"])(
+      "reads the name of a URL that goes on with %s",
+      (suffix) => {
+        expect(parseRepoString(`https://github.com/facebook/react${suffix}`)).toEqual({
+          owner: "facebook",
+          name: "react",
+        });
+      }
+    );
+
     it("returns null for invalid input", () => {
       expect(parseRepoString("")).toBeNull();
       expect(parseRepoString("just-a-name")).toBeNull();
@@ -111,6 +122,14 @@ describe("importHelpers", () => {
         name: "react",
       });
     });
+
+    // GitHub 上有不合現行命名規則的既有帳號，後端也收
+    it.each(["snake_case", "ends-with-", "double--hyphen"])(
+      "reads a repo of the old-style account %s",
+      (owner) => {
+        expect(parseRepoString(`${owner}/react`)).toEqual({ owner, name: "react" });
+      }
+    );
 
     it("returns null for invalid owner/name characters", () => {
       expect(parseRepoString("-invalid/react")).toBeNull();

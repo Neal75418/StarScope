@@ -1,53 +1,22 @@
 """Repo 相關 API 端點的 Pydantic schemas。"""
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
 from schemas.time import UtcDateTime
 
-from pydantic import BaseModel, Field, field_validator, model_validator
-
-from constants import (
-    GITHUB_USERNAME_PATTERN,
-    GITHUB_REPO_NAME_PATTERN,
-    MAX_OWNER_LENGTH,
-    MAX_REPO_NAME_LENGTH,
-)
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 
 class RepoCreate(BaseModel):
-    """建立新 Repo 的請求 schema。"""
-    owner: str | None = Field(None, max_length=MAX_OWNER_LENGTH)
-    name: str | None = Field(None, max_length=MAX_REPO_NAME_LENGTH)
+    """建立新 Repo 的請求 schema。
+
+    名稱的格式與長度不在這裡驗，由端點驗（routers/repos._validate_github_identifier）：
+    在這裡驗的話，批次加入裡有一筆不對就整批回 422，其他的都加不進去。
+    """
+    owner: Annotated[str, StringConstraints(strip_whitespace=True)] | None = None
+    name: Annotated[str, StringConstraints(strip_whitespace=True)] | None = None
     url: str | None = None  # 替代方式：提供完整 GitHub URL
-
-    @field_validator("owner")
-    @classmethod
-    def validate_owner(cls, v: str | None) -> str | None:
-        """驗證 GitHub 使用者名稱格式。"""
-        if v is None:
-            return None
-        v = v.strip()
-        if not re.match(GITHUB_USERNAME_PATTERN, v):
-            raise ValueError(
-                "Invalid GitHub username. Must be 1-39 alphanumeric characters or hyphens, "
-                "cannot start/end with hyphen or have consecutive hyphens."
-            )
-        return v
-
-    @field_validator("name")
-    @classmethod
-    def validate_name(cls, v: str | None) -> str | None:
-        """驗證 GitHub 儲存庫名稱格式。"""
-        if v is None:
-            return None
-        v = v.strip()
-        if not re.match(GITHUB_REPO_NAME_PATTERN, v):
-            raise ValueError(
-                "Invalid repository name. Must contain only alphanumeric characters, "
-                "dots, hyphens, or underscores."
-            )
-        return v
 
     @field_validator("url")
     @classmethod
@@ -56,15 +25,11 @@ class RepoCreate(BaseModel):
         if v is None:
             return None
         v = v.strip()
-        # 開頭要是 github.com/<owner>/<repo>（前面可以有 http:// 或 https://）；再往後的路徑段丟掉
-        patterns = [
-            r"https?://github\.com/([^/]+)/([^/]+)/?.*",
-            r"github\.com/([^/]+)/([^/]+)/?.*",
-        ]
-        for pattern in patterns:
-            match = re.match(pattern, v)
-            if match:
-                return f"https://github.com/{match.group(1)}/{match.group(2)}"
+        # 開頭要是 github.com/<owner>/<repo>（前面可以有 http:// 或 https://）；再往後的路徑、?、# 都丟掉
+        match = re.match(r"(?:https?://)?github\.com/([^/]+)/([^/?#]+)", v)
+        if match:
+            # git clone 用的網址結尾是 .git，不是名稱的一部分
+            return f"https://github.com/{match.group(1)}/{match.group(2).removesuffix('.git')}"
         raise ValueError("Invalid GitHub URL format. Expected: https://github.com/owner/repo")
 
     @model_validator(mode="after")
@@ -152,7 +117,7 @@ class BatchRepoCreate(BaseModel):
 
 # 沒加入的原因。GITHUB_NOT_FOUND、GITHUB_RATE_LIMIT、GITHUB_AUTH_FAILED、GITHUB_FORBIDDEN 與 NAME_HELD
 # （名稱被本機另一列佔著）跟單筆加入回應的 code 同名；GITHUB_UNAVAILABLE 是其餘的 GitHub 錯誤與連不上，
-# INVALID_NAME 是名稱不是合法的 GitHub 名稱，UNEXPECTED 是沒預期到的例外
+# INVALID_NAME 是名稱不可能是 GitHub 的名稱（沒問 GitHub），UNEXPECTED 是沒預期到的例外
 BatchFailureCode = Literal[
     "INVALID_NAME", "NAME_HELD", "GITHUB_NOT_FOUND", "GITHUB_RATE_LIMIT",
     "GITHUB_AUTH_FAILED", "GITHUB_FORBIDDEN", "GITHUB_UNAVAILABLE", "UNEXPECTED",

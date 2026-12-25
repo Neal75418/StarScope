@@ -46,9 +46,10 @@ GITHUB_TOKEN_ENV_VAR = "GITHUB_TOKEN"
 # GitHub REST 改連的網址（只給 e2e 連本機的假 GitHub 用），見 services/github.resolve_github_api_base
 GITHUB_API_BASE_ENV_VAR = "STARSCOPE_GITHUB_API_BASE"
 
-# 驗證
-GITHUB_USERNAME_PATTERN = r"^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$"
-GITHUB_REPO_NAME_PATTERN = r"^[a-zA-Z0-9._-]+$"
+# 驗證（用 re.fullmatch 比對：$ 會放過結尾的換行）
+# 帳號比 GitHub 現在的註冊規則寬：既有帳號有帶底線、用連字號結尾、連續兩個連字號的
+GITHUB_USERNAME_PATTERN = r"[a-zA-Z0-9_-]+"
+GITHUB_REPO_NAME_PATTERN = r"[a-zA-Z0-9._-]+"
 MAX_REPO_NAME_LENGTH = 100
 MAX_OWNER_LENGTH = 39
 

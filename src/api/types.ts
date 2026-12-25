@@ -57,7 +57,7 @@ export interface RepoCreate {
 
 /**
  * 批次加入裡一筆沒加入的原因。GitHub 那端的四種跟單筆加入回應的 code 同名；GITHUB_UNAVAILABLE 是其餘的
- * GitHub 錯誤與連不上，INVALID_NAME 是名稱不是合法的 GitHub 名稱，UNEXPECTED 是沒預期到的錯誤。
+ * GitHub 錯誤與連不上，INVALID_NAME 是名稱不可能是 GitHub 的名稱（沒問 GitHub），UNEXPECTED 是沒預期到的錯誤。
  * 用名稱從 ERROR_CODES 取：寫了那裡沒有的名稱時 tsc 會擋
  */
 export type BatchFailureCode = (typeof ERROR_CODES)[

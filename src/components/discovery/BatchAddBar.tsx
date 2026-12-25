@@ -40,7 +40,7 @@ function failureCause(code: BatchFailureCode, t: TranslationKeys, afterLimit: bo
     case ERROR_CODES.GITHUB_UNAVAILABLE:
       return t.failure.githubUnavailable;
     default:
-      // UNEXPECTED。另外兩種走不到這裡：INVALID_NAME，這裡送的是 owner 與 name，格式不對時後端整批回 422；
+      // UNEXPECTED。另外兩種走不到這裡：INVALID_NAME，這裡送的名稱是 GitHub 搜尋結果裡的；
       // GITHUB_RATE_LIMIT，有它時 rate_limited 一定是 true，呼叫端說的是限流那一句
       return afterLimit ? t.discovery.batchAdd.retryLater : t.discovery.batchAdd.retry;
   }
@@ -180,7 +180,7 @@ export const BatchAddBar = memo(function BatchAddBar({ selectedRepos, onDone }: 
         // queryClient 跟 app 同壽命，卸載後重抓照樣有效
         keepRefetchingAfterTimeout(() => invalidateTrackedRepos(queryClient));
       } else {
-        // 4xx 是請求被擋在門口（節流、格式不對），伺服器一筆都沒處理。讀不到 Keyring 時停在第一筆要寫 GitHub 的，
+        // 4xx 是請求被擋在門口（例如節流），伺服器一筆都沒處理。讀不到 Keyring 時停在第一筆要寫 GitHub 的，
         // 前面的不用寫（已經在追蹤清單、名稱不對），也是一筆都沒加。其餘的不確定做到哪裡
         const rejectedUpFront =
           (err instanceof ApiError && err.status >= 400 && err.status < 500) ||

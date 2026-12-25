@@ -21,8 +21,8 @@ export interface ImportResult {
 }
 
 /**
- * GitHub 帳號（使用者或組織）：英數字開頭、39 字以內。比後端的 GITHUB_USERNAME_PATTERN 寬（點、底線、結尾或連續的
- * 連字號也收），那些送出後由後端擋。
+ * GitHub 帳號（使用者或組織）：英數字開頭、39 字以內。跟後端的 GITHUB_USERNAME_PATTERN 差兩處：開頭一定要是英數字
+ * （貼上的路徑如 _site/index 不算），中間可以有點（送出後由後端擋）。
  */
 export function isValidGitHubOwner(owner: string): boolean {
   return /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,38}$/.test(owner);
@@ -44,8 +44,8 @@ export function parseRepoString(input: string): { owner: string; name: string } 
   const trimmed = input.trim();
   if (!trimmed) return null;
 
-  // 嘗試 URL 格式：https://github.com/owner/repo
-  const urlMatch = trimmed.match(/github\.com\/([^/]+)\/([^/\s]+)/i);
+  // 嘗試 URL 格式：https://github.com/owner/repo，後面可以接 /…、?…、#…
+  const urlMatch = trimmed.match(/github\.com\/([^/]+)\/([^/\s?#]+)/i);
   if (urlMatch) {
     const owner = urlMatch[1];
     const name = urlMatch[2].replace(/\.git$/, "");

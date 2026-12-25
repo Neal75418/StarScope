@@ -97,13 +97,13 @@ def _validate_github_identifier(owner: str, name: str) -> None:
             detail=f"Repository name too long (max {MAX_REPO_NAME_LENGTH} characters)"
         )
 
-    if not re.match(GITHUB_USERNAME_PATTERN, owner):
+    if not re.fullmatch(GITHUB_USERNAME_PATTERN, owner):
         raise HTTPException(
             status_code=400,
             detail="Invalid GitHub username format"
         )
 
-    if not re.match(GITHUB_REPO_NAME_PATTERN, name):
+    if not re.fullmatch(GITHUB_REPO_NAME_PATTERN, name):
         raise HTTPException(
             status_code=400,
             detail="Invalid repository name format"
@@ -500,7 +500,7 @@ async def batch_add_repos(
         try:
             owner, name = repo_input.get_owner_name()
         except ValueError:
-            # schema 已經要求 owner＋name 或 GitHub 網址，正常走不到；名稱就用拿得到的那幾段
+            # owner 或 name 是空的；名稱就用拿得到的那幾段
             raw = repo_input.url or "/".join(p for p in (repo_input.owner, repo_input.name) if p)
             failures.append(BatchAddFailure(full_name=raw, code="INVALID_NAME"))
             continue
@@ -510,7 +510,6 @@ async def batch_add_repos(
         try:
             _validate_github_identifier(owner, name)
         except HTTPException:
-            # 網址只驗了形狀，裡面的 owner／name 到這裡才驗
             failures.append(BatchAddFailure(full_name=full_name, code="INVALID_NAME"))
             continue
 

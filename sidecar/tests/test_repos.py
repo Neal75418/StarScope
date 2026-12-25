@@ -479,34 +479,77 @@ class TestInputValidation:
     def test_owner_name_too_long(self, client):
         """owner 名稱過長時拒絕。"""
         response = client.post("/api/repos", json={
-            "owner": "a" * 100,
+            "owner": "a" * 40,
             "name": "test"
         })
-        assert response.status_code == 422  # Pydantic 驗證錯誤
+        assert response.status_code == 400
 
     def test_repo_name_too_long(self, client):
         """repo 名稱過長時拒絕。"""
         response = client.post("/api/repos", json={
             "owner": "test",
-            "name": "a" * 200
+            "name": "a" * 101
         })
-        assert response.status_code == 422  # Pydantic 驗證錯誤
+        assert response.status_code == 400
 
-    def test_invalid_owner_format(self, client):
-        """owner 格式不合法時拒絕。"""
-        response = client.post("/api/repos", json={
-            "owner": "invalid--owner",  # 不能有連續的連字號
-            "name": "test"
-        })
-        assert response.status_code == 422  # Pydantic 驗證錯誤
+    @pytest.mark.parametrize("owner", ["a/b", "..", "a.b", "a b", "a?b", "a#b", "a%2Fb", "名稱", ""])
+    def test_invalid_owner_format(self, client, owner):
+        """owner 格式不合法時拒絕：它會放進打 GitHub 的網址，會改變路徑的字元都不收。"""
+        with patch("routers.repos.get_github_service") as mock_gh:
+            response = client.post("/api/repos", json={"owner": owner, "name": "test"})
 
-    def test_invalid_repo_name_format(self, client):
-        """repo 名稱格式不合法時拒絕。"""
-        response = client.post("/api/repos", json={
-            "owner": "valid",
-            "name": "invalid repo name with spaces"
-        })
-        assert response.status_code == 422  # Pydantic 驗證錯誤
+        assert response.status_code == 400
+        assert mock_gh.mock_calls == []
+
+    @pytest.mark.parametrize("owner", ["snake_case", "ends-with-", "double--hyphen", "octo_acme", "a" * 39])
+    def test_accounts_outside_the_rules_for_new_names_are_accepted(self, client, owner):
+        """GitHub 上有不合現行命名規則的既有帳號：帶底線、結尾是 -、連續兩個 -。"""
+        with patch("routers.repos.get_github_service") as mock_gh:
+            mock_gh.return_value = _mock_github_service()
+            response = client.post("/api/repos", json={"owner": owner, "name": "test"})
+
+        assert response.status_code == 201
+        assert mock_gh.return_value.get_repo.await_args.args == (owner, "test")
+
+    @pytest.mark.parametrize("suffix", ["?tab=readme-ov-file", "#readme", "/", "/issues?q=is%3Aopen", ".git", ".git?x=1"])
+    def test_the_rest_of_a_pasted_url_is_not_part_of_the_name(self, client, suffix):
+        """從瀏覽器複製的網址常帶著分頁或錨點：名稱只到那裡為止。"""
+        with patch("routers.repos.get_github_service") as mock_gh:
+            mock_gh.return_value = _mock_github_service()
+            response = client.post("/api/repos", json={"url": f"https://github.com/facebook/react{suffix}"})
+
+        assert response.status_code == 201
+        assert mock_gh.return_value.get_repo.await_args.args == ("facebook", "react")
+
+    @pytest.mark.parametrize("body", [
+        {"owner": " facebook ", "name": " react "},
+        {"url": " https://github.com/facebook/react "},
+        {"url": "http://github.com/facebook/react"},
+        {"url": "github.com/facebook/react"},
+    ])
+    def test_every_way_to_write_the_repo_is_accepted(self, client, body):
+        with patch("routers.repos.get_github_service") as mock_gh:
+            mock_gh.return_value = _mock_github_service()
+            response = client.post("/api/repos", json=body)
+
+        assert response.status_code == 201
+        assert mock_gh.return_value.get_repo.await_args.args == ("facebook", "react")
+
+    @pytest.mark.parametrize("name", ["b c", "../../user", "a/b", "b?c", "b#c", "b%2Fc", "名稱", ""])
+    def test_invalid_repo_name_format(self, client, name):
+        """名稱會放進 GitHub API 的網址：斜線、? 這類會讓請求打到別處的字元要擋下，不拿去問 GitHub。"""
+        with patch("routers.repos.get_github_service") as mock_gh:
+            response = client.post("/api/repos", json={"owner": "valid", "name": name})
+
+        assert response.status_code == 400
+        assert not mock_gh.called
+
+    def test_a_repo_name_can_be_as_long_as_github_allows(self, client):
+        with patch("routers.repos.get_github_service") as mock_gh:
+            mock_gh.return_value = _mock_github_service()
+            response = client.post("/api/repos", json={"owner": "valid", "name": "a" * 100})
+
+        assert response.status_code == 201
 
 
 class TestSyncStatusRespectsLockExpiry:

@@ -468,9 +468,9 @@ describe("BatchAddBar", () => {
   });
 
   it("rejected as invalid before anything was processed: says nothing was added", async () => {
-    // 超過上限的那種 422 送不出去（按鈕停用，見「more than the limit selected」）；這裡用名單裡有一筆格式不對當例子
+    // 用超過上限當例子；平常送不出去（按鈕停用，見「more than the limit selected」），前後端的上限不一致時才會遇到
     mockBatchAddRepos.mockRejectedValue(
-      new ApiError(422, "repos.0.owner: String should match pattern", "VALIDATION_ERROR")
+      new ApiError(422, "repos: List should have at most 100 items", "VALIDATION_ERROR")
     );
     renderBar();
 
@@ -634,7 +634,7 @@ describe("BatchAddBar", () => {
   });
 
   it("reasons that both come down to trying again are one reason", async () => {
-    // 名稱不對與未預期的錯誤都沒有專門的說法：都說再按一次。前者從探索頁走不到（格式不對時後端整批回 422）
+    // 名稱不對與未預期的錯誤都沒有專門的說法：都說再按一次。前者從探索頁走不到（送的名稱是 GitHub 搜尋結果裡的）
     mockBatchAddRepos.mockResolvedValue(
       batchResult({
         failures: [

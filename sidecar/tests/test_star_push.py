@@ -460,12 +460,29 @@ def test_batch_reports_why_each_repo_was_not_added(client, test_db, monkeypatch,
     assert "errors" not in data
 
 
-def test_batch_reports_an_unusable_entry_as_an_invalid_name(client, test_db, fake_github):
-    """網址裡的 owner 不是合法的 GitHub 名稱（schema 只驗網址的形狀，名稱在逐筆處理時才驗）：
-    照樣算沒加入，原因是名稱不對，其餘照常加入"""
-    resp = client.post("/api/repos/batch",
-                       json={"repos": [{"url": "https://github.com/-bad-/b"}, {"owner": "a", "name": "one"}]})
+@pytest.mark.parametrize("entry, full_name", [
+    ({"url": "https://github.com/bad.owner/b"}, "bad.owner/b"),
+    ({"url": "https://github.com/x\n/b"}, "x\n/b"),
+    ({"url": "https://github.com/x/b\n?c"}, "x/b\n"),
+    ({"owner": "bad.owner", "name": "b"}, "bad.owner/b"),
+    ({"owner": "x" * 40, "name": "b"}, f"{'x' * 40}/b"),
+    ({"owner": "x", "name": "b c"}, "x/b c"),
+    ({"owner": "", "name": "b"}, "b"),
+])
+def test_batch_reports_an_unusable_entry_as_an_invalid_name(client, test_db, fake_github, entry, full_name):
+    """名稱不合法的那一筆算沒加入，原因是名稱不對、不拿去問 GitHub；其餘照常加入，不會整批退回。"""
+    resp = client.post("/api/repos/batch", json={"repos": [entry, {"owner": "a", "name": "one"}]})
 
     data = resp.json()["data"]
     assert (data["success"], data["failed"]) == (1, 1)
-    assert data["failures"] == [{"full_name": "-bad-/b", "code": "INVALID_NAME"}]
+    assert data["failures"] == [{"full_name": full_name, "code": "INVALID_NAME"}]
+    assert fake_github.starred == [("a", "one")]
+
+
+def test_batch_adds_an_old_account_alongside_the_others(client, test_db, fake_github):
+    """不合 GitHub 現行命名規則的既有帳號照樣加入，不會害同一批的其他專案都沒加到。"""
+    resp = client.post("/api/repos/batch",
+                       json={"repos": [{"owner": "old_name", "name": "b"}, {"owner": "a", "name": "one"}]})
+
+    assert resp.json()["data"]["failures"] == []
+    assert fake_github.starred == [("old_name", "b"), ("a", "one")]
