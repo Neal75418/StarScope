@@ -57,7 +57,6 @@ class TestStoreHnSignals:
         count = context_fetcher_module._store_hn_signals(mock_repo.id, stories, test_db)  # type: ignore[arg-type]
 
         assert count == 2
-        test_db.flush()
         stored = test_db.query(ContextSignal).filter(
             ContextSignal.repo_id == mock_repo.id
         ).all()
@@ -76,7 +75,7 @@ class TestFetchAllContextSignals:
 
     @pytest.mark.asyncio
     async def test_processes_all_repos(self, test_db, mock_multiple_repos):
-        """摘要的 repos_processed 是追蹤清單的 repo 數；都沒失敗時 errors 是 0。"""
+        """追蹤清單裡每個 repo 都去 HN 查一次；都沒失敗時 errors 是 0。"""
         with patch(
             'services.context_fetcher.fetch_hn_mentions', new_callable=AsyncMock
         ) as mock_hn:
@@ -84,6 +83,8 @@ class TestFetchAllContextSignals:
 
             result = await fetch_all_context_signals(test_db)
 
+            assert sorted(call.args for call in mock_hn.await_args_list) == [
+                ("angular", "angular"), ("facebook", "react"), ("vuejs", "vue")]
             assert result["repos_processed"] == 3
             assert result["errors"] == 0
 
@@ -110,23 +111,23 @@ class TestFetchAllContextSignals:
     async def test_one_repos_failure_does_not_stop_the_others(
         self, test_db, mock_multiple_repos
     ):
-        """一個 repo（vue）丟出非預期的例外時只算它失敗，其他的照樣會去 HN 查。
+        """一個 repo（vue）丟出非預期的例外時只算它失敗，其他的照樣去 HN 查、查到的照樣存。
 
-        其他 repo 查到的有沒有存下來，這裡不驗。
+        vue 夾在中間：寫入的迴圈遇到失敗就停的話，排在它後面的 angular 不會存進去。
         """
-        attempted: list[str] = []
+        from db.models import ContextSignal
 
         async def _boom_on_vue(_owner: str, name: str):
-            attempted.append(name)
             if name == "vue":
                 raise RuntimeError("Unexpected failure")
-            return []
+            return [create_mock_hn_story(f"hn-{name}")]
 
         with patch('services.context_fetcher.fetch_hn_mentions', new=_boom_on_vue):
             result = await fetch_all_context_signals(test_db)
 
         assert result["errors"] == 1
-        assert sorted(attempted) == ["angular", "react", "vue"], "其他 repo 仍要照跑"
+        assert sorted((s.repo_id, s.external_id) for s in test_db.query(ContextSignal).all()) == sorted(
+            (r.id, f"hn-{r.name}") for r in mock_multiple_repos if r.name != "vue")
 
 
 class TestFailedHnQueriesAreCounted:

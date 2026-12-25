@@ -515,9 +515,9 @@ async def test_a_rejected_token_after_a_failed_search_stops_there(test_db, first
 
 
 @pytest.mark.asyncio
-async def test_a_rejected_token_partway_keeps_what_was_found_and_searches_again_later(test_db):
+async def test_a_rejected_token_partway_keeps_what_was_found(test_db):
     """搜到一部分之後授權失效：同配額中止，停下、保留已取得的寫進去，不記產生過。
-    當天有了推薦之後再呼叫會直接回既有數量、不再搜：那一段這條沒有驗，在 test_idempotent_same_day 測"""
+    當天已經有推薦，再呼叫不會再搜（見 test_idempotent_same_day）"""
     _three_interests(test_db)
     github = _Scripted([_gh_item(1, "a/one", topics=["rust"])],
                        GitHubAPIError("bad credentials", status_code=401), [])
@@ -654,18 +654,19 @@ class TestCandidateWindowMustNotTruncate:
     def test_window_is_small_enough_that_page_one_is_the_whole_set(self):
         from services.feed_generator import CANDIDATE_WINDOW_DAYS, PER_QUERY_RESULTS
 
-        # 只擋得住把窗口放大；調小 PER_QUERY_RESULTS 這條不會紅，要自己重新實測各興趣的供給量
-        assert CANDIDATE_WINDOW_DAYS <= 7, (
-            f"窗口放大到 {CANDIDATE_WINDOW_DAYS} 天之前，先實測各興趣的供給量是否仍"
-            f"小於 PER_QUERY_RESULTS={PER_QUERY_RESULTS}；超過就會有候選被藏在第二頁，"
-            "而第一頁的排名穩定不變，feed 會再次枯竭"
+        # 7 天與 30 筆是實測過的組合：放大窗口、或每次少取幾筆，都要重新實測
+        remeasure = (
+            f"改成 {CANDIDATE_WINDOW_DAYS} 天、每次取 {PER_QUERY_RESULTS} 筆之前，先實測各興趣的供給量是否仍"
+            "小於每次取的筆數；超過就會有候選被藏在第二頁，而第一頁的排名穩定不變，feed 會再次枯竭"
         )
+        assert CANDIDATE_WINDOW_DAYS <= 7, remeasure
+        assert PER_QUERY_RESULTS >= 30, remeasure
 
     @pytest.mark.asyncio
     async def test_query_asks_github_for_the_window(self, test_db):
-        """窗口真的有進到送給 GitHub 的查詢字串裡——改了常數卻沒生效就白改了。"""
+        """窗口與筆數真的有送給 GitHub——改了常數卻沒生效就白改了。"""
         from datetime import timedelta
-        from services.feed_generator import CANDIDATE_WINDOW_DAYS
+        from services.feed_generator import CANDIDATE_WINDOW_DAYS, PER_QUERY_RESULTS
 
         test_db.add(Interest(term="ai", kind=InterestKind.TOPIC, weight=2))
         test_db.commit()
@@ -676,6 +677,7 @@ class TestCandidateWindowMustNotTruncate:
         expected = (NOW - timedelta(days=CANDIDATE_WINDOW_DAYS)).date().isoformat()
         assert gh.calls, "沒有對 GitHub 發出任何查詢"
         assert f"created:>{expected}" in gh.calls[0]["query"]
+        assert gh.calls[0]["per_page"] == PER_QUERY_RESULTS
 
 
 # ── 寫 0 筆的那一天：記下產生過，同一天、興趣與排除字詞沒變就不再把每個興趣搜一遍 ──

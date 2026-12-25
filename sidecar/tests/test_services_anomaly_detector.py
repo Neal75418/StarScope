@@ -35,10 +35,16 @@ from services.anomaly_detector import (
     _build_velocity_values,
     load_thresholds,
     run_detection,
+    BREAKOUT_SEVERITY_HIGH,
+    BREAKOUT_SEVERITY_MEDIUM,
     RISING_STAR_MAX_STARS,
     RISING_STAR_MIN_VELOCITY,
     SUDDEN_SPIKE_MULTIPLIER,
     SUDDEN_SPIKE_MIN_ABSOLUTE,
+    SUDDEN_SPIKE_SEVERITY_HIGH,
+    SUDDEN_SPIKE_SEVERITY_MEDIUM,
+    VIRAL_HN_SEVERITY_HIGH,
+    VIRAL_HN_SEVERITY_MEDIUM,
 )
 from services.queries import build_signal_map
 from utils.time import utc_now, utc_today
@@ -172,6 +178,8 @@ class TestDetectRisingStar:
         assert result is not None
         assert result.signal_type == EarlySignalType.RISING_STAR
         assert result.repo_id == mock_repo.id
+        assert result.velocity_value == pytest.approx(15.0)
+        assert result.star_count == 2000
 
     def test_high_severity_for_high_velocity(self, test_db, mock_repo):
         """velocity 很高時嚴重度是 HIGH。"""
@@ -504,14 +512,18 @@ class TestDetectAllForRepo:
 class TestRunDetection:
     """run_detection 方法與同名便利函式的測試。"""
 
-    def test_scans_all_repos(self, test_db, mock_multiple_repos):
-        """摘要的 repos_scanned 是 repo 總數，不代表每個都偵測過；另外兩個欄位也在。"""
-        detector = AnomalyDetector()
-        result = detector.run_detection(test_db)
+    def test_every_repo_is_checked_and_its_signal_saved(self, test_db, mock_multiple_repos):
+        """每個 repo 都符合 rising star 的條件：每個都存下一筆訊號，摘要的三個數字也對。"""
+        for repo in mock_multiple_repos:
+            _rising_star_conditions(test_db, repo, velocity=12.0)
+
+        result = AnomalyDetector().run_detection(test_db)
 
         assert result["repos_scanned"] == 3
-        assert "signals_detected" in result
-        assert "by_type" in result
+        assert result["signals_detected"] == 3
+        assert result["by_type"] == {EarlySignalType.RISING_STAR: 3}
+        saved = [(s.repo_id, s.signal_type) for s in test_db.query(EarlySignal).all()]
+        assert sorted(saved) == sorted((r.id, EarlySignalType.RISING_STAR) for r in mock_multiple_repos)
 
     def test_convenience_function(self, test_db, mock_repo):
         """模組層級的 run_detection 便利函式。"""
@@ -579,23 +591,29 @@ class TestDetectAllBatchPath:
 
 
     # ── 每種型別各自要帶的模板參數 ──
-    # 前端依 signal_type 用這些參數套文案，缺一個就退回英文的 description，畫面上沒有任何標記。
-    # 用到這張表的測試只餵 spiking_repo，只偵測得出 sudden_spike 與 viral_hn：rising_star、breakout 那兩列沒有用到
-    REQUIRED_TEMPLATE_PARAMS = {
+    # 前端依 signal_type 用這些參數套文案，缺一個就退回英文的 description，畫面上沒有任何標記
+    REQUIRED_TEMPLATE_PARAMS: dict[str, tuple[str, str]] = {
         EarlySignalType.RISING_STAR: ("velocity_value", "star_count"),
         EarlySignalType.SUDDEN_SPIKE: ("velocity_value", "baseline_value"),
         EarlySignalType.BREAKOUT: ("velocity_value", "baseline_value"),
         EarlySignalType.VIRAL_HN: ("velocity_value", "context_title"),
     }
 
-    def _assert_template_params(self, signals):
-        assert signals, "前提：fixture 要真的偵測到東西，不然這條測試沒有牙齒"
+    def test_every_signal_type_carries_its_template_params(self, test_db, spiking_repo):
+        # spiking_repo 本來就會觸發 sudden_spike 與 viral_hn；再給這三筆，rising_star（星數不到 5000、velocity 12）
+        # 與 breakout（前幾週 80 − 84 < 0）也會觸發
+        for signal_type, value in (
+            (SignalType.STARS_DELTA_7D, 84.0), (SignalType.STARS_DELTA_30D, 80.0), (SignalType.VELOCITY, 12.0),
+        ):
+            test_db.add(Signal(repo_id=spiking_repo.id, signal_type=signal_type, value=value, calculated_at=utc_now()))
+        test_db.commit()
+
+        signals = AnomalyDetector().detect_all(test_db)
+
+        assert {s.signal_type for s in signals} == set(self.REQUIRED_TEMPLATE_PARAMS) == set(EarlySignalType)
         for s in signals:
             for field in self.REQUIRED_TEMPLATE_PARAMS[s.signal_type]:
                 assert getattr(s, field) is not None, f"{s.signal_type} 缺 {field}"
-
-    def test_batch_path_signals_carry_template_params(self, test_db, spiking_repo):
-        self._assert_template_params(AnomalyDetector().detect_all(test_db))
 
     # ── 預載的份量：讀得到的才讀，沒有的不回查 ──
 
@@ -807,7 +825,7 @@ class TestViralHnUsesPublishTimeNotFetchTime:
         repo = self._repo_with_hn(test_db, published_days_ago=1000)
 
         assert _viral_hn(test_db, repo) == [], (
-            "五年前的 HN 貼文因為剛被重新抓取就觸發了——篩的是 fetched_at 而不是 published_at"
+            "1000 天前的 HN 貼文因為剛被重新抓取就觸發了——篩的是 fetched_at 而不是 published_at"
         )
 
     def test_recent_post_fires(self, test_db):
@@ -816,12 +834,58 @@ class TestViralHnUsesPublishTimeNotFetchTime:
         assert len(_viral_hn(test_db, repo)) == 1, "24 小時前發布、500 分的貼文應該觸發"
 
 
+def _severity_cases(medium: int, high: int) -> list[tuple[int, str]]:
+    """兩個門檻各取剛好到與差 1：呼叫端把 high 與 medium 傳反時，剛好到 medium 的那一筆會變成 high。"""
+    return [
+        (medium - 1, EarlySignalSeverity.LOW), (medium, EarlySignalSeverity.MEDIUM),
+        (high - 1, EarlySignalSeverity.MEDIUM), (high, EarlySignalSeverity.HIGH),
+    ]
+
+
 class TestSeverityAndPercentileAreNotJustPlausibleNumbers:
     """三個算錯了多半不會丟例外的計算：嚴重度分級、百分位、velocity 比率。
 
     high 與 medium 的門檻對調、百分位算成 100-x、比率的分子分母顛倒，通常只是算成另一個值，所以各用知道答案的例子驗。
-    嚴重度只驗 _determine_severity 本身：sudden_spike、breakout、viral_hn 呼叫它時把兩個門檻傳反，這裡不會紅。
     """
+
+    @pytest.mark.parametrize(
+        ("per_day", "severity"), _severity_cases(SUDDEN_SPIKE_SEVERITY_MEDIUM, SUDDEN_SPIKE_SEVERITY_HIGH))
+    def test_sudden_spike_severity(self, test_db, mock_repo, per_day, severity):
+        today = utc_today()
+        for days_ago, stars in ((3, 1000), (2, 1010), (1, 1020), (0, 1020 + per_day)):
+            test_db.add(RepoSnapshot(repo_id=mock_repo.id, snapshot_date=today - timedelta(days=days_ago), stars=stars))
+        test_db.commit()
+
+        result = _sudden_spike(test_db, mock_repo)
+
+        assert result is not None
+        assert result.severity == severity
+
+    @pytest.mark.parametrize(
+        ("velocity", "severity"), _severity_cases(BREAKOUT_SEVERITY_MEDIUM, BREAKOUT_SEVERITY_HIGH))
+    def test_breakout_severity(self, test_db, mock_repo, velocity, severity):
+        # 前幾週 30 − 35 < 0，停滯的條件成立
+        for signal_type, value in (
+            (SignalType.STARS_DELTA_7D, 35), (SignalType.STARS_DELTA_30D, 30), (SignalType.VELOCITY, velocity),
+        ):
+            test_db.add(Signal(repo_id=mock_repo.id, signal_type=signal_type, value=value, calculated_at=utc_now()))
+        test_db.commit()
+
+        result = _breakout(test_db, mock_repo)
+
+        assert result is not None
+        assert result.severity == severity
+
+    @pytest.mark.parametrize(
+        ("score", "severity"), _severity_cases(VIRAL_HN_SEVERITY_MEDIUM, VIRAL_HN_SEVERITY_HIGH))
+    def test_viral_hn_severity(self, test_db, mock_repo, score, severity):
+        test_db.add(ContextSignal(
+            repo_id=mock_repo.id, signal_type=ContextSignalType.HACKER_NEWS, external_id="hn1", title="A post",
+            url="https://news.ycombinator.com/item?id=1", score=score, published_at=utc_now(), fetched_at=utc_now(),
+        ))
+        test_db.commit()
+
+        assert [s.severity for s in _viral_hn(test_db, mock_repo)] == [severity]
 
     def test_severity_bands_are_not_interchangeable(self):
         from services.anomaly_detector import _determine_severity
@@ -911,11 +975,11 @@ class TestDeltasAreNormalisedByActualDaySpan:
 
         return [RepoSnapshot(repo_id=1, stars=n, snapshot_date=date.fromisoformat(d)) for d, n in pairs]
 
-    def test_the_real_false_positive_no_longer_fires(self):
-        from services.anomaly_detector import (
-            AnomalyDetector, SUDDEN_SPIKE_MULTIPLIER, SUDDEN_SPIKE_MIN_ABSOLUTE,
-        )
+    @staticmethod
+    def _detect(db, snaps: list[RepoSnapshot]) -> EarlySignal | None:
+        return AnomalyDetector.detect_sudden_spike(Repo(id=1), snaps, thresholds=load_thresholds(db))
 
+    def test_the_real_false_positive_no_longer_fires(self, test_db):
         # 取自正式資料庫的實際序列
         snaps = self._snaps([
             ("2026-08-26", 197634), ("2026-08-23", 197368), ("2026-08-22", 197330),
@@ -927,25 +991,20 @@ class TestDeltasAreNormalisedByActualDaySpan:
         # 266 顆星跨三天 = 88.7/天，不是 266/天
         assert latest == pytest.approx(266 / 3, abs=0.1)
         assert avg == pytest.approx(44.0, abs=0.5)
-        assert not (latest > avg * SUDDEN_SPIKE_MULTIPLIER and latest >= SUDDEN_SPIKE_MIN_ABSOLUTE)
+        assert self._detect(test_db, snaps) is None
 
-    def test_a_genuine_single_day_spike_still_fires(self):
-        """對照組：真的在一天內暴增時，算出來的兩個值要讓暴漲的兩個條件（倍數、最低增量）都成立。"""
-        from services.anomaly_detector import (
-            AnomalyDetector, SUDDEN_SPIKE_MULTIPLIER, SUDDEN_SPIKE_MIN_ABSOLUTE,
-        )
-
+    def test_a_genuine_single_day_spike_still_fires(self, test_db):
+        """對照組：真的在一天內暴增時照樣觸發。"""
         # 每天穩定 +20，最後一天 +400
         snaps = self._snaps([
             ("2026-08-26", 10500), ("2026-08-25", 10100), ("2026-08-24", 10080),
             ("2026-08-23", 10060), ("2026-08-22", 10040), ("2026-08-21", 10020),
         ])
-        latest, avg = AnomalyDetector._calculate_star_deltas(snaps)
+        result = self._detect(test_db, snaps)
 
-        assert latest == pytest.approx(400.0)
-        assert avg == pytest.approx(20.0)
-        assert latest > avg * SUDDEN_SPIKE_MULTIPLIER
-        assert latest >= SUDDEN_SPIKE_MIN_ABSOLUTE
+        assert result is not None
+        assert result.velocity_value == pytest.approx(400.0)
+        assert result.baseline_value == pytest.approx(20.0)
 
     def test_same_day_duplicates_are_skipped_not_divided_by_zero(self):
         """同一天兩筆快照 span=0，直接除會炸。"""
@@ -1075,7 +1134,7 @@ class TestBreakoutUsesTheNormalisedVelocitySignal:
 
         assert _breakout(test_db, mock_repo) is None
 
-    def test_gate_uses_the_raw_delta_difference_not_a_nominal_rate(self, test_db, mock_repo):
+    def test_flat_previous_weeks_count_as_stalled(self, test_db, mock_repo):
         """前幾週剛好持平（差值為 0）也算停滯，要觸發：條件是 <= 0，不是 < 0。"""
         self._signals(test_db, mock_repo.id, delta_7d=35, delta_30d=35, velocity=5.0)
 

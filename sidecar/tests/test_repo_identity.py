@@ -25,7 +25,7 @@ def _tracked(db) -> Repo:
 
 
 def test_a_different_repo_under_the_old_name_is_refused(test_db):
-    """舊名被別人佔走時，那個 repo 的描述與語言不得寫進你的列。星數寫在快照裡，這裡沒看。"""
+    """舊名被別人佔走時，那個 repo 的描述、語言與星數（在快照裡）都不得寫進你的列。"""
     repo = _tracked(test_db)
 
     update_repo_from_github(repo, {
@@ -39,6 +39,7 @@ def test_a_different_repo_under_the_old_name_is_refused(test_db):
 
     assert repo.description == "the real one", "別人的資料不得寫進來"
     assert repo.language == "Rust"
+    assert [(s.snapshot_date, s.stars) for s in test_db.query(RepoSnapshot).all()] == [(date(2026, 8, 16), 100)]
 
 
 def test_a_renamed_repo_updates_its_stored_name(test_db):

@@ -43,15 +43,14 @@ class TestOrdinaryWordsNeedCorroboration:
         ("mattpocock", "skills",
          "Tech sector job interviews assess anxiety, not software skills: study"),
     ])
-    def test_the_six_wrong_entries_that_were_on_the_dashboard(self, owner, name, title):
+    def test_the_word_alone_is_not_enough(self, owner, name, title):
         assert not is_relevant_story(title, "", owner, name)
 
     def test_the_owner_appearing_is_enough_corroboration(self):
-        # kafka 不在普通字名單上、也超過 4 個字元，名字出現就算數：這條走不到 owner 佐證，那一步由
-        # TestStrongestSignals 的 TheAlgorithms/Python 兩條守
+        # registry 在普通字名單上：上一條的標題沒提到 owner 不算，提到了就算
         assert is_relevant_story(
-            "I wrote a children's book / illustrated guide to Apache Kafka",
-            "", "apache", "kafka",
+            "ModelContextProtocol opens a public registry of servers",
+            "", "modelcontextprotocol", "registry",
         )
 
     def test_a_project_named_after_itself_needs_no_corroboration(self):

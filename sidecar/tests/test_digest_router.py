@@ -1,7 +1,9 @@
 """/api/digest：GET 取這批、POST 推進游標；游標只進不退。"""
 
-from constants import ContextSignalType
-from db.models import ContextSignal
+from datetime import timedelta
+
+from constants import ContextSignalType, EarlySignalSeverity, EarlySignalType
+from db.models import ContextSignal, EarlySignal
 from utils.time import utc_now
 
 
@@ -23,6 +25,26 @@ def test_get_returns_the_batch_and_cursor(client, test_db, mock_repo):
     assert data["cursor"]["context_signal_id"] == row.id
     assert data["last_seen_at"] is None
     assert data["other_total"] == 1
+
+
+def test_a_signal_has_every_field_the_signals_endpoint_returns(client, test_db, mock_repo):
+    """摘要與訊號清單用同一個前端函式（formatSignalDescription）套文案：缺了文案要用的欄位，那一則就退回英文說明"""
+    test_db.add(EarlySignal(
+        id=7,  # 跟 repo_id 不同，兩欄互相填錯才看得出來
+        repo_id=mock_repo.id, signal_type=EarlySignalType.VIRAL_HN, severity=EarlySignalSeverity.HIGH,
+        description="d", velocity_value=300.0, baseline_value=40.0, star_count=5000, context_title="Show HN: thing",
+        percentile_rank=85.0, detected_at=utc_now(), expires_at=utc_now() + timedelta(days=3),
+    ))
+    test_db.commit()
+
+    [item] = client.get("/api/digest").json()["data"]["items"]
+    [listed] = client.get("/api/early-signals/").json()["data"]["signals"]
+
+    assert item["signal"] == listed
+    # 沒按掉的訊號只有這一欄是空的：其他欄位都有值，少帶哪一欄上面那行都會紅
+    assert [field for field, value in listed.items() if value is None] == ["acknowledged_at"]
+    # 兩邊的回應用同一個 schema（EarlySignalResponse），從那裡拿掉欄位時兩邊一起少：文案要用的四個另外守
+    assert {"velocity_value", "star_count", "baseline_value", "context_title"} <= listed.keys()
 
 
 def test_seen_hides_the_batch_next_time(client, test_db, mock_repo):

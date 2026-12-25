@@ -13,7 +13,7 @@ class TestChartEndpoints:
 
     def test_get_stars_chart_valid_time_ranges(self, client, mock_repo_with_snapshots):
         """合法的 time_range 要回真的資料點，不只是 200。"""
-        repo, _ = mock_repo_with_snapshots
+        repo, snapshots = mock_repo_with_snapshots
         # fixture: 31 天快照（day -30 to 0），stars 從 1000 線性長到 2500
         expected_points = {"7d": 8, "30d": 31, "90d": 31}
         for time_range, expected in expected_points.items():
@@ -22,12 +22,11 @@ class TestChartEndpoints:
             data = response.json()["data"]
             assert data["repo_id"] == repo.id
             assert data["time_range"] == time_range
-            assert len(data["data_points"]) == expected
-            # fixture 的星數逐日增加：由小到大就代表照日期排，最後一點是今天的 2500（每一點帶的日期沒有驗）
-            stars = [p["stars"] for p in data["data_points"]]
-            assert stars == sorted(stars)
-            assert data["min_stars"] == stars[0]
-            assert data["max_stars"] == stars[-1] == 2500
+            # 由舊到新、到今天為止，每一點的日期與星數是同一筆快照的
+            assert [(p["date"], p["stars"]) for p in data["data_points"]] == [
+                (s.snapshot_date.isoformat(), s.stars) for s in snapshots[-expected:]]
+            assert data["min_stars"] == data["data_points"][0]["stars"]
+            assert data["max_stars"] == 2500
 
     def test_each_range_covers_its_days(self, client, test_db, mock_repo):
         """31 天的 fixture 分不出 30d 與 90d：放 120 天，三個範圍各自含今天往回 N 天"""

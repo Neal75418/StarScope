@@ -2,6 +2,8 @@
 import math
 from datetime import datetime, timedelta
 
+import pytest
+
 from db.models import Interest, InterestKind
 from services.feed_scoring import (
     compute_interest_match, compute_freshness, compute_momentum_lite, score_candidate,
@@ -14,7 +16,7 @@ def _interest(term, kind, weight=2):
     return Interest(term=term, kind=kind, weight=weight)
 
 
-# --- interest_match：三種 kind 命中、keyword 未命中、多個命中加總、沒有興趣 ---
+# --- interest_match：三種 kind 命中與未命中、多個命中加總、沒有興趣 ---
 
 def test_topic_match_full_weight():
     score, matched = compute_interest_match(
@@ -27,6 +29,17 @@ def test_topic_match_case_insensitive():
     score, _ = compute_interest_match(
         ["Tauri"], None, "x", None, [_interest("tauri", InterestKind.TOPIC, 1)])
     assert score == 1.0
+
+
+@pytest.mark.parametrize(("topics", "language", "topic_interest", "language_interest"), [
+    (["tauri-plugin", "rust"], "JavaScript", "tauri", "java"),  # repo 的字包含興趣
+    (["ai", "rust"], "C", "openai", "c++"),  # 興趣包含 repo 的字
+    ([], None, "tauri", "java"),
+])
+def test_topic_and_language_must_be_the_whole_word(topics, language, topic_interest, language_interest):
+    """topic 與語言要整個相同才算，只是其中一個包含另一個不算"""
+    interests = [_interest(topic_interest, InterestKind.TOPIC), _interest(language_interest, InterestKind.LANGUAGE)]
+    assert compute_interest_match(topics, language, "x", None, interests) == (0.0, [])
 
 
 def test_language_match_weight_06():
@@ -101,6 +114,16 @@ def test_freshness_beyond_180_days_clamped_zero():
 def test_momentum_created_today_age_floor_one_day():
     # age 下限 1 天，避免除以零
     assert compute_momentum_lite(100, NOW, NOW) == math.log1p(100.0)
+
+
+@pytest.mark.parametrize("age", [timedelta(hours=2), timedelta(hours=-1)], ids=["two-hours-old", "clock-behind"])
+def test_momentum_younger_than_a_day_counts_as_one_day(age):
+    """剛建立幾小時的 repo 不能因為除以零點幾天而衝上去；本機時鐘慢、建立時間在未來時也一樣"""
+    assert compute_momentum_lite(100, NOW - age, NOW) == math.log1p(100.0)
+
+
+def test_momentum_negative_stars_count_as_zero():
+    assert compute_momentum_lite(-5, NOW - timedelta(days=10), NOW) == 0.0
 
 
 def test_momentum_zero_stars():

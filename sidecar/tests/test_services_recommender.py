@@ -103,14 +103,15 @@ class TestStarMagnitudeSimilarity:
         assert result == pytest.approx(0.0)
 
     def test_similarity_is_never_negative_at_any_magnitude(self):
-        """相似度是 0 到 1 的分數，不能是負的：1 到 10^7 之間 10 的整數次方兩兩都算一次（log 差是 0 到 7 的整數）。
+        """相似度是 0 到 1 的分數，不能是負的：1 到 5×10^7 之間兩兩都算一次。
 
-        log 差不是整數的沒有掃到：截止門檻放寬到 4 的話，差 3 到 4 之間會算出負數，這裡不會紅。
+        除了 10 的整數次方也放 5 倍的：log 差只有整數的話，截止門檻放寬到 3.5 或 4 看不出來（差 3 剛好算出 0）。
         """
-        for exp in range(0, 8):
-            for other in range(0, 8):
-                v = recommender_module._star_magnitude_similarity(10 ** exp or 1, 10 ** other or 1)
-                assert 0.0 <= v <= 1.0, f"10^{exp} vs 10^{other} 得到 {v}"
+        magnitudes = [factor * 10 ** exp for exp in range(0, 8) for factor in (1, 5)]
+        for stars in magnitudes:
+            for other in magnitudes:
+                v = recommender_module._star_magnitude_similarity(stars, other)
+                assert 0.0 <= v <= 1.0, f"{stars} vs {other} 得到 {v}"
 
     def test_returns_zero_for_none(self):
         """值是 None 時回傳 0.0。"""
@@ -163,8 +164,7 @@ class TestRecommenderServiceCalculateSimilarity:
     """RecommenderService.calculate_similarity 的測試。"""
 
     def test_calculates_weighted_score(self):
-        """回傳 0 到 1 的分數、共同的 topic 與是否同語言。加權算得對不對這裡不驗：主題與語言那兩項見
-        test_stores_each_similar_pair_both_ways（星等那一項少加了，那裡也不會紅）。"""
+        """回傳加權後的分數、共同的 topic 與是否同語言。三項的值都不一樣，少加一項或權重用錯都對不上。"""
         repo1 = MagicMock()
         repo1.language = "Python"
 
@@ -175,11 +175,12 @@ class TestRecommenderServiceCalculateSimilarity:
         topics2 = {"machine-learning", "data-science"}
 
         score, shared, same_lang = RecommenderService.calculate_similarity(
-            repo1, repo2, topics1, topics2, 1000, 1000
+            repo1, repo2, topics1, topics2, 1_000, 10_000
         )
 
-        assert 0 < score <= 1
-        assert "machine-learning" in shared
+        # 主題 3 個有 1 個共同；語言相同；星數差一個數量級（差 3 個才歸零），星等是 2/3
+        assert score == pytest.approx(TOPIC_WEIGHT / 3 + LANGUAGE_WEIGHT + STAR_MAGNITUDE_WEIGHT * 2 / 3)
+        assert shared == ["machine-learning"]
         assert same_lang is True
 
     def test_different_language_reduces_score(self):
@@ -243,7 +244,7 @@ class TestRecommenderServiceFindSimilarRepos:
 class TestRecalculateAll:
     """recalculate_all 方法的測試。"""
 
-    def test_processes_all_repos(self, test_db, mock_multiple_repos):
+    def test_the_summary_counts_every_repo(self, test_db, mock_multiple_repos):
         """摘要的 total_repos 與 processed 都是 repo 數。"""
         recommender = RecommenderService()
         result = recommender.recalculate_all(test_db)

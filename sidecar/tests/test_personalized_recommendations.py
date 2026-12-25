@@ -4,6 +4,8 @@
 
 import json
 
+import pytest
+
 from db.models import Repo, SimilarRepo, Signal, RepoSnapshot
 from utils.time import utc_now
 
@@ -192,22 +194,22 @@ class TestPersonalizedRecommendations:
         assert rec["velocity"] == 8.5
         assert rec["trend"] == 1
 
-    def test_structured_same_language(self, client, test_db):
-        """SimilarRepo 記的 same_language 是 true 時，回應也是 true（沒有驗 false）。
-        語言怎麼比對在 test_services_recommender 守。"""
-        source = _create_repo(test_db, "owner", "py-proj", "Python")
-        target = _create_repo(test_db, "ext", "py-lib", "Python")
+    @pytest.mark.parametrize("stored", [True, False])
+    def test_same_language_is_what_the_stored_pair_says(self, client, test_db, stored):
+        """回應的 same_language 照 SimilarRepo 記的。語言怎麼比對在 test_services_recommender 守。"""
+        source = _create_repo(test_db, "owner", "source")
+        target = _create_repo(test_db, "ext", "target")
 
         _create_similarity(
             test_db, source.id, target.id, 0.6,
-            same_lang=True,
+            same_lang=stored,
         )
 
         response = client.get("/api/recommendations/personalized")
         assert response.status_code == 200
         target_recs = [r for r in response.json()["data"]["recommendations"] if r["repo_id"] == target.id]
         assert len(target_recs) == 1
-        assert target_recs[0]["same_language"] is True
+        assert target_recs[0]["same_language"] is stored
 
     def test_velocity_boost_tiers(self, client, test_db):
         """不同 velocity 級距排出正確的順序。"""
@@ -254,28 +256,25 @@ class TestPersonalizedRecommendations:
         assert "total" in data
         assert "based_on_repos" in data
 
-    def test_negative_velocity_no_boost(self, client, test_db):
-        """velocity 為負的 repo 照基礎相似度排：相似度差距大於加成時，仍排在有加成的前面。
-        有沒有誤給加成這裡分不出來（給了 0.05 的加成順序也一樣）。"""
+    @pytest.mark.parametrize("velocity", [0.0, -12.0])
+    def test_no_boost_without_growth(self, client, test_db, velocity):
+        """velocity 是 0 或負的不加成也不扣分，照相似度排；有加成的，相似度差得夠多時也不會翻到前面。"""
         source = _create_repo(test_db, "owner", "src")
-        target_neg = _create_repo(test_db, "ext", "declining")
-        target_pos = _create_repo(test_db, "ext", "growing")
+        no_velocity = _create_repo(test_db, "ext", "no-velocity")
+        not_growing = _create_repo(test_db, "ext", "not-growing")
+        lower = _create_repo(test_db, "ext", "lower")
+        growing = _create_repo(test_db, "ext", "growing")
 
-        _create_similarity(test_db, source.id, target_neg.id, 0.7)
-        _create_similarity(test_db, source.id, target_pos.id, 0.6)
-
-        _create_signal(test_db, target_neg.id, "velocity", -5.0)
-        _create_signal(test_db, target_pos.id, "velocity", 3.0)
+        # not_growing 上下各差 0.01：誤給最小的加成（0.05）會排到第一，扣分會掉到 lower 後面
+        for target, score in ((no_velocity, 0.61), (not_growing, 0.60), (lower, 0.59), (growing, 0.55)):
+            _create_similarity(test_db, source.id, target.id, score)
+        _create_signal(test_db, not_growing.id, "velocity", velocity)
+        _create_signal(test_db, growing.id, "velocity", 3.0)  # 0.55 × 1.05 ＝ 0.5775，還是最低
 
         response = client.get("/api/recommendations/personalized")
         recs = response.json()["data"]["recommendations"]
-        target_ids = {target_neg.id, target_pos.id}
-        filtered = [r for r in recs if r["repo_id"] in target_ids]
 
-        # target_neg 的分數是 0.7×1.0＝0.7，target_pos 是 0.6×1.05＝0.63：
-        # 基礎相似度差距大，target_neg 仍然贏
-        assert filtered[0]["repo_id"] == target_neg.id
-        assert filtered[1]["repo_id"] == target_pos.id
+        assert [r["repo_id"] for r in recs] == [no_velocity.id, not_growing.id, lower.id, growing.id]
 
 
 class TestRecommendationEndpoints:

@@ -89,7 +89,7 @@ class TestTiers:
         assert _keys(digest, "highlight") == [f"signal:{medium.id}"]
         assert _keys(digest, "other") == [f"signal:{low.id}"]
         sig = next(i for i in digest["items"] if i["key"] == f"signal:{medium.id}")["signal"]
-        # 前端用 formatSignalDescription 渲染，欄位名要跟 EarlySignalResponse 一樣（這裡只抽驗兩個）
+        # 前端用 formatSignalDescription 渲染，欄位名要跟 EarlySignalResponse 一樣（每一欄都比對的在 test_digest_router）
         assert sig["repo_name"] == mock_repo.full_name
         assert sig["baseline_value"] == 40.0
 

@@ -212,12 +212,10 @@ class TestFetchAllReposJob:
         from utils.time import utc_now
 
         fresh, stale = mock_multiple_repos[0], mock_multiple_repos[1]
-        test_db.add_all([
-            RepoSnapshot(repo_id=fresh.id, snapshot_date=utc_now().date(),
-                         fetched_at=utc_now() - timedelta(minutes=5), stars=1),
-            RepoSnapshot(repo_id=stale.id, snapshot_date=utc_now().date(),
-                         fetched_at=utc_now() - timedelta(hours=2), stars=1),
-        ])
+        for repo, age in ((fresh, timedelta(minutes=5)), (stale, timedelta(hours=2))):
+            # 日期跟著抓取時間走：UTC 剛過午夜時 5 分鐘前是昨天，寫成今天的話這筆不算抓取寫下的（RepoSnapshot.observed）
+            fetched_at = utc_now() - age
+            test_db.add(RepoSnapshot(repo_id=repo.id, snapshot_date=fetched_at.date(), fetched_at=fetched_at, stars=1))
         test_db.commit()
 
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
@@ -843,10 +841,11 @@ class TestTrackRepoFailure:
     """_track_repo_failure 函式的測試（計數隔離由模組級 autouse fixture 保證）。"""
 
     def test_increments_count(self):
-        """第一次失敗記成 1。"""
+        """每失敗一次加 1，每個 repo 分開算。"""
         import services.scheduler as scheduler_module
-        _track_repo_failure(1, "owner/repo", "API error")
-        assert scheduler_module._repo_failure_counts[1] == 1
+        for repo_id in (1, 2, 1):
+            _track_repo_failure(repo_id, "owner/repo", "API error")
+        assert scheduler_module._repo_failure_counts == {1: 2, 2: 1}
 
     def test_warns_at_threshold(self):
         """剛好達到 FAILURE_ALERT_THRESHOLD 時記 warning。"""
@@ -1401,14 +1400,26 @@ class TestFeedJob:
         assert any(r.levelname == "ERROR" for r in caplog.records)
         assert not any(r.levelname == "CRITICAL" for r in caplog.records)
 
-    def test_feed_job_registered(self):
-        """_register_feed_job 註冊 id 是 "daily_feed" 的工作。"""
+    def test_feed_job_runs_every_day_at_0730_local_time(self, monkeypatch):
+        """_register_feed_job 註冊 id 是 "daily_feed" 的工作，本機時間每天 07:30 執行。"""
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
         from services.scheduler import _register_feed_job
+
+        # 本機時區固定成 UTC−5：用真的時區時，CI 是 UTC，分不出照本機還是照 UTC
+        local = timezone(timedelta(hours=-5))
+        monkeypatch.setattr("apscheduler.triggers.cron.get_localzone", lambda: local)
         scheduler = AsyncIOScheduler()
         _register_feed_job(scheduler)
         job = scheduler.get_job("daily_feed")
         assert job is not None
+
+        # 從 8/28 午夜起連續算 8 次：一個禮拜的每一天都有，也跨過月底
+        midnight = datetime(2026, 8, 28, tzinfo=local)
+        fires: list[datetime] = []
+        for _ in range(8):
+            previous = fires[-1] if fires else None
+            fires.append(job.trigger.get_next_fire_time(previous, previous or midnight))
+        assert fires == [midnight + timedelta(days=day, hours=7, minutes=30) for day in range(8)]
 
 
 class TestEarlySignalDetectionRunsAfterFetch:

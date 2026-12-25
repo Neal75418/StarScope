@@ -23,10 +23,7 @@ class TestEarlySignalsEndpoints:
         assert data["data"]["total"] == 0
 
     def test_list_signals_with_filters(self, client, test_db, mock_repo):
-        """同時帶類型與嚴重度時只回符合的那一筆。
-
-        另一筆兩個條件都不合：只有其中一個篩選沒作用時，這條不會紅。
-        """
+        """類型與嚴重度各自單獨帶、或一起帶，都只回符合的。"""
         signal_match = EarlySignal(
             repo_id=mock_repo.id,
             signal_type="rising_star",
@@ -39,18 +36,24 @@ class TestEarlySignalsEndpoints:
             context_title="HN title",
             detected_at=utc_now(),
         )
-        signal_no_match = EarlySignal(
-            repo_id=mock_repo.id,
-            signal_type="breakout",
-            severity="medium",
-            description="Non-matching signal",
-            velocity_value=20.0,
-            star_count=500,
-            percentile_rank=60.0,
-            detected_at=utc_now(),
-        )
-        test_db.add_all([signal_match, signal_no_match])
+        # 其他三筆：只合類型、只合嚴重度、兩個都不合
+        others = [
+            EarlySignal(repo_id=mock_repo.id, signal_type=signal_type, severity=severity, description=description,
+                        detected_at=utc_now())
+            for signal_type, severity, description in (
+                ("rising_star", "medium", "Type only"), ("breakout", "high", "Severity only"),
+                ("breakout", "medium", "Neither"),
+            )
+        ]
+        test_db.add_all([signal_match, *others])
         test_db.commit()
+
+        def listed(query: str) -> set[str]:
+            signals = client.get(f"/api/early-signals?{query}").json()["data"]["signals"]
+            return {s["description"] for s in signals}
+
+        assert listed("signal_type=rising_star") == {"Matching signal", "Type only"}
+        assert listed("severity=high") == {"Matching signal", "Severity only"}
 
         # 篩 rising_star + high，只回符合的那一筆
         response = client.get("/api/early-signals?signal_type=rising_star&severity=high")
@@ -60,8 +63,7 @@ class TestEarlySignalsEndpoints:
         assert data["data"]["total"] == 1
         assert data["data"]["signals"][0]["signal_type"] == "rising_star"
         assert data["data"]["signals"][0]["severity"] == "high"
-        # 前端依這兩個欄位用模板渲染文案，少了就靜默退回英文 description——
-        # 沒有這條的話，router 把它們拿掉整套測試照樣綠
+        # 前端依這兩個欄位用模板渲染文案，少了就靜默退回英文 description
         assert data["data"]["signals"][0]["baseline_value"] == 36.0
         assert data["data"]["signals"][0]["context_title"] == "HN title"
 

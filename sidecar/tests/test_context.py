@@ -17,7 +17,7 @@ class TestContextEndpoints:
         assert response.status_code == 404
 
     def test_get_context_signals_with_type(self, client):
-        """repo 不存在時，帶 signal_type 也回 404（篩選本身這裡沒有驗）。"""
+        """repo 不存在時，帶 signal_type 也回 404。"""
         response = client.get("/api/context/99999/signals?signal_type=hacker_news")
         assert response.status_code == 404
 
@@ -60,13 +60,26 @@ class TestContextEndpoints:
         assert response.status_code == 400
         assert "Invalid signal_type" in response.json()["detail"]
 
-    def test_get_context_signals_valid_type(self, client, mock_repo):
-        """用合法的 hacker_news 類型取情境訊號。"""
-        response = client.get(f"/api/context/{mock_repo.id}/signals?signal_type=hacker_news")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["success"] is True
-        assert data["data"]["total"] == 0
+    def test_get_context_signals_returns_only_the_requested_type(self, client, mock_repo, test_db):
+        """帶 signal_type 時只回那一種；不帶時兩種都回。"""
+        from db.models import ContextSignal
+        from utils.time import utc_now
+
+        for signal_type in ("hacker_news", "release"):
+            test_db.add(ContextSignal(
+                repo_id=mock_repo.id, signal_type=signal_type, external_id="1", title=f"A {signal_type}",
+                url="https://example.com", published_at=utc_now(), fetched_at=utc_now(),
+            ))
+        test_db.commit()
+
+        def listed(query: str = "") -> list[str]:
+            data = client.get(f"/api/context/{mock_repo.id}/signals{query}").json()["data"]
+            assert data["total"] == len(data["signals"])
+            return sorted(s["signal_type"] for s in data["signals"])
+
+        assert listed("?signal_type=hacker_news") == ["hacker_news"]
+        assert listed("?signal_type=release") == ["release"]
+        assert listed() == ["hacker_news", "release"]
 
     def test_get_context_badges_with_signal(self, client, mock_repo, test_db):
         """有高分的 HN 訊號時取得徽章。"""

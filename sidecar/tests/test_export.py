@@ -448,10 +448,25 @@ class TestExportWatchlistCsv:
         assert by_owner["user1"]["stars"] == "10000"
 
 
+@pytest.mark.parametrize("extension", ["json", "csv"])
+def test_watchlist_export_lists_the_newest_added_first(client, test_db, extension):
+    """最近加入追蹤的排前面。三個的建立順序跟新到舊、舊到新都不一樣：沒有排序時也會紅"""
+    for name, days_ago in (("middle", 5), ("newest", 1), ("oldest", 9)):
+        test_db.add(Repo(owner="org", name=name, full_name=f"org/{name}", url=f"https://github.com/org/{name}",
+                         added_at=utc_now() - timedelta(days=days_ago), updated_at=utc_now()))
+    test_db.commit()
+
+    response = client.get(f"/api/export/watchlist.{extension}")
+    rows = response.json()["repos"] if extension == "json" else list(
+        csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+
+    assert [r["name"] for r in rows] == ["newest", "middle", "oldest"]
+
+
 class TestExportMultiRepoCorrectness:
     """多 repo 匯出的結果正確性（不數查詢次數，驗不出是不是批次載入）。"""
 
-    def test_batch_snapshot_loading(self, client, test_db):
+    def test_each_repo_gets_its_own_snapshot(self, client, test_db):
         """多個 repo 的快照都匯出正確。"""
         from utils.time import utc_now
 
@@ -494,7 +509,7 @@ class TestExportMultiRepoCorrectness:
         for i in range(5):
             assert by_owner[f"org{i}"]["stars"] == 100 * (i + 1)
 
-    def test_batch_signal_loading(self, client, test_db):
+    def test_each_repo_gets_its_own_signals(self, client, test_db):
         """多個 repo、每個多筆訊號都匯出正確。"""
         from utils.time import utc_now
 
