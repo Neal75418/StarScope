@@ -258,19 +258,32 @@ describe("useBackgroundStarSync", () => {
 
   it("does not count the same reading after Reset All Data cleared the cache", async () => {
     // 重設所有資料時查詢會退回沒有資料、再讀回同一個時間（後端重設不清最後同步時間），那不是新的同步。
-    // 這條用 client.clear() 製造「資料先變 undefined、再讀回同一個值」，正式的重設不是這樣呼叫（見 DataManagementSection）。
     // 真的重設還會刪光快照，快照時間從有變成沒有，算一次變化（重讀的都是重設之後送的請求，無害，見 hook 裡的說明）
     vi.mocked(getSyncStatus).mockResolvedValue(status("2026-09-29T10:00:00Z"));
-    const { client, hook, reposInvalidated } = renderWatcher();
+    const { client, reposInvalidated } = renderWatcher();
     await waitFor(() => expect(getSyncStatus).toHaveBeenCalledTimes(1));
     await settle();
 
-    act(() => client.clear());
+    let answerAgain: () => void = () => {};
+    vi.mocked(getSyncStatus).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerAgain = () => resolve(status("2026-09-29T10:00:00Z"));
+        })
+    );
+    // 跟 DataManagementSection 清快取的兩步一樣：沒有元件在用的移除，在用的退回沒有資料、接著重讀
+    act(() => {
+      client.removeQueries({ predicate: (query) => query.getObserversCount() === 0 });
+      void client.resetQueries({ predicate: (query) => query.getObserversCount() > 0 });
+    });
     client.setQueryData(queryKeys.repos.lists(), []);
-    hook.rerender();
-    await waitFor(() => expect(getSyncStatus).toHaveBeenCalledTimes(2));
+    // 停在「沒有資料」夠久，hook 才會真的用 undefined 畫過一次
+    await settle();
+    expect(client.getQueryData(queryKeys.repos.syncStatus())).toBeUndefined();
+    await act(async () => answerAgain());
     await settle();
 
+    expect(client.getQueryData(queryKeys.repos.syncStatus())).toBeDefined();
     expect(reposInvalidated()).toBe(false);
   });
 

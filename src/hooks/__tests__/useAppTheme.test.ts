@@ -72,15 +72,12 @@ describe("useAppTheme", () => {
     expect(mockApplyTheme).toHaveBeenCalledWith("dark");
   });
 
-  it("returns stable references via useMemo", () => {
+  it("returns the same object again while the theme has not changed", () => {
     const { result, rerender } = renderHook(() => useAppTheme());
 
     const first = result.current;
     rerender();
-    const second = result.current;
 
-    // 只驗兩個函式沒換（靠的是 useCallback）；回傳的物件有沒有換，這條沒有驗
-    expect(first.setTheme).toBe(second.setTheme);
-    expect(first.toggleTheme).toBe(second.toggleTheme);
+    expect(result.current).toBe(first);
   });
 });

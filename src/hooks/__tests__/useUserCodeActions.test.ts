@@ -1,5 +1,5 @@
 /**
- * useUserCodeActions 的安全性測試。
+ * useUserCodeActions 測試：開授權頁（不安全的網址不開）與複製代碼。
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -94,5 +94,30 @@ describe("useUserCodeActions", () => {
 
     expect(safeOpenUrl).not.toHaveBeenCalled();
     expect(mockWindowOpen).not.toHaveBeenCalled();
+  });
+
+  it("copies the code and says so for a while, counted from the last press", () => {
+    // 說明顯示 100ms（見上面的 mock）。第 60ms 再按一次：第 110ms 還在（第一次的計時器要取消），第 160ms 才收掉
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      const { result } = renderHook(() => useUserCodeActions(makeDeviceCode()));
+      expect(result.current.copied).toBe(false);
+
+      act(() => result.current.copyUserCode());
+      expect(writeText).toHaveBeenCalledWith("ABCD-1234");
+      expect(result.current.copied).toBe(true);
+
+      act(() => vi.advanceTimersByTime(60));
+      act(() => result.current.copyUserCode());
+      act(() => vi.advanceTimersByTime(50));
+      expect(result.current.copied).toBe(true);
+      act(() => vi.advanceTimersByTime(50));
+      expect(result.current.copied).toBe(false);
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import type { ReactNode, SetStateAction } from "react";
@@ -8,6 +8,7 @@ import type { Notification } from "../useNotifications";
 import type { LocalMarks } from "../../utils/notificationHelpers";
 import * as apiClient from "../../api/client";
 import { createTestQueryClient, queryKeys } from "../../lib/react-query";
+import { NOTIFICATION_POLL_INTERVAL_MS } from "../../constants/polling";
 
 vi.mock("../../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/client")>();
@@ -44,10 +45,6 @@ describe("useNotificationPolling", () => {
     mockSetNotifications = vi.fn<(value: SetStateAction<Notification[]>) => void>();
     mockLocalMarksRef = { current: { reads: new Set(), dismissals: new Set() } };
     vi.mocked(apiClient.listTriggeredAlerts).mockResolvedValue([]);
-  });
-
-  afterEach(() => {
-    Object.defineProperty(document, "hidden", { value: false, writable: true });
   });
 
   it("counts as loading while the query is paused before its first answer", async () => {
@@ -173,23 +170,53 @@ describe("useNotificationPolling", () => {
     expect(client.getQueryState(queryKeys.alerts.triggered())?.isInvalidated).toBe(true);
   });
 
-  it("cleans up on unmount", async () => {
-    const { unmount } = renderHook(
-      () => useNotificationPolling(mockSetNotifications, mockLocalMarksRef),
-      { wrapper: createWrapper() }
-    );
-
-    await waitFor(() => {
-      expect(apiClient.listTriggeredAlerts).toHaveBeenCalledTimes(1);
+  it("reads again right away when the data engine is back, even if it just read", async () => {
+    // 正式的全域設定讓 5 分鐘內讀過的不重讀；測試用的 client 是 0，不換掉的話這支 hook 自己有沒有要求重讀看不出來
+    const client = createTestQueryClient();
+    client.setDefaultOptions({
+      queries: { ...client.getDefaultOptions().queries, staleTime: 5 * 60 * 1000 },
     });
+    const { result } = renderHook(
+      () => useNotificationPolling(mockSetNotifications, mockLocalMarksRef),
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(QueryClientProvider, { client }, children),
+      }
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(apiClient.listTriggeredAlerts).toHaveBeenCalledTimes(1);
 
-    unmount();
+    try {
+      act(() => onlineManager.setOnline(false));
+      act(() => onlineManager.setOnline(true));
 
-    // 卸載後把還沒跑的 microtask 跑完
-    await act(async () => {});
+      await waitFor(() => expect(apiClient.listTriggeredAlerts).toHaveBeenCalledTimes(2));
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
 
-    // 卸載當下沒有多送一次讀取（輪詢間隔是 1 分鐘，之後的輪詢有沒有停這裡驗不到）
-    expect(vi.mocked(apiClient.listTriggeredAlerts).mock.calls.length).toBe(1);
+  it("reads again at every polling interval, and stops once unmounted", async () => {
+    vi.useFakeTimers();
+    try {
+      const { unmount } = renderHook(
+        () => useNotificationPolling(mockSetNotifications, mockLocalMarksRef),
+        { wrapper: createWrapper() }
+      );
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(apiClient.listTriggeredAlerts).toHaveBeenCalledTimes(1);
+
+      await act(() => vi.advanceTimersByTimeAsync(NOTIFICATION_POLL_INTERVAL_MS));
+      expect(apiClient.listTriggeredAlerts).toHaveBeenCalledTimes(2);
+      await act(() => vi.advanceTimersByTimeAsync(NOTIFICATION_POLL_INTERVAL_MS));
+      expect(apiClient.listTriggeredAlerts).toHaveBeenCalledTimes(3);
+
+      unmount();
+      await act(() => vi.advanceTimersByTimeAsync(3 * NOTIFICATION_POLL_INTERVAL_MS));
+      expect(apiClient.listTriggeredAlerts).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("handles non-Error exceptions in fetch", async () => {

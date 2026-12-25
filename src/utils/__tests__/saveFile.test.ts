@@ -31,6 +31,8 @@ describe("saveFile / saveExport", () => {
   afterEach(() => {
     inTauri(false);
     vi.clearAllMocks();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -108,13 +110,15 @@ describe("saveFile / saveExport", () => {
       ) {
         clicked.push({ href: this.href, download: this.download });
       });
+      const createObjectURL = vi.fn((_blob: Blob) => "blob:mock");
       const revokeObjectURL = vi.fn();
+      // 另外做一個 URL，不改原本的：改在原本的物件上，unstubAllGlobals 還原不了
       vi.stubGlobal(
         "URL",
-        Object.assign(URL, {
-          createObjectURL: vi.fn().mockReturnValue("blob:mock"),
-          revokeObjectURL,
-        })
+        class extends URL {
+          static createObjectURL = createObjectURL;
+          static revokeObjectURL = revokeObjectURL;
+        }
       );
 
       const result = await saveExport(EXPORT_URL, "starscope_watchlist.json");
@@ -123,13 +127,14 @@ describe("saveFile / saveExport", () => {
       expect(clicked).toEqual([
         { href: "blob:mock", download: "starscope_watchlist_20260925.json" },
       ]);
+      const [blob] = createObjectURL.mock.calls[0];
+      expect(blob.type).toBe("application/json");
+      expect(await blob.text()).toBe('{"repos": []}');
       expect(invoke).not.toHaveBeenCalled();
       // 舊版 WebKit 在按下載後馬上釋放網址，下載會失敗（見 saveFile.ts）
       expect(revokeObjectURL).not.toHaveBeenCalled();
       vi.runAllTimers();
       expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock");
-
-      vi.unstubAllGlobals();
     });
   });
 });

@@ -119,7 +119,25 @@ describe("useCategoryOperations", () => {
       success = await result.current.removeFromCategory(1, 42);
     });
 
-    // 沒傳 reload 時，移出成功不會丟錯（onReport 只在失敗時呼叫，這裡沒走到）
     expect(success).toBe(true);
+  });
+
+  it.each([
+    ["the server fails", new ApiError(500, "Internal Server Error")],
+    ["it is already out of the category", new ApiError(404, "Category not found")],
+    ["there is no answer", new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT)],
+  ])("returns false without reload/onReport callbacks when %s", async (_how, error) => {
+    mockRemove.mockRejectedValue(error);
+
+    const { result } = renderHook(() => useCategoryOperations());
+
+    let success: boolean | undefined;
+    await act(async () => {
+      success = await result.current.removeFromCategory(1, 42);
+    });
+
+    expect(success).toBe(false);
+    // 沒有東西可以重讀：逾時也不排定期重讀，不然時間到才會呼叫到 undefined
+    expect(keepRefetchingMock).not.toHaveBeenCalled();
   });
 });

@@ -93,14 +93,12 @@ describe("useAppLanguage", () => {
     expect(mockSaveLanguage).toHaveBeenCalledWith("en");
   });
 
-  it("returns stable references via useMemo", () => {
+  it("returns the same object again while the language has not changed", () => {
     const { result, rerender } = renderHook(() => useAppLanguage());
 
     const first = result.current;
     rerender();
-    const second = result.current;
 
-    expect(first.setLanguage).toBe(second.setLanguage);
-    expect(first.toggleLanguage).toBe(second.toggleLanguage);
+    expect(result.current).toBe(first);
   });
 });

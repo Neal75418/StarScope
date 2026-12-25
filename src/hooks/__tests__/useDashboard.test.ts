@@ -25,7 +25,6 @@ vi.mock("../../api/client", async (importOriginal) => {
     getSignalSummary: vi.fn(),
     acknowledgeSignal: vi.fn(),
     listAlertRules: vi.fn(),
-    getWeeklySummary: vi.fn(),
     getDiagnostics: vi.fn(),
   };
 });
@@ -121,29 +120,6 @@ function makeAlertRule(overrides: Partial<apiClient.AlertRule> = {}): apiClient.
   };
 }
 
-function makeWeeklySummary(
-  releases: apiClient.WeeklyRelease[] = [],
-  overrides: Partial<apiClient.WeeklySummaryResponse> = {}
-): apiClient.WeeklySummaryResponse {
-  return {
-    period_start: "2024-01-14",
-    period_end: "2024-01-21",
-    total_repos: 1,
-    total_new_stars: 0,
-    repos_compared: 1,
-    top_gainers: [],
-    top_losers: [],
-    alerts_triggered: 0,
-    early_signals_detected: 0,
-    early_signals_by_type: {},
-    hn_mentions: [],
-    releases,
-    accelerating: 0,
-    decelerating: 0,
-    ...overrides,
-  };
-}
-
 const defaultSummary: apiClient.SignalSummary = {
   total_active: 2,
   by_type: { sudden_spike: 1, rising_star: 1 },
@@ -166,7 +142,6 @@ function setupDefaultMocks() {
   });
   vi.mocked(apiClient.getSignalSummary).mockResolvedValue(defaultSummary);
   vi.mocked(apiClient.listAlertRules).mockResolvedValue([]);
-  vi.mocked(apiClient.getWeeklySummary).mockResolvedValue(makeWeeklySummary([]));
 }
 
 function createWrapper() {
@@ -177,7 +152,8 @@ function createWrapper() {
 
 describe("useDashboard", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    // 不用 clearAllMocks：它不清實作，前一條設的 getDiagnostics（setupDefaultMocks 沒設它）會留到下一條
+    vi.resetAllMocks();
     setupDefaultMocks();
   });
 
@@ -469,6 +445,85 @@ describe("useDashboard", () => {
 
     expect(result.current.velocityDistribution).toHaveLength(5);
     expect(result.current.velocityDistribution.map((d) => d.key)).not.toContain("unknown");
+  });
+
+  describe("languageDistribution", () => {
+    /** 照給的數量建 repo（語言 → 幾個），讀回語言分佈 */
+    async function distributionOf(counts: [language: string | null, count: number][]) {
+      const repos = counts
+        .flatMap(([language, count]) => Array.from({ length: count }, () => language))
+        .map((language, i) => makeRepo({ id: i + 1, language }));
+      vi.mocked(apiClient.getRepos).mockResolvedValue({ repos, total: repos.length });
+      const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current.load.ready).toBe(true));
+      return result.current.languageDistribution.map(({ language, count }) => [language, count]);
+    }
+    const other = en.dashboard.languageDistribution.other;
+
+    it("keeps the nine most common languages and counts the rest as Other once there are more than ten", async () => {
+      // 沒有語言的有 6 個、排在中間：它不能佔掉前 9 種的位置，要跟第 10 名以後的加在一起
+      const counts: [string | null, number][] = [
+        ["L1", 1],
+        ["L2", 2],
+        ["L3", 3],
+        ["L4", 4],
+        ["L5", 5],
+        [null, 6],
+        ["L7", 7],
+        ["L8", 8],
+        ["L9", 9],
+        ["L10", 10],
+        ["L11", 11],
+        ["L12", 12],
+      ];
+
+      expect(await distributionOf(counts)).toEqual([
+        ["L12", 12],
+        ["L11", 11],
+        ["L10", 10],
+        ["L9", 9],
+        ["L8", 8],
+        ["L7", 7],
+        ["L5", 5],
+        ["L4", 4],
+        ["L3", 3],
+        [other, 6 + 2 + 1],
+      ]);
+    });
+
+    it("counts the languages left out as Other at eleven, even when every repository has a language", async () => {
+      const counts = Array.from({ length: 11 }, (_, i): [string, number] => [`L${i + 1}`, i + 1]);
+
+      expect(await distributionOf(counts)).toEqual([...counts.slice(2).reverse(), [other, 2 + 1]]);
+    });
+
+    it("lists every language when there are exactly ten, counting Other as one", async () => {
+      const counts: [string | null, number][] = [
+        ["L1", 1],
+        ["L2", 2],
+        ["L3", 3],
+        ["L4", 4],
+        ["L5", 5],
+        [null, 6],
+        ["L7", 7],
+        ["L8", 8],
+        ["L9", 9],
+        ["L10", 10],
+      ];
+
+      expect(await distributionOf(counts)).toEqual([
+        ["L10", 10],
+        ["L9", 9],
+        ["L8", 8],
+        ["L7", 7],
+        [other, 6],
+        ["L5", 5],
+        ["L4", 4],
+        ["L3", 3],
+        ["L2", 2],
+        ["L1", 1],
+      ]);
+    });
   });
 
   it("acknowledgeSignal calls API and invalidates cache", async () => {

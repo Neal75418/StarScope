@@ -291,7 +291,7 @@ describe("sidecar cold start", () => {
   });
 
   it("logs a probe failure once per distinct error, not on every retry", async () => {
-    // 冷啟動期間每 500ms 落空一次，同一個錯誤只記一次（換了錯誤會再記一筆，這裡沒驗）
+    // 冷啟動期間每 500ms 落空一次，同一個錯誤只記一次
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     try {
       renderApp();
@@ -302,6 +302,28 @@ describe("sidecar cold start", () => {
       );
       expect(probeLogs).toHaveLength(1);
       expect(String(probeLogs[0][1])).toMatch(/Load failed/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("logs again when the probe starts failing for another reason", async () => {
+    // 先是連不上，接著 sidecar 起來了但 health 一直沒回應
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      renderApp();
+      await advance(1_000);
+      sidecarUp = true;
+      hangHealth = true;
+      await advance(3 * (FAST_PROBE_MS + PROBE_TIMEOUT_MS));
+
+      const reasons = warn.mock.calls
+        .filter(([message]) => String(message).includes("[sidecarConnection]"))
+        .map(([, reason]) => String(reason));
+      expect(reasons).toEqual([
+        expect.stringMatching(/Load failed/),
+        expect.stringMatching(/AbortError/),
+      ]);
     } finally {
       warn.mockRestore();
     }

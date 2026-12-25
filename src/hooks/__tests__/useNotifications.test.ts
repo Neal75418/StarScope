@@ -36,7 +36,7 @@ vi.mock("../useOSNotification", () => ({
     isGranted: false,
     isLoading: false,
     requestNotificationPermission: vi.fn(),
-    sendNotification: vi.fn(),
+    sendOSNotification: vi.fn(),
   }),
 }));
 

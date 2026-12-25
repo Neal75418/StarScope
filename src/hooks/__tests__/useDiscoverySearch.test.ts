@@ -104,7 +104,7 @@ describe("useDiscoverySearch", () => {
     expect(result.current.loading).toBe(false);
   });
 
-  it("loads more results via loadMore", async () => {
+  it("loads more results via loadMore, keeping the total the first page gave", async () => {
     const repo1 = makeDiscoveryRepo({ id: 1, full_name: "a/b" });
     const repo2 = makeDiscoveryRepo({ id: 2, full_name: "c/d" });
 
@@ -126,9 +126,10 @@ describe("useDiscoverySearch", () => {
 
     expect(result.current.hasMore).toBe(true);
 
+    // GitHub 每一頁各算一次總數，可能不一樣
     mockFetchResults.mockResolvedValueOnce({
       repos: [repo2],
-      totalCount: 2,
+      totalCount: 5,
       hasMore: false,
     });
 
@@ -139,6 +140,7 @@ describe("useDiscoverySearch", () => {
     await waitFor(() => {
       expect(result.current.repos).toHaveLength(2);
     });
+    expect(result.current.totalCount).toBe(2);
   });
 
   it("resets state for empty query", async () => {
@@ -331,9 +333,9 @@ describe("useDiscoverySearch", () => {
     });
   });
 
-  it("restoreState with keyword+period triggers correct search", async () => {
+  it("sends the keyword, the period and the filters together", async () => {
     mockFetchResults.mockResolvedValueOnce({
-      repos: [makeDiscoveryRepo({ full_name: "restored/repo" })],
+      repos: [makeDiscoveryRepo({ full_name: "vuejs/core" })],
       totalCount: 1,
       hasMore: false,
     });
@@ -341,17 +343,17 @@ describe("useDiscoverySearch", () => {
     const { result } = renderHook(() => useDiscoverySearch(), { wrapper: createWrapper() });
 
     act(() => {
-      result.current.executeSearch("restored-keyword", "weekly", { language: "Python" });
+      result.current.executeSearch("vue", "weekly", { language: "TypeScript" });
     });
 
     await waitFor(() => {
       expect(result.current.repos).toHaveLength(1);
-      expect(result.current.repos[0].full_name).toBe("restored/repo");
+      expect(result.current.repos[0].full_name).toBe("vuejs/core");
     });
 
     expect(mockFetchResults).toHaveBeenCalledWith(
-      expect.stringContaining("restored-keyword"),
-      expect.objectContaining({ language: "Python" }),
+      expect.stringMatching(/^vue created:>\S+ .*language:TypeScript$/),
+      { language: "TypeScript" },
       1,
       expect.anything()
     );

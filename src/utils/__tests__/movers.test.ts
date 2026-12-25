@@ -105,7 +105,7 @@ describe("computeMovers 的門檻與取樣", () => {
     expect(computeMovers(repos).threshold).toBeCloseTo(median * 10, 6);
   });
 
-  it("母體為偶數時取中間兩個的平均——那是實際上跑的那條路", () => {
+  it("母體為偶數時中位數取中間兩個的平均", () => {
     // 上面兩條驗門檻的，資料都是 3 個（奇數）：中位數是中間那個，驗不到取平均
     const repos = [
       repo({ id: 1, stars: 1010, stars_delta_1d: 10 }), // base=1000, relative=0.01

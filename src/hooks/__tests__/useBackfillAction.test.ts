@@ -288,6 +288,28 @@ describe("useBackfillAction", () => {
     );
   });
 
+  it("reads nothing again when the server refuses: nothing was written", async () => {
+    vi.mocked(apiClient.backfillStarHistory).mockResolvedValue(refused("TOO_MANY_STARS"));
+    const drawnFromSnapshots = [
+      queryKeys.starsChart.data(1, "30d"),
+      queryKeys.comparison.chart([1, 2], "all", false),
+      queryKeys.backfill.status(1),
+      ...latestStarsLists,
+    ];
+    for (const key of drawnFromSnapshots) client.setQueryData(key, []);
+
+    const { result } = renderHook(() => useBackfillAction(defaultProps), { wrapper });
+    await act(async () => {
+      await result.current.handleBackfill();
+    });
+
+    expect(result.current.errorMessage).not.toBeNull();
+    expect(
+      drawnFromSnapshots.filter((key) => client.getQueryState(key)?.isInvalidated !== false)
+    ).toEqual([]);
+    expect(keepRefetchingMock).not.toHaveBeenCalled();
+  });
+
   it("does not call a server error being offline", async () => {
     vi.mocked(apiClient.backfillStarHistory).mockRejectedValue(
       new apiClient.ApiError(500, "Server error")

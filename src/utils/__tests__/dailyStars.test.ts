@@ -200,7 +200,7 @@ describe("starAxisTicks", () => {
     partial: false,
   });
 
-  it("刻度間距一致——交給 Recharts 會切出 0/5K/9K/14K/18K 這種忽大忽小的標籤", () => {
+  it("刻度是整齊的數字、間距一致——交給 Recharts 會是 0/4.5K/9K/13.5K/18K", () => {
     const ticks = starAxisTicks([bar(17958), bar(17733), bar(3445)]);
 
     expect(ticks).toEqual([0, 5000, 10000, 15000, 20000]);

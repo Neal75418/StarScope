@@ -1,6 +1,6 @@
 /**
- * formatSignalDescription 測試：結構化參數齊全時依語系渲染模板；缺參數（舊資料列）時 fallback 顯示 DB 裡的
- * 英文 description，只驗 sudden_spike 缺 baseline_value 與 viral_hn 缺 context_title 兩種。
+ * formatSignalDescription 測試：結構化參數齊全時依語系渲染模板；缺任何一個（舊資料列）時 fallback 顯示 DB 裡的
+ * 英文 description。
  */
 import { describe, it, expect } from "vitest";
 import { formatSignalDescription } from "../signalCopy";
@@ -38,9 +38,27 @@ describe("formatSignalDescription", () => {
     expect(formatSignalDescription(s, zh)).toBe("突然飆升：每日 +130 顆星（平均每日 36）");
   });
 
-  it("sudden_spike 缺 baseline_value（舊資料列）→ fallback 原描述", () => {
-    const s = makeSignal({ baseline_value: null });
-    expect(formatSignalDescription(s, zh)).toBe("Sudden spike: +130 stars/day (vs avg 36/day)");
+  it.each([
+    ["rising_star", "star_count"],
+    ["rising_star", "velocity_value"],
+    ["sudden_spike", "velocity_value"],
+    ["sudden_spike", "baseline_value"],
+    ["breakout", "velocity_value"],
+    ["breakout", "baseline_value"],
+    ["viral_hn", "context_title"],
+    ["viral_hn", "velocity_value"],
+  ] as const)("%s 缺 %s（舊資料列）→ fallback 原描述", (signal_type, missing) => {
+    // 其餘的參數都給：少的只有那一個
+    const complete = makeSignal({
+      signal_type,
+      context_title: "Show HN: One",
+      description: "Old row, in English",
+    });
+    expect(formatSignalDescription(complete, zh)).not.toBe("Old row, in English");
+
+    expect(formatSignalDescription({ ...complete, [missing]: null }, zh)).toBe(
+      "Old row, in English"
+    );
   });
 
   it("rising_star：stars 用縮寫、velocity 一位小數", () => {
@@ -94,15 +112,5 @@ describe("formatSignalDescription", () => {
     });
     expect(formatSignalDescription(at, zh)).toBe(`HN 熱門：「${"B".repeat(50)}」（10 pts）`);
     expect(formatSignalDescription(over, zh)).toBe(`HN 熱門：「${"B".repeat(50)}…」（10 pts）`);
-  });
-
-  it("viral_hn 缺 context_title（舊資料列）→ fallback", () => {
-    const s = makeSignal({
-      signal_type: "viral_hn",
-      velocity_value: 528,
-      context_title: null,
-      description: 'Viral on HN: "Old row" (528 points)',
-    });
-    expect(formatSignalDescription(s, zh)).toBe('Viral on HN: "Old row" (528 points)');
   });
 });

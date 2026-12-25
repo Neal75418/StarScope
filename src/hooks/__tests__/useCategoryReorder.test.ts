@@ -22,6 +22,12 @@ function makeNode(id: number, name: string, sort_order: number): CategoryTreeNod
   };
 }
 
+/** 每個分類送出的新位置（id → sort_order）；同時送出，不看先後 */
+const sentOrders = () =>
+  Object.fromEntries(
+    vi.mocked(client.updateCategory).mock.calls.map(([id, update]) => [id, update.sort_order])
+  );
+
 describe("useCategoryReorder", () => {
   const mockOnTreeChange = vi.fn().mockResolvedValue(undefined);
 
@@ -42,8 +48,44 @@ describe("useCategoryReorder", () => {
       expect(mockOnTreeChange).toHaveBeenCalled();
     });
 
-    // 移完應該是 [C, A, B]，三個的位置都變了，所以送 3 次。只驗次數，沒有驗每一筆送出的 sort_order
+    // 移完應該是 [C, A, B]，三個的位置都變了，所以送 3 次
     expect(client.updateCategory).toHaveBeenCalledTimes(3);
+    expect(sentOrders()).toEqual({ 3: 0, 1: 1, 2: 2 });
+  });
+
+  it.each([
+    // 把 C 移到 B 前面：[A, C, B]，A 本來就是 0，不送
+    ["the stored order is 0, 1, 2", [0, 1, 2], { 3: 1, 2: 2 }],
+    // 刪過分類的會有空缺（後端刪除時不重新編號）：A 的位置沒變也要送，不送的話它還是 2，比 C 新的 1 大，會排到 C 後面
+    ["the stored order starts at 2", [2, 3, 4], { 1: 0, 3: 1, 2: 2 }],
+  ])("sends only the categories whose stored order changes when %s", async (_how, orders, sent) => {
+    const tree = orders.map((order, i) => makeNode(i + 1, "ABC"[i], order));
+
+    const { result } = renderHook(() => useCategoryReorder(tree, mockOnTreeChange));
+
+    act(() => {
+      result.current.reorder(3, 2);
+    });
+    await waitFor(() => {
+      expect(mockOnTreeChange).toHaveBeenCalled();
+    });
+
+    expect(sentOrders()).toEqual(sent);
+  });
+
+  it("moves a category down to the position it was dropped on", async () => {
+    const tree = [makeNode(1, "A", 0), makeNode(2, "B", 1), makeNode(3, "C", 2)];
+
+    const { result } = renderHook(() => useCategoryReorder(tree, mockOnTreeChange));
+
+    act(() => {
+      result.current.reorder(1, 2); // 把 A 拖到 B 的位置：[B, A, C]
+    });
+    await waitFor(() => {
+      expect(mockOnTreeChange).toHaveBeenCalled();
+    });
+
+    expect(sentOrders()).toEqual({ 2: 0, 1: 1 });
   });
 
   it("does nothing when activeId equals overId", () => {

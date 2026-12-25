@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { useWindowedBatchRepoData } from "../useWindowedBatchRepoData";
@@ -39,9 +39,17 @@ vi.mock("../../utils/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
 }));
 
+// 兩個批次端點對每個要求的 id 都回一格，這裡照做：只回一部分的話，沒回的那幾個算沒載入、會再抓一次，
+// 送出的次數就不對了
+const badgesFor = (ids: number[]) =>
+  Object.fromEntries(ids.map((id) => [String(id), { repo_id: id, badges: [] }]));
+const signalsFor = (ids: number[]) =>
+  Object.fromEntries(ids.map((id) => [String(id), { signals: [], total: 0 }]));
+
 describe("useWindowedBatchRepoData", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    // 還原成檔案開頭的假回應：clearAllMocks 只清呼叫紀錄，前一條換掉的實作、沒用完的 once 會留到下一條
+    vi.resetAllMocks();
   });
 
   it("returns empty dataMap when no repo IDs provided", () => {
@@ -110,9 +118,6 @@ describe("useWindowedBatchRepoData", () => {
 
     expect(result.current.error?.message).toBe("Network error");
     expect(result.current.loading).toBe(false);
-
-    // clearAllMocks 只清呼叫紀錄：這裡設的 reject 會留到下一條「does not re-fetch already loaded IDs」。
-    // 它沒有自己設 getContextBadgesBatch，整檔照順序跑時讀到的也是失敗，沒有載入成功
   });
 
   it("does not re-fetch already loaded IDs", async () => {
@@ -126,11 +131,13 @@ describe("useWindowedBatchRepoData", () => {
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
     });
+    expect(Object.keys(result.current.dataMap)).toEqual(["1", "2"]);
 
     const callCountBadges = vi.mocked(getContextBadgesBatch).mock.calls.length;
     const callCountSignals = vi.mocked(getRepoSignalsBatch).mock.calls.length;
 
-    // 同樣的 ID 再 rerender 一次，不會重新讀取
+    // 清單縮短再回到原樣（例如篩選之後清掉）：載入過的不會重新讀取
+    rerender({ ids: [2] });
     rerender({ ids: [1, 2] });
 
     // 把 microtask 跑完，確定沒有還在排隊的呼叫
@@ -144,38 +151,68 @@ describe("useWindowedBatchRepoData", () => {
     // 批次還在路上時可見範圍變了、但沒有新的 id 要抓：這一批要跑完、資料要存起來。
     // 在 effect 的 cleanup 中止的話，清單陣列不變時這些 id 會停在沒載入，直到可見範圍再變動或清單更新
     const { getContextBadgesBatch } = await import("../../api/client");
-    let resolveBadges: (() => void) | undefined;
+    let answerBadges: () => void = () => {};
+    // 跟真的 API 一樣，被中止就失敗
     vi.mocked(getContextBadgesBatch).mockImplementation(
-      () =>
-        new Promise((res) => {
-          resolveBadges = () => res(mockBadgesResponse);
+      (_ids, signal) =>
+        new Promise((resolve, reject) => {
+          answerBadges = () => resolve(mockBadgesResponse);
+          signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError"))
+          );
         })
     );
 
-    const { result } = renderHook(() => useWindowedBatchRepoData([1, 2], { debounceMs: 0 }));
+    // 同一個陣列：Watchlist 傳的是 useMemo 過的
+    const ids = [1, 2];
+    const { result } = renderHook(() => useWindowedBatchRepoData(ids, { debounceMs: 0 }));
+    expect(getContextBadgesBatch).toHaveBeenCalledTimes(1);
 
-    await waitFor(() => {
-      expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalled();
-    });
-
-    // 批次還在路上時改變可見範圍：要的還是 1、2，沒有新的要抓
+    // 批次還在路上時改變可見範圍：要的還是 1、2，沒有新的要抓。等新的範圍套用（debounce 0 也要一次計時器）再放行。
+    // 上面不能用 waitFor：等的時候第一次的 debounce 先套用一次範圍，這裡就成了第二次，被中止的 id 會因此重抓，看不到卡住
     act(() => {
       result.current.setVisibleRange({ start: 0, stop: 1 });
     });
-    await waitFor(() => {
-      expect(result.current.loading).toBe(true);
-    });
-
-    // 放行第一批：結果要進到 dataMap（視窗改變時就 abort 的話，會整批被丟掉）
-    await act(async () => {
-      resolveBadges?.();
-    });
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(result.current.loading).toBe(true);
+    await act(async () => answerBadges());
 
     await waitFor(() => {
       expect(result.current.dataMap[1]).toBeDefined();
       expect(result.current.dataMap[2]).toBeDefined();
       expect(result.current.loading).toBe(false);
     });
+    expect(getContextBadgesBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps what a replaced batch loaded when it comes back after the newer one", async () => {
+    // A 抓 1、2 還沒回來，視窗多了 3 由 B 抓、B 先回來；A 之後才回來：資料照樣要存，1、2 不重抓
+    const { getContextBadgesBatch, getRepoSignalsBatch } = await import("../../api/client");
+    let answerA: () => void = () => {};
+    vi.mocked(getRepoSignalsBatch).mockImplementation((ids) => Promise.resolve(signalsFor(ids)));
+    vi.mocked(getContextBadgesBatch)
+      .mockImplementationOnce(
+        (ids) =>
+          new Promise((resolve) => {
+            answerA = () => resolve(badgesFor(ids));
+          })
+      )
+      .mockImplementation((ids) => Promise.resolve(badgesFor(ids)));
+
+    const { result, rerender } = renderHook(
+      ({ ids }: { ids: number[] }) => useWindowedBatchRepoData(ids, { debounceMs: 0 }),
+      { initialProps: { ids: [1, 2] } }
+    );
+    rerender({ ids: [1, 2, 3] });
+    await waitFor(() => expect(Object.keys(result.current.dataMap)).toEqual(["3"]));
+    // A 還在路上就還算讀取中：讀不到的說明靠它決定要不要先留著（見 useRepoCardLoadProblems）
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => answerA());
+
+    await waitFor(() => expect(Object.keys(result.current.dataMap)).toEqual(["1", "2", "3"]));
+    expect(result.current.loading).toBe(false);
+    expect(vi.mocked(getContextBadgesBatch).mock.calls.map(([ids]) => ids)).toEqual([[1, 2], [3]]);
   });
 
   it("被取代批次的失敗不得汙染當前視窗的 error / batchOwnsData", async () => {
@@ -215,19 +252,6 @@ describe("useWindowedBatchRepoData", () => {
   });
 
   describe("when a batch fails", () => {
-    // 兩個批次端點對每個要求的 id 都回一格，這裡照做：只回一部分的話，沒回的那幾個算沒載入、會再抓一次，
-    // 送出的次數就不對了
-    const badgesFor = (ids: number[]) =>
-      Object.fromEntries(ids.map((id) => [String(id), { repo_id: id, badges: [] }]));
-    const signalsFor = (ids: number[]) =>
-      Object.fromEntries(ids.map((id) => [String(id), { signals: [], total: 0 }]));
-
-    afterEach(async () => {
-      const { getContextBadgesBatch, getRepoSignalsBatch } = await import("../../api/client");
-      vi.mocked(getContextBadgesBatch).mockReset();
-      vi.mocked(getRepoSignalsBatch).mockReset();
-    });
-
     it("fetches again what a replaced batch failed to load while it is still in view", async () => {
       // A 抓 1、2 還沒回來，視窗多了 3 由 B 抓、B 先成功；A 才失敗：1、2 從載入中的記號（ref）拿掉了，
       // 但 ref 變了不會讓 missingIds 重算，要另外觸發重抓才有資料
@@ -393,17 +417,6 @@ describe("useWindowedBatchRepoData", () => {
   });
 
   describe("追蹤清單重讀過（dataVersion 變了）", () => {
-    // clearAllMocks 不清 mock*Once 的佇列：某條測試失敗時，沒用完的 once 會漏到下一條
-    beforeEach(async () => {
-      const api = await import("../../api/client");
-      vi.mocked(api.getRepoSignalsBatch)
-        .mockReset()
-        .mockImplementation(() => Promise.resolve(mockSignalsResponse) as never);
-      vi.mocked(api.getContextBadgesBatch)
-        .mockReset()
-        .mockImplementation(() => Promise.resolve(mockBadgesResponse) as never);
-    });
-
     // 卡片上的「N 個活躍訊號」與情境徽章由這裡批次抓：卡片上的抓取、全部重新整理、背景抓取之後追蹤清單會重讀，
     // 這裡要跟著重抓（卡片怎麼採用新的一批見 useRepoCardData 與 useWindowedBatchRepoData.card.test）
 

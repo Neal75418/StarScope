@@ -9,7 +9,7 @@ import { render, screen, act, cleanup } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "../../lib/react-query";
 import { AppStatusProvider, useAppStatus } from "../../contexts/AppStatusContext";
-import { SLOW_PROBE_MS, useSidecarBlock } from "../sidecarConnection";
+import { SLOW_PROBE_MS, STARTUP_GRACE_MS, useSidecarBlock } from "../sidecarConnection";
 import { API_ENDPOINT } from "../../config";
 import { TAURI_EVENTS } from "../../constants/events";
 
@@ -158,6 +158,18 @@ describe("sidecar connection inside Tauri", () => {
     expect(screen.getByTestId("level")).toHaveTextContent("sidecar-down");
     expect(screen.getByTestId("block")).toHaveTextContent('"code":1');
     expect(healthCalls()).toBe(callsAtExit); // 沒有自動重啟：一直探也不會好
+  });
+
+  it("says why once Rust reports it, even though the app already said the engine is down", async () => {
+    // Rust 一直停在 starting、過了啟動時間，畫面先說沒有回應；之後才回報已結束時狀態還是 down，原因也要畫出來
+    renderApp();
+    await advance(STARTUP_GRACE_MS + 100);
+    expect(screen.getByTestId("level")).toHaveTextContent("sidecar-down");
+    expect(screen.getByTestId("block")).toHaveTextContent("none");
+
+    act(() => emitStatus({ kind: "exited", code: 1 }));
+
+    expect(screen.getByTestId("block")).toHaveTextContent('"kind":"exited"');
   });
 
   it("does not let a probe that was already in flight undo an exit", async () => {

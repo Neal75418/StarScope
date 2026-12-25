@@ -540,18 +540,30 @@ describe("useAlertRuleOperations", () => {
     expect(triggeredReadAgain()).toEqual([true, true]);
   });
 
-  it("handleToggle optimistically updates then calls API", async () => {
-    mockUpdateAlertRule.mockResolvedValue(undefined as never);
-
+  it("handleToggle switches the rule on the list before the API answers", async () => {
+    let answer: () => void = () => {};
+    mockUpdateAlertRule.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve(undefined as never);
+        })
+    );
+    // 兩條都開著：另一條跟著被關掉才看得出來
+    rules = [makeRule({ id: 1, enabled: true }), makeRule({ id: 2, enabled: true })];
     const { result } = renderOps();
 
-    await act(async () => {
-      await result.current.handleToggle(1);
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.handleToggle(1);
     });
-
-    // 有改清單，送出的是切換後的 enabled。是不是 API 回來之前就改，這條看不出來
-    expect(setRules).toHaveBeenCalled();
+    expect(rules.map((r) => r.enabled)).toEqual([false, true]);
     expect(mockUpdateAlertRule).toHaveBeenCalledWith(1, { enabled: false });
+
+    await act(async () => {
+      answer();
+      await pending;
+    });
+    expect(rules.map((r) => r.enabled)).toEqual([false, true]);
   });
 
   it("handleToggle reverts on API failure", async () => {

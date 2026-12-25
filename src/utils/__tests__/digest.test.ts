@@ -37,12 +37,31 @@ describe("mergeDigest", () => {
 
     const merged = mergeDigest(prev, next);
 
-    // 新的那一筆剛好也是重點：只照時間排也是這個順序，「重點在前」這裡沒有驗到
     expect(merged.items.map((i) => i.key)).toEqual(["release:2", "release:1"]);
     expect(merged.cursor.context_signal_id).toBe(2);
     // 「上次看過」要停在這次開 app 之前的那個時間，不能被剛剛自己推進的游標蓋掉
     expect(merged.last_seen_at).toBe("2026-09-22T00:00:00+00:00");
     expect(merged.other_total).toBe(1);
+  });
+
+  it("lists highlights first, newest first among highlights and among the rest", () => {
+    // 後抓到的不一定比較新（HN 與新版本用發布時間）：重點裡後到的比較舊，其他更新裡後到的比較新，
+    // 只照時間排、只分組不比時間，順序都不一樣
+    const prev = digest([
+      release("highlight-20", "highlight", "2026-09-20T00:00:00+00:00"),
+      release("other-21", "other", "2026-09-21T00:00:00+00:00"),
+    ]);
+    const next = digest([
+      release("highlight-19", "highlight", "2026-09-19T00:00:00+00:00"),
+      release("other-25", "other", "2026-09-25T00:00:00+00:00"),
+    ]);
+
+    expect(mergeDigest(prev, next).items.map((i) => i.key)).toEqual([
+      "highlight-20",
+      "highlight-19",
+      "other-25",
+      "other-21",
+    ]);
   });
 
   it("takes the newest response's cursor even when it went down", () => {

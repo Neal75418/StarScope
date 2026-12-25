@@ -13,7 +13,7 @@ describe("isLicenseSentinel", () => {
     expect(isLicenseSentinel("NOASSERTION")).toBe(true);
   });
 
-  it("NONE 也是——完全沒有授權檔時 GitHub 回這個", () => {
+  it("NONE 也是：SPDX 用來表示沒有授權的值", () => {
     expect(isLicenseSentinel("NONE")).toBe(true);
   });
 
