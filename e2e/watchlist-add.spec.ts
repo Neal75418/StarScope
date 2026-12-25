@@ -2,7 +2,7 @@
  * 「新增 repo 到追蹤清單」的端到端流程。
  *
  * 獨立成一支 spec 的理由：它會往共用 sidecar 的 DB 播種 repo，而
- * dashboard-widgets 的空狀態斷言（stat-card 數量為 0、onboarding 卡片可見）
+ * dashboard-widgets 的空狀態斷言（標題下面只有引導卡）
  * 只要在播種到清理之間的窗口載入就會紅。同一個 project 內不同檔案是不同
  * worker、會平行跑，光靠 browserName skip 擋不住——必須由 playwright.config
  * 的 db-mutating project（串行、單 worker、排在其他 project 之後）獨佔執行。

@@ -1,13 +1,13 @@
 /**
  * GitHub Connection E2E 測試。
- * 設定頁的 GitHub 連線區塊看得到、有按鈕；錯誤說明很長時關閉鈕不折行；診斷區塊顯示版本號與資料庫大小。
- * 連線狀態的內容（已連線或未連線）不驗。
+ * 設定頁的 GitHub 連線區塊說還沒連線、給連接的按鈕；錯誤說明很長時關閉鈕不折行；診斷區塊顯示版本號與資料庫大小。
+ * 已連線的樣子不驗：e2e 的 sidecar 一律沒有 token。
  */
 
 import { test, expect } from "@playwright/test";
 
 test.describe("GitHub Connection", () => {
-  test("shows connection status in settings", async ({ page }) => {
+  test("says GitHub is not connected and offers to connect", async ({ page }) => {
     await page.goto("/");
     await page.locator('[data-testid="nav-settings"]').click();
     await expect(page.locator('[data-testid="page-title"]')).toBeVisible({ timeout: 10000 });
@@ -15,8 +15,12 @@ test.describe("GitHub Connection", () => {
     const githubSection = page.locator("#github");
     await expect(githubSection).toBeVisible({ timeout: 5000 });
 
-    // 區塊裡第一顆按鈕看得到，不分辨是連接、重新整理（已連線時），還是讀取失敗的重試
-    await expect(githubSection.locator("button").first()).toBeVisible({ timeout: 5000 });
+    await expect(githubSection.getByText(/^(Not connected|未連線)$/)).toBeVisible({
+      timeout: 5000,
+    });
+    await expect(
+      githubSection.getByRole("button", { name: /^(Connect GitHub|連接 GitHub)$/ })
+    ).toBeVisible();
   });
 
   test("a long error keeps its dismiss button on one line", async ({ page }) => {

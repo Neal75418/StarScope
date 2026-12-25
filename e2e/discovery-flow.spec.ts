@@ -1,27 +1,26 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 /**
- * 探索頁的搜尋一律攔截，回傳固定資料。
+ * 探索頁的搜尋一律攔截，不送到 sidecar。
  *
- * 這些測試要驗的是 UI 接線——按下去會不會發搜尋、結果會不會顯示。e2e 的 sidecar 只連本機的
+ * 這些測試要驗的是 UI 接線——按下去有沒有照選的條件發搜尋、畫面上是不是那一次的結果：
+ * 攔截回一筆假的 repo，描述寫的就是這次收到的搜尋字串。e2e 的 sidecar 只連本機的
  * 假 GitHub（e2e/fake_github/server.py），假 GitHub 沒有搜尋端點：不攔的話 sidecar 的搜尋請求會拿到 501，
  * CI 的「Check fake GitHub got only expected requests」也會紅。
- * 「清空後再搜一次」那條只看第二次也有結果：攔截對任何關鍵字都回同樣兩筆，分不出是不是新的搜尋。
  *
  * GitHub 整合本身由 sidecar 的單元測試涵蓋。
  */
-function makeRepo(id: number, fullName: string) {
-  const [owner, name] = fullName.split("/");
+function resultFor(query: string | null) {
   return {
-    id,
-    full_name: fullName,
-    owner,
-    name,
-    description: `${name} description`,
+    id: 1,
+    full_name: "octo/result",
+    owner: "octo",
+    name: "result",
+    description: `searched: ${query}`,
     language: "TypeScript",
-    stars: 1000 + id,
-    forks: 100 + id,
-    url: `https://github.com/${fullName}`,
+    stars: 1001,
+    forks: 101,
+    url: "https://github.com/octo/result",
     topics: ["testing"],
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-08-01T00:00:00Z",
@@ -34,21 +33,20 @@ function makeRepo(id: number, fullName: string) {
 
 test.describe("Discovery Flow", () => {
   test.beforeEach(async ({ page }) => {
-    await page.route("**/api/discovery/search*", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
+    await page.route("**/api/discovery/search*", (route) => {
+      const query = new URL(route.request().url()).searchParams.get("q");
+      return route.fulfill({
+        json: {
           success: true,
           data: {
-            repos: [makeRepo(1, "facebook/react"), makeRepo(2, "vuejs/vue")],
-            total_count: 2,
+            repos: [resultFor(query)],
+            total_count: 1,
             page: 1,
             per_page: 30,
             has_more: false,
           },
           message: null,
-        }),
+        },
       });
     });
 
@@ -57,6 +55,10 @@ test.describe("Discovery Flow", () => {
     await page.locator('[data-testid="nav-discovery"]').click();
     await expect(page.locator('[data-testid="page-title"]')).toBeVisible({ timeout: 10000 });
   });
+
+  /** 畫面上那一筆結果寫著是哪個搜尋字串找到的（見 resultFor） */
+  const searchedFor = (page: Page) =>
+    page.locator('[data-testid="discovery-result-1"]').getByText(/^searched: /);
 
   test("discovery page loads with search bar", async ({ page }) => {
     await expect(page.locator('[data-testid="discovery-search-input"]')).toBeVisible({
@@ -76,9 +78,7 @@ test.describe("Discovery Flow", () => {
     await searchInput.fill("react");
     await page.locator('[data-testid="discovery-search-submit"]').click();
 
-    await expect(page.locator('[data-testid^="discovery-result-"]').first()).toBeVisible({
-      timeout: 15000,
-    });
+    await expect(searchedFor(page)).toHaveText("searched: react", { timeout: 15000 });
   });
 
   test("filter controls are visible", async ({ page }) => {
@@ -92,44 +92,31 @@ test.describe("Discovery Flow", () => {
 
     await dailyBtn.click();
 
-    await expect(
-      page
-        .locator('[data-testid="discovery-results"]')
-        .or(page.locator('[data-testid^="discovery-result-"]').first())
-    ).toBeVisible({ timeout: 30000 });
+    await expect(searchedFor(page)).toHaveText(
+      // 星數門檻每個期間不一樣，10 是今日的
+      /^searched: created:>\d{4}-\d{2}-\d{2} stars:>=10$/,
+      { timeout: 15000 }
+    );
   });
 
-  test("search input can be cleared and re-searched", async ({ page }) => {
+  test("a second search shows the results for the new keyword", async ({ page }) => {
     const searchInput = page.locator('[data-testid="discovery-search-input"]');
     await searchInput.fill("vue");
     await page.locator('[data-testid="discovery-search-submit"]').click();
-
-    await expect(page.locator('[data-testid^="discovery-result-"]').first()).toBeVisible({
-      timeout: 15000,
-    });
+    await expect(searchedFor(page)).toHaveText("searched: vue", { timeout: 15000 });
 
     await searchInput.clear();
     await searchInput.fill("svelte");
     await page.locator('[data-testid="discovery-search-submit"]').click();
 
-    await expect(page.locator('[data-testid^="discovery-result-"]').first()).toBeVisible({
-      timeout: 15000,
-    });
+    await expect(searchedFor(page)).toHaveText("searched: svelte", { timeout: 15000 });
   });
 
   test("filter-only search (language, no keyword) shows results", async ({ page }) => {
-    // 剛進探索頁沒有搜尋條件，「清除全部」不會出現，下面的 if 平常不會進去
-    const clearBtn = page.locator("button", { hasText: /清除全部|Clear all/i });
-    if (await clearBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await clearBtn.click();
-    }
-
     const langSelect = page.locator('[data-testid="filter-language"]');
     await langSelect.selectOption("Python");
 
-    await expect(page.locator('[data-testid^="discovery-result-"]').first()).toBeVisible({
-      timeout: 15000,
-    });
+    await expect(searchedFor(page)).toHaveText("searched: language:python", { timeout: 15000 });
   });
 });
 

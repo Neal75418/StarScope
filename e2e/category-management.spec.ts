@@ -58,7 +58,7 @@ test.describe("Category Management", () => {
     }
   });
 
-  test("category node shows repo count", async ({ page, request, browserName }) => {
+  test("a new category shows a repo count of 0", async ({ page, request, browserName }) => {
     // 自備前置資料：API 播種一個 sentinel 分類再驗節點——空 DB 時直接 skip 的話，
     // 隔離環境下等於永遠不跑。
     const uniqueName = `E2E-Count-${browserName}-${Date.now()}`;
@@ -74,8 +74,8 @@ test.describe("Category Management", () => {
 
       const node = sidebar.locator(".category-node", { hasText: uniqueName });
       await expect(node).toBeVisible({ timeout: 10000 });
-      // 空分類的數量是 0。這裡讀的是整列文字，名稱裡的時間戳也可能含 0，不是只看數量那一格
-      await expect(node).toContainText("0");
+      // 只看數量那一格：名稱裡的時間戳也可能含 0，讀整列文字分不出來
+      await expect(node.locator(".category-count")).toHaveText("0");
     } finally {
       await removeCategoryByName(request, uniqueName);
     }

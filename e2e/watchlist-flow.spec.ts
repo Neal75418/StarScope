@@ -1,9 +1,7 @@
 import { test, expect, type Locator } from "@playwright/test";
 import { SIDECAR } from "./helpers";
 
-// 本檔不新增也不刪除 repo，可以跨瀏覽器平行跑。送到 sidecar 的寫入請求只有批次操作那幾條的 digest/seen
-// （推進摘要的游標，逐欄取最大值，重送無害）。會播種 repo 的新增流程在 watchlist-add.spec.ts
-// （db-mutating project）
+// 本檔不寫資料庫，可以跨瀏覽器平行跑。會播種 repo 的新增流程在 watchlist-add.spec.ts（db-mutating project）
 
 test.describe("Watchlist Flow", () => {
   test.beforeEach(async ({ page }) => {
@@ -165,6 +163,8 @@ test.describe("Watchlist batch actions", () => {
       })
     );
     await page.route(`${SIDECAR}/api/export/watchlist.csv`, (route) => route.abort());
+    // 追蹤清單不是空的，儀表板會把摘要標成看過、推進共用資料庫的游標：攔下來，不送到 sidecar
+    await page.route(`${SIDECAR}/api/digest/seen`, (route) => route.abort());
     await page.goto("/");
     await page.waitForSelector('[data-testid="page-title"]', { timeout: 15000 });
     await page.locator('[data-testid="nav-watchlist"]').click();

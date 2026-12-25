@@ -116,8 +116,7 @@ test.describe("Import & Export", () => {
     await expect(section).toBeVisible({ timeout: 10000 });
 
     const resetBtn = section.locator("button.btn-danger");
-    if ((await resetBtn.count()) === 0) return;
-
+    await expect(resetBtn).toBeVisible();
     await resetBtn.click();
 
     const dialog = page.locator('div[role="alertdialog"]');

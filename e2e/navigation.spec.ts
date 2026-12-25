@@ -251,23 +251,44 @@ test.describe("Settings side menu", () => {
     const items = page.locator(".settings-nav-item");
     // 倒數第二項：它停的位置離頁尾很近，反白要是改成跟著捲動位置走，會落在最後一項
     const picked = (await items.count()) - 2;
-    const frozen = await page.evaluateHandle(() => {
-      const state = { at: -1 };
-      let scrolls = 0;
+    // 第 5 次 scroll 事件、或捲過全程的四分之一就停頓，看哪個先到：機器忙的時候 WebKit 整段捲動只發幾次，數不到 5
+    const freeze = await page.evaluateHandle(() => {
+      const state = { armed: false, scrolls: 0, left: 0 };
       window.addEventListener("scroll", () => {
-        scrolls += 1;
-        if (scrolls !== 5) return;
-        state.at = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+        if (!state.armed) return;
+        state.scrolls += 1;
+        const whole = document.documentElement.scrollHeight - window.innerHeight;
+        if (state.scrolls < 5 && window.scrollY < whole / 4) return;
+        state.armed = false;
+        state.left = whole - window.scrollY;
         const until = performance.now() + 300;
         while (performance.now() < until);
       });
       return state;
     });
 
-    await items.nth(picked).click();
+    // 先等頁面靜下來。還在播進場動畫時就點的話，Playwright 會自己先捲一次頁面，分不出是誰捲的
+    await items.nth(picked).hover();
     await scrollSettled(page);
 
-    expect(await frozen.evaluate((state) => state.at), "還有多少沒捲時停頓").toBeGreaterThan(200);
+    // 機器很忙時一格畫面就捲掉一大段，停頓會落在快捲完的地方、測不到途中：回到第一項再來一次。
+    // 只有這種情況重來，點了卻沒捲就是壞了
+    let left = 0;
+    for (let tries = 0; tries < 3 && left <= 200; tries += 1) {
+      if (tries > 0) {
+        await items.first().click();
+        await scrollSettled(page);
+      }
+      await freeze.evaluate((state) => Object.assign(state, { armed: true, scrolls: 0, left: 0 }));
+      await items.nth(picked).click();
+      await expect
+        .poll(() => freeze.evaluate((state) => state.scrolls), "點了有捲動")
+        .toBeGreaterThan(0);
+      await scrollSettled(page);
+      left = await freeze.evaluate((state) => state.left);
+    }
+
+    expect(left, "停頓時還有多少沒捲").toBeGreaterThan(200);
     expect(await highlighted(page)).toEqual([picked]);
   });
 

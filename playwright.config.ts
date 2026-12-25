@@ -19,6 +19,7 @@ const DB_MUTATING_SPECS = [
   "**/watchlist-add.spec.ts",
   "**/settings-persistence.spec.ts",
   "**/focus-rescue-delete.spec.ts",
+  "**/for-you-feed.spec.ts",
 ];
 
 // noinspection JSUnusedGlobalSymbols — Playwright 依檔名慣例載入本檔，不經由 import。
@@ -46,8 +47,9 @@ export default defineConfig({
   //     這一輪剩下的時間可能停在錯的值
   //   - 刪分類、看焦點移到哪一列（focus-rescue-delete）：它會連續建三個分類，別的 spec 剛好同時建的插進中間，
   //     落點就不一樣
+  //   - 加興趣（for-you-feed）：資料庫裡一有興趣，別的 spec 開探索頁時前端就自己送「產生推薦」，去打假 GitHub 沒有的搜尋端點
   // 代價：這些 spec 只在 chromium 跑，且前面任一 project 失敗時不會執行。
-  // 只新增自己專屬名稱的資料、跑完就清掉，斷言也不會因為別人的資料而紅的（category-management、for-you-feed）不用收，
+  // 只新增自己專屬名稱的資料、跑完就清掉，跟它同時跑的 spec 不受影響的（category-management）不用收，
   // 規則見 e2e/helpers.ts 開頭
   projects: [
     {

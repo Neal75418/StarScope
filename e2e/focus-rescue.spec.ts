@@ -1,8 +1,7 @@
 /**
  * 焦點救援與還焦點在真的瀏覽器裡的行為：jsdom 量不到的 Tab 順序、按住不放的按鍵、:focus-visible 外框。
- * 不需要進 DB_MUTATING_SPECS：測試的操作會送出的寫入都攔下來、不送到 sidecar（要驗按了幾次的另外計數）；斷言要看的資料
- * 用 route 回固定的，其他照常讀。例外是開探索頁的那幾條：別的 spec 剛好加了興趣時，前端會自己送「產生推薦」，這裡沒有攔，
- * 斷言也不看它。
+ * 不需要進 DB_MUTATING_SPECS：每一組都攔下會寫入的請求、不送到 sidecar（blockWrites；要驗按了幾次的另外計數）；
+ * 斷言要看的資料用 route 回固定的，其他照常讀。
  * 除了只在 chromium 跑的滑鼠情境，一律用鍵盤操作：螢幕鎖定時 WebKit 收不到滑鼠事件。
  */
 
@@ -104,13 +103,16 @@ const searchPage = (ids: number[], page: number, total: number) => ({
   },
 });
 
+/** 這一個的卡片比別張高：描述佔滿兩行（再長也只顯示兩行），還有一個徽章（見 mockWatchlist） */
+const TALL_REPO_ID = 2;
+
 const watchlistRepos = [1, 2, 3].map((id) => ({
   id,
   owner: "octo",
   name: `repo-${id}`,
   full_name: `octo/repo-${id}`,
   url: `https://github.com/octo/repo-${id}`,
-  description: "Sample repository",
+  description: id === TALL_REPO_ID ? "Sample repository. ".repeat(40) : "Sample repository",
   language: "TypeScript",
   added_at: "2026-11-01T00:00:00Z",
   updated_at: "2026-11-10T00:00:00Z",
@@ -162,7 +164,7 @@ const categoryTree = ["Frontend", "Backend", "Tools"].map((name, index) => ({
   children: [],
 }));
 
-/** 追蹤清單與分類都用假資料（不寫進共用的 DB）；分類的讀取由回傳值控制 */
+/** 追蹤清單、徽章與分類都用假資料（不寫進共用的 DB）；分類的讀取由回傳值控制 */
 async function mockWatchlist(page: Page) {
   await page.route(`${SIDECAR}/api/repos`, (route) =>
     route.request().method() === "GET"
@@ -171,11 +173,25 @@ async function mockWatchlist(page: Page) {
         })
       : route.abort()
   );
-  // 追蹤清單不是空的，儀表板會把摘要標成看過（推進共用 DB 的游標）：照送來的游標回，不送到 sidecar
-  await page.route(`${SIDECAR}/api/digest/seen`, (route) =>
-    route.fulfill({
-      json: { success: true, data: route.request().postDataJSON().cursor, message: null },
-    })
+  // 兩個批次讀取用 POST，不在這裡回的話會被 blockWrites 攔掉，卡片就改成各自讀、沒有徽章
+  const byRepo = <T>(data: (id: number) => T) => ({
+    json: {
+      success: true,
+      data: { results: Object.fromEntries(watchlistRepos.map(({ id }) => [id, data(id)])) },
+    },
+  });
+  const badge = {
+    type: "hn",
+    label: "HN: 528 pts",
+    url: "https://news.ycombinator.com/item?id=1",
+    score: 528,
+    is_recent: true,
+  };
+  await page.route(`${SIDECAR}/api/context/badges/batch`, (route) =>
+    route.fulfill(byRepo((id) => ({ repo_id: id, badges: id === TALL_REPO_ID ? [badge] : [] })))
+  );
+  await page.route(`${SIDECAR}/api/early-signals/batch`, (route) =>
+    route.fulfill(byRepo(() => ({ signals: [], total: 0 })))
   );
   return controlRead(page, `${SIDECAR}/api/categories/tree`, (route) =>
     route.fulfill({
@@ -185,6 +201,8 @@ async function mockWatchlist(page: Page) {
 }
 
 test.describe("Focus rescue", () => {
+  test.beforeEach(async ({ page }) => blockWrites(page));
+
   test("closing a dialog with Enter and pressing Tab before letting go moves on from the button that opened it", async ({
     page,
     browserName,
@@ -231,11 +249,6 @@ test.describe("Focus rescue", () => {
     await openPage(page, "nav-discovery");
     const filters = page.getByTestId("discovery-filters");
     await expect(filters).toBeVisible({ timeout: 10000 });
-    const clearAll = page.getByRole("button", { name: /^(Clear all|清除全部)$/ });
-    if (await clearAll.isVisible()) {
-      await clearAll.focus();
-      await page.keyboard.press("Enter");
-    }
     await page.getByTestId("filter-language").selectOption({ index: 1 });
     await filters.getByRole("combobox", { name: /^(All Licenses|所有授權)$/ }).selectOption({
       index: 1,
@@ -252,6 +265,10 @@ test.describe("Focus rescue", () => {
       .getAttribute("aria-labelledby");
     const nextTag = page.locator(`[aria-labelledby="${nextLabelId}"]`);
 
+    // 拿掉語言之後的那一次搜尋
+    const lastSearch = page.waitForResponse(
+      (res) => res.url().includes("/api/discovery/search") && !res.url().includes("language")
+    );
     await removeButtons.first().focus();
     const maxGap = await holdKey(page, "Enter", 5);
 
@@ -265,6 +282,8 @@ test.describe("Focus rescue", () => {
     // 從標籤本身往下走，下一個是它自己的 ×
     await page.keyboard.press(tabKey(browserName));
     await expect(nextTag.getByRole("button")).toBeFocused();
+    // 等它回完才結束：還沒回的請求在 WebKit 關頁時會被送到後端
+    await lastSearch;
   });
 
   test("the page title shows a focus ring when focus is moved there after using the keyboard", async ({
@@ -434,6 +453,11 @@ async function expectWholeRing(rows: Locator, count: number) {
   }
 }
 
+/** 等 TALL_REPO_ID 的徽章出現。沒有徽章的話，清單估計的列高就放得下它，看不出列高有沒有照內容量 */
+async function badgeShown(page: Page) {
+  await expect(page.locator(".context-badge")).toHaveCount(1, { timeout: 10000 });
+}
+
 test.describe("Focus ring on list rows inside clipping containers", () => {
   // 列貼著會捲動或裁切的容器，外框畫在框外會被裁掉：救援把焦點移到的列、用 Tab 走到的選取模式卡片，用鍵盤的人都要看得到整圈外框
   test.beforeEach(async ({ page }) => blockWrites(page));
@@ -464,6 +488,7 @@ test.describe("Focus ring on list rows inside clipping containers", () => {
     const tree = await mockWatchlist(page);
     try {
       await openPage(page, "nav-watchlist");
+      await badgeShown(page);
 
       await expectWholeRing(page.locator('.repo-card[tabindex="-1"]'), watchlistRepos.length);
     } finally {
@@ -480,6 +505,7 @@ test.describe("Focus ring on list rows inside clipping containers", () => {
       await openPage(page, "nav-watchlist");
       const enter = page.getByTestId("enter-selection-btn");
       await expect(enter).toBeVisible({ timeout: 10000 });
+      await badgeShown(page);
       await enter.focus();
       await page.keyboard.press("Enter");
 
@@ -722,6 +748,8 @@ test.describe("Focus stays clear of the fixed app header", () => {
 });
 
 test.describe("Focus after a retry works", () => {
+  test.beforeEach(async ({ page }) => blockWrites(page));
+
   test("holding Enter on retry until the diagnostics come back does not press the button focus lands on", async ({
     page,
   }) => {

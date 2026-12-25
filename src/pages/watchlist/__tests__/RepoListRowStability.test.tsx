@@ -68,7 +68,7 @@ describe("RepoList 的 rowComponent 穩定性與 row key", () => {
   it("sizes rows by what they actually measure, not by fixed heights", () => {
     // 寫死的列高蓋不住會變的內容（HN 討論面板、回填列換行、重讀失敗多一列）：超出的部分被裁掉、下一張卡貼上來。
     // jsdom 量不到版面，這裡只守「給 List 的是 useDynamicRowHeight 的量測快取」。
-    // e2e/focus-rescue.spec.ts 只驗圖表收合、描述一行、沒有徽章的卡片沒有被裁；更高的要自己在瀏覽器裡看
+    // e2e/focus-rescue.spec.ts 驗圖表收合的卡片沒有被裁（含描述兩行、帶徽章的）；更高的要自己在瀏覽器裡看
     render(
       <RepoList
         repos={[makeRepo(1)]}

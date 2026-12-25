@@ -1,10 +1,11 @@
 /**
  * Alert Rules E2E 測試。
- * 設定頁的警報規則區塊看得到、清單或空狀態會出現、建立表單打得開且有基本欄位。
+ * 設定頁的警報規則區塊：清單或空狀態會出現、建立表單打得開且有基本欄位、條件選得到 sidecar 給的每一種訊號。
  * 不送出表單，也不驗啟用／停用與刪除。
  */
 
 import { test, expect } from "@playwright/test";
+import { SIDECAR } from "./helpers";
 
 test.describe("Alert Rules", () => {
   test.beforeEach(async ({ page }) => {
@@ -12,11 +13,6 @@ test.describe("Alert Rules", () => {
     await page.waitForSelector('[data-testid="page-title"]', { timeout: 15000 });
     await page.locator('[data-testid="nav-settings"]').click();
     await expect(page.locator('[data-testid="page-title"]')).toBeVisible({ timeout: 10000 });
-  });
-
-  test("alerts section is visible with signal type info", async ({ page }) => {
-    const alertsSection = page.locator('[data-testid="alerts-section"]');
-    await expect(alertsSection).toBeVisible({ timeout: 10000 });
   });
 
   test("alert rule list shows rules or empty state", async ({ page }) => {
@@ -33,7 +29,9 @@ test.describe("Alert Rules", () => {
   // 會永遠 0 命中：按鈕找不到就該紅，不是跳過——條件 skip 的話，兩條測試會一直靜默不跑。
   const CREATE_BTN = 'button:has-text("Create Alert"), button:has-text("建立警報")';
 
-  test("create alert button opens form", async ({ page }) => {
+  test("create alert button opens a form with name, condition, operator and threshold", async ({
+    page,
+  }) => {
     const alertsSection = page.locator('[data-testid="alerts-section"]');
     await expect(alertsSection).toBeVisible({ timeout: 10000 });
 
@@ -41,21 +39,32 @@ test.describe("Alert Rules", () => {
 
     const form = page.locator(".alert-rule-form");
     await expect(form).toBeVisible({ timeout: 5000 });
+    await expect(form.getByRole("textbox", { name: /^(Alert Name|警報名稱)$/ })).toBeVisible();
+    await expect(form.getByRole("combobox", { name: /^(Condition|條件)$/ })).toBeVisible();
+    await expect(form.getByRole("combobox", { name: /^(Operator|運算子)$/ })).toBeVisible();
+    await expect(form.getByRole("spinbutton", { name: /^(Threshold|閾值)$/ })).toBeVisible();
+    await expect(form.locator('button[type="submit"]')).toBeVisible();
   });
 
-  test("alert rule form has required fields", async ({ page }) => {
-    const alertsSection = page.locator('[data-testid="alerts-section"]');
-    await expect(alertsSection).toBeVisible({ timeout: 10000 });
+  test("every signal type the sidecar reports can be picked as the condition", async ({
+    page,
+    request,
+  }) => {
+    const reported = await request.get(`${SIDECAR}/api/alerts/signal-types`);
+    const types = (await reported.json()).data.map((signal: { type: string }) => signal.type);
+    expect(types.length).toBeGreaterThan(0);
 
-    await alertsSection.locator(CREATE_BTN).click();
+    await page.locator('[data-testid="alerts-section"]').locator(CREATE_BTN).click();
 
-    const form = page.locator(".alert-rule-form");
-    await expect(form).toBeVisible({ timeout: 5000 });
-
-    // 第一個輸入欄位與送出鈕看得到；下拉至少兩個（訊號類型、運算子），input 至少兩個
-    await expect(form.locator("input").first()).toBeVisible();
-    expect(await form.locator("select").count()).toBeGreaterThanOrEqual(2);
-    expect(await form.locator("input").count()).toBeGreaterThanOrEqual(2);
-    await expect(form.locator('button[type="submit"]')).toBeVisible();
+    const condition = page.locator("#alert-rule-signal");
+    const options = condition.locator("option");
+    await expect
+      .poll(() => options.evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value)))
+      .toEqual(types);
+    expect(await options.allTextContents(), "選項都有字").not.toContain("");
+    for (const type of types) {
+      await condition.selectOption(type);
+      await expect(condition).toHaveValue(type);
+    }
   });
 });

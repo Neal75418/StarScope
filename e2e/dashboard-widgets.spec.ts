@@ -18,21 +18,20 @@ test.describe("Dashboard", () => {
     await expect(page.locator('[data-testid="dashboard-onboard"]')).toBeVisible({
       timeout: 10000,
     });
-    // 空狀態只有引導卡，取代各區塊各自喊「沒資料」：抽查近 7 天摘要沒有畫出來。
-    // 統計卡預設就沒開，有沒有引導卡都不會畫
-    expect(await page.locator(".stat-card").count()).toBe(0);
-    expect(await page.locator(".weekly-summary").count()).toBe(0);
+    // 標題下面只有引導卡，取代各區塊各自喊「沒資料」。整頁列出來比：挑幾個區塊看它們不在的話，
+    // 別的區塊多畫出來、或挑的那幾個改了名字都看不出來
+    const sections = page.locator(".dashboard-page > *");
+    expect(await sections.evaluateAll((all) => all.map((el) => el.className))).toEqual([
+      "page-header",
+      "dashboard-onboard",
+    ]);
   });
 
   test("onboarding CTA navigates to Discover", async ({ page }) => {
     await page.locator('[data-testid="dashboard-onboard-cta"]').click();
 
-    // 探索頁預設畫面：每日推薦這一區（沿用 for-you-feed.spec 的判準）
-    const feed = page.locator(
-      '[data-testid="for-you-feed"], [data-testid="feed-empty-state"], ' +
-        '[data-testid="feed-generate-error"]'
-    );
-    await expect(feed.first()).toBeVisible({ timeout: 15000 });
+    // 探索頁預設是每日推薦這一區；e2e 的資料庫沒有興趣，停在空狀態
+    await expect(page.locator('[data-testid="feed-empty-state"]')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-testid="nav-discovery"]')).toHaveClass(/active/);
   });
 

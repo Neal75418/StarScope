@@ -28,6 +28,15 @@ const mockSearchRepos = vi.mocked(searchRepos);
 
 describe("searchHelpers", () => {
   describe("buildCombinedQuery", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2024-06-15T12:00:00Z"));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     it("returns keyword only when no period or language", () => {
       expect(buildCombinedQuery("react", undefined, undefined)).toBe("react");
     });
@@ -36,48 +45,34 @@ describe("searchHelpers", () => {
       expect(buildCombinedQuery("", undefined, undefined)).toBe("");
     });
 
-    it("includes period-based date and stars filters", () => {
-      const result = buildCombinedQuery("react", "weekly", undefined);
-      expect(result).toContain("react");
-      expect(result).toContain("created:>");
-      expect(result).toContain("stars:>=50");
-    });
-
-    it("includes language filter", () => {
-      const result = buildCombinedQuery("react", undefined, "TypeScript");
-      expect(result).toContain("react");
-      expect(result).toContain("language:TypeScript");
-    });
+    it.each([
+      ["daily", "react created:>2024-06-14 stars:>=10"],
+      ["weekly", "react created:>2024-06-08 stars:>=50"],
+      ["monthly", "react created:>2024-05-16 stars:>=100"],
+      ["yearly", "react created:>2023-06-16 stars:>=500"],
+    ] as const)(
+      "limits a %s search by that period's start date and star count",
+      (period, query) => {
+        expect(buildCombinedQuery("react", period, undefined)).toBe(query);
+      }
+    );
 
     it("combines all filters", () => {
-      const result = buildCombinedQuery("web", "daily", "JavaScript");
-      expect(result).toContain("web");
-      expect(result).toContain("created:>");
-      expect(result).toContain("stars:>=10");
-      expect(result).toContain("language:JavaScript");
+      expect(buildCombinedQuery("web", "daily", "JavaScript")).toBe(
+        "web created:>2024-06-14 stars:>=10 language:JavaScript"
+      );
     });
 
     it("trims keyword whitespace", () => {
+      expect(buildCombinedQuery("  react ", undefined, undefined)).toBe("react");
       expect(buildCombinedQuery("  ", undefined, undefined)).toBe("");
     });
 
     it("separates qualifiers with spaces — GitHub search needs that exact shape", () => {
-      // 上面帶條件的三條用 toContain 逐片段檢查，看不出分隔符："react,language:TypeScript" 一樣包含
-      // "react" 與 "language:TypeScript"。分隔符要是空格：改成逗號的話 GitHub 不把 language: 當成篩選條件，
-      // 別的語言也會搜到
+      // 分隔符要是空格：改成逗號的話 GitHub 不把 language: 當成篩選條件，別的語言也會搜到
       expect(buildCombinedQuery("react", undefined, "TypeScript")).toBe(
         "react language:TypeScript"
       );
-    });
-
-    it("keeps every qualifier as its own space-delimited token", () => {
-      // 日期是隨當天變動的，所以不比對完整字串，改成驗「切開之後每個
-      // qualifier 各自成立」——這樣同樣看得見分隔符，又不會每天過期
-      const parts = buildCombinedQuery("web", "daily", "JavaScript").split(" ");
-      expect(parts).toContain("web");
-      expect(parts).toContain("stars:>=10");
-      expect(parts).toContain("language:JavaScript");
-      expect(parts.some((p) => p.startsWith("created:>"))).toBe(true);
     });
   });
 
