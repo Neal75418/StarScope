@@ -182,7 +182,7 @@ def _build_snapshot_maps(
     """一次查詢預載快照：({repo_id: 最近 SUDDEN_SPIKE_LOOKBACK_SNAPSHOTS 筆，由新到舊}, {repo_id: 最新一筆})。
 
     前者供 detect_sudden_spike，後者供 rising_star／breakout／viral_hn；沒有快照的 repo 兩份都不在裡面。
-    在資料庫裡就只取這幾筆：快照保留 90 天（可調），全部讀出來再截斷的話每輪多讀好幾倍用不到的列。
+    在資料庫裡就只取這幾筆：抓取的快照留 90 天（可調）、回填的一直留著，全部讀出來再截斷的話每輪多讀好幾倍用不到的列。
     依筆數取、不用日期下界：sudden_spike 看的是最近幾筆（SUDDEN_SPIKE_LOOKBACK_SNAPSHOTS 是筆數不是天數）。
     """
     rank = func.row_number().over(

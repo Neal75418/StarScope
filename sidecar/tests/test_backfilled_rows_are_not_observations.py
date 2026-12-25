@@ -137,7 +137,7 @@ class TestTheComparison:
 
         assert [p["forks"] for p in points] == [None, 0.0, 10.0, None]
         assert [p["open_issues"] for p in points] == [None, 0.0, 25.0, None]
-        # 星數照舊以第一列為基期：回填的星數是那一天的
+        # 星數的基期是範圍內的第一列，回填的也算：它的星數是那一天的
         assert points[0]["stars"] == 0.0
 
 

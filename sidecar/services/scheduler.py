@@ -28,7 +28,6 @@ from sqlalchemy.orm import Query, Session, aliased
 from constants import (
     CONTEXT_FETCH_INTERVAL_MINUTES,
     RELEASE_FETCH_INTERVAL_MINUTES,
-    DEFAULT_SNAPSHOT_RETENTION_DAYS,
     MAX_SNAPSHOT_RETENTION_DAYS,
     MIN_SNAPSHOT_RETENTION_DAYS,
 )
@@ -46,7 +45,7 @@ from services.github import (
     note_core_rate_limit,
 )
 from services.alerts import check_all_alerts
-from services.snapshot import update_repo_from_github
+from services.snapshot import parse_snapshot_retention_days, update_repo_from_github
 from services.backup import backup_database
 from services.settings import get_setting, set_setting
 from schemas.time import to_utc_iso
@@ -271,13 +270,8 @@ def _snapshot_retention_days(log: logging.LoggerAdapter) -> int | None:
     except Exception as e:
         log.warning(f"讀取快照保留天數失敗，這一輪不清理快照: {e}")
         return None
-    if value is None:
-        return DEFAULT_SNAPSHOT_RETENTION_DAYS
-    try:
-        days = int(value)
-    except ValueError:
-        days = None
-    if days is None or not MIN_SNAPSHOT_RETENTION_DAYS <= days <= MAX_SNAPSHOT_RETENTION_DAYS:
+    days = parse_snapshot_retention_days(value)
+    if days is None:
         log.warning(
             f"快照保留天數的設定值 {value!r} 不是 {MIN_SNAPSHOT_RETENTION_DAYS}–{MAX_SNAPSHOT_RETENTION_DAYS} "
             f"之間的整數，這一輪不清理快照"
@@ -305,7 +299,7 @@ def cleanup_snapshots_for_collection() -> str | None:
     回傳沒清成時的一句說明（背景收集器併進心跳；App 啟動不看），清完或沒得刪時回 None。保留天數讀不到或存的值不合法時
     這一輪不清，也算沒清成。
     不看距上次清理多久：刪的是日期早於「今天減保留天數」的列，同一天裡清過一次之後，下一輪通常沒得刪，只花讀設定與一次
-    走索引的 DELETE（150 個 repo × 730 天實測約 3 ms）。
+    走索引的 DELETE（150 個 repo × 730 天實測約 3 ms；舊日期的回填列每一輪都會掃過，有十萬列時約 30 ms）。
     不用 _job_context：背景收集器每小時一輪、幾乎每輪都沒得刪，開始與完成那兩行會讓沒有輪替的 jobs.log 每輪多兩行。
     沒得刪時不寫日誌；刪到東西時 cleanup_old_snapshots 記刪了幾筆（寫清理時間的 set_setting 另記一行），失敗時記 traceback；
     保留天數讀不到或不合法時記的那一行帶這一步的 job_id
@@ -686,11 +680,15 @@ async def generate_feed_job() -> None:
 
 def cleanup_old_snapshots(retention_days: int = 90) -> int | None:
     """
-    刪掉日期早於「今天（UTC）減保留天數」的快照，防止資料庫無限增長。
+    刪掉日期早於「今天（UTC）減保留天數」的快照，防止資料庫無限增長。只刪抓取寫下的列（RepoSnapshot.observed）。
+
+    回填（routers/star_history.py）新建的列不刪：那是使用者按「回填歷史」要的舊日子，照保留天數刪的話，按完下一輪收集就沒了。
+    只有按回填才會多，不會自己一直長（超過 5000 顆星的 repo 不給回填）。回填時本來就有的抓取列照樣會過期，
+    之後曲線中間會空一段，再按一次回填就補回來。
 
     每個 repo 日期最新的那一列一律留著，不管多舊：目前的星數讀的是最新日期那一列（services/queries.py），
-    封存或一直抓不到的 repo 才不會整個沒有資料。看日期、不看 id：回填（routers/star_history.py）新建的舊日期列
-    id 比抓取寫下的大。(repo_id, snapshot_date) 唯一，最新日期只有一列。
+    封存或一直抓不到的 repo 才不會整個沒有資料。看日期、不看 id：回填新建的舊日期列 id 比抓取寫下的大。
+    (repo_id, snapshot_date) 唯一，最新日期只有一列。
 
     Args:
         retention_days: 快照保留天數（預設 90 天）
@@ -712,6 +710,7 @@ def cleanup_old_snapshots(retention_days: int = 90) -> int | None:
             deleted = (
                 db.query(RepoSnapshot)
                 .filter(
+                    RepoSnapshot.observed,
                     RepoSnapshot.snapshot_date < cutoff,
                     RepoSnapshot.snapshot_date < latest_date,
                 )

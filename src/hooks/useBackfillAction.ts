@@ -80,7 +80,7 @@ export function useBackfillAction({
   const [unclear, setUnclear] = useState<UnclearBackfill | null>(null);
 
   // 逾時之後重讀到回填新建的列比按下去時多＝回填做完了（抓取寫的列不算在內）：說明清掉，在畫上去之前清；清掉之後列數再變也不會又冒出來。
-  // 確認不了的照舊：按下去時還沒讀到狀態、回填只補了已有那幾天的星數（沒有新建列）、這之間保留天數清理刪掉了回填列（淨增不到一列）
+  // 確認不了的照舊：按下去時還沒讀到狀態、回填只補了已有那幾天的星數（沒有新建列）
   const backfillDone =
     unclear !== null &&
     unclear.rowsBefore !== null &&

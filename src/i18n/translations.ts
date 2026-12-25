@@ -1009,7 +1009,7 @@ export const translations = {
       snapshotRetention: {
         title: "Snapshot Retention",
         description:
-          "How many days of snapshot history to keep. Older snapshots are automatically deleted.",
+          "How many days of snapshot history to keep. Older snapshots are automatically deleted; backfilled history is kept.",
         days: "Retain for (days)",
         toast: {
           saved: "Retention setting updated",
@@ -2391,7 +2391,7 @@ export const translations = {
       },
       snapshotRetention: {
         title: "快照保留期限",
-        description: "設定保留多少天的快照歷史。舊快照會自動刪除。",
+        description: "設定保留多少天的快照歷史。舊快照會自動刪除，回填的歷史會留著。",
         days: "保留天數",
         toast: {
           saved: "保留設定已儲存",

@@ -618,7 +618,7 @@ class TestDetectAllBatchPath:
     # ── 預載的份量：讀得到的才讀，沒有的不回查 ──
 
     def test_batch_path_loads_only_the_snapshots_sudden_spike_looks_at(self, test_db, mock_repo):
-        """快照保留 90 天（可調），突然暴漲只看每個 repo 最近 30 筆：其餘的不從資料庫讀出來"""
+        """抓取的快照留 90 天（可調）、回填的一直留著，突然暴漲只看每個 repo 最近 30 筆：其餘的不從資料庫讀出來"""
         from sqlalchemy import event
 
         other = Repo(owner="o", name="other", full_name="o/other", url="https://github.com/o/other")
@@ -1521,8 +1521,8 @@ class TestBreakoutPrevWeeksRateUsesTheActualSpan:
         assert _build_prev_weeks_span_map(test_db, [mock_repo.id]) == {}
 
     def test_the_span_preload_reads_only_the_days_analyzer_looks_at(self, test_db, mock_repo, monkeypatch):
-        """每個 repo 只讀訊號那天往前 SIGNAL_SNAPSHOT_LOOKBACK_DAYS 天到那天的快照：快照保留 90 天（可調），
-        範圍外的讀出來也用不到。訊號那天之後的快照（回填補的）也不讀"""
+        """每個 repo 只讀訊號那天往前 SIGNAL_SNAPSHOT_LOOKBACK_DAYS 天到那天的快照：
+        抓取的快照留 90 天（可調）、回填的一直留著，範圍外的讀出來也用不到。訊號那天之後的快照（回填補的）也不讀"""
         from services import anomaly_detector
 
         calculated_on = utc_today() - timedelta(days=3)

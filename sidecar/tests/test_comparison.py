@@ -4,8 +4,11 @@
 
 from datetime import timedelta
 
+import pytest
+
 from constants import SignalType
-from db.models import RepoSnapshot, Signal
+from db.models import AppSettingKey, Repo, RepoSnapshot, Signal
+from services.settings import set_setting
 from utils.time import utc_now, utc_today
 
 
@@ -270,3 +273,95 @@ class TestNormalizeWithZeroBase:
         target = next(r for r in repos if r["repo_id"] == repo.id)
 
         assert [p["open_issues"] for p in target["data_points"]] == [0, 7]
+
+
+class TestNormalizedStarsWithBackfilledHistory:
+    """
+    回填的歷史多半從個位數的星數開始。「全部」拿最前面那一列當基期的話，百分比會到幾十萬，其他 repo 的線都被壓平。
+    所以大家都從同一天算起，更早的是負的：預設 90 天前；保留天數設得更短時是保留天數那天，設得更長、也抓了更久時是最早抓到的那天。
+    """
+
+    @staticmethod
+    def _repo(db, name, observed=None, backfilled=None, archived=False):
+        """observed、backfilled：{幾天前: 星數}，抓取寫下的列與回填的列"""
+        now = utc_now()
+        repo = Repo(owner="a", name=name, full_name=f"a/{name}", url=f"https://github.com/a/{name}",
+                    unstarred_at=now if archived else None)
+        db.add(repo)
+        db.flush()
+        for rows, is_observed in ((observed or {}, True), (backfilled or {}, False)):
+            for days_ago, stars in rows.items():
+                at = now - timedelta(days=days_ago)
+                db.add(RepoSnapshot(repo_id=repo.id, snapshot_date=at.date(), fetched_at=at if is_observed else now,
+                                    stars=stars, forks=0, watchers=0, open_issues=0))
+        db.commit()
+        return repo
+
+    @staticmethod
+    def _percentages(client, *repos, time_range="all"):
+        response = client.post("/api/comparison/chart", json={
+            "repo_ids": [r.id for r in repos], "time_range": time_range, "normalize": True})
+        assert response.status_code == 200, response.text
+        return [[p["stars"] for p in r["data_points"]] for r in response.json()["data"]["repos"]]
+
+    @pytest.mark.parametrize(("backfilled", "in_90_days", "in_all"), [
+        pytest.param({800: 1, 91: 700, 90: 800, 5: 960}, [0, 20, 25], [-99.88, -12.5, 0, 20, 25], id="a_row_on_that_day"),
+        # 回填只有有人按星的日子才有列，那一天多半沒有：從它之後的第一列算，不是之前的最後一列
+        pytest.param({100: 700, 80: 800, 20: 900}, [0, 12.5, 25], [-12.5, 0, 12.5, 25], id="no_row_on_that_day"),
+    ])
+    def test_everything_adds_older_history_to_the_90_day_chart(self, client, test_db, backfilled, in_90_days, in_all):
+        """預設保留 90 天：「全部」是 90 天那張圖往左接上更早的歷史，共同的那一段數字一樣"""
+        repo = self._repo(test_db, "backfilled", observed={0: 1000}, backfilled=backfilled)
+        other = self._repo(test_db, "just-added", observed={3: 480, 0: 510})
+
+        assert self._percentages(client, repo, other, time_range="90d") == [in_90_days, [0, 6.25]]
+        assert self._percentages(client, repo, other) == [in_all, [0, 6.25]]
+
+    @pytest.mark.parametrize(("retention", "time_range", "tracked", "backfilled", "expected"), [
+        pytest.param("365", "all", {300: 200, 0: 300}, {400: 10, 300: 400, 3: 480},
+                     [[0, 50], [-97.5, 0, 20, 25]], id="longer"),
+        pytest.param("365", "all", {365: 200, 0: 300}, {400: 10, 365: 400, 3: 480},
+                     [[0, 50], [-97.5, 0, 20, 25]], id="longer_and_full"),
+        # 剛調長：抓取寫下的列早就只剩 90 天，不會因為改了設定就回來
+        pytest.param("365", "all", {90: 200, 0: 300}, {91: 10, 90: 400},
+                     [[0, 50], [-97.5, 0, 25]], id="just_raised"),
+        pytest.param("30", "90d", {30: 200, 0: 300}, {31: 320, 30: 400},
+                     [[0, 50], [-20, 0, 25]], id="shorter_than_the_range"),
+        # 設定頁存不進這種值；資料庫裡真的有時照預設的 90 天算，不能整張圖讀不到
+        pytest.param("abc", "all", {90: 200, 0: 300}, {400: 10, 90: 400},
+                     [[0, 50], [-97.5, 0, 25]], id="unusable"),
+    ])
+    def test_the_day_follows_the_retention_setting(self, client, test_db, retention, time_range, tracked, backfilled,
+                                                   expected):
+        """保留天數比 90 天短時從那一天算；比較長時看實際抓了多久，至少從 90 天前算。
+        回填過的從更早的日子算的話，跟沒回填的比就不公平"""
+        set_setting(AppSettingKey.SNAPSHOT_RETENTION_DAYS, retention, test_db)
+        repo = self._repo(test_db, "tracked", observed=tracked)
+        other = self._repo(test_db, "backfilled", observed={0: 500}, backfilled=backfilled)
+
+        assert self._percentages(client, repo, other, time_range=time_range) == expected
+
+    @pytest.mark.parametrize(("retention", "last_fetched"), [("90", 200), ("365", 400)])
+    def test_a_repo_that_cannot_be_fetched_does_not_move_the_day(self, client, test_db, retention, last_fetched):
+        """一直抓不到的 repo 只留著比保留天數更早的最後一列（快照清理會留），別人不能跟著提早"""
+        set_setting(AppSettingKey.SNAPSHOT_RETENTION_DAYS, retention, test_db)
+        repo = self._repo(test_db, "backfilled", observed={0: 1000}, backfilled={last_fetched - 40: 20, 90: 800})
+        stuck = self._repo(test_db, "stuck", observed={last_fetched: 480})
+
+        assert self._percentages(client, repo, stuck) == [[-97.5, 0, 25], [0]]
+
+    def test_an_archived_repo_does_not_move_the_day(self, client, test_db):
+        """存好的組合裡封存的 repo 不畫，它抓得比較久也不能改變別人的百分比"""
+        set_setting(AppSettingKey.SNAPSHOT_RETENTION_DAYS, "365", test_db)
+        repo = self._repo(test_db, "backfilled", observed={0: 1000}, backfilled={250: 20, 90: 800})
+        other = self._repo(test_db, "tracked", observed={90: 500, 0: 550})
+        archived = self._repo(test_db, "archived", observed={300: 480}, archived=True)
+
+        assert self._percentages(client, repo, other, archived) == [[-97.5, 0, 25], [0, 10]]
+
+    def test_history_that_ends_before_that_day_counts_from_its_last_row(self, client, test_db):
+        """回填過、但還沒抓到過，最近 90 天也沒有人按星：沒有那一天之後的列"""
+        repo = self._repo(test_db, "never-fetched", backfilled={400: 1, 200: 50})
+        other = self._repo(test_db, "tracked", observed={90: 500, 0: 550})
+
+        assert self._percentages(client, repo, other) == [[-98, 0], [0, 10]]

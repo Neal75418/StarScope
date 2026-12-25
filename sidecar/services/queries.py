@@ -67,13 +67,15 @@ def query_trending_repos(
         query = query.filter(func.lower(Repo.language) == language.lower())
 
     if min_stars is not None:
-        query = query.filter(
-            db.query(RepoSnapshot.id)
-            .filter(
-                RepoSnapshot.repo_id == Repo.id,
-                RepoSnapshot.stars >= min_stars
-            ).exists()
+        # 比最新一列（榜單上顯示的星數）。看有沒有哪一天達到過的話，掉到門檻以下的會一直留著：回填的歷史不會過期
+        current_stars = (
+            db.query(RepoSnapshot.stars)
+            .filter(RepoSnapshot.repo_id == Repo.id)
+            .order_by(RepoSnapshot.snapshot_date.desc())
+            .limit(1)
+            .scalar_subquery()
         )
+        query = query.filter(current_stars >= min_stars)
 
     # INNER JOIN 之後 value 必然存在（Signal.value 是 nullable=False），
     # 不需要 coalesce

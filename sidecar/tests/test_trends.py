@@ -2,6 +2,8 @@
 趨勢端點的測試。
 """
 
+import pytest
+
 
 class TestTrendsEndpoints:
     """/api/trends 端點的測試。"""
@@ -146,6 +148,58 @@ class TestTrendsOnlyRanksReposThatHaveTheMetric:
         repos = client.get("/api/trends/?sort_by=velocity").json()["data"]["repos"]
 
         assert [r["full_name"] for r in repos] == ["b/no-30d", "c/also-no-30d", "a/has-30d"]
+
+
+class TestMinimumStarsMeansTheCurrentCount:
+    """最低星數比的是目前的星數，也就是榜單上顯示的那個（最新一列，回填的也算）。比「哪一天達到過」的話，掉到門檻以下的
+    會一直留在榜上：回填的歷史不會過期"""
+
+    @staticmethod
+    def _repo(db, name, stars_by_days_ago, observed=(0,), archived=False):
+        from datetime import timedelta
+        from constants import SignalType
+        from db.models import Repo, RepoSnapshot, Signal
+        from utils.time import utc_now
+
+        now = utc_now()
+        repo = Repo(owner="a", name=name, full_name=f"a/{name}", url=f"https://github.com/a/{name}",
+                    unstarred_at=now if archived else None)
+        db.add(repo)
+        db.flush()
+        db.add(Signal(repo_id=repo.id, signal_type=SignalType.VELOCITY, value=1.0, calculated_at=now))
+        # 照給的順序寫：回填的舊日期列 id 比較大。observed 是抓取寫下的那幾天，其餘是回填的
+        for days_ago, stars in stars_by_days_ago:
+            at = now - timedelta(days=days_ago)
+            db.add(RepoSnapshot(repo_id=repo.id, snapshot_date=at.date(), fetched_at=at if days_ago in observed else now,
+                                stars=stars, forks=0, watchers=0, open_issues=0))
+            db.flush()
+        db.commit()
+
+    @staticmethod
+    def _listed(client, source):
+        """榜單或匯出檔列出的 (名稱, 星數)"""
+        import csv
+        import io
+
+        response = client.get(source, params={"min_stars": 1000})
+        assert response.status_code == 200
+        if source.endswith(".csv"):
+            rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+        else:
+            body = response.json()
+            rows = body.get("data", body)["repos"]
+        return {(row["full_name"], int(row["stars"])) for row in rows}
+
+    @pytest.mark.parametrize("source", ["/api/trends/", "/api/export/trends.json", "/api/export/trends.csv"])
+    def test_only_repos_that_reach_it_now_are_listed(self, client, test_db, source):
+        self._repo(test_db, "fell-below", [(0, 950), (110, 1010)])
+        self._repo(test_db, "grew-past", [(0, 1200), (110, 900)])
+        self._repo(test_db, "exactly", [(0, 1000)])
+        self._repo(test_db, "backfilled-since", [(200, 900), (3, 1300)], observed=(200,))
+        self._repo(test_db, "no-snapshot", [])
+        self._repo(test_db, "archived", [(0, 5000)], archived=True)
+
+        assert self._listed(client, source) == {("a/grew-past", 1200), ("a/exactly", 1000), ("a/backfilled-since", 1300)}
 
 
 class TestTrendsReportsWhichSortsHaveNoData:

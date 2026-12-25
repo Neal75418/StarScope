@@ -434,7 +434,7 @@ describe("useBackfillAction", () => {
 
     it.each([
       ["the same backfilled rows", 10],
-      // 舊快照依保留天數被清掉：少了不是做完
+      // 變少（例如這之間重置了資料）不是做完
       ["fewer backfilled rows", 8],
     ])("keeps saying it is unclear while the status shows %s", async (_label, rows) => {
       const { result, rerender } = await pressAndTimeOut(10);

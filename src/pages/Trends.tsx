@@ -473,7 +473,7 @@ export function Trends() {
                 <p data-testid="trends-breakouts-empty">
                   {!signalsLoad.ready
                     ? t.trends.breakouts.emptyUnknown
-                    : // 最低星數選「≥ 0」等於沒篩：後端只要求有一筆 stars >= 0 的快照，排行上的 repo 都有
+                    : // 最低星數選「≥ 0」等於沒篩：後端比的是最新一筆快照的星數，排行上的 repo 都有
                       // （排序用的訊號從快照算，清舊快照時每個 repo 至少留最新一筆），放寬也不會多出東西
                       languageFilter !== "" || (minStarsFilter ?? 0) > 0
                       ? t.trends.breakouts.emptyWithFilters

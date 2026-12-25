@@ -10,12 +10,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
-from constants import SignalType, TimeRange
+from constants import DEFAULT_SNAPSHOT_RETENTION_DAYS, SignalType, TimeRange
 from db.database import get_db
 from db.soft_delete import include_archived
-from db.models import Repo, RepoSnapshot
+from db.models import AppSettingKey, Repo, RepoSnapshot
 from schemas.response import ApiResponse, success_response
 from services.queries import build_signal_map, build_snapshot_map
+from services.settings import get_setting
+from services.snapshot import parse_snapshot_retention_days
 from utils.time import utc_today
 
 router = APIRouter(prefix="/api/comparison", tags=["comparison"])
@@ -132,6 +134,17 @@ def comparison_chart(
     for s in all_snapshots:
         snapshots_by_repo[s.repo_id].append(s)
 
+    # 正規化時星數的基期是這一天（base_from）起的第一列，每個 repo 用同一天才比得起來：從 90 天前算起，要畫的 repo 抓得更久時
+    # 從最早抓到的那天，都不早於快照保留天數（抓取寫下的列只留到那時，更早的是一直抓不到的 repo 留著的最後一列）。
+    # 不能拿最前面那一列：回填的歷史不受保留天數限制，多半從個位數的星數開始，「全部」的百分比會大到把其他線壓平
+    retention_days = parse_snapshot_retention_days(get_setting(AppSettingKey.SNAPSHOT_RETENTION_DAYS, db))
+    kept_since = today - timedelta(days=retention_days or DEFAULT_SNAPSHOT_RETENTION_DAYS)
+    fetched_on = [
+        s.snapshot_date for repo_id in repo_map for s in snapshots_by_repo[repo_id]
+        if s.observed and s.snapshot_date >= kept_since
+    ]
+    base_from = max(kept_since, min([today - timedelta(days=days_map["90d"]), *fetched_on]))
+
     signal_map = build_signal_map(db, req.repo_ids)
     latest_map = build_snapshot_map(db, req.repo_ids)
 
@@ -150,8 +163,10 @@ def comparison_chart(
                 return None
             return round((current - base) / base * 100, 2)
 
+        # 那一天之後可能一列都沒有（例如很久沒抓到）：用最後一列
+        star_base = next((s.stars for s in snaps if s.snapshot_date >= base_from), snaps[-1].stars if snaps else 0)
         # 回填的列只有星數是那一天的（RepoSnapshot.observed）：forks、open_issues 回 None 讓圖表連過去，
-        # 正規化的基期取第一個抓取寫下的列
+        # 這兩個的基期取第一個抓取寫下的列
         first_observed = next((s for s in snaps if s.observed), None)
         data_points: list[ChartDataPoint] = []
         for s in snaps:
@@ -159,7 +174,7 @@ def comparison_chart(
             forks: int | float | None = s.forks if s.observed else None
             open_issues: int | float | None = s.open_issues if s.observed else None
             if req.normalize and snaps:
-                stars = _pct(s.stars, snaps[0].stars)
+                stars = _pct(s.stars, star_base)
                 if s.observed and first_observed is not None:
                     forks = _pct(s.forks, first_observed.forks)
                     open_issues = _pct(s.open_issues, first_observed.open_issues)

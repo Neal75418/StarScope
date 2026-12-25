@@ -11,6 +11,7 @@ from sqlalchemy import func
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from constants import DEFAULT_SNAPSHOT_RETENTION_DAYS, MAX_SNAPSHOT_RETENTION_DAYS, MIN_SNAPSHOT_RETENTION_DAYS
 from db.models import Repo, RepoSnapshot
 from db.soft_delete import include_archived
 from schemas.time import to_utc_iso
@@ -23,6 +24,17 @@ logger = logging.getLogger(__name__)
 # GitHub API 中真正的 watcher 欄位（訂閱通知的使用者）。
 # 注意：`watchers_count` 是等同於 `stargazers_count` 的舊欄位。
 _WATCHERS_FIELD = "subscribers_count"
+
+
+def parse_snapshot_retention_days(value: str | None) -> int | None:
+    """快照保留天數的設定值換成天數：沒設定過是預設值；不是設定頁能設的範圍內的整數時回 None，要怎麼辦由呼叫端決定"""
+    if value is None:
+        return DEFAULT_SNAPSHOT_RETENTION_DAYS
+    try:
+        days = int(value)
+    except ValueError:
+        return None
+    return days if MIN_SNAPSHOT_RETENTION_DAYS <= days <= MAX_SNAPSHOT_RETENTION_DAYS else None
 
 
 def latest_snapshot_written_at(db: Session) -> str | None:

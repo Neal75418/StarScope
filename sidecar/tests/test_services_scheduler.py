@@ -996,8 +996,8 @@ class TestCleanupOldSnapshots:
             assert cleanup_old_snapshots() is None
 
     @staticmethod
-    def _rows(db, repo, observed_days_ago, backfilled_days_ago):
-        """先寫抓取的觀測列，再寫回填的舊日期列：回填新建的列 id 比較大，fetched_at 是回填當下（不是觀測列）"""
+    def _rows(db, repo, observed_days_ago, backfilled_days_ago, pressed_days_ago=0):
+        """先寫抓取的觀測列，再寫回填的舊日期列：回填新建的列 id 比較大，fetched_at 是按下回填的時間（不是觀測列）"""
         from datetime import time
         from db.models import RepoSnapshot
         from utils.time import utc_now
@@ -1009,7 +1009,8 @@ class TestCleanupOldSnapshots:
                                 stars=500 - days_ago, forks=7, watchers=3, open_issues=2))
             db.commit()
         for days_ago in backfilled_days_ago:
-            db.add(RepoSnapshot(repo_id=repo.id, snapshot_date=(now - timedelta(days=days_ago)).date(), fetched_at=now,
+            db.add(RepoSnapshot(repo_id=repo.id, snapshot_date=(now - timedelta(days=days_ago)).date(),
+                                fetched_at=now - timedelta(days=pressed_days_ago),
                                 stars=500 - days_ago, forks=0, watchers=0, open_issues=0))
             db.commit()
 
@@ -1023,27 +1024,30 @@ class TestCleanupOldSnapshots:
         rows = db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == repo.id).order_by(RepoSnapshot.snapshot_date.desc())
         return [((today - row.snapshot_date).days, row.observed) for row in rows]
 
-    def test_backfilled_rows_past_retention_go_even_when_their_id_is_the_largest(self, test_db, mock_repo):
-        """回填（routers/star_history.py）新建的舊日期列 id 比抓取寫下的大：看 id 挑「最新」的話，會留下一列回填的舊日子。
-        保留天數內的觀測列照樣留著"""
-        self._rows(test_db, mock_repo, observed_days_ago=(0, 10), backfilled_days_ago=(200, 150))
+    def test_backfilled_history_stays_however_old_it_is(self, test_db, mock_repo):
+        """回填（routers/star_history.py）補進來的是使用者按「回填歷史」要的舊日子：照保留天數刪的話，按完下一輪收集就沒了。
+        剛按完的、很久以前按的都留著，抓取寫下的列照樣只留保留天數內的"""
+        self._rows(test_db, mock_repo, observed_days_ago=(0, 10, 120), backfilled_days_ago=(2000, 200, 91))
+        self._rows(test_db, mock_repo, observed_days_ago=(), backfilled_days_ago=(400,), pressed_days_ago=100)
 
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
-            assert cleanup_old_snapshots(retention_days=90) == 2
+            assert cleanup_old_snapshots(retention_days=90) == 1
 
-        assert self._left(test_db, mock_repo) == [(0, True), (10, True)]
+        assert self._left(test_db, mock_repo) == [
+            (0, True), (10, True), (91, False), (200, False), (400, False), (2000, False)]
 
     def test_the_newest_date_stays_when_every_row_is_past_retention(self, test_db, mock_repo, mock_multiple_repos):
         """這個 repo 每一列都超過保留天數（例如封存了、或一直抓不到）時留下日期最新的那一列：目前的星數讀的是它。
-        回填的舊日期列 id 比較大也一樣留觀測列。另一個 repo 有今天的列，「最新」是每個 repo 各自算的"""
+        看 id 挑「最新」的話，回填的舊日期列 id 比較大，抓取寫下的兩列都會被刪。另一個 repo 有今天的列，「最新」是每個 repo
+        各自算的"""
         other = mock_multiple_repos[0]
         self._rows(test_db, mock_repo, observed_days_ago=(120, 100), backfilled_days_ago=(300, 200))
         self._rows(test_db, other, observed_days_ago=(0,), backfilled_days_ago=())
 
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
-            assert cleanup_old_snapshots(retention_days=90) == 3
+            assert cleanup_old_snapshots(retention_days=90) == 1
 
-        assert self._left(test_db, mock_repo) == [(100, True)]
+        assert self._left(test_db, mock_repo) == [(100, True), (200, False), (300, False)]
         assert self._left(test_db, other) == [(0, True)]
 
     def test_a_row_exactly_retention_days_old_stays(self, test_db, mock_repo):
@@ -1055,15 +1059,15 @@ class TestCleanupOldSnapshots:
 
         assert self._left(test_db, mock_repo) == [(0, True), (90, True)]
 
-    def test_when_the_newest_date_is_a_backfilled_row_it_stays_and_older_rows_go(self, test_db, mock_repo):
-        """日期最新的那一列是回填列時（回填補到最後一次觀測之後、之後一直沒抓成功）留的是它，不是最新的觀測列：
-        比它舊、超過保留天數的列照刪，回填列也一樣"""
+    def test_an_observed_row_older_than_a_backfilled_one_still_goes(self, test_db, mock_repo):
+        """日期最新的那一列是回填列時（回填補到最後一次抓到之後、之後一直沒抓成功），目前的星數讀的是它：
+        抓取寫下的列比它舊、又超過保留天數，照刪"""
         self._rows(test_db, mock_repo, observed_days_ago=(120,), backfilled_days_ago=(110, 100))
 
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
-            assert cleanup_old_snapshots(retention_days=90) == 2
+            assert cleanup_old_snapshots(retention_days=90) == 1
 
-        assert self._left(test_db, mock_repo) == [(100, False)]
+        assert self._left(test_db, mock_repo) == [(100, False), (110, False)]
 
 
 class TestBothCleanupPathsReadTheSameRetention:
