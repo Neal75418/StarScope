@@ -43,7 +43,7 @@ def _tracked_shell_scripts() -> list[str]:
 def test_shell_scripts_check_out_with_lf_line_endings():
     scripts = _tracked_shell_scripts()
     # 推導寫錯而清單變少時，下面的檢查會空過：先點名幾個一定要在的。這四個都有兩種認法（shebang，加上 .sh 或 .husky），
-    # 兩種都壞掉這裡才會紅；只壞 shebang 或 .husky 那一種由下面三條守，只壞 .sh 那一種沒有測試會紅
+    # 兩種都壞掉這裡才會紅；只壞其中一種由下面幾條守
     assert {"start-dev.sh", "scripts/check-staged-secrets.sh", ".husky/pre-commit", ".husky/pre-merge-commit"} <= set(
         scripts
     )
@@ -73,6 +73,11 @@ def test_hooks_without_a_shebang_still_count_as_shell_scripts():
     assert _is_shell_script(".husky/post-merge", b"npm test\n")
     assert not _is_shell_script(".husky/_/h", b"npm test\n")
     assert not _is_shell_script("scripts/notes.txt", b"npm test\n")
+
+
+def test_the_sh_extension_is_enough_without_a_shebang():
+    """給別的腳本 source 的 .sh 可以不寫 shebang。現有的 .sh 都有，只靠副檔名認出來的情況由這條守住。"""
+    assert _is_shell_script("scripts/env.sh", b"export A=1\n")
 
 
 def test_scripts_without_the_extension_are_recognised_by_their_shebang():

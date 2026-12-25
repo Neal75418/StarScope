@@ -19,6 +19,8 @@ class FakeGitHub:
                  can_write: bool = True, account_id: int | None = 7):
         # 有沒有 token 看 service 本身（同 GitHubService.can_write），預設有
         self.can_write = can_write
+        # 背景同步用它挑要看哪一份限流紀錄
+        self.sends_token = can_write
         # 沒有 token 時是沒連結，不是讀不到 Keyring
         self.token_unreadable = False
         # starred 清單是哪個 GitHub 帳號的（真的 service 用同一個 token 問 GET /user）
@@ -950,7 +952,7 @@ class TestANewConnectionStartsWithAFirstSync:
 
     @pytest.mark.asyncio
     async def test_the_sync_record_and_the_token_change_in_a_safe_order(self, monkeypatch):
-        """連結先清基準帳號與上次同步時間再存 token：存 token 失敗時留下的是「沒有紀錄」（安全的方向），不是「新 token、舊紀錄」。
+        """連結先清同步紀錄再存 token：存 token 失敗時留下的是「沒有紀錄」（安全的方向），不是「新 token、舊紀錄」。
         斷開先刪 token 再清紀錄與 username：Keyring 裡的 token 刪不掉時什麼都不清，紀錄跟著還在的 token 留著；
         先清的話留下「token 還在、沒有紀錄」，讀不到的期間要寫 GitHub 的操作會當成沒連結、只改本機"""
         import os
@@ -979,8 +981,9 @@ class TestANewConnectionStartsWithAFirstSync:
         GitHubAuthService.disconnect()
         disconnect = list(writes)
 
-        for record in (AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, AppSettingKey.LAST_STAR_SYNC_AT):
+        sync_records = (AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, AppSettingKey.LAST_STAR_SYNC_AT,
+                        AppSettingKey.STAR_SYNC_OUTCOME)
+        for record in sync_records:
             assert connect.index(("delete", record)) < connect.index(("set", AppSettingKey.GITHUB_TOKEN))
-        for record in (AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, AppSettingKey.LAST_STAR_SYNC_AT,
-                       AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.GITHUB_USERNAME):
+        for record in (*sync_records, AppSettingKey.GITHUB_USERNAME):
             assert disconnect.index(("delete", AppSettingKey.GITHUB_TOKEN)) < disconnect.index(("delete", record))

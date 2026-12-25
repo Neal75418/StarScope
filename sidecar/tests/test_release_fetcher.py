@@ -462,8 +462,8 @@ class TestSkipGuard:
             pytest.param(0, 5, True, id="utc"),
             # 照字面的時分比的話，這筆會變成八小時前
             pytest.param(-8, 5, True, id="wall-clock-hours-behind"),
-            # 這筆照字面比會落在未來。未來的時間本來就不算剛抓過，所以照字面比在這筆看不出來
-            pytest.param(8, 4 * 60, False, id="wall-clock-hours-ahead"),
+            # 反過來：照字面的時分比的話，這筆會變成五分鐘前
+            pytest.param(8, 8 * 60 + 5, False, id="wall-clock-hours-ahead"),
         ],
     )
     def test_a_stamp_with_an_offset_is_the_same_moment(self, test_db, offset_hours, minutes_ago, recent):

@@ -145,6 +145,7 @@ async def test_a_list_without_its_account_never_finishes_the_first_sync(test_db)
     """清單沒帶帳號時一律當成首次同步：就算上一輪沒有待決的，這一輪也只列出來、不封存"""
     _tracked(test_db, 1, "a/both")
     await sync_starred_repos(test_db, FakeGitHub(stars=[_star(1, "a/both")], account_id=None))
+    assert get_setting(AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, test_db) is None
 
     result = await sync_starred_repos(test_db, FakeGitHub(stars=[_star(2, "a/remote")], account_id=None))
 

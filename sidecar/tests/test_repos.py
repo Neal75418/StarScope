@@ -273,16 +273,16 @@ class TestReposEndpoints:
         assert "already in progress" in json.dumps(response.json()).lower()
 
     def test_fetch_all_lock_is_released_so_the_next_call_still_runs(self, client, mock_repo):
-        """正常抓完一輪後鎖要放掉——沒放的話之後的全量抓取都做不了：手動的回 409，排程的跳過。"""
-        from services.scheduler import fetch_all_lock
-
-        assert not fetch_all_lock.locked()
+        """正常抓完一輪後鎖要放掉——沒放的話之後的全量抓取都做不了：手動的回 409，排程的跳過。
+        剛抓過的也再抓一次：手動的不看上次什麼時候抓。"""
         with patch("services.scheduler.fetch_repo_data", new_callable=AsyncMock) as mock_fetch:
-            mock_fetch.return_value = _github_payload("testowner", "testrepo")
-            response = client.post("/api/repos/fetch-all")
+            # id 對不上的話（查到的是別的 repo）什麼都不寫，下一次就不是「剛抓過」
+            mock_fetch.return_value = {**_github_payload("testowner", "testrepo"), "id": mock_repo.github_id}
+            first, second = (client.post("/api/repos/fetch-all") for _ in range(2))
 
-        assert response.status_code == 200
-        assert not fetch_all_lock.locked()
+        assert (first.status_code, second.status_code) == (200, 200)
+        assert first.json()["data"]["repos"][0]["stars"] == MOCK_GITHUB_REPO_DATA["stargazers_count"]
+        assert mock_fetch.await_count == 2
 
 
 def _github_payload(owner: str, name: str) -> dict:

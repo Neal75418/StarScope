@@ -8,13 +8,13 @@
 - 新增 repo（routers/repos.py）：存在性檢查看不到封存的列，INSERT 撞 full_name 唯一鍵回 500
 - feed 的排除清單（services/feed_generator.py 的 collect_watchlist_keys）：不含封存的，取消 star 的 repo 可能又被推薦
 """
-from datetime import date, datetime
+from datetime import datetime
 
 import pytest
 
 from constants import SignalType
 from db.models import Repo, RepoSnapshot, Signal, SimilarRepo
-from utils.time import utc_now
+from utils.time import utc_now, utc_today
 
 
 @pytest.fixture
@@ -26,10 +26,10 @@ def archived_and_live(test_db):
                 unstarred_at=datetime(2026, 8, 16))
     test_db.add_all([live, gone])
     test_db.flush()
-    today = date(2026, 8, 16)
+    # 封存的 repo 也有快照：比較端點連它的一起查出來。日期要在比較的範圍內（預設 30 天）
     test_db.add_all([
-        RepoSnapshot(repo_id=live.id, stars=100, forks=1, snapshot_date=today),
-        RepoSnapshot(repo_id=gone.id, stars=120, forks=2, snapshot_date=today)])
+        RepoSnapshot(repo_id=live.id, stars=100, forks=1, snapshot_date=utc_today()),
+        RepoSnapshot(repo_id=gone.id, stars=120, forks=2, snapshot_date=utc_today())])
     # /api/trends 只排有該指標訊號的 repo（見 query_trending_repos）。兩個都給
     # velocity，否則下面的滲漏掃描會拿到空榜單，「未封存的有回來」那條守衛就會
     # 因為錯誤的理由失敗——而封存的那個也必須有訊號，否則是靠「沒訊號」而不是

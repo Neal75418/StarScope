@@ -3,7 +3,10 @@
 from datetime import timedelta
 from unittest.mock import MagicMock
 
-from db.models import Repo, RepoSnapshot
+import pytest
+
+from constants import SignalType
+from db.models import RepoSnapshot, Signal
 from services.snapshot import create_or_update_snapshot, update_repo_from_github
 from utils.time import utc_today
 
@@ -130,15 +133,28 @@ class TestUpdateRepoFromGithub:
 
         mock_calc.assert_called_once_with(mock_repo.id, test_db)
 
-    def test_commits_atomically(self, monkeypatch, test_db, mock_repo):
-        """更新後同一個 session 讀得到新的 description。有沒有 commit 這裡沒有驗。"""
-        monkeypatch.setattr("services.snapshot.calculate_signals", MagicMock())
-        update_repo_from_github(mock_repo, SAMPLE_GITHUB_DATA, test_db)
+    def test_commits_metadata_snapshot_and_signals(self, monkeypatch, test_db, mock_repo):
+        """中繼資料、今日快照與訊號都 commit 了：之後 rollback，三樣都還在。"""
+        def store_a_signal(repo_id, db):
+            db.add(Signal(repo_id=repo_id, signal_type=SignalType.VELOCITY, value=1.0))
 
-        # 查的是同一個 session，拿回的是記憶體裡同一個物件
-        refreshed = test_db.query(Repo).filter(Repo.id == mock_repo.id).first()
-        assert refreshed is not None
-        assert refreshed.description == "Updated description"
+        monkeypatch.setattr("services.snapshot.calculate_signals", store_a_signal)
+        update_repo_from_github(mock_repo, SAMPLE_GITHUB_DATA, test_db)
+        test_db.rollback()
+
+        assert mock_repo.description == "Updated description"
+        assert _today_snapshot(test_db, mock_repo.id).stars == 5000
+        assert test_db.query(Signal).filter(Signal.repo_id == mock_repo.id).count() == 1
+
+    def test_failing_signals_leave_nothing_behind(self, monkeypatch, test_db, mock_repo):
+        """算訊號時出錯：前面寫的中繼資料與快照也還沒 commit，呼叫端 rollback 之後什麼都不留。"""
+        monkeypatch.setattr("services.snapshot.calculate_signals", MagicMock(side_effect=RuntimeError("boom")))
+        with pytest.raises(RuntimeError):
+            update_repo_from_github(mock_repo, SAMPLE_GITHUB_DATA, test_db)
+        test_db.rollback()
+
+        assert mock_repo.description == "A test repository"
+        assert test_db.query(RepoSnapshot).filter(RepoSnapshot.repo_id == mock_repo.id).count() == 0
 
 
 class TestUpsertSurvivesCrossProcessRace:

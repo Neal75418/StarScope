@@ -1,4 +1,6 @@
-"""Interests CRUD 與黑名單 API 測試。"""
+"""Interests CRUD、黑名單與熱門主題 API 測試。"""
+from unittest.mock import AsyncMock, MagicMock, patch
+
 BASE = "/api/interests"
 
 
@@ -122,6 +124,31 @@ def test_trending_timestamp_carries_timezone(client, monkeypatch):
     resp = client.get("/api/interests/trending")
     assert resp.status_code == 200
     assert resp.json()["data"]["computed_at"].endswith("Z")
+
+
+def test_trending_refresh_answers_with_the_round_it_just_computed(client):
+    """按更新直接拿到這一輪的結果，不必再讀一次：主題、是不是已經在興趣清單、查詢時間。之後讀取拿到的也是同一份。"""
+    from middleware.rate_limit import limiter
+    from services.trending_topics import TrendingTopic
+
+    limiter.reset()  # 這個端點一分鐘只准兩次，計數是整個行程共用的
+    client.post("/api/interests", json={"term": "claude", "kind": "topic", "weight": 2})
+    computed = [
+        TrendingTopic("zig", sample_count=12, global_count=900, heat=1333.3),
+        TrendingTopic("claude", sample_count=5, global_count=4000, heat=125.0),
+    ]
+    with patch("routers.interests.get_github_service", return_value=MagicMock()), \
+         patch("services.trending_topics.compute_trending_topics", new=AsyncMock(return_value=computed)):
+        resp = client.post("/api/interests/trending/refresh")
+
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert data["topics"] == [
+        {"topic": "zig", "sample_count": 12, "global_count": 900, "heat": 1333.3, "already_added": False},
+        {"topic": "claude", "sample_count": 5, "global_count": 4000, "heat": 125.0, "already_added": True},
+    ]
+    assert data["computed_at"].endswith("Z")
+    assert client.get("/api/interests/trending").json()["data"] == data
 
 
 def test_trending_already_added_follows_the_live_interest_list(client):

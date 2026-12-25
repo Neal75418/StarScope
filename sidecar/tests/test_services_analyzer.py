@@ -179,7 +179,7 @@ class TestAccelerationDirectionAndMagnitude:
         self._seed(test_db, mock_repo.id, two_weeks_ago=1000, one_week_ago=1000, today_stars=1000)
         assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) == 0.0
 
-    def test_stale_sentinel_row_is_removed_when_acceleration_becomes_undefined(self, test_db, mock_repo):
+    def test_last_rounds_value_is_removed_when_acceleration_becomes_undefined(self, test_db, mock_repo):
         # 上一輪有值（這裡放 1.0）、這一輪沒有定義：只是「不寫」的話，上一輪那筆會留著，畫面一直顯示過時的百分比
         from constants import SignalType
         from db.models import Signal
@@ -195,7 +195,7 @@ class TestAccelerationDirectionAndMagnitude:
 
         stale = test_db.query(Signal).filter_by(
             repo_id=mock_repo.id, signal_type=SignalType.ACCELERATION).all()
-        assert stale == [], "過時的暗號列必須被刪掉，不是留著等下一次覆寫"
+        assert stale == [], "上一輪的值必須被刪掉，不是留著等下一次覆寫"
 
     def test_negative_baseline_keeps_the_numerator_sign(self, test_db, mock_repo):
         """上週是負成長時，分母必須取絕對值，否則正負號會被翻掉。
@@ -485,16 +485,17 @@ class TestRatesAreNormalisedByActualDaySpan:
         assert calculate_acceleration(_preloaded(test_db, mock_repo.id)) == pytest.approx(0.0)
 
     def test_the_artifact_does_not_flip_trend_to_declining(self, test_db, mock_repo):
-        """同一份資料端到端走 calculate_signals：要判成上升。照 7 天除的話加速度是 -0.222，會變成穩定。
+        """端到端走 calculate_signals：每天都 +10 顆、兩週前那一端回溯到 21 天前，要判成上升。
+        照 7 天除的話加速度是 -0.5，會變成下降。
 
         使用者看到的是這個值：Trends 頁的箭頭讀的是 trend。
         """
         from constants import SignalType
 
-        self._seed(test_db, mock_repo.id, [(16, 1000), (7, 1090), (0, 1160)])
+        self._seed(test_db, mock_repo.id, [(21, 1000), (7, 1140), (0, 1210)])
 
         assert calculate_signals(mock_repo.id, test_db)[SignalType.TREND] == 1, (
-            "每天穩定 +10 顆星的 repo 不能因為中間少了兩天快照就變成下降"
+            "每天穩定 +10 顆星的 repo 不能因為中間少了幾天快照就變成下降"
         )
 
     def test_only_todays_snapshot_is_insufficient_data_not_zero(self, test_db, mock_repo):

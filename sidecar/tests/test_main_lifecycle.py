@@ -1,6 +1,7 @@
 """Sidecar 啟停生命週期測試。"""
 
 import asyncio
+from functools import partial
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -8,12 +9,13 @@ import pytest
 
 @pytest.fixture
 def mock_lifecycle():
-    """換掉 lifespan 裡的資料庫初始化、排程器啟停、關 GitHub client 與啟動那一輪收集；其他步驟照真的跑。"""
+    """換掉 lifespan 裡的資料庫初始化、排程器啟停、關兩個 HTTP client（GitHub、HN）與啟動那一輪收集；其他步驟照真的跑。"""
     with (
         patch("main.init_db") as init_db,
         patch("main.start_scheduler") as start_sched,
         patch("main.stop_scheduler", new_callable=AsyncMock) as stop_sched,
         patch("main.close_github_service", new_callable=AsyncMock) as close_gh,
+        patch("main.close_hn_service", new_callable=AsyncMock) as close_hn,
         patch("main.run_collection_cycle", new_callable=AsyncMock) as cycle,
     ):
         yield {
@@ -21,59 +23,41 @@ def mock_lifecycle():
             "start_scheduler": start_sched,
             "stop_scheduler": stop_sched,
             "close_github": close_gh,
+            "close_hn": close_hn,
             "collection_cycle": cycle,
         }
 
 
 class TestShutdownOrder:
-    """關閉時：排程器先停、GitHub client 後關；還在跑的啟動 task 收得到取消。
-    有沒有等那個 task 結束才往下、HN client 的關閉，這裡都沒有驗。"""
+    """關閉時先讓會用到 HTTP client 的工作停下來（排程器、啟動那一輪收集），再關 client（GitHub、HN）。"""
 
     @pytest.mark.asyncio
-    async def test_scheduler_stops_before_client_closes(self, mock_lifecycle):
-        """排程器在 GitHub client 關閉之前停止。"""
-        call_order: list[str] = []
-        async def track_stop():
-            call_order.append("stop_scheduler")
-        mock_lifecycle["stop_scheduler"].side_effect = track_stop
-
-        async def track_close():
-            call_order.append("close_github")
-
-        mock_lifecycle["close_github"].side_effect = track_close
-
-        from main import lifespan, app
-
-        async with lifespan(app):
-            pass
-
-        assert "stop_scheduler" in call_order
-        assert "close_github" in call_order
-        assert call_order.index("stop_scheduler") < call_order.index("close_github")
-
-    @pytest.mark.asyncio
-    async def test_startup_task_cancel_is_awaited(self, mock_lifecycle):
-        """還在跑的啟動 task 收得到取消。"""
-        cancel_observed = False
+    async def test_clients_close_after_the_scheduler_and_the_startup_round(self, mock_lifecycle):
+        """啟動那一輪還在跑時關 app：取消它，等它收尾做完才關 client。只送出取消、不等的話，它收尾時 client 已經關了。"""
+        order: list[str] = []
         started = asyncio.Event()
 
-        async def slow_fetch(**_kwargs):
-            nonlocal cancel_observed
+        async def startup_round(**_kwargs):
             started.set()
             try:
-                await asyncio.sleep(3600)
+                await asyncio.sleep(2)
             except asyncio.CancelledError:
-                cancel_observed = True
+                await asyncio.sleep(0.01)  # 收尾要花時間：沒有等它的話，下面的先後會反過來
+                order.append("startup round cancelled")
                 raise
+            order.append("startup round ran to the end")
 
-        mock_lifecycle["collection_cycle"].side_effect = slow_fetch
+        mock_lifecycle["collection_cycle"].side_effect = startup_round
+        for step in ("stop_scheduler", "close_github", "close_hn"):
+            mock_lifecycle[step].side_effect = partial(order.append, step)
 
         from main import lifespan, app
 
         async with lifespan(app):
-            await started.wait()  # 確保 startup task 已開始執行
+            await started.wait()  # 確保啟動那一輪已經開始
 
-        assert cancel_observed, "startup task 應被 cancel 並 await"
+        assert sorted(order[:2]) == ["startup round cancelled", "stop_scheduler"], order
+        assert sorted(order[2:]) == ["close_github", "close_hn"], order
 
 
 class TestStartupRunsTheCollectionCycle:

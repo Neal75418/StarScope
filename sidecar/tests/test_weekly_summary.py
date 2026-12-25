@@ -243,20 +243,22 @@ class TestWeeklySummaryEndpoint:
             "分數高的舊故事會排在前面，把真正本週的東西擠掉"
         )
 
-    def test_accelerating_decelerating(self, client, mock_repo, test_db):
-        """acceleration 為正的算進加速、不算進減速。"""
-        from db.models import Signal
+    def test_accelerating_decelerating(self, client, test_db):
+        """acceleration 為正的算加速、為負的算減速，剛好 0 的兩邊都不算。"""
+        from db.models import Repo, Signal
 
-        signals = [
-            Signal(repo_id=mock_repo.id, signal_type="acceleration", value=5.0),
-        ]
-        test_db.add_all(signals)
+        for number, value in enumerate([5.0, 0.2, 0.0, -0.1]):
+            repo = Repo(owner="a", name=f"r{number}", full_name=f"a/r{number}",
+                        url=f"https://github.com/a/r{number}", github_id=number + 1)
+            test_db.add(repo)
+            test_db.flush()
+            test_db.add(Signal(repo_id=repo.id, signal_type="acceleration", value=value))
         test_db.commit()
 
         response = client.get("/api/summary/weekly")
         data = response.json()["data"]
-        assert data["accelerating"] == 1
-        assert data["decelerating"] == 0
+        assert data["accelerating"] == 2
+        assert data["decelerating"] == 1
 
     def test_period_dates(self, client):
         """period_start 與 period_end 是合法的 ISO 日期。"""
@@ -322,6 +324,26 @@ class TestReposComparedDistinguishesNoDataFromNoChange:
 
         assert result["repos_compared"] == 1
         assert result["total_new_stars"] == 80
+
+    def test_a_repo_that_did_not_change_is_still_compared(self, test_db):
+        """星數沒變的 repo 也比過了：不算進去的話，會跟「沒有基準線」長得一樣。"""
+        from db.models import Repo
+        from services.weekly_summary import get_weekly_summary
+        repo = Repo(owner="a", name="d", full_name="a/d",
+                    url="https://github.com/a/d", github_id=3)
+        test_db.add(repo)
+        test_db.flush()
+        today = utc_today()
+        test_db.add_all([
+            RepoSnapshot(repo_id=repo.id, stars=100, forks=1, snapshot_date=today - timedelta(days=7)),
+            RepoSnapshot(repo_id=repo.id, stars=100, forks=1, snapshot_date=today),
+        ])
+        test_db.commit()
+
+        result = get_weekly_summary(test_db)
+
+        assert result["repos_compared"] == 1
+        assert result["total_new_stars"] == 0
 
 
 class TestWeeklyReleases:

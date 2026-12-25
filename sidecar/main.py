@@ -454,10 +454,11 @@ def get_allowed_origins() -> list[str]:
 ALLOWED_ORIGINS = get_allowed_origins()
 
 # ⚠️ 後 add 的在外層。由外到內：CORS → Logging → UnhandledError → LocalRequestGuard → SessionAuth。
-# CORS 一定要最外層：內層 middleware 自己回的 403／500 不帶 CORS header 的話，前端讀不到，
-# 只能當成連不上資料引擎。有測試守住的順序：CORS 在會自己回錯誤的三層（UnhandledError、LocalRequestGuard、
-# SessionAuth）外面、UnhandledError 在 Logging 內層（tests/test_cors_on_error_responses.py），LocalRequestGuard 在
-# Logging 內層（tests/test_local_request_guard.py）。其他幾對的先後沒有測試。
+# 會自己回錯誤的三層（UnhandledError、LocalRequestGuard、SessionAuth）要在 CORS 內層：403／500 不帶 CORS header 的話
+# 前端讀不到，只能當成連不上資料引擎。它們也要在 Logging 內層，拒絕與 500 才進 access log。
+# UnhandledError 要在兩層守衛外面：守衛自己出錯時也換成前端讀得到的 500。
+# 以上由 tests/test_cors_on_error_responses.py 與 tests/test_local_request_guard.py 守住。剩下的兩對先後互換，前端看不出差別，只差在日誌：
+# CORS 與 Logging 差在 preflight 進不進 access log；兩層守衛都會擋的請求只留下外面那層的日誌，LocalRequestGuard 的有寫是哪個網站。
 
 # Per-session secret 驗證 middleware（preflight 由外層的 CORS 直接回應，到不了這裡）
 app.add_middleware(SessionAuthMiddleware)

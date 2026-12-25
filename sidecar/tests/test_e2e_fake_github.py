@@ -215,10 +215,7 @@ def test_ci_checks_the_fake_after_e2e_even_when_e2e_failed():
 
 
 def _run_check(tmp_path: Path, log_text: str | None, base: str) -> subprocess.CompletedProcess[str]:
-    """用 bash 跑那一步的 script，log 路徑與假 GitHub 的網址換成測試的。
-
-    那一步沒寫 shell，CI 上用的是 bash -e；這裡多開了 pipefail，那段 script 沒有 pipe，結果一樣。
-    """
+    """用 bash -e 跑那一步的 script（那一步沒寫 shell，CI 上用的就是它），log 路徑與假 GitHub 的網址換成測試的。"""
     steps = _workflow_steps()
     log_match = re.search(r"> (\S+) 2>&1 &", steps["Start fake GitHub"]["run"])
     port_match = re.search(r"--port (\d+)", steps["Start fake GitHub"]["run"])
@@ -232,7 +229,7 @@ def _run_check(tmp_path: Path, log_text: str | None, base: str) -> subprocess.Co
     assert f"http://127.0.0.1:{port_match.group(1)}" in script
     script = script.replace(log_match.group(1), str(log)).replace(f"http://127.0.0.1:{port_match.group(1)}", base)
     return subprocess.run(
-        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+        ["bash", "-e", "-c", script],
         capture_output=True,
         text=True,
         timeout=60,

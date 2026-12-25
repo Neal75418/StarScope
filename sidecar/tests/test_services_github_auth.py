@@ -382,13 +382,6 @@ class TestGetUsername:
 class TestGetConnectionStatus:
     """get_connection_status 靜態方法的測試。"""
 
-    @pytest.fixture(autouse=True)
-    def _no_real_credentials(self, monkeypatch):
-        """這個 class 的測試預設沒有任何 token：resolve_github_token 查 Keyring／DB 得到 None，也沒有 GITHUB_TOKEN 環境變數。
-        要有 token 的測試自己 patch services.github_auth.resolve_github_token，或設環境變數。"""
-        monkeypatch.setattr("services.settings.get_setting", lambda *a, **k: None)
-        monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-
     @pytest.mark.asyncio
     async def test_returns_disconnected_without_token(self):
         """沒有任何 token 時回傳未連線。"""

@@ -58,7 +58,7 @@ def test_a_newly_added_repo_does_not_count_as_growth(client, test_db):
     assert history[1]["total_stars"] == 80_110
 
 
-def test_a_repo_that_stops_being_tracked_does_not_count_as_loss(client, test_db):
+def test_a_repo_without_a_snapshot_today_does_not_count_as_loss(client, test_db):
     kept = _repo(test_db, "kept")
     gone = _repo(test_db, "gone")
     _snap(test_db, kept, 1, 100)

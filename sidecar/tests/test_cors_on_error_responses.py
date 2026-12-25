@@ -14,7 +14,8 @@ import os
 import pytest
 
 from db.database import get_db
-from middleware.session_auth import SESSION_SECRET_HEADER
+from middleware.local_request_guard import LocalRequestGuardMiddleware
+from middleware.session_auth import SESSION_SECRET_HEADER, SessionAuthMiddleware
 
 APP_ORIGIN = "http://localhost:1420"  # 非 production 環境的允許清單裡有它
 ENDPOINT = "/api/settings/fetch-interval"
@@ -47,6 +48,8 @@ class TestRejectedRequests:
 
         assert rejected.status_code == 403
         assert _allow_origin(rejected) == APP_ORIGIN
+        # 這一層在 LoggingMiddleware 內層：被拒絕的請求也帶 request id、進 access log
+        assert "x-request-id" in rejected.headers
         # 對照組：證明上面的 403 來自 secret 驗證，不是這個端點本來就打不通
         assert accepted.status_code == 200
 
@@ -74,6 +77,22 @@ class TestUnhandledError:
         assert resp.json() == {"detail": "Internal server error"}
         # LoggingMiddleware 看到的是回應而不是例外：500 也進 access log、帶 request id
         assert "x-request-id" in resp.headers
+
+    @pytest.mark.parametrize("layer", [LocalRequestGuardMiddleware, SessionAuthMiddleware])
+    def test_an_error_inside_a_guard_is_also_a_500_the_app_can_read(self, client, monkeypatch, layer):
+        """擋請求的那兩層自己出錯時也一樣：它們在 UnhandledErrorMiddleware 外面的話，例外會一路丟到 CORS 外面"""
+        async def boom(*_args):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(layer, "dispatch", boom)
+        client.app.middleware_stack = None  # 清掉快取的 stack 讓它重建，才會用到換掉的 dispatch
+        try:
+            resp = client.get(ENDPOINT, headers={"Origin": APP_ORIGIN})
+        finally:
+            client.app.middleware_stack = None
+
+        assert resp.status_code == 500
+        assert _allow_origin(resp) == APP_ORIGIN
 
     def test_is_logged_with_traceback(self, client, broken_endpoint, caplog):
         with caplog.at_level("ERROR", logger="starscope.middleware"):

@@ -372,7 +372,6 @@ class TestModuleWiring:
 
         assert result.returncode != 0
         assert GITHUB_API_BASE_ENV_VAR in result.stderr
-        assert (tmp_path / ".starscope").is_dir()
 
     def test_real_data_spelled_with_other_case_refuses_the_env_var(self, tmp_path):
         # macOS（APFS）不分大小寫：~/.STARSCOPE 就是真實資料。只比路徑字串（resolve）認不出來

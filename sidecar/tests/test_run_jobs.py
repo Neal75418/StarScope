@@ -196,7 +196,7 @@ class TestHeartbeatHonesty:
         m["fetch"] = AsyncMock(return_value={"success": 90, "errors": 4, "skipped": 0})
         assert _run(m, backup_result=False) == "degraded (4/94 fetch failed; backup failed)"
 
-    def test_failed_backup_while_the_app_was_fetching_reads_degraded(self):
+    def test_failed_backup_while_another_round_was_fetching_reads_degraded(self):
         """抓取這一輪沒做（同一個行程裡已經有一輪在抓）不算失敗，但備份失敗仍要標出來。"""
         order: list = []
         m = _mocks(order)
@@ -217,7 +217,7 @@ class TestHeartbeatHonesty:
         m["alerts"] = MagicMock(return_value="alert check failed")
         assert _run(m, backup_result=False) == "degraded (4/94 fetch failed; alert check failed; backup failed)"
 
-    def test_alert_problem_while_the_app_was_fetching_reads_degraded(self):
+    def test_alert_problem_while_another_round_was_fetching_reads_degraded(self):
         order: list = []
         m = _mocks(order)
         m["fetch"] = AsyncMock(return_value=None)
@@ -266,7 +266,7 @@ class TestHeartbeatHonesty:
             "3/94 release fetch failed; snapshot cleanup failed; backup failed)"
         )
 
-    def test_lock_held_by_app_is_ok(self):
+    def test_another_round_already_fetching_is_ok(self):
         """None＝同一個行程裡已經有一輪在抓（fetch_all_lock 只擋行程內），這一輪沒做不算失敗。"""
         order: list = []
         m = _mocks(order)

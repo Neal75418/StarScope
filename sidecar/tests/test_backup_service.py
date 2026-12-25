@@ -1,5 +1,6 @@
 """services/backup.py（BackupService 與 backup_database）的測試。"""
 
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -207,7 +208,6 @@ class TestCleanupOldBackups:
         # 建立一個「舊」備份（修改 mtime）
         old_backup = backup_dir / "test_20200101_000000.db"
         old_backup.write_text("old-backup")
-        import os
         old_time = time.time() - 86400 * 30  # 30 天前
         os.utime(old_backup, (old_time, old_time))
 
@@ -239,12 +239,37 @@ class TestCleanupOldBackups:
 
 
 class TestBackupDatabase:
+    @staticmethod
+    def _aged_backup(temp_db: Path, days_old: int) -> Path:
+        """預設的備份目錄裡放一個 N 天前的備份（清理看的是檔案的修改時間）。"""
+        backup = temp_db.parent / "backups" / f"{temp_db.stem}_2020010{days_old}_000000.db"
+        backup.parent.mkdir(exist_ok=True)
+        backup.write_text("old-backup")
+        modified = time.time() - 86400 * days_old
+        os.utime(backup, (modified, modified))
+        return backup
+
     def test_creates_and_cleans(self, temp_db):
-        """便利函式會建立備份。接著清舊備份這一步這裡沒有驗（cleanup_old_backups 本身在 TestCleanupOldBackups 測）。"""
-        result = backup_database(str(temp_db), retention_days=7)
+        """建立備份，再刪掉超過保留天數的。看的是傳進來的天數：5 天前那個照預設的 7 天會留著。"""
+        expired = self._aged_backup(temp_db, days_old=5)
+        recent = self._aged_backup(temp_db, days_old=2)
+
+        result = backup_database(str(temp_db), retention_days=3)
 
         assert result is not None
         assert result.exists()
+        assert not expired.exists()
+        assert recent.exists()
+
+    def test_a_failed_backup_keeps_the_old_ones(self, temp_db):
+        """這次備份失敗就不清舊的：照清的話，連著失敗幾天之後一個備份都不剩。"""
+        expired = self._aged_backup(temp_db, days_old=5)
+
+        with patch.object(BackupService, "create_backup", return_value=None):
+            result = backup_database(str(temp_db), retention_days=3)
+
+        assert result is None
+        assert expired.exists()
 
     def test_raises_on_missing_db(self, tmp_path):
         """DB 不存在時應拋出例外。"""

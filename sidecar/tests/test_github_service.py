@@ -1573,12 +1573,22 @@ class TestGetLatestReleaseHandlesNeverReleased:
             assert await service.get_latest_release("owner", "has-releases") == payload
 
     @pytest.mark.asyncio
-    async def test_other_errors_still_raise(self):
-        """403 之類仍要往外拋——當成「沒發過版」會讓速率限制被靜默吞掉。"""
+    @pytest.mark.parametrize(
+        ("status", "headers", "expected"),
+        [
+            pytest.param(403, {"X-RateLimit-Remaining": "0"}, GitHubRateLimitError, id="rate-limited"),
+            pytest.param(401, {}, GitHubAPIError, id="token-rejected"),
+            pytest.param(500, {}, GitHubAPIError, id="github-error"),
+        ],
+    )
+    async def test_other_errors_still_raise(self, status, headers, expected):
+        """404 以外的錯誤仍要往外拋，當成「沒發過版」就靜默吞掉了。抓版本那一輪碰到限流或 401 要停下來：
+        限流看例外的型別，401 看狀態碼。"""
         service = GitHubService(token="test-token")
-        resp = _make_response(403, {"message": "rate limited"},
-                              headers={"X-RateLimit-Remaining": "0"})
 
-        with _mock_http_client(resp):
-            with pytest.raises((GitHubRateLimitError, GitHubAPIError)):
+        with _mock_http_client(_make_response(status, {"message": "no"}, headers=headers)):
+            with pytest.raises(GitHubAPIError) as raised:
                 await service.get_latest_release("owner", "repo")
+
+        assert type(raised.value) is expected  # 限流的那一種是 GitHubAPIError 的子類，raises 分不出來
+        assert raised.value.status_code == status

@@ -8,15 +8,25 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
+from types import ModuleType
 
 import pytest
+import yaml
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "release_assets.py"
-_spec = importlib.util.spec_from_file_location("release_assets", SCRIPT)
-assert _spec is not None
-assert _spec.loader is not None
-release_assets = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(release_assets)
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts" / "release_assets.py"
+
+
+def _load(script: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(script.stem, script)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+release_assets = _load(SCRIPT)
 
 # v1.1.1 實際的 9 個安裝檔（gh release view v1.1.1）：使用者的下載網址就是這些名字，之後的版本只有版號不同
 V1_1_1_ASSETS = {
@@ -161,9 +171,24 @@ def _downloaded(tmp_path: Path, per_artifact: dict[str, set[str]] | None = None)
 def test_expects_the_same_names_as_the_v1_1_1_release(tmp_path: Path):
     expected = release_assets.expected_assets(_config(tmp_path))
 
-    # INSTALLERS 的每個 target 都要有預期檔名，合起來就是 v1.1.1 實際的那一組。release.yml 的 matrix 這裡沒有比對
+    # INSTALLERS 的每個 target 都要有預期檔名，合起來就是 v1.1.1 實際的那一組
     assert set(expected) == set(release_assets.INSTALLERS)
     assert set().union(*expected.values()) == V1_1_1_ASSETS
+
+
+def _matrix_targets(workflow: str, job: str) -> list[str]:
+    document = yaml.safe_load((REPO / ".github" / "workflows" / workflow).read_text(encoding="utf-8"))
+    return sorted(entry["target"] for entry in document["jobs"][job]["strategy"]["matrix"]["include"])
+
+
+def test_every_list_of_platforms_agrees():
+    """要打包哪些平台，除了 expected_assets（上面那條守）還寫在這四個地方。加減平台時漏改一處要在這裡紅，
+    不要等到發版那一次才失敗，或少打包一個平台。"""
+    targets = sorted(release_assets.INSTALLERS)
+
+    assert _matrix_targets("release.yml", "build") == targets
+    assert _matrix_targets("verify-sidecar.yml", "sidecar") == targets
+    assert sorted(_load(REPO / "scripts" / "check_sidecar_binary.py").EXPECTED) == targets
 
 
 def test_verify_accepts_the_full_set(tmp_path: Path):
