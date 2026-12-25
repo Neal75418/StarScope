@@ -33,7 +33,10 @@ export async function fetchSearchResults(
   };
 }
 
-/** 這段期間從哪一天開始（YYYY-MM-DD，UTC），給 GitHub 搜尋的 created:> 用 */
+/**
+ * 這段期間從哪一天開始（YYYY-MM-DD），給 GitHub 搜尋的 created:> 用。用 UTC 日期：GitHub 照 UTC 解讀，
+ * 用本機日期的話，台灣早上 8 點前「今日」會查不到東西
+ */
 export function getStartDateForPeriod(period: TrendingPeriod): string {
   const now = new Date();
   now.setDate(now.getDate() - DISCOVERY_PERIOD_DAYS[period]);

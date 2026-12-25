@@ -101,6 +101,28 @@ describe("searchHelpers", () => {
     it("returns 365 days ago for yearly", () => {
       expect(getStartDateForPeriod("yearly")).toBe("2023-06-16");
     });
+
+    describe("in Taiwan before 8 in the morning", () => {
+      const originalTz = process.env.TZ;
+
+      beforeEach(() => {
+        process.env.TZ = "Asia/Taipei";
+        // 台灣 6 月 16 日 07:30，UTC 還是 15 日
+        vi.setSystemTime(new Date("2024-06-15T23:30:00Z"));
+      });
+
+      afterEach(() => {
+        if (originalTz === undefined) delete process.env.TZ;
+        else process.env.TZ = originalTz;
+      });
+
+      it("counts back from the UTC date, the one GitHub goes by", () => {
+        // 前提：這時本機日期真的跟 UTC 日期不同
+        expect(new Date().getDate()).toBe(16);
+        // 用本機日期會是 06-15：GitHub 只回 UTC 16 日起建立的，那時還沒有
+        expect(getStartDateForPeriod("daily")).toBe("2024-06-14");
+      });
+    });
   });
 
   describe("getMinStarsForPeriod", () => {

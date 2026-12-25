@@ -3,7 +3,7 @@ from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy.orm import Session
 
 from db.database import get_db
@@ -24,7 +24,8 @@ router = APIRouter(prefix="/api/interests", tags=["interests"])
 
 
 class InterestCreate(BaseModel):
-    term: str = Field(..., min_length=1, max_length=100)
+    # 長度算的是去掉前後空白之後的：只有空白的詞存進去，會變成沒有主題的搜尋
+    term: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=100)]
     kind: str = Field(InterestKind.TOPIC)
     weight: int = Field(2, ge=1, le=3)
 
@@ -34,11 +35,6 @@ class InterestCreate(BaseModel):
         if v not in (InterestKind.TOPIC, InterestKind.LANGUAGE, InterestKind.KEYWORD):
             raise ValueError(f"kind must be one of {[k.value for k in InterestKind]}")
         return v
-
-    @field_validator("term")
-    @classmethod
-    def normalize_term(cls, v: str) -> str:
-        return v.strip().lower()
 
 
 class InterestOut(BaseModel):

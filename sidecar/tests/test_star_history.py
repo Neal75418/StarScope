@@ -6,6 +6,7 @@ from datetime import timedelta
 from unittest.mock import patch, AsyncMock
 
 import pytest
+from sqlalchemy import insert
 
 from db.models import RepoSnapshot
 from utils.time import utc_now
@@ -258,6 +259,21 @@ class TestStarHistoryGet:
         assert len(data["history"]) == len(snapshots)
         dates = [point["date"] for point in data["history"]]
         assert dates == sorted(dates)
+
+    def test_a_very_long_history_keeps_the_newest_days(self, client, test_db, mock_repo):
+        """五千多天的歷史（老專案回填之後）整份回，最近幾天不會被切掉。"""
+        today = utc_now().date()
+        test_db.execute(insert(RepoSnapshot), [
+            {"repo_id": mock_repo.id, "stars": 6000 - days_ago, "forks": 0, "watchers": 0, "open_issues": 0,
+             "snapshot_date": today - timedelta(days=days_ago), "fetched_at": utc_now()}
+            for days_ago in range(5001)
+        ])
+        test_db.commit()
+
+        history = client.get(f"/api/star-history/{mock_repo.id}").json()["data"]["history"]
+
+        assert len(history) == 5001
+        assert history[-1] == {"date": today.isoformat(), "stars": 6000}
 
     def test_get_history_empty(self, client, mock_repo):
         """查沒有快照的 repo 的星數歷史。"""

@@ -26,9 +26,6 @@ def _is_recent(published_at: datetime | None, recent_threshold: datetime) -> boo
     """發表時間是否在 recent_threshold 之後；沒有發表時間算不是。"""
     if not published_at:
         return False
-    # 統一為 naive datetime 比較（SQLite 儲存 naive UTC）
-    if published_at.tzinfo is not None:
-        published_at = published_at.replace(tzinfo=None)
     return published_at > recent_threshold
 
 

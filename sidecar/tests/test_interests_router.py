@@ -24,6 +24,25 @@ def test_create_duplicate_term_kind_conflict(client):
     assert resp.status_code == 409
 
 
+def test_a_term_is_trimmed_and_lowercased_and_limited_to_100_characters(client):
+    # 前後空白不算在長度上限裡
+    resp = client.post(BASE, json={"term": f"  {'A' * 100} ", "kind": "topic", "weight": 2})
+    assert resp.json()["data"]["term"] == "a" * 100
+
+    too_long = client.post(BASE, json={"term": "b" * 101, "kind": "topic", "weight": 2})
+    assert too_long.status_code == 422
+
+
+def test_a_blank_term_is_rejected(client):
+    """只有空白的詞去掉空白後什麼都不剩：不能存成空的興趣（產生推薦時會變成沒有主題的搜尋）。"""
+    created = client.post(BASE, json={"term": "rust", "kind": "topic", "weight": 2}).json()["data"]
+    blank = {"term": "   ", "kind": "topic", "weight": 2}
+
+    assert client.post(BASE, json=blank).status_code == 422
+    assert client.put(f"{BASE}/{created['id']}", json=blank).status_code == 422
+    assert [i["term"] for i in client.get(BASE).json()["data"]["interests"]] == ["rust"]
+
+
 def test_create_invalid_weight_rejected(client):
     resp = client.post(BASE, json={"term": "x", "kind": "topic", "weight": 4})
     assert resp.status_code == 422

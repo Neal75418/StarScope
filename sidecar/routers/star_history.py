@@ -22,7 +22,6 @@ from utils.time import utc_now
 
 # 常數
 MAX_STARS_FOR_BACKFILL = 5000
-MAX_HISTORY_SNAPSHOTS = 5000  # get_star_history 查詢上限
 ERROR_TOO_MANY_STARS = f"Repository has too many stars (>{MAX_STARS_FOR_BACKFILL}). Backfill is not available."
 ERROR_GITHUB_NOT_CONNECTED = "Backfill needs a connected GitHub account: GitHub only lists stargazers to signed-in requests."
 
@@ -403,13 +402,13 @@ def get_star_history(
     db: Annotated[Session, Depends(get_db)]
 ) -> dict:
     """
-    取得 repo 的 star 歷史：全部快照（抓取與回填的都算），由舊到新，最多 MAX_HISTORY_SNAPSHOTS 筆。
+    取得 repo 的 star 歷史：全部快照（抓取與回填的都算），由舊到新。
     """
     repo = get_repo_or_404(repo_id, db)
 
     snapshots = db.query(RepoSnapshot).filter(
         RepoSnapshot.repo_id == repo_id
-    ).order_by(RepoSnapshot.snapshot_date.asc()).limit(MAX_HISTORY_SNAPSHOTS).all()
+    ).order_by(RepoSnapshot.snapshot_date.asc()).all()
 
     # noinspection PyTypeChecker
     history = [

@@ -233,8 +233,9 @@ def _build_hn_signal_map(db: Session, thresholds: DetectionThresholds) -> dict[i
 
 
 def _build_velocity_values(db: Session) -> list[float]:
-    """一次查詢預載所有 VELOCITY 訊號的值，由小到大排序（_calculate_velocity_percentile 用 bisect 算百分位）。"""
-    rows = db.query(Signal.value).filter(
+    """一次查詢預載追蹤中 repo 的 VELOCITY 訊號值，由小到大排序（_calculate_velocity_percentile 用 bisect 算百分位）。"""
+    # join Repo 讓 soft_delete 的封存條件排除封存的 repo
+    rows = db.query(Signal.value).join(Signal.repo).filter(
         Signal.signal_type == SignalType.VELOCITY
     ).all()
     # noinspection PyTypeChecker
@@ -555,7 +556,7 @@ class AnomalyDetector:
             recent_snapshots_map: 預載的 {repo_id: 最近 SUDDEN_SPIKE_LOOKBACK_SNAPSHOTS 筆快照，由新到舊}，供 sudden_spike。
             hn_signal_map: 預載的 {repo_id: VIRAL_HN_CUTOFF_HOURS 內、score >= thresholds.viral_hn_min_score
                            的最高分 HN 訊號}；命中就不再檢查門檻。
-            velocity_values: 全部 repo 的 velocity 值（由小到大排序，供 bisect 算百分位）。
+            velocity_values: 追蹤中 repo 的 velocity 值（由小到大排序，供 bisect 算百分位）。
             active_signals: 預載的 {(repo_id, signal_type): 未過期訊號中最高的嚴重度（含已處理）}；
                             新訊號的嚴重度沒有比它高就不建立。
             prev_weeks_span_map: 預載的 {repo_id: breakout 前幾週的實際天數}，見 _build_prev_weeks_span_map。

@@ -6,13 +6,36 @@ import codecs
 import csv
 import io
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from constants import SignalType
 from db.models import Repo, RepoSnapshot, Signal
 from utils.time import utc_now, utc_today
+
+
+class _HalfPastOneInTaipei(datetime):
+    """台灣 8 月 2 日凌晨 1:30，UTC 還是 8 月 1 日。"""
+
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2026, 8, 2, 1, 30) if tz is None else datetime(2026, 8, 1, 17, 30, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("path, filename", [
+    ("watchlist.json", "starscope_watchlist_20260802.json"),
+    ("watchlist.csv", "starscope_watchlist_20260802.csv"),
+    ("trends.json", "starscope_trends_20260802.json"),
+    ("trends.csv", "starscope_trends_20260802.csv"),
+])
+def test_the_file_name_carries_the_date_on_this_computer(client, monkeypatch, path, filename):
+    """四種匯出都以附件回傳，檔名的日期是這台電腦上的日期：用 UTC 的話，台灣早上 8 點前存的檔案會是前一天。"""
+    monkeypatch.setattr("utils.time.datetime", _HalfPastOneInTaipei)
+
+    response = client.get(f"/api/export/{path}")
+
+    assert response.headers["content-disposition"] == f'attachment; filename="{filename}"'
 
 
 class TestExportWatchlistJson:
@@ -227,17 +250,6 @@ class TestExportWatchlistJson:
             assert repo_data["stars"] == 1000 * (i + 1)
             assert repo_data["velocity"] == 50.0 * (i + 1)
 
-    def test_export_watchlist_json_filename_format(self, client):
-        """JSON 匯出以附件回傳，檔名有 starscope_watchlist_ 與 .json（不驗日期）。"""
-        response = client.get("/api/export/watchlist.json")
-        assert response.status_code == 200
-
-        content_disposition = response.headers.get("content-disposition")
-        assert content_disposition is not None
-        assert "starscope_watchlist_" in content_disposition
-        assert ".json" in content_disposition
-        assert "attachment" in content_disposition
-
     def test_export_watchlist_json_uses_latest_snapshot(
         self, client, test_db, mock_repo
     ):
@@ -370,17 +382,6 @@ class TestExportWatchlistCsv:
         assert row["stars_delta_30d"] == "3000.0"
         assert row["acceleration"] == "20.0"
         assert row["trend"] == "0.88"
-
-    def test_export_watchlist_csv_filename_format(self, client):
-        """CSV 匯出以附件回傳，檔名有 starscope_watchlist_ 與 .csv（不驗日期）。"""
-        response = client.get("/api/export/watchlist.csv")
-        assert response.status_code == 200
-
-        content_disposition = response.headers.get("content-disposition")
-        assert content_disposition is not None
-        assert "starscope_watchlist_" in content_disposition
-        assert ".csv" in content_disposition
-        assert "attachment" in content_disposition
 
     def test_export_watchlist_csv_handles_none_values(
         self, client, test_db, mock_repo

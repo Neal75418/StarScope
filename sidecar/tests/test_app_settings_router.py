@@ -9,6 +9,7 @@ from unittest.mock import patch, MagicMock
 
 from constants import EarlySignalType, SignalType
 from db.models import AppSetting, AppSettingKey, Repo, RepoSnapshot, Signal
+from db.soft_delete import include_archived
 from utils.time import utc_now, utc_today
 
 
@@ -266,6 +267,17 @@ class TestResetAllData:
         assert resp.status_code == 200
         assert resp.json()["data"]["deleted_repos"] == 1
         assert test_db.query(Repo).count() == 0
+
+    def test_the_count_includes_archived_repos(self, client, test_db, mock_repo):
+        """封存的也一起刪，回報的數量要算進去。"""
+        test_db.add(Repo(owner="a", name="gone", full_name="a/gone", url="https://github.com/a/gone",
+                         unstarred_at=utc_now()))
+        test_db.commit()
+
+        resp = client.post("/api/settings/reset-data", json={"confirm": "RESET"})
+
+        assert resp.json()["data"]["deleted_repos"] == 2
+        assert include_archived(test_db.query(Repo)).count() == 0
 
     def test_deletes_related_data(self, client, test_db, mock_repo_with_snapshots):
         resp = client.post("/api/settings/reset-data", json={"confirm": "RESET"})

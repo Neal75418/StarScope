@@ -23,7 +23,7 @@ from db.database import get_db
 from constants import SignalType
 from db.models import Repo, RepoSnapshot
 from services.queries import build_snapshot_map, build_signal_map, build_stars_map, query_trending_repos
-from utils.time import utc_now
+from utils.time import local_today, utc_now
 
 router = APIRouter(prefix="/api/export", tags=["export"])
 
@@ -208,7 +208,7 @@ def export_watchlist_json(
         content=json.dumps(data, indent=2, ensure_ascii=False),
         media_type="application/json",
         headers={
-            "Content-Disposition": f'attachment; filename="starscope_watchlist_{utc_now().strftime("%Y%m%d")}.json"'
+            "Content-Disposition": f'attachment; filename="starscope_watchlist_{local_today():%Y%m%d}.json"'
         }
     )
 
@@ -270,7 +270,7 @@ def export_watchlist_csv(
         content=_csv_bytes(output.getvalue()),
         media_type=CSV_MEDIA_TYPE,
         headers={
-            "Content-Disposition": f'attachment; filename="starscope_watchlist_{utc_now().strftime("%Y%m%d")}.csv"'
+            "Content-Disposition": f'attachment; filename="starscope_watchlist_{local_today():%Y%m%d}.csv"'
         }
     )
 
@@ -341,7 +341,7 @@ def export_trends_json(
         content=json.dumps(data, indent=2, ensure_ascii=False),
         media_type="application/json",
         headers={
-            "Content-Disposition": f'attachment; filename="starscope_trends_{utc_now().strftime("%Y%m%d")}.json"'
+            "Content-Disposition": f'attachment; filename="starscope_trends_{local_today():%Y%m%d}.json"'
         }
     )
 
@@ -365,7 +365,7 @@ def export_trends_csv(
         content=_csv_bytes(output.getvalue()),
         media_type=CSV_MEDIA_TYPE,
         headers={
-            "Content-Disposition": f'attachment; filename="starscope_trends_{utc_now().strftime("%Y%m%d")}.csv"'
+            "Content-Disposition": f'attachment; filename="starscope_trends_{local_today():%Y%m%d}.csv"'
         }
     )
 

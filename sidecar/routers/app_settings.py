@@ -333,9 +333,6 @@ def reset_all_data(body: ResetDataConfirmation, db: Annotated[Session, Depends(g
     保留 GitHub 憑證、應用程式設定、興趣、排除字詞，以及已經產生的每日推薦與推薦過哪些 repo 的紀錄。
     需要 body {"confirm": "RESET"} 以防止意外呼叫。
     """
-    # 不含封存的（查詢預設排除）；下面的刪除連封存的一起刪
-    repo_count = db.query(Repo).count()
-
     # 依外鍵相依順序刪除（避免外鍵約束衝突）
     db.query(TriggeredAlert).delete(synchronize_session=False)
     db.query(AlertRule).delete(synchronize_session=False)
@@ -345,7 +342,7 @@ def reset_all_data(body: ResetDataConfirmation, db: Annotated[Session, Depends(g
     db.query(RepoSnapshot).delete(synchronize_session=False)
     db.query(SimilarRepo).delete(synchronize_session=False)
     db.query(RepoCategory).delete(synchronize_session=False)
-    db.query(Repo).delete(synchronize_session=False)
+    deleted_repos = db.query(Repo).delete(synchronize_session=False)
     db.query(Category).delete(synchronize_session=False)
     db.commit()
     # 三張來源表清空後 id 從頭算，留著舊游標的話摘要會一直空到 id 追上舊值
@@ -358,4 +355,4 @@ def reset_all_data(body: ResetDataConfirmation, db: Annotated[Session, Depends(g
     # 追蹤清單清空後，之前因為已在追蹤而沒推薦的專案可以推了：今天的推薦是空的時要再產生
     delete_setting(AppSettingKey.FEED_GENERATED_FOR, db)
 
-    return success_response(data=ResetDataResponse(status="reset", deleted_repos=repo_count))
+    return success_response(data=ResetDataResponse(status="reset", deleted_repos=deleted_repos))

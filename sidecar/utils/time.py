@@ -2,7 +2,7 @@
 時間工具函式。
 
 資料庫的 DateTime 欄位一律存不帶時區的 UTC（naive datetime）。
-feed_date 與 local_time_text 寫出來的文字用本機時區。
+feed_date、匯出檔名的日期與 local_time_text 寫出來的文字用本機時區。
 """
 
 from datetime import datetime, timezone, date
@@ -36,7 +36,7 @@ def utc_today() -> date:
 
 def local_today() -> date:
     """
-    取得當前「本機時區」日期，用於 feed_date 等使用者感知的日曆日鍵。
+    取得當前「本機時區」日期，用於 feed_date 與匯出檔名這類使用者會看到或感覺得到的日期。
 
     刻意與 utc_today() 不同：cron 排程（APScheduler 預設用本機時區觸發）與使用者打開 App 的當下都是本機時間。
     日期鍵改用 UTC 日期的話，在 UTC+8，本機 00:00–08:00 的 UTC 日期還是前一天，

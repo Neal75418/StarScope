@@ -760,6 +760,24 @@ class TestDetectAllBatchPath:
         # velocity 由小到大是 3、12、30、50：嚴格小於 12 的只有 3 ⇒ 1/4
         assert [s.percentile_rank for s in rising] == [pytest.approx(25.0)]
 
+    def test_archived_repos_do_not_count_in_the_percentile(self, test_db, mock_repo):
+        """取消追蹤的專案留著最後一次算的 velocity：百分位只跟還在追蹤的比。"""
+        for name, velocity, unstarred_at in (("tracked", 50.0, None), ("archived", 3.0, utc_now())):
+            other = Repo(owner="o", name=name, full_name=f"o/{name}", url=f"https://github.com/o/{name}",
+                         unstarred_at=unstarred_at)
+            test_db.add(other)
+            test_db.flush()
+            test_db.add(Signal(repo_id=other.id, signal_type=SignalType.VELOCITY, value=velocity,
+                               calculated_at=utc_now()))
+        test_db.commit()
+        _rising_star_conditions(test_db, mock_repo, velocity=12.0)
+
+        rising = [s for s in AnomalyDetector().detect_all(test_db)
+                  if s.repo_id == mock_repo.id and s.signal_type == EarlySignalType.RISING_STAR]
+
+        # 還在追蹤的是 12、50：沒有比 12 小的。封存的 3 算進去會是 1/3
+        assert [s.percentile_rank for s in rising] == [pytest.approx(0.0)]
+
     def test_batch_path_suppresses_an_unexpired_signal_of_the_same_severity(self, test_db, mock_repo):
         """detect_all 把預載的抑制 map 傳下去：已經有一筆未過期的同級 rising star，就不再建一筆。"""
         _existing(test_db, mock_repo, EarlySignalSeverity.LOW)
