@@ -50,7 +50,7 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from slowapi.errors import RateLimitExceeded
 
-from constants import APP_VERSION, DEFAULT_FETCH_INTERVAL_MINUTES, GITHUB_TOKEN_ENV_VAR
+from constants import APP_VERSION, DEFAULT_FETCH_INTERVAL_MINUTES
 from db import init_db
 from db.database import get_app_data_dir
 from logging_config import setup_logging
@@ -64,7 +64,7 @@ from middleware.rate_limit import limiter
 from routers import health, repos, alerts, trends, context, charts, recommendations, categories, early_signals, export, github_auth, discovery, star_history, weekly_summary, comparison, app_settings, interests, feed, digest
 from services.github import (
     GitHubAPIError, GitHubNotFoundError, GitHubRateLimitError, close_github_service, github_rejection_code,
-    note_core_rate_limit,
+    github_token_from_env, note_core_rate_limit,
 )
 from services.feed_generator import InterestsRejectedError
 from services.settings import TokenDeleteError, TokenStoreMissingError, TokenUnreadableError
@@ -125,7 +125,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # 檢查有沒有 GitHub token（連結 GitHub 時存進 Keyring 的，或環境變數）。必須在 init_db() 之後：
     # 讀得到 Keyring 時都會查 app_settings（裡面沒有時找舊版留下的，有的話確認資料庫沒有還留著一份），
     # 全新安裝時那張表還不存在，放前面每次首次啟動都會記一條「no such table」的 WARNING
-    github_token = os.getenv(GITHUB_TOKEN_ENV_VAR)
+    github_token = github_token_from_env()
     has_oauth_token = False
     try:
         from services.settings import get_setting

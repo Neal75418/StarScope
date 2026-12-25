@@ -74,6 +74,25 @@ def test_github_token_check_runs_after_init_db(test_session_local, inert_lifespa
 
 
 
+@pytest.mark.parametrize(("env_token", "says"), [("  ", "未設定 GitHub token"), ("ghp_env", "GitHub token 已設定")])
+def test_startup_says_whether_a_token_is_set(test_session_local, inert_lifespan, monkeypatch, caplog, env_token, says):
+    """環境變數只有空白時跟沒設一樣（見 services.github.github_token_from_env），啟動日誌要說沒有設定"""
+    from fastapi.testclient import TestClient
+    from main import app
+
+    monkeypatch.setenv("GITHUB_TOKEN", env_token)
+    with patch("main.init_db"), \
+         patch("db.database.SessionLocal", test_session_local), \
+         patch("services.settings.SessionLocal", test_session_local), \
+         caplog.at_level(logging.INFO, logger="main"):
+        with TestClient(app):
+            pass
+
+    lines = [r.getMessage() for r in caplog.records if r.name == "main" and "GitHub token" in r.getMessage()]
+    assert len(lines) == 1, lines
+    assert says in lines[0]
+
+
 @pytest.mark.parametrize("state", ["row-left", "not-connected", "keyring-locked"])
 def test_startup_leaves_no_plaintext_token_in_the_database_file(tmp_path, state):
     """啟動之後，舊版存的明文 token 不在資料庫檔、也不在它的 WAL 裡：

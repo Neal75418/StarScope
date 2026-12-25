@@ -401,6 +401,23 @@ class TestGitHubServiceTokenPriority:
         reset_github_service()
 
 
+class TestAnEnvTokenWithStrayWhitespace:
+    """尾端多了空白、或夾著換行的 token 放不進 Authorization 標頭：httpx 丟的例外帶著整個標頭，寫進日誌的錯誤就有
+    完整的 token，而使用者會把匯出的日誌貼給別人看"""
+
+    @pytest.mark.parametrize("raw", ["env-token ", " env-token", "env-token\n", "env-token\r\n", "env-\ntoken", "env-token\u3000"])
+    def test_it_is_removed(self, raw):
+        with patch('services.settings.get_setting', return_value=None), \
+             patch.dict(os.environ, {"GITHUB_TOKEN": raw}, clear=True):
+            assert resolve_github_token() == "env-token"
+
+    @pytest.mark.parametrize("raw", ["", "  ", "\n"])
+    def test_nothing_else_means_no_token(self, raw):
+        with patch('services.settings.get_setting', return_value=None), \
+             patch.dict(os.environ, {"GITHUB_TOKEN": raw}, clear=True):
+            assert resolve_github_token() is None
+
+
 class TestAnUnreadableKeyring:
     """鑰匙圈讀不到（被鎖住、拒絕存取）不等於沒有 token：連線檢查要說讀不到，service 先用不帶 token 的請求。"""
 

@@ -952,6 +952,12 @@ _default_service: GitHubService | None = None
 _service_lock = threading.Lock()
 
 
+def github_token_from_env() -> str:
+    """環境變數裡的 GitHub token；沒設或只有空白時是空字串。空白與換行全部拿掉（token 裡本來就沒有）：尾端多一個空白或換行
+    就放不進 Authorization 標頭，httpx 丟的例外帶著整個標頭，記錯誤時 token 就寫進日誌，而使用者會把日誌貼給別人看"""
+    return "".join(os.getenv(GITHUB_TOKEN_ENV_VAR, "").split())
+
+
 def resolve_github_token() -> str | None:
     """從 Keyring/資料庫（OAuth）或環境變數解析 GitHub token。
 
@@ -976,7 +982,7 @@ def resolve_github_token() -> str | None:
     except Exception as e:
         logger.warning(f"[GitHub API] 讀取 token 未預期錯誤，回退至環境變數: {e}")
 
-    token = os.getenv(GITHUB_TOKEN_ENV_VAR)
+    token = github_token_from_env()
     if token:
         logger.info("[GitHub API] 使用環境變數中的 GitHub token")
         return token
