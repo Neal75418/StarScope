@@ -50,7 +50,7 @@ const repo = (id: number, full_name: string) =>
     category_ids: [],
   }) as RepoWithSignals;
 
-const repos = [repo(1, "facebook/react"), repo(2, "vuejs/vue")];
+const repos = [repo(1, "facebook/react"), repo(2, "vuejs/vue"), repo(3, "angular/angular")];
 vi.mock("../../hooks/useReposQuery", () => ({
   useReposQuery: () => ({
     data: repos,
@@ -167,7 +167,8 @@ describe("Compare chart loading", () => {
   });
 
   describe("the PNG download", () => {
-    // 圖還沒在畫面上時（骨架、讀不到、沒有資料）沒有東西可存：按鈕標成不能按，按了也不能冒出「下載失敗」
+    // 圖還沒在畫面上時（骨架、讀不到、沒有資料）沒有東西可存：按鈕標成不能按，按了也不能冒出「下載失敗」。
+    // 按下去有沒有去轉圖，這裡分不出來（沒有圖時轉不出東西，也不說失敗），由 ChartDownloadButton.test.tsx 驗
     const download = () => screen.getByTestId("compare-download-btn");
 
     it("can't be pressed while the chart is loading, and can once the chart is on screen", async () => {
@@ -207,6 +208,25 @@ describe("Compare chart loading", () => {
       fireEvent.click(download());
       expect(screen.queryByText(t.compare.downloadFailed)).toBeNull();
     });
+  });
+
+  it("reads the chart again for every range, for absolute values and for another repository", async () => {
+    vi.mocked(getComparisonChart).mockResolvedValue(chart);
+    renderCompare();
+    const reads: unknown[] = [[[1, 2], "30d", true]];
+    await waitFor(() => expect(vi.mocked(getComparisonChart).mock.calls).toEqual(reads));
+
+    for (const [press, read] of [
+      [() => screen.getByRole("button", { name: "7 days" }), [[1, 2], "7d", true]],
+      [() => screen.getByRole("button", { name: "90 days" }), [[1, 2], "90d", true]],
+      [() => screen.getByRole("button", { name: "All time" }), [[1, 2], "all", true]],
+      [() => screen.getByLabelText(t.compare.normalize), [[1, 2], "all", false]],
+      [() => screen.getByRole("button", { name: "angular/angular" }), [[1, 2, 3], "all", false]],
+    ] as const) {
+      fireEvent.click(press());
+      reads.push(read);
+      await waitFor(() => expect(vi.mocked(getComparisonChart).mock.calls).toEqual(reads));
+    }
   });
 
   it("keeps the message and the retry button while retrying after the first load failed, without the server's words", async () => {

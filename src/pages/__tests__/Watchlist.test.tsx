@@ -95,11 +95,9 @@ vi.mock("../../contexts/WatchlistContext", () => ({
 }));
 
 // noinspection JSUnusedGlobalSymbols — Watchlist 元件會用到這些 mock 的 export
-// 只換掉 hook，其他匯出（findEmptySortKeys）用真的。這個檔沒有驗排序鍵停用；
-// 函式本身的測試在 findEmptySortKeys.test.ts
+// 只換掉 hook，其他匯出（findEmptySortKeys）用真的：哪些排序鍵要停用是它算的
 vi.mock("../../hooks/selectors/useWatchlistSelectors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/selectors/useWatchlistSelectors")>()),
-  useFilteredRepos: () => mockSelectors.displayedRepos,
   useSortedFilteredRepos: () => mockSelectors.displayedRepos,
   useLoadingRepo: () => mockSelectors.loadingRepoId,
   useIsRefreshing: () => mockSelectors.isRefreshing,
@@ -107,11 +105,12 @@ vi.mock("../../hooks/selectors/useWatchlistSelectors", async (importOriginal) =>
   useIsInitializing: () => mockSelectors.isInitializing,
 }));
 
+const mockSetSort = vi.fn();
 vi.mock("../../hooks/useWatchlistSort", () => ({
   useWatchlistSort: () => ({
     sortKey: "added_at",
     sortDirection: "desc",
-    setSort: vi.fn(),
+    setSort: mockSetSort,
     restoreSort: vi.fn(),
   }),
 }));
@@ -788,6 +787,30 @@ describe("Watchlist", () => {
     render(<Watchlist />);
     expect(screen.getByLabelText("Add Repository")).toBeInTheDocument();
     expect(screen.getByLabelText("Refresh All")).toBeInTheDocument();
+  });
+
+  it("asks for the sort key that was pressed", async () => {
+    mockState.repos = [makeRepo()];
+    const user = userEvent.setup();
+    render(<Watchlist />);
+    await user.click(screen.getByRole("button", { name: "Stars" }));
+    await user.click(screen.getByRole("button", { name: "Name" }));
+    expect(mockSetSort.mock.calls).toEqual([["stars"], ["full_name"]]);
+  });
+
+  it("turns off only the sort keys that have no value for any tracked repo, and says why", () => {
+    // 看的是整份清單，不是篩選後剩下的：換篩選不會改變哪些鍵能按
+    const shown = makeRepo({ id: 1, velocity: null, stars_delta_7d: null, acceleration: null });
+    const filteredOut = makeRepo({ id: 2, full_name: "vuejs/vue", acceleration: null });
+    mockState.repos = [shown, filteredOut];
+    mockSelectors.displayedRepos = [shown];
+    render(<Watchlist />);
+
+    const keys = within(screen.getByRole("toolbar", { name: "Sort:" })).getAllByRole("button");
+    const marked = keys.filter((key) => key.matches(":disabled") || key.title !== "");
+    expect(marked.map((key) => [key.textContent, key.matches(":disabled"), key.title])).toEqual([
+      ["Accel", true, "Not enough history yet to sort by this"],
+    ]);
   });
 
   it("shows error banner and clears it on click", async () => {

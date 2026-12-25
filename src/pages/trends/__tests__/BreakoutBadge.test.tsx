@@ -89,8 +89,10 @@ describe("BreakoutBadge", () => {
     expect(screen.getByText("Breakout")).toBeInTheDocument();
     expect(screen.getByText("Spike")).toBeInTheDocument();
 
-    // 其餘 2 種顯示成 "+2 more"
+    // 其餘 2 種只算進 "+2 more"，不另外顯示
     expect(screen.getByText("+2 more")).toBeInTheDocument();
+    expect(screen.queryByText("Rising")).not.toBeInTheDocument();
+    expect(screen.queryByText("HN Viral")).not.toBeInTheDocument();
   });
 
   it("deduplicates signals by type", () => {

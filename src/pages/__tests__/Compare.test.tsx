@@ -210,16 +210,38 @@ vi.mock("../../components/Skeleton", () => ({
   Skeleton: () => <span data-testid="skeleton" />,
 }));
 
+type MockLineProps = { dataKey: string; name: string; connectNulls?: boolean };
+// 圖拿到的資料、橫軸與每條線讀哪一欄都留在屬性上：對起來才知道畫的是什麼（見 drawn）
 vi.mock("recharts", () => ({
-  LineChart: ({ children }: { children: ReactNode }) => (
-    <div data-testid="line-chart">{children}</div>
+  LineChart: ({ data, children }: { data: unknown; children: ReactNode }) => (
+    <div data-testid="line-chart" data-rows={JSON.stringify(data)}>
+      {children}
+    </div>
   ),
-  AreaChart: ({ children }: { children: ReactNode }) => (
-    <div data-testid="area-chart">{children}</div>
+  AreaChart: ({ data, children }: { data: unknown; children: ReactNode }) => (
+    <div data-testid="area-chart" data-rows={JSON.stringify(data)}>
+      {children}
+    </div>
   ),
-  Line: () => <div data-testid="chart-line" />,
-  Area: () => <div data-testid="chart-area" />,
-  XAxis: () => null,
+  Line: ({ dataKey, name, connectNulls }: MockLineProps) => (
+    <div
+      data-testid="chart-line"
+      data-key={dataKey}
+      data-name={name}
+      data-joins-gaps={connectNulls}
+    />
+  ),
+  Area: ({ dataKey, name, connectNulls }: MockLineProps) => (
+    <div
+      data-testid="chart-area"
+      data-key={dataKey}
+      data-name={name}
+      data-joins-gaps={connectNulls}
+    />
+  ),
+  XAxis: ({ dataKey }: { dataKey: string }) => (
+    <div data-testid="chart-x-axis" data-key={dataKey} />
+  ),
   YAxis: () => null,
   CartesianGrid: () => null,
   Tooltip: () => null,
@@ -282,21 +304,45 @@ function makeComparisonRepo(overrides: Partial<ComparisonRepoData> = {}): Compar
   };
 }
 
+/** 選了哪些，三個地方各看一次：畫面上標成已選的、拿去讀圖表的、存起來下次打開用的 */
+function selection() {
+  return {
+    shown: screen.queryAllByText("×").map((mark) => mark.closest("button")?.title),
+    sent: useComparisonSpy.mock.lastCall?.[0] as unknown,
+    saved: JSON.parse(localStorage.getItem("starscope-compare-repos") ?? "null") as unknown,
+  };
+}
+
+/** 圖上畫的東西：橫軸由左到右、每條線的名稱與那幾天的值（沒有值是 null）、沒有值的那天線是不是連過去 */
+function drawn(kind: "line" | "area") {
+  const chart = screen.getByTestId(`${kind}-chart`);
+  const rows = JSON.parse(chart.dataset.rows ?? "[]") as Record<string, unknown>[];
+  const along = ({ dataset }: HTMLElement) => rows.map((row) => row[dataset.key ?? ""] ?? null);
+  const lines = within(chart).getAllByTestId(`chart-${kind}`);
+  return {
+    axis: along(within(chart).getByTestId("chart-x-axis")),
+    lines: lines.map((line) => [line.dataset.name, along(line)]),
+    joinsGaps: lines.every((line) => line.dataset.joinsGaps === "true"),
+  };
+}
+
 // ==================== 測試 ====================
 
-describe("Compare", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockRepos = [
-      makeRepo({ id: 1, full_name: "facebook/react" }),
-      makeRepo({ id: 2, full_name: "vuejs/vue" }),
-      makeRepo({ id: 3, full_name: "angular/angular" }),
-    ];
-    mockComparisonReturn = { data: undefined };
-    useComparisonSpy.mockClear();
-    localStorage.removeItem("starscope-compare-repos");
-  });
+// 每條都從這裡開始：追蹤清單讀到了三個、一個都還沒選、圖還沒讀
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockRepos = [
+    makeRepo({ id: 1, full_name: "facebook/react" }),
+    makeRepo({ id: 2, full_name: "vuejs/vue" }),
+    makeRepo({ id: 3, full_name: "angular/angular" }),
+  ];
+  mockReposQueryState = null;
+  mockNavigationState = null;
+  mockComparisonReturn = { data: undefined };
+  localStorage.removeItem("starscope-compare-repos");
+});
 
+describe("Compare", () => {
   it("renders page title and subtitle", () => {
     render(<Compare />);
     expect(screen.getByTestId("page-title")).toHaveTextContent("Compare");
@@ -431,13 +477,18 @@ describe("Compare", () => {
     expect(screen.getByText("Normalize (%)")).toBeInTheDocument();
   });
 
-  it("toggles repo selection on chip click", async () => {
+  it("adds a repo to the selection on a press, and takes only that one out on the next", async () => {
     render(<Compare />);
-    const chip = screen.getByText("facebook/react");
-    await userEvent.click(chip);
+    await userEvent.click(screen.getByText("facebook/react"));
+    await userEvent.click(screen.getByText("vuejs/vue"));
+    expect(selection()).toEqual({
+      shown: ["facebook/react", "vuejs/vue"],
+      sent: [1, 2],
+      saved: [1, 2],
+    });
 
-    // 點了之後 chip 變成已選（帶 × 圖示）
-    expect(screen.getByText("×")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("facebook/react"));
+    expect(selection()).toEqual({ shown: ["vuejs/vue"], sent: [2], saved: [2] });
   });
 
   it("shows noData message when chart data is empty", () => {
@@ -531,9 +582,10 @@ describe("Compare", () => {
         renderWithComparison([1, 2], { ...state, inProgress: false, retry });
         const notice = screen.getByTestId("compare-signals-load-error");
         expect(notice).toHaveTextContent(message);
-        // 按下去重試的是突破訊號；有沒有連圖表一起重讀，這裡沒看
         await user.click(within(notice).getByRole("button", { name: "Retry" }));
         expect(retry).toHaveBeenCalledTimes(1);
+        // 圖表已經讀到了，不跟著重讀
+        expect(mockRefetch).not.toHaveBeenCalled();
       } finally {
         mockSignalsLoad.value = signalsLoaded;
       }
@@ -596,32 +648,39 @@ describe("Compare", () => {
     mockNavigationState = { preselectedIds: [2, 3] };
     render(<Compare />);
     expect(mockConsumeNavigationState).toHaveBeenCalled();
-    // 有兩個 chip 是已選（帶 ×）；是不是 2、3 這裡沒看
-    const removeButtons = screen.getAllByText("×");
-    expect(removeButtons.length).toBe(2);
+    expect(selection()).toEqual({
+      shown: ["vuejs/vue", "angular/angular"],
+      sent: [2, 3],
+      saved: [2, 3],
+    });
   });
 
   it("caps localStorage repo ids to MAX_COMPARE_REPOS", () => {
-    // 先放 7 個 id，要被截到 5 個
+    // 先放 7 個 id，留下前 5 個
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2, 3, 4, 5, 6, 7]));
     mockRepos = Array.from({ length: 7 }, (_, i) =>
       makeRepo({ id: i + 1, full_name: `org/repo-${i + 1}` })
     );
     render(<Compare />);
-    const selectedChips = screen.getAllByText("×");
-    expect(selectedChips.length).toBe(5);
+    expect(selection()).toMatchObject({
+      shown: ["org/repo-1", "org/repo-2", "org/repo-3", "org/repo-4", "org/repo-5"],
+      sent: [1, 2, 3, 4, 5],
+    });
   });
 
   it("caps preselectedIds from NavigationContext to MAX_COMPARE_REPOS", () => {
-    // localStorage 已有 3 個、導覽再帶 4 個進來 → 合併後截到 5 個
+    // localStorage 已有 3 個，導覽再帶 4 個進來（其中一個本來就選了）：原本選的留著，補到 5 個
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2, 3]));
-    mockNavigationState = { preselectedIds: [4, 5, 6, 7] };
+    mockNavigationState = { preselectedIds: [3, 5, 6, 7] };
     mockRepos = Array.from({ length: 7 }, (_, i) =>
       makeRepo({ id: i + 1, full_name: `org/repo-${i + 1}` })
     );
     render(<Compare />);
-    const selectedChips = screen.getAllByText("×");
-    expect(selectedChips.length).toBe(5);
+    expect(selection()).toEqual({
+      shown: ["org/repo-1", "org/repo-2", "org/repo-3", "org/repo-5", "org/repo-6"],
+      sent: [1, 2, 3, 5, 6],
+      saved: [1, 2, 3, 5, 6],
+    });
   });
 
   it("handles corrupted localStorage gracefully", () => {
@@ -657,12 +716,7 @@ describe("Compare", () => {
     mockRepos = [];
     render(<Compare />);
 
-    // 全部被清掉：沒有帶 × 的 chip
-    expect(screen.queryAllByText("×").length).toBe(0);
-
-    const raw = localStorage.getItem("starscope-compare-repos");
-    expect(raw).not.toBeNull();
-    expect(JSON.parse(raw as string)).toEqual([]);
+    expect(selection()).toEqual({ shown: [], sent: [], saved: [] });
   });
 
   it("prunes orphan selectedIds when repos change", () => {
@@ -670,17 +724,17 @@ describe("Compare", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2, 999]));
     render(<Compare />);
 
-    // 999 被清掉，只剩 1、2 兩個已選
-    const selectedChips = screen.getAllByText("×");
-    expect(selectedChips.length).toBe(2);
-
-    const raw = localStorage.getItem("starscope-compare-repos");
-    expect(raw).not.toBeNull();
-    expect(JSON.parse(raw as string)).toEqual([1, 2]);
+    expect(selection()).toEqual({
+      shown: ["facebook/react", "vuejs/vue"],
+      sent: [1, 2],
+      saved: [1, 2],
+    });
   });
 
-  it("switches to Issues metric", async () => {
+  it("draws the picked metric of each repo by date, as lines and as areas", async () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
+    // 排在後面的 repo 資料開始得比較早（照出現的順序排的話日期會亂），中間有一天沒有 forks
+    const dates = ["2024-01-01", "2024-01-02", "2024-01-03"];
     mockComparisonReturn = {
       data: {
         repos: [
@@ -688,8 +742,8 @@ describe("Compare", () => {
             repo_id: 1,
             repo_name: "facebook/react",
             data_points: [
-              makeDataPoint({ open_issues: 50 }),
-              makeDataPoint({ date: "2024-01-02", open_issues: 55 }),
+              { date: dates[1], stars: 100, forks: 10, open_issues: 50 },
+              { date: dates[2], stars: 110, forks: 12, open_issues: 55 },
             ],
           }),
           makeComparisonRepo({
@@ -697,8 +751,9 @@ describe("Compare", () => {
             repo_name: "vuejs/vue",
             color: "#dc2626",
             data_points: [
-              makeDataPoint({ open_issues: 30 }),
-              makeDataPoint({ date: "2024-01-02", open_issues: 35 }),
+              { date: dates[0], stars: 200, forks: 20, open_issues: 30 },
+              { date: dates[1], stars: 210, forks: null, open_issues: 35 },
+              { date: dates[2], stars: 230, forks: 24, open_issues: 31 },
             ],
           }),
         ],
@@ -707,9 +762,27 @@ describe("Compare", () => {
       },
     };
     render(<Compare />);
-    const issuesButton = screen.getByText("Issues");
-    await userEvent.click(issuesButton);
-    expect(issuesButton).toHaveAttribute("aria-pressed", "true");
+    const metrics = within(screen.getByTestId("compare-metric-toggle"));
+
+    // 星數是預設值：放最後才看得出按了有沒有換回來
+    for (const [metric, react, vue] of [
+      ["Issues", [null, 50, 55], [30, 35, 31]],
+      ["Forks", [null, 10, 12], [20, null, 24]],
+      ["Stars", [null, 100, 110], [200, 210, 230]],
+    ] as const) {
+      await userEvent.click(metrics.getByRole("button", { name: metric }));
+      expect(metrics.getByRole("button", { pressed: true })).toHaveTextContent(metric);
+
+      const lines = [
+        ["facebook/react", react],
+        ["vuejs/vue", vue],
+      ];
+      const expected = { axis: dates, lines, joinsGaps: true };
+      await userEvent.click(screen.getByRole("button", { name: "Area" }));
+      expect(drawn("area")).toEqual(expected);
+      await userEvent.click(screen.getByRole("button", { name: "Line" }));
+      expect(drawn("line")).toEqual(expected);
+    }
   });
 });
 
@@ -723,7 +796,7 @@ describe("Compare — 正規化與涵蓋天數", () => {
     expect(lastCall?.[2]).toBe(true);
   });
 
-  it("勾選框預設是勾的，跟實際送出的參數一致", () => {
+  it("勾選框預設是勾的，跟實際送出的參數一致；取消勾選就改送沒有正規化的", async () => {
     mockComparisonReturn = {
       data: {
         repos: [makeComparisonRepo(), makeComparisonRepo({ repo_id: 2 })],
@@ -734,8 +807,14 @@ describe("Compare — 正規化與涵蓋天數", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
     render(<Compare />);
 
-    const cb = screen.getByLabelText(/Normalize/) as HTMLInputElement;
-    expect(cb.checked).toBe(true);
+    const normalize = screen.getByLabelText(/Normalize/);
+    const sent = () => useComparisonSpy.mock.lastCall?.[2] as unknown;
+    expect(normalize).toBeChecked();
+    expect(sent()).toBe(true);
+
+    await userEvent.click(normalize);
+    expect(normalize).not.toBeChecked();
+    expect(sent()).toBe(false);
   });
 
   it("資料涵蓋天數少於選定範圍時說出來，而不是停用按鈕", () => {
@@ -751,11 +830,10 @@ describe("Compare — 正規化與涵蓋天數", () => {
     render(<Compare />);
 
     expect(screen.getByText(/Only 2 days of snapshots/)).toBeInTheDocument();
-    // 這裡只驗到提示有說出來。範圍按鈕沒被停用這件事沒有驗到：頁面的範圍按鈕沒有 time-range-* 的 testid，
-    // 下面的迴圈找不到按鈕就跳過
-    for (const label of ["7d", "30d", "90d", "all"]) {
-      const btn = screen.queryByTestId(`time-range-${label}`);
-      if (btn) expect(btn).toBeEnabled();
+    for (const name of ["7 days", "30 days", "90 days", "All time"]) {
+      const range = screen.getByRole("button", { name });
+      expect(range).toBeEnabled();
+      expect(range).not.toHaveAttribute("aria-disabled", "true");
     }
   });
 });
@@ -862,12 +940,7 @@ describe("Compare — 算不出百分比時說明原因", () => {
 
 describe("Compare when the watchlist cannot be read", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     mockRepos = [];
-    mockReposQueryState = null;
-    // 不吃上一個 describe 留下的圖與選取：這裡的斷言要在沒有圖的畫面上成立
-    mockComparisonReturn = { data: undefined };
-    localStorage.removeItem("starscope-compare-repos");
   });
 
   it("says the watchlist failed to load instead of saying 0 repositories are tracked", () => {
@@ -944,12 +1017,6 @@ describe("Compare — 下載失敗只留在當時那張圖旁邊", () => {
   };
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockRepos = [
-      makeRepo({ id: 1, full_name: "facebook/react" }),
-      makeRepo({ id: 2, full_name: "vuejs/vue" }),
-    ];
-    mockReposQueryState = null;
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
     mockComparisonReturn = { data: comparison(180000) };
   });

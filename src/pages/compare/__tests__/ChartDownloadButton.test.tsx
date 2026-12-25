@@ -106,10 +106,10 @@ describe("ChartDownloadButton", () => {
     expect(screen.getByTestId("compare-download-btn")).toHaveTextContent("Download PNG");
   });
 
-  it("does nothing when container has no SVG", async () => {
+  it("says the download failed when there is no SVG to convert", async () => {
     render(<Wrapper includeSvg={false} />);
     await userEvent.click(screen.getByTestId("compare-download-btn"));
-    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Download failed");
   });
 
   function mockCanvas() {

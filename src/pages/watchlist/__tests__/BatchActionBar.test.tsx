@@ -270,6 +270,8 @@ describe("BatchActionBar", () => {
 
     await user.click(screen.getByTestId("batch-refresh"));
     expect(defaultProps.onBatchRefresh).toHaveBeenCalled();
+    expect(defaultProps.onDone).toHaveBeenCalledWith([1, 2, 3]);
+    expect(defaultProps.onError).not.toHaveBeenCalled();
   });
 
   it("calls onBatchRemove and onDone when remove clicked and confirmed", async () => {
@@ -429,15 +431,6 @@ describe("BatchActionBar", () => {
     expect(defaultProps.onBatchRefresh).not.toHaveBeenCalled();
     await user.click(screen.getByTestId("batch-remove"));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-  });
-
-  it("calls onDone on full success (refresh)", async () => {
-    const user = userEvent.setup();
-    render(<BatchActionBar {...defaultProps} />);
-
-    await user.click(screen.getByTestId("batch-refresh"));
-    expect(defaultProps.onDone).toHaveBeenCalledWith([1, 2, 3]);
-    expect(defaultProps.onError).not.toHaveBeenCalled();
   });
 
   // 處理中離開選取模式，批次列會卸載；再進入時掛上新的一列，拿到新一段選取的 onDone／onDeselect（見 useSelectionMode）。

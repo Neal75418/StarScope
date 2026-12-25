@@ -6,7 +6,7 @@ import { userEvent } from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Dashboard } from "../Dashboard";
 import type { DashboardStats, RecentActivity } from "../../hooks/useDashboard";
-import type { EarlySignal, SignalSummary } from "../../api/client";
+import type { EarlySignal, RepoWithSignals, SignalSummary } from "../../api/client";
 import type { MoversResult } from "../../utils/movers";
 import {
   saveWidgetVisibility,
@@ -199,15 +199,11 @@ vi.mock("../../components/Skeleton", () => ({
 }));
 
 // WeeklySummary（段三）換成假的：真的那個會自己發查詢，這裡只看它有沒有畫、排在哪裡、拿到什麼 props。
-// weekly-releases 沿用真元件的 testid，排序測試靠它定位；版本清單的內容由 WeeklyReleases.test.tsx 驗
+// 版本清單的內容由 WeeklyReleases.test.tsx 驗
 vi.mock("../../components/dashboard/WeeklySummary", () => ({
   WeeklySummary: (props: { unchecked: UncheckedRepos | null }) => {
     mockWeeklySummaryProps(props);
-    return (
-      <div data-testid="weekly-summary">
-        <div data-testid="weekly-releases" />
-      </div>
-    );
+    return <div data-testid="weekly-summary" />;
   },
 }));
 
@@ -224,19 +220,32 @@ vi.mock("../../components/dashboard/VelocityChartRecharts", () => ({
 }));
 
 vi.mock("../../components/dashboard/DailyStarsChart", () => ({
-  DailyStarsChart: () => <div data-testid="daily-stars-chart" />,
+  DailyStarsChart: ({
+    days,
+    onChangeDays,
+  }: {
+    days: number;
+    onChangeDays: (days: number) => void;
+  }) => (
+    <button data-testid="daily-stars-chart" onClick={() => onChangeDays(7)}>
+      {days} days
+    </button>
+  ),
 }));
 
 vi.mock("../../components/dashboard/LanguageDistribution", () => ({
-  LanguageDistribution: () => <div data-testid="language-distribution" />,
+  LanguageDistribution: ({ data }: { data: { language: string; count: number }[] }) => (
+    <div data-testid="language-distribution">
+      {data.map((d) => `${d.language}:${d.count}`).join(" ")}
+    </div>
+  ),
 }));
 
 vi.mock("../../components/dashboard/CategorySummary", () => ({
   CategorySummary: () => <div data-testid="category-summary" />,
 }));
 
-// DigestPanel、SignalSpotlight 與 MoversPanel 用真的元件。MoversPanel 在這個檔拿到的一律是空的排行：看得出它有沒有
-// 放進頁面、排在哪裡，看不出接的是不是 useDashboard 的 movers；排行的內容由 MoversPanel.test.tsx 驗。
+// DigestPanel、SignalSpotlight 與 MoversPanel 用真的元件；排行怎麼畫由 MoversPanel.test.tsx 驗。
 // movers 不能不給：MoversPanel 讀 result.window 會丟例外，儀表板主畫面整個畫不出來
 const EMPTY_MOVERS: MoversResult = {
   window: null,
@@ -260,6 +269,18 @@ const ALL_WIDGETS_VISIBLE: WidgetVisibility = {
   recentActivity: true,
 };
 
+/** 頁面由上到下畫了哪些區塊（testid，沒有的用 class，都沒有是空字串）。假的 FadeIn 是沒有屬性的外框：看裡面，空的不算 */
+function sections(): string[] {
+  const page = screen.getByTestId("page-title").closest(".dashboard-page");
+  if (!page) throw new Error("找不到 .dashboard-page");
+  return [...page.children]
+    .flatMap((el) =>
+      el.attributes.length === 0 && el.childElementCount > 0 ? [...el.children] : [el]
+    )
+    .filter((el) => el.attributes.length > 0 || el.hasChildNodes())
+    .map((el) => el.getAttribute("data-testid") ?? el.className);
+}
+
 function createWrapper() {
   const client = createTestQueryClient();
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -273,6 +294,7 @@ describe("Dashboard", () => {
     localStorage.clear();
     saveWidgetVisibility(ALL_WIDGETS_VISIBLE);
     mockLevel = "online";
+    mockIsRefreshingAll = false;
     mockUnchecked.value = ALL_CHECKED;
     mockDashboard = {
       stats: { totalRepos: 10, totalStars: 50000, weeklyStars: 1200, activeAlerts: 2 },
@@ -299,17 +321,12 @@ describe("Dashboard", () => {
 
   it("collapses to an onboarding card with a Discover CTA when nothing is tracked", async () => {
     const user = userEvent.setup();
-    mockIsRefreshingAll = false;
     mockDashboard.stats = { totalRepos: 0, totalStars: 0, weeklyStars: 0, activeAlerts: 0 };
     render(<Dashboard />);
-    expect(screen.getByTestId("dashboard-onboard")).toBeInTheDocument();
-    // 引導卡出現時，換成假元件的這五個區塊都不該渲染（統計卡、訊號、排行、近期活動這裡沒看，摘要面板由下面另一條驗）。
-    // testid 要跟本檔上方的 mock 一致：打錯的話「找不到」永遠成立
-    expect(screen.queryByTestId("weekly-summary")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("daily-stars-chart")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("velocity-chart")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("language-distribution")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("category-summary")).not.toBeInTheDocument();
+    // 頁首下面只有引導卡，卡片裡只有標題、說明與按鈕
+    expect(sections()).toEqual(["page-header", "dashboard-onboard"]);
+    const card = screen.getByTestId("dashboard-onboard");
+    expect([...card.children].map((el) => el.tagName)).toEqual(["H2", "P", "BUTTON"]);
     await user.click(screen.getByTestId("dashboard-onboard-cta"));
     expect(mockNavigateTo).toHaveBeenCalledWith("discovery");
   });
@@ -660,6 +677,34 @@ describe("Dashboard", () => {
     expect(screen.getByTestId("velocity-medium")).toBeInTheDocument();
   });
 
+  it("gives the language chart the counts from useDashboard", () => {
+    mockDashboard.languageDistribution = [
+      { language: "Rust", count: 4 },
+      { language: "Go", count: 2 },
+    ];
+    render(<Dashboard />);
+    expect(screen.getByTestId("language-distribution").textContent).toBe("Rust:4 Go:2");
+  });
+
+  it("shows 30 days of daily stars at first, then the range picked on the chart", async () => {
+    render(<Dashboard />);
+    const chart = screen.getByTestId("daily-stars-chart");
+    expect(chart).toHaveTextContent("30 days");
+    await userEvent.click(chart);
+    expect(chart).toHaveTextContent("7 days");
+  });
+
+  it("shows the movers from useDashboard", () => {
+    const repo = { full_name: "vercel/next.js" } as RepoWithSignals;
+    mockDashboard.movers = {
+      ...EMPTY_MOVERS,
+      window: 7,
+      risers: [{ repo, delta: 300, relative: 0.05 }],
+    };
+    render(<Dashboard />);
+    expect(screen.getByTestId("mover-row")).toHaveTextContent("vercel/next.js+5.00%+300");
+  });
+
   it("renders recent activity section", () => {
     mockDashboard.recentActivity = [makeActivity()];
     render(<Dashboard />);
@@ -865,52 +910,30 @@ describe("Dashboard", () => {
       localStorage.clear();
     });
 
+    // 順序就是設計本身：依「漏看的代價」由高到低。整份一起比：少一段、多一段、對調都會不一樣
     it("段一在段二之前，段二在段三之前", () => {
-      // 順序就是設計本身：依「漏看的代價」由高到低。
-      // 只查 order[0] 與 order[order.length-1] 的話，只要頭尾對，中間即使
-      // 整段消失（例如 MoversPanel 整個被刪掉）也測不出來；這裡比對
-      // 完整序列，這幾段被拿掉或重排都會讓陣列對不上。
-      // 多插一段別的區塊這裡看不到：比對前先濾到只剩下面這四個 testid。
       render(<Dashboard />, { wrapper: createWrapper() });
 
-      const titleEl = screen.getByTestId("page-title");
-      const page = titleEl.closest(".dashboard-page");
-      if (!page) throw new Error("找不到 .dashboard-page");
-
-      const order = [...page.querySelectorAll("[data-testid]")]
-        .map((el) => el.getAttribute("data-testid"))
-        .filter(
-          (id): id is string =>
-            id !== null &&
-            ["digest-panel", "movers-title", "movers-empty", "weekly-releases"].includes(id)
-        );
-
-      expect(order).toEqual(["digest-panel", "movers-empty", "weekly-releases"]);
+      expect(sections()).toEqual([
+        "page-header dashboard-page-header",
+        "digest-panel",
+        "dashboard-section movers-panel",
+        "weekly-summary",
+      ]);
     });
 
     it("SignalSpotlight 排在排行之前——持久層在上、即時層在下", () => {
-      // 只斷言 movers-empty 存在的話，不管兩者誰先誰後都會通過。
-      // 這裡先讓 SignalSpotlight 真的有訊號可顯示，
-      // 再比較它與 MoversPanel 在 DOM 中的相對位置。
       mockDashboard.signalSummary = makeSummary();
       mockDashboard.earlySignals = [makeSignal()];
       render(<Dashboard />, { wrapper: createWrapper() });
 
-      const titleEl = screen.getByTestId("page-title");
-      const page = titleEl.closest(".dashboard-page");
-      if (!page) throw new Error("找不到 .dashboard-page");
-
-      const order = [
-        ...page.querySelectorAll(
-          '.signal-spotlight, [data-testid="movers-title"], [data-testid="movers-empty"]'
-        ),
-      ].map((el) =>
-        el.classList.contains("signal-spotlight")
-          ? "signal-spotlight"
-          : el.getAttribute("data-testid")
-      );
-
-      expect(order).toEqual(["signal-spotlight", "movers-empty"]);
+      expect(sections()).toEqual([
+        "page-header dashboard-page-header",
+        "digest-panel",
+        "dashboard-section signal-spotlight",
+        "dashboard-section movers-panel",
+        "weekly-summary",
+      ]);
     });
   });
 });
