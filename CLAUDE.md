@@ -219,8 +219,10 @@ Commit 訊息用 [Conventional Commits](https://www.conventionalcommits.org/)（
 - 變更史與審查流程的常見句式由 `sidecar/tests/test_comment_conventions.py` 擋下（絆線：只收清單裡的固定寫法（「原本是」「先前只」這類），
   同一類的別種說法、「新增」「簡化後」與不接「原本」的「取代」都抓不到；掃 `sidecar`、`src`、`src-tauri/src`、`.github`、`scripts`、`e2e`、`.husky`
   與根目錄的 .ts／.js／.sh，測試（`sidecar/tests`、`__tests__`）也掃；alembic、`src/test`、翻譯檔與絆線自己不掃）
-- 檔案頭一律 `/** */`（TS）／`"""docstring"""`（Python）描述模組職責；公開函式配一行說明（與 Python docstring 全覆蓋的立場一致），
-  行內註解只留 why
+- 檔案頭一律 `/** */`（TS）／`"""docstring"""`（Python）描述模組職責；行內註解只留 why
+- 公開函式配一行說明；檔頭或路由已經講清楚的不必重複（元件與 hook 多半是這種）
+- 註解引用畫面文字時照 `src/i18n/translations.ts` 的字寫（才搜得到）；會變的數字寫 N，講特定情況時寫那個數字（「已選 0 項」）。
+  系統匣選單不走翻譯、固定是英文，字在 `src-tauri/src/lib.rs`
 - **豁免區**（維持原樣，勿翻譯或改寫）：`sidecar/alembic/`（模板產物）、Rust `SAFETY:` 區塊（生態慣例用英文）、`src/test/` 測試基建
 - 日誌：Python 用 `[模組名] 繁中訊息`，同一模組固定同一個 prefix，middleware 的 `[request_id]` 動態 prefix 是刻意的請求追蹤格式；
   前端一律走 `utils/logger`（生產環境 no-op），訊息帶 `[元件名]` prefix，唯一例外是 `main.tsx` 的全域 error handler
