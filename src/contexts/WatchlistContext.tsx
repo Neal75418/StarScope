@@ -244,6 +244,9 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
     [invalidateRepos]
   );
 
+  // 「全部重新整理」送出了、還沒有結果
+  const refreshAllRunning = useRef(false);
+
   // Actions - 使用 ref 讀取 state，確保 actions 引用穩定
   const actions = useMemo<WatchlistActions>(
     () => ({
@@ -320,6 +323,11 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
       },
 
       refreshAll: async () => {
+        // 還在跑就不再送。頁面上的按鈕這時不能按，但系統匣的選單照樣會叫到這裡：再送會拿到 409，下面就收掉「重新整理中」，
+        // 而第一次其實還沒做完。看 ref 不看 state：連著來的兩次之間畫面可能還沒更新
+        if (refreshAllRunning.current) return;
+        refreshAllRunning.current = true;
+
         // 按下去時每一個的上次抓取時間：逾時之後跟重讀到的比
         const before = stateRef.current.repos.map((r) => ({
           repoId: r.id,
@@ -343,7 +351,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
             );
           }
         } catch (err) {
-          // 409 = 後端已經在抓（背景的那一輪，或上一次按的還在跑）。使用者要的結果
+          // 409 = 後端已經在抓（背景的那一輪，或上一次按的逾時了、後端還在做）。使用者要的結果
           // 正在發生，這不是失敗——報錯會讓他再按一次，而那次同樣會撞到鎖。
           // 從儀表板按的，進行中的狀態由 diagnostics 的 fetch_in_progress 接手顯示；追蹤清單頁的按鈕直接恢復。
           if (err instanceof ApiError && err.status === 409) {
@@ -362,6 +370,8 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
           // 當下的頁面要靠 toast 才看得到。追蹤清單頁開著（橫幅的位置掛著）就不再跳，免得同一句講兩次；
           // 橫幅在頁面上方，捲到下面時要捲回去才看得到
           if (errorBannersShown.current === 0) showToastFn(error.tone, error.message);
+        } finally {
+          refreshAllRunning.current = false;
         }
       },
 

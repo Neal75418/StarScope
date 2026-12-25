@@ -18,6 +18,7 @@ import { ToastProvider } from "../../components/Toast";
 import { AddRepoDialog } from "../../components/AddRepoDialog";
 import { translations } from "../../i18n/translations";
 import { API_ERROR_MESSAGES, BATCH_ADD_FOLLOWUP_INTERVAL_MS } from "../../constants/api";
+import { TAURI_EVENTS } from "../../constants/events";
 import type { RepoWithSignals } from "../../api/client";
 
 const mockAddRepo = vi.fn();
@@ -48,6 +49,17 @@ vi.mock("../../api/client", async (importActual) => ({
   // 背景同步的輪詢：不換掉的話會發出沒有 mock 的請求，被 src/test/setup.ts 擋下、測試紅
   getSyncStatus: (...a: unknown[]) => mockGetSyncStatus(...a),
 }));
+
+/** 收著「全部重新整理」事件的 handler：系統匣選單按下去時 Rust 端送的就是它 */
+const trayListeners = new Set<() => void>();
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (event: string, handler: () => void) => {
+    if (event !== TAURI_EVENTS.REFRESH_ALL) return () => undefined;
+    trayListeners.add(handler);
+    return () => trayListeners.delete(handler);
+  },
+}));
+const pressRefreshInTray = () => trayListeners.forEach((handler) => handler());
 
 // 追蹤清單這支查詢的狀態：預設是讀到了空清單；個別測試可以換成讀不到
 let mockReposQueryState: Record<string, unknown> | null = null;
@@ -278,6 +290,52 @@ describe("WatchlistContext actions", () => {
 
         await act(async () => finishOne());
         expect(result.current).toMatchObject({ refreshingAll: false, refreshingRepo: null });
+      });
+    });
+
+    describe("asked for again from the system tray", () => {
+      // 系統匣的選單看不到畫面，還在跑時照樣可以按。第二次會撞到後端的鎖、拿到 409
+      const renderWithTray = async () => {
+        const { result } = renderCtx();
+        await waitFor(() => expect(trayListeners.size).toBe(1));
+        return result;
+      };
+
+      it("sends nothing and keeps saying it is refreshing until the first one is done", async () => {
+        let finish!: () => void;
+        mockFetchAllRepos.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+        mockFetchAllRepos.mockRejectedValue(new ApiError(409, "Fetch already in progress"));
+        const result = await renderWithTray();
+
+        // 連著兩次：第二次到的時候畫面還沒更新
+        await act(async () => {
+          pressRefreshInTray();
+          pressRefreshInTray();
+        });
+        await act(async () => pressRefreshInTray());
+
+        expect(mockFetchAllRepos).toHaveBeenCalledTimes(1);
+        expect(result.current.state.isRefreshingAll).toBe(true);
+
+        await act(async () => finish());
+        expect(result.current.state.isRefreshingAll).toBe(false);
+      });
+
+      it.each([
+        ["succeeded", () => mockFetchAllRepos.mockResolvedValueOnce(undefined)],
+        ["failed", () => mockFetchAllRepos.mockRejectedValueOnce(new ApiError(500, "boom"))],
+        [
+          "found another one running",
+          () => mockFetchAllRepos.mockRejectedValueOnce(new ApiError(409, "in progress")),
+        ],
+      ])("refreshes again once the last one %s", async (_name, firstOutcome) => {
+        firstOutcome();
+        await renderWithTray();
+
+        await act(async () => pressRefreshInTray());
+        await act(async () => pressRefreshInTray());
+
+        expect(mockFetchAllRepos).toHaveBeenCalledTimes(2);
       });
     });
 
