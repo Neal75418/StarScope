@@ -2,18 +2,19 @@
  * 每日新增星數：釘住「哪幾根長條不能全信」這個視覺編碼。
  *
  * 淡色（fillOpacity 0.4）代表推估或未完成的資料：缺口攤平出來的日子，以及還沒過完的今天。
- * 圖下方與滑鼠提示另有文字說明，沒有測試；要一眼看出是哪幾根，靠的是深淺。
+ * 要一眼看出是哪幾根，靠的是深淺；圖下方與滑鼠提示另有文字說明是哪一種。
  *
- * 另外驗掉星的日子用警示色、資料縮短時的重新渲染，以及讀取中、讀不到、重讀失敗、資料不足的畫面。
+ * 另外驗標題下的摘要、掉星的日子用警示色、資料縮短時的重新渲染，以及讀取中、讀不到、重讀失敗、資料不足的畫面。
  */
 import { cloneElement, type ReactElement } from "react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { DailyStarsChart } from "../DailyStarsChart";
 import { createTestQueryClient, queryKeys } from "../../../lib/react-query";
 import { getPortfolioHistory } from "../../../api/client";
+import { interpolate } from "../../../i18n";
 import { translations } from "../../../i18n/translations";
 
 vi.mock("../../../api/client", async (importOriginal) => {
@@ -46,8 +47,20 @@ function bars(): { fill: string | null; opacity: string }[] {
   }));
 }
 
+/** 「今天」固定在 2026-01-20，計時器照常走。時刻選台灣已經是 21 日的：今天要照 UTC 算（在 UTC 的機器上看不出差別） */
+function fixToday() {
+  vi.useFakeTimers({ now: new Date("2026-01-20T20:00:00Z"), toFake: ["Date"] });
+}
+
 describe("DailyStarsChart 的長條標記", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fixToday();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("缺口攤平出來的日子用半透明，實測的日子不透明", async () => {
     // 1/01 → 1/02 是實測（相隔一天）；1/02 → 1/05 中間缺兩天，
@@ -74,13 +87,10 @@ describe("DailyStarsChart 的長條標記", () => {
   });
 
   it("還沒過完的今天用半透明", async () => {
-    // 這個檔其他測試的日期都在 2026-01，不會是今天：還沒過完的標記只有這條驗得到
-    const today = new Date().toISOString().slice(0, 10);
-    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
     vi.mocked(getPortfolioHistory).mockResolvedValue({
       history: [
-        { date: yesterday, total_stars: 1000, repo_count: 1, stars_gained: null },
-        { date: today, total_stars: 1050, repo_count: 1, stars_gained: 50 },
+        { date: "2026-01-19", total_stars: 1000, repo_count: 1, stars_gained: null },
+        { date: "2026-01-20", total_stars: 1050, repo_count: 1, stars_gained: 50 },
       ],
     } as never);
 
@@ -103,6 +113,100 @@ describe("DailyStarsChart 的長條標記", () => {
     await waitFor(() => expect(bars().length).toBeGreaterThan(0));
 
     expect(bars()[0].fill).toBe("var(--danger-fg)");
+  });
+});
+
+describe("DailyStarsChart 的文字說明", () => {
+  const copy = translations.en.dashboard.dailyStars;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fixToday();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** 選 7 天，一月的這幾天各有一筆快照（第一筆只當基準、不畫長條），中間沒有快照的日子是攤平出來的 */
+  async function renderSnapshots(daysOfJanuary: number[]) {
+    vi.mocked(getPortfolioHistory).mockResolvedValue({
+      history: daysOfJanuary.map((day, i) => ({
+        date: `2026-01-${String(day).padStart(2, "0")}`,
+        total_stars: 1000 + i * 100,
+        repo_count: 1,
+        stars_gained: i === 0 ? null : 100,
+      })),
+    } as never);
+    render(<DailyStarsChart days={7} onChangeDays={vi.fn()} />, { wrapper });
+    await waitFor(() => expect(bars().length).toBeGreaterThan(0));
+  }
+
+  it("標題下：實際涵蓋幾天、總共多幾顆星、現在追蹤幾個專案", async () => {
+    vi.mocked(getPortfolioHistory).mockResolvedValue({
+      history: [
+        { date: "2026-01-15", total_stars: 1000, repo_count: 1, stars_gained: null },
+        { date: "2026-01-16", total_stars: 1100, repo_count: 2, stars_gained: 100 },
+        { date: "2026-01-19", total_stars: 1360, repo_count: 3, stars_gained: 260 },
+      ],
+    } as never);
+    render(<DailyStarsChart days={7} onChangeDays={vi.fn()} />, { wrapper });
+
+    // 選的是 7 天，快照只涵蓋 4 天
+    expect(await screen.findByText("Last 4 days · +360 across 3 repos")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["每天都有量到、範圍也滿了：不說明", [12, 13, 14, 15, 16, 17, 18, 19], []],
+    ["有攤平的", [12, 13, 16, 17, 18, 19], [copy.footnoteEstimated]],
+    ["有還沒過完的今天", [13, 14, 15, 16, 17, 18, 19, 20], [copy.footnotePartial]],
+    [
+      "兩種都有：接成一句",
+      [13, 14, 17, 18, 19, 20],
+      [`${copy.footnoteEstimated} · ${copy.footnotePartial}`],
+    ],
+    [
+      "快照還不夠選的天數",
+      [15, 16, 17, 18, 19],
+      [interpolate(copy.footnoteCoverage, { coverage: 4, requested: 7 })],
+    ],
+  ])("圖下方：%s", async (_when, daysOfJanuary, expected) => {
+    await renderSnapshots(daysOfJanuary);
+
+    const footnotes = [...document.querySelectorAll(".daily-stars-footnote")];
+    expect(footnotes.map((p) => p.textContent)).toEqual(expected);
+  });
+
+  it.each([
+    ["當天量到的：不註記", [13, 16, 18, 19, 20], 5, "1/19", []],
+    [
+      "攤平出來的：說是幾天量一次的日均",
+      [13, 16, 18, 19, 20],
+      1,
+      "1/15",
+      [interpolate(copy.noteEstimated, { days: 3 })],
+    ],
+    ["還沒過完的今天", [13, 16, 18, 19, 20], 6, "1/20", [copy.notePartial]],
+    [
+      "攤平出來的今天：兩個都說",
+      [13, 14, 15, 16, 17, 18, 20],
+      6,
+      "1/20",
+      [interpolate(copy.noteEstimated, { days: 2 }), copy.notePartial],
+    ],
+  ])("滑鼠提示：%s", async (_which, daysOfJanuary, index, date, expected) => {
+    await renderSnapshots(daysOfJanuary);
+    const chart = document.querySelector(".recharts-wrapper");
+    if (!chart) throw new Error("找不到圖表");
+
+    // 圖寬 600，左邊 44 是刻度、右邊留 8，七根長條平分中間
+    fireEvent.mouseMove(chart, { clientX: 44 + (548 / 7) * (index + 0.5), clientY: 100 });
+
+    await waitFor(() =>
+      expect(document.querySelector(".daily-stars-tooltip__date")).toHaveTextContent(date)
+    );
+    const notes = [...document.querySelectorAll(".daily-stars-tooltip__note")];
+    expect(notes.map((note) => note.textContent)).toEqual(expected);
   });
 });
 

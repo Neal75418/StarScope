@@ -101,10 +101,17 @@ describe("WeeklySummary signals overview", () => {
   it("不渲染訊號總覽——那四個數字都有更好的去處", () => {
     // 訊號總覽只有數字，點不進去、也看不出是哪幾個。要看是哪幾個：警報在「自上次以來」（上次看過之後的），
     // 早期訊號在「訊號焦點」（最多 5 則）。
-    // 這條只查 "alerts triggered" 與 "early signals" 兩種字樣，沒看加速與減速
-    renderWith(summary({ alerts_triggered: 3, early_signals_detected: 2 }));
+    // 四個都用畫面上別處不會有的數字
+    const { container } = renderWith(
+      summary({
+        alerts_triggered: 701,
+        early_signals_detected: 702,
+        accelerating: 703,
+        decelerating: 704,
+      })
+    );
 
-    expect(screen.queryByText(/alerts triggered/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/early signals/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("weekly-releases")).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/70[1-4]/);
   });
 });

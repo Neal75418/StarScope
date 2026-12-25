@@ -305,6 +305,8 @@ describe("TrendingTopics 進行中的回饋", () => {
 
     expect(await screen.findByTestId("trending-progress")).toBeInTheDocument();
     expect(screen.queryByText(/Hit Refresh to see/)).not.toBeInTheDocument();
+    // 「尚未查詢過」也收起來：正在查，進度條已經說明了
+    expect(screen.queryByText(/Not checked yet/)).not.toBeInTheDocument();
   });
 });
 

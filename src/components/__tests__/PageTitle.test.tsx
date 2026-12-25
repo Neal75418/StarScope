@@ -4,7 +4,7 @@
  */
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { PageTitle } from "../PageTitle";
 import { ConnectionError } from "../../pages/watchlist/ConnectionError";
 import { focusRescueRef, requestPageLanding, takePendingPageLanding } from "../../lib/focusRescue";
@@ -132,22 +132,19 @@ describe("PageTitle", () => {
     });
   });
 
-  describe("state between tests", () => {
-    it("leaves focus on the retry button of a connection error when the test ends", () => {
-      // 測試結束時整棵樹卸載，焦點還在重試鈕上：沒有東西可救，不能把「等標題掛上時接手」留給下一條測試。
-      // focusRescue 會略過這種卸載，src/test/setup.ts 每條測試之後也會重設：兩邊都壞了，下一條才會紅
-      render(<ConnectionError onRetry={() => {}} />);
-      const retry = screen.getByRole("button", { name: "Retry Now" });
-      retry.focus();
+  it("does not take focus after the whole tree was unmounted with focus on a retry button", async () => {
+    // 每條測試結束時都這樣卸載：沒有東西可救，不能留下「等標題掛上時接手」，後面掛的標題會搶走焦點。
+    // 用 cleanup 不用 unmount：unmount 之後容器還在 body 裡，會被當成頁面還在、只是換了內容
+    render(<ConnectionError onRetry={() => {}} />);
+    const retry = screen.getByRole("button", { name: "Retry Now" });
+    retry.focus();
+    expect(retry).toHaveFocus();
 
-      expect(retry).toHaveFocus();
-    });
+    cleanup();
+    await settle();
+    render(<PageTitle>Watchlist</PageTitle>);
+    await settle();
 
-    it("does not take focus for the connection error unmounted by the previous test", async () => {
-      render(<PageTitle>Watchlist</PageTitle>);
-      await act(async () => {});
-
-      expect(document.body).toHaveFocus();
-    });
+    expect(document.body).toHaveFocus();
   });
 });

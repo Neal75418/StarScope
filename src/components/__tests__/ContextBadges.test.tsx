@@ -318,14 +318,13 @@ describe("ContextBadges", () => {
   });
 
   it("collapse and re-expand also retries after a failure", async () => {
-    // 讀不到之後收起再展開會重讀。app 裡是因為還沒有資料；這裡的 client staleTime 是 0，讀過的也會重讀，
-    // 看不出是哪個原因
+    // 用 app 的 staleTime：讀過的這時不會重讀（見下一條），讀不到的還沒有資料，要重讀
     const user = userEvent.setup();
     mockGetContextSignals
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValueOnce({ signals: [], total: 0, repo_id: 1 });
 
-    renderWithClient(<ContextBadges badges={[mockHnBadge]} repoId={1} />);
+    renderWithClient(<ContextBadges badges={[mockHnBadge]} repoId={1} />, clientWithAppStaleTime());
     const badge = screen.getByRole("button", { name: /HN/i });
     await user.click(badge);
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());

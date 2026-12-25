@@ -1,5 +1,5 @@
 /**
- * DiscoveryResults：搜尋結果裡哪些已經在追蹤清單，以及搜尋失敗時怎麼說。
+ * DiscoveryResults：搜尋結果裡哪些已經在追蹤清單，以及還沒搜尋、搜尋中、搜尋失敗時怎麼說。
  */
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -8,6 +8,7 @@ import { DiscoveryResults } from "../DiscoveryResults";
 import type { DiscoveryRepo } from "../../../api/client";
 import type { SearchStatus } from "../../../hooks/useDiscoverySearch";
 import type { WatchlistSignal } from "../DiscoveryResults";
+import { translations } from "../../../i18n/translations";
 
 // 自動捲動的 sentinel：jsdom 沒有 IntersectionObserver 會改走按鈕，這裡直接看它被要求開著還是關著；
 // 要看 sentinel 本身的測試把 supported 打開
@@ -68,6 +69,7 @@ function renderResults(props: {
   onAddToWatchlist?: (repo: DiscoveryRepo) => void;
   onLoadMore?: () => void;
   addingRepoIds?: Set<number>;
+  hasSearched?: boolean;
 }) {
   const {
     repos = [REPO],
@@ -338,6 +340,20 @@ describe("DiscoveryResults", () => {
     });
 
     expect(screen.getByTestId("discovery-search-refresh-failed")).toBeInTheDocument();
+  });
+
+  it("asks for a search, not that nothing was found, before anything was searched", () => {
+    renderResults({
+      watchlistFullNames: new Set(),
+      repos: [],
+      hasSearched: false,
+      status: { ...READ, load: { ...READ.load, ready: false } },
+    });
+
+    expect(screen.getByText(translations.en.discovery.empty.startSearch)).toBeInTheDocument();
+    expect(screen.queryByText(translations.en.discovery.empty.noResults)).toBeNull();
+    // 結果數那一行也不顯示：還沒搜尋就說 0 個，會讀成沒有結果
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("says it is searching, not that nothing was found, while the first page waits for the connection", () => {

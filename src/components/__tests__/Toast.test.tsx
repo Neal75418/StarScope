@@ -225,9 +225,8 @@ describe("ToastProvider", () => {
     fireEvent.click(screen.getByText("raise Saved"));
     const dismiss = screen.getByRole("button", { name: /dismiss|關閉/i });
 
-    // jsdom 的 :focus-visible 只看有沒有焦點，前面按的是滑鼠還是 Tab 都一樣（這個 Tab 不影響結果）。
-    // 滑鼠帶來的焦點不算數，由 Toast.focus.test.tsx 換掉 matches 來測
-    fireEvent.keyDown(document.body, { key: "Tab" });
+    // jsdom 的 :focus-visible 只看有沒有焦點，分不出是滑鼠還是鍵盤帶來的。
+    // 滑鼠帶來的不算數，由 Toast.focus.test.tsx 換掉 matches 來測
     act(() => {
       dismiss.focus();
     });
@@ -255,7 +254,6 @@ describe("ToastProvider", () => {
     const stack = screen.getByRole("status");
 
     fireEvent.mouseOver(screen.getByText("Saved"));
-    fireEvent.keyDown(document.body, { key: "Tab" });
     act(() => {
       screen.getByRole("button", { name: /dismiss|關閉/i }).focus();
     });
@@ -277,8 +275,7 @@ describe("ToastProvider", () => {
     );
     fireEvent.click(screen.getByText("raise First"));
     const dismiss = screen.getByRole("button", { name: /dismiss|關閉/i });
-    // 先確認整疊停住了：焦點不算數的話，後面怎樣都會照常倒數（Tab 不影響結果，見上面 holds every toast while keyboard focus… 那條）
-    fireEvent.keyDown(document.body, { key: "Tab" });
+    // 先確認整疊停住了：焦點不算數的話，後面怎樣都會照常倒數
     act(() => {
       dismiss.focus();
     });

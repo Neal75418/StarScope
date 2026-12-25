@@ -1,6 +1,8 @@
 /**
  * 三個「設定值」區塊（定時更新、快照保留、訊號門檻）存檔成功後，畫面顯示存進去的值：用伺服器回的值，不靠存完再讀一次。
  * 靠存完再讀一次的話，那次重讀失敗時，提示說已更新，區塊卻說沒有更新成功、顯示存檔前的值，看起來像沒存起來。
+ *
+ * 存檔失敗時說沒存成，改好的值留著，可以再按一次。
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -52,6 +54,8 @@ const sections: {
   control: () => HTMLInputElement | HTMLSelectElement;
   storedValue: string;
   savedValue: string;
+  /** 沒存成時的提示 */
+  notSaved: string;
 }[] = [
   {
     name: "ScheduledRefreshSection",
@@ -65,6 +69,7 @@ const sections: {
     control: () => screen.getByRole("combobox"),
     storedValue: "360",
     savedValue: "720",
+    notSaved: "Failed to update refresh interval",
   },
   {
     name: "SnapshotRetentionSection",
@@ -78,6 +83,7 @@ const sections: {
     control: () => screen.getByRole("spinbutton"),
     storedValue: "180",
     savedValue: "365",
+    notSaved: "Failed to update retention setting",
   },
   {
     name: "SignalThresholdsSection",
@@ -91,6 +97,7 @@ const sections: {
     control: risingStarField,
     storedValue: "25",
     savedValue: "40",
+    notSaved: "Failed to update thresholds",
   },
 ];
 
@@ -110,6 +117,27 @@ async function settle() {
 describe.each(sections)("$name after saving", (s) => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("says it was not saved and keeps the new value for another try when saving fails", async () => {
+    s.load().mockResolvedValue(s.stored);
+    s.save().mockRejectedValueOnce(new ApiError(500, "boom")).mockResolvedValue(s.saved);
+    const onToast = vi.fn();
+    renderSection(s.ui(onToast));
+    await waitFor(() => expect(s.control().value).toBe(s.storedValue));
+
+    s.edit();
+    const save = screen.getByRole("button", { name: "Save" });
+    fireEvent.click(save);
+    await waitFor(() => expect(onToast).toHaveBeenCalled());
+    await settle();
+
+    expect(onToast.mock.calls).toEqual([[s.notSaved, "error"]]);
+    expect(s.control().value).toBe(s.savedValue);
+
+    fireEvent.click(save);
+    await waitFor(() => expect(onToast).toHaveBeenLastCalledWith(expect.any(String), "success"));
+    expect(s.save()).toHaveBeenCalledTimes(2);
   });
 
   it("shows the saved value, and no failure, when reading the setting again would fail", async () => {

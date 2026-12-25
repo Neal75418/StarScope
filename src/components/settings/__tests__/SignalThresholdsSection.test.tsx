@@ -1,3 +1,6 @@
+/**
+ * 訊號門檻設定：儲存、重設為預設值、哪些時候按了不送，與存成功、失敗時的提示。
+ */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";

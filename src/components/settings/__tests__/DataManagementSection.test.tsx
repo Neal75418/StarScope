@@ -52,6 +52,18 @@ function CachedValue({ initialData }: { initialData?: string }) {
   return <p data-testid="cached-value">{data ?? "no data"}</p>;
 }
 
+/** 畫面上正在用的查詢：每讀一次說一聲 */
+function LiveValue({ onRead }: { onRead: () => void }) {
+  const { data } = useQuery({
+    queryKey: ["live-value"],
+    queryFn: () => {
+      onRead();
+      return Promise.resolve("read");
+    },
+  });
+  return <p>{data}</p>;
+}
+
 async function confirmReset(user: ReturnType<typeof userEvent.setup>) {
   const section = screen.getByTestId("data-management-section");
   await user.click(within(section).getByRole("button", { name: /Reset All|重置所有/ }));
@@ -81,6 +93,46 @@ describe("DataManagementSection", () => {
     await user.click(button);
 
     expect(apiClient.clearCache).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads what is on screen again after the cache is cleared, then says it was cleared", async () => {
+    const user = userEvent.setup();
+    const done: string[] = [];
+    vi.mocked(apiClient.clearCache).mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      done.push("cleared");
+      return { status: "ok" };
+    });
+    const onToast = vi.fn((message: string) => void done.push(message));
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <LiveValue onRead={() => done.push("read")} />
+        <DataManagementSection onToast={onToast} />
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(done).toEqual(["read"]));
+
+    const button = screen.getByRole("button", { name: "Clear Cache" });
+    await user.click(button);
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "false"));
+
+    // 清掉之前就重讀的話，讀到的還是舊的快取
+    expect(done).toEqual(["read", "cleared", "read", "Cache cleared"]);
+    expect(onToast).toHaveBeenCalledWith("Cache cleared", "success");
+  });
+
+  it("says the cache was not cleared when clearing fails, and it can be pressed again", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.clearCache).mockRejectedValue(new Error("Server error"));
+    const { onToast } = renderSection();
+    const button = screen.getByRole("button", { name: "Clear Cache" });
+
+    await user.click(button);
+    await waitFor(() => expect(onToast).toHaveBeenCalled());
+    expect(onToast.mock.calls).toEqual([["Failed to clear cache", "error"]]);
+
+    await user.click(button);
+    await waitFor(() => expect(apiClient.clearCache).toHaveBeenCalledTimes(2));
   });
 
   it("keeps reset confirm dialog open when reset fails", async () => {
@@ -132,12 +184,18 @@ describe("DataManagementSection", () => {
       deleted_repos: 5,
     });
 
-    // 先放幾個資料衍生型的 key
-    localStorage.setItem(STORAGE_KEYS.COMPARE_REPOS, JSON.stringify([1, 2]));
-    localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS_READ, JSON.stringify(["a"]));
-    localStorage.setItem(STORAGE_KEYS.DISMISSED_RECS, JSON.stringify(["b"]));
-    // 再放一個使用者偏好的 key（要保留）
-    localStorage.setItem(STORAGE_KEYS.THEME, "dark");
+    // 跟資料一起清掉的；其餘（主題、語言、檢視方式等）是使用者的偏好，要保留
+    const dataDerived: string[] = [
+      STORAGE_KEYS.COMPARE_REPOS,
+      STORAGE_KEYS.NOTIFICATIONS_READ,
+      STORAGE_KEYS.DISMISSED_RECS,
+      STORAGE_KEYS.SEARCH_HISTORY,
+      STORAGE_KEYS.RECENTLY_VIEWED,
+      STORAGE_KEYS.SAVED_FILTERS,
+      STORAGE_KEYS.WATCHLIST_SORT,
+    ];
+    const all: string[] = Object.values(STORAGE_KEYS);
+    for (const key of all) localStorage.setItem(key, `saved ${key}`);
 
     renderSection();
 
@@ -151,10 +209,9 @@ describe("DataManagementSection", () => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });
 
-    expect(localStorage.getItem(STORAGE_KEYS.COMPARE_REPOS)).toBeNull();
-    expect(localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS_READ)).toBeNull();
-    expect(localStorage.getItem(STORAGE_KEYS.DISMISSED_RECS)).toBeNull();
-    expect(localStorage.getItem(STORAGE_KEYS.THEME)).toBe("dark");
+    expect(all.map((key) => [key, localStorage.getItem(key)])).toEqual(
+      all.map((key) => [key, dataDerived.includes(key) ? null : `saved ${key}`])
+    );
   });
 
   it("dispatches data-reset event on reset success", async () => {

@@ -8,6 +8,7 @@ import { App } from "../App";
 import { queryClient } from "../lib/react-query";
 import { FAST_PROBE_MS, SLOW_PROBE_MS, STARTUP_GRACE_MS } from "../api/sidecarConnection";
 import { API_ENDPOINT } from "../config";
+import { translations } from "../i18n/translations";
 
 vi.mock("../i18n", async (importOriginal) => await importOriginal());
 vi.mock("../api/sessionSecret", () => ({ getSessionSecret: async () => null }));
@@ -59,9 +60,9 @@ describe("App during a sidecar cold start", () => {
     render(<App />);
     await sleep(1_500);
 
-    // 啟動中：頁面還沒掛載，當然也不會有空狀態
+    // 啟動中：頁面還沒掛載，只有載入畫面
     expect(screen.queryByText("Overview of your tracked repositories")).toBeNull();
-    expect(screen.queryByTestId("dashboard-onboard")).toBeNull();
+    expect(screen.getByText(translations.en.common.loading)).toBeInTheDocument();
     expect(screen.getByTestId("status-banner")).toHaveTextContent(
       /Starting the data engine|資料引擎啟動中/
     );
@@ -84,7 +85,6 @@ describe("App during a sidecar cold start", () => {
       await vi.advanceTimersByTimeAsync(STARTUP_GRACE_MS + 1_000);
     });
 
-    expect(screen.queryByTestId("dashboard-onboard")).toBeNull();
     expect(screen.queryByText("Overview of your tracked repositories")).toBeNull();
     expect(screen.getByTestId("sidecar-unavailable")).toHaveTextContent(
       /The data engine is not responding/

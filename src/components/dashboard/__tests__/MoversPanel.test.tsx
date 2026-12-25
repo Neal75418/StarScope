@@ -79,16 +79,20 @@ describe("MoversPanel", () => {
   });
 
   it("下滑中另組並預設折疊", () => {
-    // 用兩個下滑者：計數誤用窗口的天數（1）或寫死成 1 都會紅。
-    // 上漲的剛好也是兩個，誤用上漲的數量這裡看不出來
-    const fallers = [mover("c/three", -0.02, -20), mover("e/five", -0.03, -30)];
+    // 用三個下滑者：跟上漲的數量（2）、窗口的天數（1）都不一樣，誤用哪一個都會紅
+    const fallers = [
+      mover("c/three", -0.02, -20),
+      mover("e/five", -0.03, -30),
+      mover("f/six", -0.04, -40),
+    ];
     render(<MoversPanel result={{ ...base, fallers }} />);
 
     const details = screen.getByTestId("movers-fallers");
     expect(details).not.toHaveAttribute("open");
     expect(within(details).getByText("c/three")).toBeInTheDocument();
     expect(within(details).getByText("e/five")).toBeInTheDocument();
-    expect(details).toHaveTextContent("Declining (2)");
+    expect(within(details).getByText("f/six")).toBeInTheDocument();
+    expect(details).toHaveTextContent("Declining (3)");
   });
 
   it("正負相對成長分別套上 up/down 顏色 modifier", () => {

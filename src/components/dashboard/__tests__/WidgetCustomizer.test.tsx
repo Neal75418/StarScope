@@ -149,8 +149,17 @@ describe("WidgetCustomizer", () => {
     expect(loadWidgetVisibility()).toEqual(defaults);
   });
 
-  it("statsGrid 預設關閉——四張卡的數字有了新去處，但排不排這一排仍是使用者的判斷", () => {
+  it("沒存過偏好時只開訊號焦點與每週摘要", () => {
     localStorage.clear();
-    expect(loadWidgetVisibility().statsGrid).toBe(false);
+    expect(loadWidgetVisibility()).toEqual({
+      signalSpotlight: true,
+      weeklySummary: true,
+      statsGrid: false,
+      portfolioHistory: false,
+      velocityChart: false,
+      languageDistribution: false,
+      categorySummary: false,
+      recentActivity: false,
+    });
   });
 });

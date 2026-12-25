@@ -1,11 +1,11 @@
 /**
  * 通知中心清除一則通知、或全部標為已讀之後，鍵盤焦點移到哪裡；移到的那一則念出來的名稱分得出兩則一模一樣的警報；
- * 從通知導頁、下拉收起來時，救援不移動焦點（焦點掉到頁面本身），也不記警告。
+ * 從通知導頁、或在外面按下滑鼠，下拉收起來時，救援不移動焦點（焦點掉到頁面本身），也不記警告。
  * 通知中心、useNotifications 與輪詢查詢用真的，API 與系統通知換成假的；假後端記得哪些清除過。
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
@@ -160,30 +160,40 @@ describe("NotificationCenter focus after a notification is cleared", () => {
     expect(names[0]).not.toBe(names[1]);
   });
 
-  it("does not move focus or warn when opening a notification closes the dropdown", async () => {
-    // 整個下拉跟著收起來，沒有地方可落：焦點跟沒有救援時一樣落到頁面本身，不記「找不到落點」
-    const warn = vi.spyOn(logger, "warn");
-    try {
-      const onNavigate = vi.fn();
-      const user = userEvent.setup();
-      renderCenter(onNavigate);
-      const dropdown = await openDropdown(user);
-      within(dropdown).getByRole("button", { name: "Star spike" }).focus();
+  it.each<[string, (user: ReturnType<typeof userEvent.setup>) => unknown, number]>([
+    // 這裡的 onNavigate 是假的、沒有新頁：換了頁之後焦點由新頁的標題接手，不在這裡驗
+    ["opening a notification", (user) => user.keyboard("{Enter}"), 1],
+    // 只送 mousedown：瀏覽器在它的預設動作才移焦點，下拉在那之前就收起來了
+    ["pressing outside", () => fireEvent.mouseDown(document.body), 0],
+  ])(
+    "does not move focus or warn when %s closes the dropdown",
+    async (_how, closeDropdown, navigations) => {
+      // 整個下拉跟著收起來，沒有地方可落：焦點跟沒有救援時一樣落到頁面本身，不記「找不到落點」
+      const warn = vi.spyOn(logger, "warn");
+      try {
+        const onNavigate = vi.fn();
+        const user = userEvent.setup();
+        renderCenter(onNavigate);
+        const dropdown = await openDropdown(user);
+        const notification = within(dropdown).getByRole("button", { name: "Star spike" });
+        notification.focus();
+        expect(notification).toHaveFocus();
 
-      await user.keyboard("{Enter}");
-      await waitFor(() =>
-        expect(screen.queryByRole("region", { name: "Notifications" })).not.toBeInTheDocument()
-      );
-      // 救援在收起來那一輪 commit 之後的 microtask 才決定：等它跑完再看
-      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+        await closeDropdown(user);
+        await waitFor(() =>
+          expect(screen.queryByRole("region", { name: "Notifications" })).not.toBeInTheDocument()
+        );
+        // 救援在收起來那一輪 commit 之後的 microtask 才決定：等它跑完再看
+        await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
-      expect(onNavigate).toHaveBeenCalledTimes(1);
-      expect(document.activeElement).toBe(document.body);
-      expect(warn).not.toHaveBeenCalled();
-    } finally {
-      warn.mockRestore();
+        expect(onNavigate).toHaveBeenCalledTimes(navigations);
+        expect(document.activeElement).toBe(document.body);
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
     }
-  });
+  );
 });
 
 describe("NotificationCenter focus after marking everything as read", () => {

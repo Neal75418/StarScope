@@ -478,8 +478,8 @@ describe("CategorySidebar", () => {
         'Changes to "Backend" were not saved. Try again.'
       )
     );
-    // 對話框留著讓人重試（打好的內容還在不在，這裡沒有驗）
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    // 對話框留著、打好的名稱也留著，讓人重試
+    expect(within(screen.getByRole("dialog")).getByDisplayValue("Servers")).toBeInTheDocument();
   });
 
   describe("says why a write did not go through", () => {

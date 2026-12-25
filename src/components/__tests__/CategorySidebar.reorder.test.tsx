@@ -1,7 +1,6 @@
 /**
  * 分類拖曳排序失敗時怎麼說：側欄 → useCategoryReorder → updateCategory。
- * 拖曳本身換成一顆直接呼叫 onReorder 的按鈕：jsdom 沒有版面，每個元素的位置都是 0，
- * 不管往哪裡拖，dnd-kit 都當成拖到第一列。真的拖曳這裡沒有驗。
+ * 拖曳本身換成一顆直接呼叫 onReorder 的按鈕；真的拖曳在 category-sidebar/__tests__/DraggableCategoryList.test.tsx 驗。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";

@@ -50,8 +50,8 @@ describe("CategoryAddForm", () => {
     });
   });
 
-  it("says it was not added and why when the server turns it down", async () => {
-    // 要說沒加入。500 認不出原因，後半句只請使用者再試一次
+  it("says it was not added and to try again when the server fails", async () => {
+    // 500 認不出原因：後半句只請使用者再試一次
     const user = userEvent.setup();
     mockOnSubmit.mockResolvedValue({
       ok: false,

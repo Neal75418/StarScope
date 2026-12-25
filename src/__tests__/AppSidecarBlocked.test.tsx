@@ -177,12 +177,18 @@ describe("App when Rust reports why the sidecar is unavailable", () => {
     expect(card).not.toHaveTextContent(/Exit code/);
   });
 
-  it("offers a retry only where retrying can help", async () => {
-    // 只有「沒有回應」重試才有用：Rust 已經說了原因的（這裡用 port 被佔用）不顯示重試鈕，只說該怎麼處理
-    rustStatus = { kind: "port_in_use", holder: "other" };
+  it.each<[string, RustStatus]>([
+    ["another program holds the port", { kind: "port_in_use", holder: "other" }],
+    ["a leftover StarScope service holds the port", { kind: "port_in_use", holder: "starscope" }],
+    ["the engine could not start", { kind: "spawn_failed" }],
+    ["the engine has stopped", { kind: "exited", code: 1 }],
+  ])("offers no retry when Rust says %s", async (_reason, status) => {
+    // 只有「沒有回應」重試才有用：Rust 已經說了原因的，只說該怎麼處理
+    rustStatus = status;
     render(<App />);
     await advance(100);
 
+    expect(screen.getByTestId("sidecar-unavailable")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
   });
 });
