@@ -45,7 +45,7 @@ export function isTokenUnreadable(err: unknown): boolean {
   return err instanceof ApiError && err.status === 503 && err.code === ERROR_CODES.TOKEN_UNREADABLE;
 }
 
-/** Keyring 裡的 token 刪不掉（被鎖住、沒有允許存取），或確認不了刪掉沒有：後端什麼都沒清，要當成 token 還在 */
+/** Keyring 裡的 token 刪不掉（被鎖住、沒有允許存取），或確認不了刪掉沒有：後端沒有清同步紀錄與帳號名稱，要當成 token 還在 */
 export function isTokenNotDeleted(err: unknown): boolean {
   return (
     err instanceof ApiError && err.status === 503 && err.code === ERROR_CODES.TOKEN_NOT_DELETED

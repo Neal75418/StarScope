@@ -6,13 +6,19 @@ import logging
 import pytest
 import os
 import re
+from collections.abc import Generator
+from contextlib import contextmanager
 from unittest.mock import patch, MagicMock, AsyncMock
 
 import httpx
+from keyring.errors import KeyringLocked
+from sqlalchemy import event
+from sqlalchemy.exc import OperationalError
 
-from db.models import AppSettingKey
-from services.github import GitHubAPIError, GitHubService, build_github_headers
-from services.settings import TokenDeleteError, TokenUnreadableError
+from constants import GITHUB_STATUS_CHECK_TIMEOUT_SECONDS
+from db.models import AppSetting, AppSettingKey
+from services.github import GitHubAPIError, GitHubService, build_github_headers, resolve_github_token
+from services.settings import TokenDeleteError, TokenUnreadableError, get_setting, set_setting
 from services.github_auth import (
     GitHubAuthService,
     DeviceCodeResponse,
@@ -297,6 +303,7 @@ class TestPollForToken:
 
                 with patch('services.github_auth.set_setting') as mock_set, \
                      patch('services.github_auth.delete_setting'), \
+                     patch('services.github_auth.resolve_github_token', return_value="ghp_token123"), \
                      patch('services.github_auth.refresh_github_token'):
 
                     service = GitHubAuthService()
@@ -362,6 +369,8 @@ class TestGetUsername:
             result = await GitHubAuthService._get_username("token")
 
             assert result == "testuser"
+            # 名稱只是顯示用的，不能為了它等到前端先放棄（連結與連線檢查的請求前端都只等 30 秒）
+            assert mock_client_class.call_args.kwargs["timeout"] == GITHUB_STATUS_CHECK_TIMEOUT_SECONDS
 
     @pytest.mark.asyncio
     async def test_returns_none_on_failure(self):
@@ -570,8 +579,8 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_a_refused_token_that_cannot_be_deleted_clears_nothing(self, forget_rate_limit):
-        """GitHub 回 401、存著的就是它，但 Keyring 裡刪不掉（被拒絕、鎖著）：往上丟（main.py 回 503），什麼都不清，
-        service 也不換。清了同步紀錄的話，之後讀不到的期間要寫 GitHub 的操作會當成沒連結、只改本機"""
+        """GitHub 回 401、存著的就是它，但 Keyring 裡刪不掉（被拒絕、鎖著）：往上丟（main.py 回 503），同步紀錄與 username
+        都不清、service 也不換。清了同步紀錄的話，之後讀不到的期間要寫 GitHub 的操作會當成沒連結、只改本機"""
         deleted: list[str] = []
 
         def delete(key, db=None):
@@ -808,8 +817,8 @@ def _assert_one_records_warning(caplog) -> None:
 class _DictKeyring:
     """記憶體裡的 keyring，不碰真的 Keychain：刪掉之後就讀不到"""
 
-    def __init__(self, token: str):
-        self.store = {AppSettingKey.GITHUB_TOKEN.value: token}
+    def __init__(self, token: str | None = None):
+        self.store = {AppSettingKey.GITHUB_TOKEN.value: token} if token else {}
 
     def get_password(self, _service, key):
         return self.store.get(key)
@@ -821,52 +830,69 @@ class _DictKeyring:
         del self.store[key]
 
 
-class TestTheKeyringCopyDeletedButNotTheDatabaseOne:
-    """Keyring 裡的 token 刪掉了，接著刪資料庫那一份（Keyring 之前的舊版留下的）時資料庫出錯（例如鎖住超過等待時間）：
-    錯誤照樣往上丟，但 service 要先換成現在讀得到的：有環境變數的 token 時換成它，沒有就是沒有 token。不換的話
-    app 一直帶著已經刪掉的 token 寫 GitHub，設定卡卻說未連線，之後的連線檢查讀到沒有 token 也不會再換。
-    走真的 delete_setting、get_setting 與 refresh_github_token"""
+@pytest.fixture
+def real_settings(monkeypatch, test_session_local):
+    """services.settings 讀寫測試資料庫與記憶體裡的 keyring，環境變數沒有 token：走真的 set_setting、get_setting、
+    delete_setting 與 refresh_github_token。回傳那個 keyring"""
+    import services.settings as settings_module
 
-    @pytest.fixture(autouse=True, params=[None, "ghp_env"], ids=["no-env-token", "env-token"])
-    def _keyring_deleted_then_the_database_fails(self, request, monkeypatch, test_session_local):
-        from sqlalchemy.exc import OperationalError
+    keyring = _DictKeyring()
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setattr(settings_module, "keyring", keyring)
+    monkeypatch.setattr(settings_module, "SessionLocal", test_session_local)
+    return keyring
 
+
+@contextmanager
+def _database_refusing(engine, *verbs: str) -> Generator[None, None, None]:
+    """區塊內測試資料庫不收這幾種敘述（例如 "DELETE"），像鎖住超過等待時間"""
+    def refuse(_conn, _cursor, statement, *_args) -> None:
+        if statement.lstrip().upper().startswith(verbs):
+            raise OperationalError(statement, {}, Exception("database is locked"))
+
+    event.listen(engine, "before_cursor_execute", refuse)
+    try:
+        yield
+    finally:
+        event.remove(engine, "before_cursor_execute", refuse)
+
+
+class TestADatabaseCopyThatCannotBeDeleted:
+    """Keyring 裡是重新連結過的 token，資料庫還留著 Keyring 之前的舊版存的那一個（可能是別的帳號的），而且刪不掉：
+    中斷連結與清掉被拒的 token 都沒有做成，Keyring 裡的與 service 用的都不變。先刪 Keyring 的話，接著讀 token 會把
+    資料庫那一個搬回 Keyring，app 改用舊的帳號寫 GitHub，設定卡卻顯示新帳號的名稱"""
+
+    @pytest.fixture(autouse=True)
+    def _linked_again_with_the_old_token_left(self, monkeypatch, real_settings, test_db):
         import services.github as github_module
-        import services.settings as settings_module
 
-        self.keyring = _DictKeyring("ghp_old")
-        self.service = GitHubService(token="ghp_old")
-        self.env_token = request.param
-        if self.env_token is None:
-            monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-        else:
-            monkeypatch.setenv("GITHUB_TOKEN", self.env_token)
-        monkeypatch.setattr(settings_module, "keyring", self.keyring)
-        monkeypatch.setattr(settings_module, "SessionLocal", test_session_local)
+        self.keyring = real_settings
+        self.keyring.store[AppSettingKey.GITHUB_TOKEN.value] = "ghp_new"
+        self.service = GitHubService(token="ghp_new")
         monkeypatch.setattr(github_module, "_default_service", self.service)
-        real_delete_from_db = settings_module.delete_setting_from_db
+        test_db.add(AppSetting(key=AppSettingKey.GITHUB_TOKEN, value="ghp_old"))
+        test_db.commit()
 
-        def delete_from_db(key, db=None):
-            if key == AppSettingKey.GITHUB_TOKEN:
-                raise OperationalError("DELETE", {}, Exception("database is locked"))
-            return real_delete_from_db(key, db)
+    def _assert_still_the_new_account(self) -> None:
+        assert self.keyring.store == {AppSettingKey.GITHUB_TOKEN: "ghp_new"}
+        assert self.service.token == "ghp_new"
+        assert resolve_github_token() == "ghp_new"
 
-        monkeypatch.setattr(settings_module, "delete_setting_from_db", delete_from_db)
-
-    def test_disconnecting(self):
-        from sqlalchemy.exc import OperationalError
-
-        with pytest.raises(OperationalError):
+    def test_disconnecting(self, test_engine):
+        with _database_refusing(test_engine, "DELETE"), pytest.raises(OperationalError):
             GitHubAuthService.disconnect()
 
+        self._assert_still_the_new_account()
+
+        # 資料庫好了再按一次就斷開，兩份都不在了
+        assert GitHubAuthService.disconnect() is True
         assert self.keyring.store == {}
-        assert self.service.token == self.env_token
+        assert self.service.token is None
+        assert resolve_github_token() is None
 
     @pytest.mark.asyncio
-    async def test_a_token_github_refused(self):
-        from sqlalchemy.exc import OperationalError
-
-        with patch('httpx.AsyncClient') as mock_client_class:
+    async def test_a_token_github_refused(self, test_engine):
+        with patch('httpx.AsyncClient') as mock_client_class, _database_refusing(test_engine, "DELETE"):
             mock_client = AsyncMock()
             mock_client.get.return_value = MagicMock(status_code=401)
             mock_client_class.return_value.__aenter__.return_value = mock_client
@@ -874,8 +900,128 @@ class TestTheKeyringCopyDeletedButNotTheDatabaseOne:
             with pytest.raises(OperationalError):
                 await GitHubAuthService.get_connection_status()
 
-        assert self.keyring.store == {}
-        assert self.service.token == self.env_token
+        self._assert_still_the_new_account()
+
+
+class TestOnceTheTokenIsStoredTheConnectionStands:
+    """GitHub 的授權碼只能換一次 token：換到、存好之後，問不到帳號名稱或名稱存不進資料庫都算連結成功，app 也用上新的
+    token。當成失敗的話使用者要重新授權一次，問名稱時斷線的那種連 token 都丟了"""
+
+    @pytest.fixture(autouse=True)
+    def _nothing_connected(self, monkeypatch, real_settings):
+        import services.github as github_module
+
+        self.keyring = real_settings
+        self.service = GitHubService(token=None)
+        monkeypatch.setattr(github_module, "_default_service", self.service)
+
+    async def _authorize(self, user_answer) -> dict:
+        """GitHub 給了 token，接著問帳號名稱時得到 user_answer（回應，或丟出的例外）"""
+        token_response = MagicMock(status_code=200)
+        token_response.json.return_value = {"access_token": "ghp_new"}
+        self.service_token_when_asked = "沒有問"
+
+        def answer(*_args, **_kwargs):
+            self.service_token_when_asked = self.service.token
+            if isinstance(user_answer, Exception):
+                raise user_answer
+            return user_answer
+
+        with patch('httpx.AsyncClient') as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.post.return_value = token_response
+            mock_client.get.side_effect = answer
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+            return await GitHubAuthService().poll_for_token("device_code")
+
+    @staticmethod
+    def _named(login: str) -> MagicMock:
+        answer = MagicMock(status_code=200)
+        answer.json.return_value = {"login": login}
+        return answer
+
+    def _assert_connected(self) -> None:
+        assert self.keyring.store == {AppSettingKey.GITHUB_TOKEN: "ghp_new"}
+        assert self.service.token == "ghp_new"
+
+    @pytest.mark.asyncio
+    async def test_the_account_name_is_stored(self):
+        result = await self._authorize(self._named("new-account"))
+
+        assert result == {"status": "success", "username": "new-account"}
+        self._assert_connected()
+        assert get_setting(AppSettingKey.GITHUB_USERNAME) == "new-account"
+        # 等名稱的期間（GitHub 沒回應時十幾秒）app 已經用新的 token
+        assert self.service_token_when_asked == "ghp_new"
+
+    @pytest.mark.asyncio
+    async def test_a_keyring_that_locks_right_after_storing(self, monkeypatch, test_db):
+        """存好 token 之後 Keyring 就鎖上：名稱照樣要存。要寫 GitHub 的操作靠它知道帳號還連著，鎖著時不做、解鎖後照常寫；
+        不存的話當成沒連結、只改本機，解鎖之後也一樣"""
+        from services.star_sync import ensure_github_writable
+
+        locked = False
+
+        def get_password(_service, key):
+            if locked:
+                raise KeyringLocked("locked")
+            return self.keyring.store.get(key)
+
+        def set_then_lock(_service, key, value):
+            nonlocal locked
+            self.keyring.store[key] = value
+            locked = True
+
+        monkeypatch.setattr(self.keyring, "get_password", get_password)
+        monkeypatch.setattr(self.keyring, "set_password", set_then_lock)
+
+        result = await self._authorize(self._named("new-account"))
+
+        assert result == {"status": "success", "username": "new-account"}
+        with pytest.raises(TokenUnreadableError):
+            ensure_github_writable(self.service, test_db)
+
+        locked = False
+        ensure_github_writable(self.service, test_db)
+        self._assert_connected()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("user_answer", [
+        pytest.param(httpx.ConnectError("offline"), id="offline"),
+        pytest.param(httpx.ReadTimeout("slow"), id="no-answer"),
+        pytest.param(MagicMock(status_code=502), id="github-error"),
+    ])
+    async def test_an_account_name_that_cannot_be_fetched(self, user_answer):
+        """之前那個帳號的名稱也不能留著：配上新的 token，設定卡會顯示錯的帳號。沒有名稱時連線檢查會補抓"""
+        set_setting(AppSettingKey.GITHUB_USERNAME, "old-account")
+
+        result = await self._authorize(user_answer)
+
+        assert result == {"status": "success", "username": None}
+        self._assert_connected()
+        assert get_setting(AppSettingKey.GITHUB_USERNAME) is None
+
+    @pytest.mark.asyncio
+    async def test_an_account_name_the_database_refuses(self, test_engine):
+        with _database_refusing(test_engine, "INSERT", "UPDATE"):
+            result = await self._authorize(self._named("new-account"))
+
+        assert result == {"status": "success", "username": "new-account"}
+        self._assert_connected()
+
+    @pytest.mark.asyncio
+    async def test_a_token_that_cannot_be_stored_is_not_connected(self, monkeypatch):
+        """沒存進 Keyring 才是連結失敗：service 不能用上一個重開就不見的 token"""
+        def refuse(*_args) -> None:
+            raise KeyringLocked("locked")
+
+        monkeypatch.setattr(self.keyring, "set_password", refuse)
+
+        with pytest.raises(KeyringLocked):
+            await self._authorize(self._named("new-account"))
+
+        assert self.service.token is None
+        assert get_setting(AppSettingKey.GITHUB_USERNAME) is None
 
 
 class TestGetGitHubAuthService:
@@ -1070,15 +1216,16 @@ class TestRevokedTokenCleanupOnlyRemovesThatToken:
 
 class TestUsernameBackfillOnlyForTheCurrentToken:
     @pytest.mark.asyncio
-    async def test_a_username_fetched_for_a_replaced_token_is_not_cached(self):
-        """補抓 username 等 GitHub 回應的期間連結了別的帳號：抓回來的是舊帳號的名字，不能寫進去蓋掉新帳號的
+    @pytest.mark.parametrize("token_afterwards", ["ghp_new", None], ids=["another-account", "disconnected"])
+    async def test_a_username_fetched_for_a_replaced_token_is_not_cached(self, token_afterwards):
+        """補抓 username 等 GitHub 回應的期間連結了別的帳號、或中斷了連結：抓回來的是舊帳號的名字，不能寫進去
         （之後 username 有值就不再補抓，會一直顯示舊帳號）"""
         ok = MagicMock(status_code=200)
         ok.json.return_value = {"resources": {"core": {"remaining": 4500, "limit": 5000}}}
         current = {"token": "ghp_env"}
 
         async def fetch_username(_token: str) -> str:
-            current["token"] = "ghp_new"  # 這時連結成功，現在用的 token 換了
+            current["token"] = token_afterwards  # 這時連結或中斷完成，現在用的 token 換了
             return "old-account"
 
         with patch("services.github_auth.resolve_github_token", side_effect=lambda: current["token"]), \

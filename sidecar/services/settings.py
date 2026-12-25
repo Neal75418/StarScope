@@ -77,7 +77,7 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
     Raises:
         TokenUnreadableError: GITHUB_TOKEN 在 Keyring 讀不到，不論 DB 裡有沒有
         RuntimeError: Keyring 不算讀不到（裡面沒有 GITHUB_TOKEN，或沒有可用的密碼儲存），
-            而 DB 裡舊版留下的 token 沒搬成：寫不進 Keyring，或寫進去了但 DB 那一份刪不掉
+            而 DB 裡舊版留下的 token 存不進 Keyring（見 _move_token_to_keyring）
     """
     # GITHUB_TOKEN 使用 Keyring 特殊處理
     if _is_token_key(key):
@@ -106,41 +106,57 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
         # noinspection PyTypeChecker
         value: str | None = setting.value if setting else None
 
-        # 遷移邏輯：若在 DB 找到 token 但 Keyring 中沒有，則遷移！
-        if value and _is_token_key(key):
-            try:
-                logger.debug("[設定] 遷移敏感設定至安全儲存")
-                keyring.set_password(SERVICE_NAME, key, value)
+    # Keyring 裡沒有、DB 裡有：舊版留下的，搬過去
+    if value and _is_token_key(key):
+        _move_token_to_keyring(key, value)
+    return value
 
-                # 刪除前先驗證是否已儲存
-                stored_value = keyring.get_password(SERVICE_NAME, key)
-                if stored_value != value:
-                    session.rollback()
-                    raise ValueError("Keyring 驗證失敗：儲存的值與原始值不一致")
 
-                session.delete(setting)
-                session.commit()
-                logger.info(f"[設定] Token {key} 成功遷移至 Keyring")
-            except (KeyringError, SQLAlchemyError, ValueError) as e:
-                session.rollback()
-                logger.exception(f"[設定] Token 遷移失敗: {e}")
-                raise RuntimeError(f"Token 遷移失敗: {e}") from e
-            except Exception as e:
-                session.rollback()
-                logger.critical(f"[設定] Token 遷移未預期錯誤: {e}", exc_info=True)
-                raise RuntimeError(f"Token 遷移未預期錯誤: {e}") from e
+def _store_token_in_keyring(key: str, token: str) -> bool:
+    """把 token 存進 Keyring，再讀一次確認；回傳確認了沒有。
+    存的時候沒有出錯、只是讀不回來（例如剛好鎖上）時回 False，不算失敗：token 多半已經在 Keyring 裡，當成失敗的話
+    剛好在這時讀它的 GitHub service 會一直當成沒有 token，設定卡之後讀得到卻說已連接。
 
-        return value
+    Raises:
+        ValueError: 讀回來的不是這個 token
+        其他例外：存不進去，keyring 丟的（例如 KeyringError）
+    """
+    keyring.set_password(SERVICE_NAME, key, token)
+    try:
+        stored_value = keyring.get_password(SERVICE_NAME, key)
+    except Exception as e:
+        logger.warning(f"[設定] {key} 存進 Keyring 之後讀不回來確認: {type(e).__name__}: {e}")
+        return False
+    if stored_value != token:
+        raise ValueError("Keyring 驗證失敗：儲存的值與原始值不一致")
+    return True
+
+
+def _move_token_to_keyring(key: str, token: str) -> None:
+    """把舊版存在資料庫的 token 搬進 Keyring。存進去就算搬成：資料庫那一份刪不掉時留著，下次讀取時再刪。
+    沒辦法確認存進去了沒有時也先留著：下次讀取時 Keyring 有就刪掉，沒有就再搬一次。
+
+    Raises:
+        RuntimeError: 存不進 Keyring，或讀回來的不是這個 token。資料庫那一份不動
+    """
+    try:
+        confirmed = _store_token_in_keyring(key, token)
+    except Exception as e:
+        logger.exception(f"[設定] Token 遷移失敗: {e}")
+        raise RuntimeError(f"Token 遷移失敗: {e}") from e
+    if confirmed:
+        logger.info(f"[設定] Token {key} 成功遷移至 Keyring")
+        _drop_token_left_in_db(key)
 
 
 def _drop_token_left_in_db(key: str) -> None:
-    """Keyring 已經有 token 時呼叫：資料庫裡還留著一份的話（Keyring 之前的舊版存的明文）刪掉。
+    """token 存進 Keyring 之後、與每次讀到 Keyring 的 token 時呼叫：資料庫裡還留著一份的話（Keyring 之前的舊版存的明文）刪掉。
 
-    搬進 Keyring 之後刪資料庫那一列失敗（例如資料庫鎖著），或重新連結時刪舊的那一列失敗，就會留著；Keyring 有了之後
-    get_setting 不再走到搬移那段，所以每次讀到 Keyring 的 token 都看一次。沒有那一列時只查一次、不寫。
+    存進去之後那一次可能刪不掉（例如資料庫鎖著），之後的 get_setting 讀到 Keyring 的就回傳、不再走到搬移那段，
+    所以每次讀到都看一次。沒有那一列時只查一次、不寫。
     留著的不一定是同一個 token（重新連結過），不比對值。
     用自己開的 session，不用呼叫端給 get_setting 的那個：這裡的 commit、rollback 不該動到呼叫端還沒 commit 的寫入。
-    查不了、刪不掉只記 warning、不往上丟：token 已經讀到了，下一次讀再試。
+    查不了、刪不掉只記 warning、不往上丟：token 已經存好或讀到了，下一次讀再試。
     列刪掉之後內容還在資料庫檔案裡，要等 scrub_deleted_token_from_db_file 重整。
     """
     try:
@@ -208,28 +224,23 @@ def ensure_token_can_be_stored() -> None:
 def set_setting(key: str, value: str, db: Session | None = None) -> None:
     """
     設定一個設定值。
-    GITHUB_TOKEN 儲存至 Keyring 並從 DB 刪除。
+    GITHUB_TOKEN 儲存至 Keyring，並刪掉 DB 裡舊版留下的那一份（用自己開的 session，不用 db）。存進 Keyring 就算存好：
+    讀不回來確認、或 DB 那一份刪不掉時只記 warning。
     """
     # GITHUB_TOKEN 使用 Keyring 特殊處理
     if _is_token_key(key):
         try:
-            keyring.set_password(SERVICE_NAME, key, value)
-
-            # 驗證儲存成功
-            stored_value = keyring.get_password(SERVICE_NAME, key)
-            if stored_value != value:
-                raise ValueError("Keyring 驗證失敗：儲存的值與原始值不一致")
-
-            # 確保刪除 DB 中的舊值
-            delete_setting_from_db(key, db)
-            logger.debug(f"[設定] 敏感設定 '{key}' 已成功儲存至安全儲存")
-            return
-        except (KeyringError, ValueError, SQLAlchemyError) as e:
+            _store_token_in_keyring(key, value)
+        except (KeyringError, ValueError) as e:
             logger.exception(f"[設定] 儲存 {key} 至 keyring 失敗: {e}")
             raise
         except Exception as e:
             logger.critical(f"[設定] 儲存 {key} 至 keyring 未預期錯誤: {e}", exc_info=True)
             raise
+        logger.debug(f"[設定] 敏感設定 '{key}' 已成功儲存至安全儲存")
+        # 沒辦法確認存進去了沒有時也刪：DB 那一份已經被新的換掉，留著的話，萬一 Keyring 裡沒有存成，下次讀取會把它搬進去用
+        _drop_token_left_in_db(key)
+        return
 
     # 一般 DB 路徑
     with _ensure_db(db) as session:
@@ -296,12 +307,14 @@ def clear_setting_if_equal(key: str, expected: str, db: Session) -> bool:
 def delete_setting(key: str, db: Session | None = None) -> bool:
     """
     依 key 刪除設定。
-    GITHUB_TOKEN 同時從 Keyring 與 DB 刪除。
+    GITHUB_TOKEN 先刪 DB 裡舊版留下的那一份，再刪 Keyring 裡的。反過來的話，Keyring 的刪掉了、DB 的刪不掉時，之後讀
+    token 會把 DB 那一份搬回 Keyring 用（見 get_setting），它可能是別的帳號的。
 
     Raises:
-        TokenDeleteError: GITHUB_TOKEN 在 Keyring 裡刪不掉，或確認不了刪掉了沒有。這時 DB 裡的不刪
+        TokenDeleteError: GITHUB_TOKEN 在 Keyring 裡刪不掉，或確認不了刪掉了沒有。DB 裡的已經刪了
+        其他例外：從 DB 刪除時出錯（例如資料庫鎖著）。GITHUB_TOKEN 的話 Keyring 還沒動
     """
-    deleted = False
+    deleted = delete_setting_from_db(key, db)
 
     # 若為 token 則從 Keyring 刪除
     if _is_token_key(key):
@@ -318,9 +331,7 @@ def delete_setting(key: str, db: Session | None = None) -> bool:
             # PasswordDeleteError，其他 backend 鎖著時丟別的錯誤。再讀一次才分得出來
             _confirm_token_gone(key, e)
 
-    # 從 DB 刪除
-    db_deleted = delete_setting_from_db(key, db)
-    return deleted or db_deleted
+    return deleted
 
 
 def _confirm_token_gone(key: str, delete_error: Exception) -> None:

@@ -952,8 +952,8 @@ class TestANewConnectionStartsWithAFirstSync:
 
     @pytest.mark.asyncio
     async def test_the_sync_record_and_the_token_change_in_a_safe_order(self, monkeypatch):
-        """連結先清同步紀錄再存 token：存 token 失敗時留下的是「沒有紀錄」（安全的方向），不是「新 token、舊紀錄」。
-        斷開先刪 token 再清紀錄與 username：Keyring 裡的 token 刪不掉時什麼都不清，紀錄跟著還在的 token 留著；
+        """連結先清同步紀錄與 username 再存 token：存 token 失敗時留下的是「沒有紀錄」（安全的方向），不是「新 token、舊紀錄」。
+        斷開先刪 token 再清紀錄與 username：Keyring 裡的 token 刪不掉時都不清，紀錄跟著還在的 token 留著；
         先清的話留下「token 還在、沒有紀錄」，讀不到的期間要寫 GitHub 的操作會當成沒連結、只改本機"""
         import os
         from unittest.mock import AsyncMock, MagicMock, patch
@@ -981,9 +981,7 @@ class TestANewConnectionStartsWithAFirstSync:
         GitHubAuthService.disconnect()
         disconnect = list(writes)
 
-        sync_records = (AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, AppSettingKey.LAST_STAR_SYNC_AT,
-                        AppSettingKey.STAR_SYNC_OUTCOME)
-        for record in sync_records:
+        for record in (AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT, AppSettingKey.LAST_STAR_SYNC_AT,
+                       AppSettingKey.STAR_SYNC_OUTCOME, AppSettingKey.GITHUB_USERNAME):
             assert connect.index(("delete", record)) < connect.index(("set", AppSettingKey.GITHUB_TOKEN))
-        for record in (*sync_records, AppSettingKey.GITHUB_USERNAME):
             assert disconnect.index(("delete", AppSettingKey.GITHUB_TOKEN)) < disconnect.index(("delete", record))

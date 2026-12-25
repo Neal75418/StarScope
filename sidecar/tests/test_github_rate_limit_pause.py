@@ -662,7 +662,7 @@ class TestAnotherCredentialIsAnotherQuota:
         assert _forgotten(test_db) is forgotten
 
     async def test_a_refused_token_that_cannot_be_deleted_keeps_the_pause(self, test_db):
-        """Keyring 裡的刪不掉：token 還在、還在用，什麼都不清（同同步紀錄）"""
+        """Keyring 裡的刪不掉：token 還在、還在用，限流紀錄不清（同同步紀錄）"""
         from services.settings import TokenDeleteError
 
         _pause(test_db)

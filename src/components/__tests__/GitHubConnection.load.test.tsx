@@ -478,7 +478,7 @@ describe("GitHubConnection writes", () => {
   });
 
   it("says disconnecting did not happen because the token could not be removed, and how to fix it", async () => {
-    // Keyring 裡的 token 刪不掉：後端什麼都沒清，卡片留在已連線，說解鎖或允許存取之後再試
+    // Keyring 裡的 token 刪不掉：後端當成還連著，卡片留在已連線，說解鎖或允許存取之後再試
     vi.mocked(getGitHubConnectionStatus).mockResolvedValue(CONNECTED);
     vi.mocked(disconnectGitHub).mockRejectedValueOnce(
       new ApiError(503, "GitHub token could not be removed from the keyring", "TOKEN_NOT_DELETED")

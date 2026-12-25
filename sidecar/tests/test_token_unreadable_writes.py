@@ -48,7 +48,7 @@ async def _sync_once(db, state: str = "first sync done") -> None:
 
 
 def _connected_as_octo() -> None:
-    """連結完成時寫進資料庫的只有 username（poll_for_token 先清同步紀錄、把 token 存進 Keyring，再存 username）"""
+    """連結完成時寫進資料庫的只有 username（poll_for_token 先清掉之前的紀錄、把 token 存進 Keyring，再存 username）"""
     set_setting(AppSettingKey.GITHUB_USERNAME, "octo")
 
 
