@@ -102,7 +102,7 @@ _failure_counts_lock = threading.Lock()
 
 # 排程健康狀態追蹤（記憶體內，只有這個行程的；背景收集器是另一個行程，它跑的工作記在自己的心跳）
 _scheduler_health: dict[str, float | int | str | None] = {
-    "last_fetch_success": None,
+    # 只記失敗：最近一次抓到的時間從快照算（snapshot.tracked_repos_fetched_at）。沒有失敗的一輪會清掉 last_fetch_error
     "last_fetch_failure": None,
     "last_fetch_error": None,
     "last_alert_check": None,
@@ -450,7 +450,7 @@ async def fetch_all_repos_holding_lock(
                 f"{error_count} 失敗、{skipped_count} 跳過 (近期已抓取)"
             )
             if error_count == 0:
-                _update_health(last_fetch_success=_time.time(), last_fetch_error=None)
+                _update_health(last_fetch_error=None)
             elif rate_limited.is_set():
                 _update_health(
                     last_fetch_failure=_time.time(),

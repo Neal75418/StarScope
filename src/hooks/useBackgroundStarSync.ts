@@ -52,7 +52,7 @@ export function useBackgroundStarSync(enabled: boolean): void {
       // 同步狀態的 key 也在 repos 底下：跟著重讀的話，抓取（排程、收集器、全部重新整理）還在逐筆寫快照時，
       // 每次都讀到新的快照時間、又觸發一次，一路連到寫完。不重讀它，寫入期間的最後一個值由下一輪輪詢接到
       invalidateTrackedRepos(qc, { exceptSyncStatus: true });
-      // invalidateTrackedRepos 沒帶到的：儀表板的新鮮度標籤（後端上次抓完的時間），以及從快照算的近 7 天摘要與每日新增星數
+      // invalidateTrackedRepos 沒帶到的：儀表板的新鮮度標籤（後端上次從 GitHub 抓的時間），以及從快照算的近 7 天摘要與每日新增星數
       void qc.invalidateQueries({ queryKey: queryKeys.connection.diagnostics() });
       void qc.invalidateQueries({ queryKey: queryKeys.dashboard.all });
     }

@@ -54,6 +54,30 @@ def latest_snapshot_written_at(db: Session) -> str | None:
     return to_utc_iso(latest) if latest else None
 
 
+def tracked_repos_fetched_at(db: Session) -> str | None:
+    """追蹤中的 repo 至少有一半在這個時間或之後從 GitHub 抓過（帶時區的 ISO 字串）；抓過的不到一半時回 None。
+
+    儀表板的新鮮度標籤與診斷頁的「最近成功抓取」用。取一半，不取最新的一筆，也不等全部：只加入一個 repo、只重新整理一張卡片、
+    或才抓幾個就被限流停下時，其他的還是舊的；有一個一直抓不到（例如在 GitHub 上刪掉了），等全部的話時間就再也不動。
+    從資料庫算，不記在記憶體：重開 app 之後還在，背景收集器那個行程抓的也算。
+    只看抓取寫下的列：回填新建的列 fetched_at 是回填當下（RepoSnapshot.observed）。封存的 repo 不算（db/soft_delete.py）
+    """
+    tracked = db.query(func.count(Repo.id)).scalar() or 0
+    fetched_at = func.max(RepoSnapshot.fetched_at)
+    # 每個 repo 最近一次抓到的時間由新到舊排，取剛好湊滿一半的那一個
+    half = (
+        db.query(fetched_at)
+        .join(RepoSnapshot.repo)
+        .filter(RepoSnapshot.observed)
+        .group_by(RepoSnapshot.repo_id)
+        .order_by(fetched_at.desc())
+        .offset(max(tracked - 1, 0) // 2)
+        .limit(1)
+        .scalar()
+    )
+    return to_utc_iso(half) if half else None
+
+
 def create_or_update_snapshot(repo: Repo, github_data: dict, db: Session) -> None:
     """建立或更新 repo 的今日快照（原子 upsert）。
 

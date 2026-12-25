@@ -627,6 +627,10 @@ export interface DiagnosticsResponse {
   total_snapshots: number;
   last_snapshot_at: string | null;
   uptime_seconds: number;
+  /**
+   * 追蹤中的 repo 至少有一半在這之後從 GitHub 抓過（重開 app 之前抓的、背景收集器抓的都算）；抓過的不到一半時是 null。
+   * 不是「最近一筆」：只加入或只更新一個時不會變成剛剛
+   */
   last_fetch_success: string | null;
   last_fetch_failure: string | null;
   last_fetch_error: string | null;

@@ -14,7 +14,6 @@ import pytest
 from middleware.rate_limit import limiter
 from services.github import GitHubAPIError, GitHubNotFoundError, GitHubService
 from services import scheduler
-from services.scheduler import get_scheduler_health
 
 
 @pytest.fixture(autouse=True)
@@ -359,14 +358,16 @@ class TestFetchAllSurvivesGitHubFailures:
         assert response.json()["data"]["success_count"] == 3
 
     def test_records_the_fetch_for_the_freshness_label(self, client, mock_repo):
-        """儀表板的抓取時間讀 last_fetch_success：手動重新整理成功後不能還停在上一輪排程的時間。"""
-        with scheduler._health_lock:
-            scheduler._scheduler_health["last_fetch_success"] = None
+        """儀表板的抓取時間讀診斷的 last_fetch_success：手動重新整理成功後要跟著換。"""
+        def shown():
+            return client.get("/api/settings/diagnostics").json()["data"]["last_fetch_success"]
+
+        assert shown() is None
         with patch("services.scheduler.fetch_repo_data", new_callable=AsyncMock) as mock_fetch:
-            mock_fetch.return_value = _github_payload("testowner", "testrepo")
+            mock_fetch.return_value = _github_payload("testowner", "testrepo") | {"id": mock_repo.github_id}
             client.post("/api/repos/fetch-all")
 
-        assert get_scheduler_health()["last_fetch_success"] is not None
+        assert shown() is not None
 
     def test_a_failed_round_is_an_error_not_a_refresh(self, client, mock_repo):
         """整輪層級的資料庫錯誤（不是個別 repo 的失敗）：回 200 的話畫面會謊稱已更新。"""

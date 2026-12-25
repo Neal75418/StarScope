@@ -264,7 +264,7 @@ export function useDashboard() {
   // 講出來，而不是讓沒有規則看起來跟「規則都沒觸發」一樣。
   const hasAlertRules = alertRules.length > 0;
 
-  // 新鮮度標籤要的是後端上次抓完的時間（見下面回傳的 lastFetchAt），不是 React Query 的
+  // 新鮮度標籤要的是後端上次從 GitHub 抓的時間（見下面回傳的 lastFetchAt），不是 React Query 的
   // dataUpdatedAt——後者只是前端最後一次收到 HTTP 回應的時刻，重讀一次本機 DB 它就
   // 變「剛剛」，跟資料有多新無關。實測：後端上次真的抓取是 6 分鐘前，
   // 畫面仍顯示「剛剛」。key 與 DiagnosticsSection 共用，兩處不會各抓一次。
@@ -302,10 +302,7 @@ export function useDashboard() {
     movers,
     hasAlertRules,
     acknowledgeSignal: handleAcknowledgeSignal,
-    /**
-     * sidecar 這次啟動以來，最後一次全量抓取跑完、而且沒有任何 repo 失敗的時間（剛抓過而跳過的不算失敗；
-     * 收集器是另一個行程，它抓的不算在內）。還沒有這樣的一輪，或還沒讀到 diagnostics 時是 null
-     */
+    /** 追蹤中的 repo 至少有一半在這之後從 GitHub 抓過。抓過的不到一半，或還沒讀到 diagnostics 時是 null */
     lastFetchAt: diagnosticsQuery.data?.last_fetch_success ?? null,
     /**
      * 上一次讀 diagnostics 時後端在跑全量抓取（含排程觸發的，不只使用者按的那次），給畫面用。讀到沒在抓就不輪詢，
@@ -320,7 +317,7 @@ export function useDashboard() {
     lastReadFetchInProgress,
     /**
      * diagnostics 的讀取狀態，給新鮮度標籤用：讀到過就顯示讀到的時間（之後重讀失敗也是）；沒讀到過時分讀取中
-     * 與讀不到——lastFetchAt 在還沒讀到時也是 null，跟「還沒抓完過一輪」是兩回事
+     * 與讀不到——lastFetchAt 在還沒讀到時也是 null，跟「大半還沒抓過」是兩回事
      */
     fetchStatusLoad,
     /** 五份資料的讀取狀態：還沒全部讀到過就失敗時整頁說讀不到，讀到過之後重讀失敗時畫面照常、另外說沒有更新成功 */

@@ -309,7 +309,7 @@ class TestDiagnosticsAlertCheckProblem:
     @staticmethod
     def _health(failure, failed_rules):
         return lambda: {
-            "last_fetch_success": None, "last_fetch_failure": None, "last_fetch_error": None,
+            "last_fetch_failure": None, "last_fetch_error": None,
             "last_alert_check": None, "last_backup": None,
             "last_alert_check_failure": failure, "last_alert_check_failed_rules": failed_rules,
         }
@@ -339,7 +339,7 @@ class TestDiagnosticsBackupSurvivesRestart:
     def test_reports_backup_from_disk_even_with_empty_health(self, client, monkeypatch):
         # get_scheduler_health 在函式內 import，要 patch 來源模組
         monkeypatch.setattr("services.scheduler.get_scheduler_health", lambda: {
-            "last_fetch_success": None, "last_fetch_failure": None,
+            "last_fetch_failure": None,
             "last_fetch_error": None, "last_alert_check": None, "last_backup": None,
         })
         monkeypatch.setattr("services.backup.find_latest_backup",
@@ -375,7 +375,7 @@ class TestDiagnosticsBackupSurvivesRestart:
 
     def test_reports_none_when_disk_has_no_backup(self, client, monkeypatch):
         monkeypatch.setattr("services.scheduler.get_scheduler_health", lambda: {
-            "last_fetch_success": None, "last_fetch_failure": None,
+            "last_fetch_failure": None,
             "last_fetch_error": None, "last_alert_check": None,
             # 記憶體說有，但磁碟沒有——以磁碟為準
             "last_backup": 1_700_000_000.0,
@@ -385,6 +385,82 @@ class TestDiagnosticsBackupSurvivesRestart:
         body = client.get("/api/settings/diagnostics").json()["data"]
 
         assert body["last_backup"] is None
+
+
+class TestDiagnosticsLastFetch:
+    """「最近成功抓取」（儀表板的新鮮度標籤也讀它）：追蹤中的 repo 至少有一半在這個時間之後抓過。
+
+    從快照算：記在記憶體的話，重開 app 就歸零，背景收集器那個行程抓的也看不到。"""
+
+    NOW = datetime(2026, 8, 29, 13, 39, 11)
+
+    def _repo(self, db, name, hours_ago=(), backfilled_hours_ago=None, archived=False):
+        """hours_ago：抓取寫下的列各是幾小時前寫的；backfilled_hours_ago：另有一列回填的舊日子，幾小時前補的"""
+        repo = Repo(owner="a", name=name, full_name=f"a/{name}", url=f"https://github.com/a/{name}",
+                    unstarred_at=self.NOW if archived else None)
+        db.add(repo)
+        db.flush()
+        rows = [(at.date(), at) for at in (self.NOW - timedelta(hours=h) for h in hours_ago)]
+        if backfilled_hours_ago is not None:
+            rows.append((self.NOW.date() - timedelta(days=30), self.NOW - timedelta(hours=backfilled_hours_ago)))
+        db.add_all([RepoSnapshot(repo_id=repo.id, stars=1, forks=0, watchers=0, open_issues=0, snapshot_date=day, fetched_at=at)
+                    for day, at in rows])
+        db.commit()
+
+    def _shown(self, client):
+        """畫面拿到的時間是幾小時前；沒有時是 None。字串一定要標 UTC：不標的話 JS 當成本地時間"""
+        raw = client.get("/api/settings/diagnostics").json()["data"]["last_fetch_success"]
+        if raw is None:
+            return None
+        at = datetime.fromisoformat(raw)
+        assert at.utcoffset() == timedelta(0)
+        return (self.NOW - at.replace(tzinfo=None)) / timedelta(hours=1)
+
+    @pytest.mark.parametrize(("hours_ago", "shown"), [
+        pytest.param([1], 1, id="one"),
+        pytest.param([1, 1, 1, 300], 1, id="one_that_can_no_longer_be_fetched"),
+        pytest.param([1, 1, None], 1, id="one_never_fetched"),
+        pytest.param([1, 9, 9], 9, id="only_one_was_refreshed"),
+        pytest.param([1, 1, 9, 9, 9], 9, id="stopped_before_reaching_half"),
+        pytest.param([1, 2, 9, 9], 2, id="exactly_half"),
+        pytest.param([1, None, None], None, id="most_never_fetched"),
+        pytest.param([], None, id="nothing_tracked"),
+    ])
+    def test_is_when_at_least_half_of_the_tracked_repos_had_been_fetched(self, client, test_db, hours_ago, shown):
+        for i, hours in enumerate(hours_ago):
+            self._repo(test_db, f"r{i}", () if hours is None else (hours,))
+
+        assert self._shown(client) == shown
+
+    def test_counts_repos_not_the_days_they_were_fetched_on(self, client, test_db):
+        """同一個 repo 每天一列：三個裡只有一個最近抓過，它前一天那一列不能湊成第二個"""
+        self._repo(test_db, "often", (1, 25))
+        self._repo(test_db, "stale", (200,))
+        self._repo(test_db, "stale-too", (200,))
+
+        assert self._shown(client) == 200
+
+    def test_takes_the_latest_fetch_of_each_repo(self, client, test_db):
+        """每個 repo 都留著前幾天的列：算的是最近一次，不是第一次"""
+        for i in range(3):
+            self._repo(test_db, f"r{i}", (73, 49, 25, 1))
+
+        assert self._shown(client) == 1
+
+    def test_filling_in_history_is_not_a_fetch(self, client, test_db):
+        """回填的列 fetched_at 是按下去的時間，但 forks、issue 數都沒有更新"""
+        self._repo(test_db, "one", (9,), backfilled_hours_ago=1)
+
+        assert self._shown(client) == 9
+
+    def test_archived_repos_do_not_count(self, client, test_db):
+        """封存的不再抓：算進來的話，封存的多了時間就停住，剛封存的又會讓它看起來比較新"""
+        self._repo(test_db, "tracked", (5,))
+        self._repo(test_db, "just-archived", (1,), archived=True)
+        for i in range(3):
+            self._repo(test_db, f"archived-{i}", (900,), archived=True)
+
+        assert self._shown(client) == 5
 
 
 class TestDiagnosticsSnapshotFreshness:

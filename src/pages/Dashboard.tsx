@@ -358,12 +358,12 @@ export function Dashboard() {
     );
   }
 
-  // 用後端上次整輪抓取成功的時間（lastFetchAt，定義見 useDashboard），不用前端上次收到回應的時間：
+  // 用後端上次從 GitHub 抓的時間（lastFetchAt，定義見 useDashboard），不用前端上次收到回應的時間：
   // 後者重讀一次本機資料庫就變成「剛剛」，跟資料新舊無關。
   // 格式用 formatRelativeTime，不用 SignalSpotlight 的 formatCompactRelativeTime：後者不到一小時都回「剛剛」，
   // 而排程預設每小時抓一次，會看不出是剛抓完還是 59 分鐘前抓的。
-  // 還沒讀到 diagnostics 時 lastFetchAt 也是 null：讀取中說正在確認，讀不到說無法確認；讀到了、但這次啟動後
-  // 還沒有一輪成功的，才說「尚未抓取」。讀到過之後重讀失敗時，照樣顯示上次讀到的時間
+  // 還沒讀到 diagnostics 時 lastFetchAt 也是 null：讀取中說正在確認，讀不到說無法確認；讀到了、但大半
+  // 還沒抓過的，才說「尚未抓取」。讀到過之後重讀失敗時，照樣顯示上次讀到的時間
   const freshnessLabel = !fetchStatusLoad.ready
     ? fetchStatusLoad.failed
       ? t.dashboard.attention.freshnessUnknown

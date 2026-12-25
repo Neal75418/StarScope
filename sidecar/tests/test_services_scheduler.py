@@ -103,21 +103,20 @@ class TestFetchAllReposJob:
 
     @pytest.mark.asyncio
     async def test_empty_watchlist(self, test_db, clean_health):
-        """空清單提早返回，而且不得留下「抓取成功」的紀錄。
-
-        儀表板的新鮮度標籤直接讀 last_fetch_success。空清單時宣稱剛抓過，
-        畫面就會說資料是新的，而實際上什麼都沒抓。
-        """
+        """空清單提早返回，不算失敗。"""
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)):
-            await fetch_all_repos_job()
+            assert await fetch_all_repos_job() == {"success": 0, "errors": 0, "skipped": 0}
 
         health = get_scheduler_health()
-        assert health["last_fetch_success"] is None
         assert health["last_fetch_failure"] is None
+        assert health["last_fetch_error"] is None
 
     @pytest.mark.asyncio
     async def test_fetches_repos(self, test_db, mock_repo, clean_health):
-        """抓取追蹤清單裡的 repo。"""
+        """抓取追蹤清單裡的 repo。全部成功就清掉上一輪的錯誤：不清的話，診斷頁一直說最近有錯。"""
+        with _health_lock:
+            _scheduler_health["last_fetch_error"] = "3 repos 抓取失敗"
+
         with patch('services.scheduler.get_db_session', new=_mock_db_ctx(test_db)), \
              patch('services.scheduler.fetch_repo_data', new_callable=AsyncMock) as mock_fetch, \
              patch('services.scheduler.update_repo_from_github') as mock_update:
@@ -141,9 +140,7 @@ class TestFetchAllReposJob:
             assert call_args[0][1] == mock_fetch.return_value
             assert call_args[0][2] is test_db
 
-        # 儀表板的新鮮度標籤與設定頁的診斷區塊都讀 last_fetch_success：沒記的話，儀表板會一直顯示「尚未抓取」
         health = get_scheduler_health()
-        assert health["last_fetch_success"] is not None
         assert health["last_fetch_error"] is None
         assert health["last_fetch_failure"] is None
 
@@ -247,8 +244,6 @@ class TestFetchAllReposJob:
         health = get_scheduler_health()
         assert health["last_fetch_failure"] is not None
         assert "1" in str(health["last_fetch_error"])
-        # 失敗那輪不能同時蓋上成功的時間戳
-        assert health["last_fetch_success"] is None
 
     @pytest.mark.asyncio
     async def test_handles_github_exception(self, test_db, mock_repo, clean_health):
@@ -260,9 +255,7 @@ class TestFetchAllReposJob:
 
             await fetch_all_repos_job()
 
-        health = get_scheduler_health()
-        assert health["last_fetch_failure"] is not None
-        assert health["last_fetch_success"] is None
+        assert get_scheduler_health()["last_fetch_failure"] is not None
 
     @pytest.mark.asyncio
     async def test_handles_unexpected_exception(self, test_db, mock_repo, clean_health):
@@ -274,9 +267,7 @@ class TestFetchAllReposJob:
 
             await fetch_all_repos_job()
 
-        health = get_scheduler_health()
-        assert health["last_fetch_failure"] is not None
-        assert health["last_fetch_success"] is None
+        assert get_scheduler_health()["last_fetch_failure"] is not None
 
 
     @pytest.mark.asyncio
@@ -297,7 +288,6 @@ class TestFetchAllReposJob:
         assert health["last_fetch_failure"] is not None
         # 記的必須是原因本身，不能只記「失敗了」——診斷頁要靠它判斷該做什麼
         assert "database is locked" in str(health["last_fetch_error"])
-        assert health["last_fetch_success"] is None
 
 
 class TestFetchRoundFailureHandling:

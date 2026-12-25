@@ -32,7 +32,7 @@ from constants import (
 from services.digest import clear_cursor
 from services.log_export import read_recent_log
 from services.settings import delete_setting, get_setting, set_setting
-from services.snapshot import latest_snapshot_written_at
+from services.snapshot import latest_snapshot_written_at, tracked_repos_fetched_at
 from utils.home_path import mask_home_dir
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -219,6 +219,7 @@ class DiagnosticsResponse(BaseModel):
     total_snapshots: int
     last_snapshot_at: str | None
     uptime_seconds: float
+    # 追蹤中的 repo 至少有一半在這之後抓過（見 tracked_repos_fetched_at）；抓過的不到一半時是 null
     last_fetch_success: str | None
     last_fetch_failure: str | None
     last_fetch_error: str | None
@@ -252,6 +253,7 @@ def get_diagnostics(db: Annotated[Session, Depends(get_db)]) -> dict:
         total_snapshots=total_snapshots,
         # 實際寫入時間、帶時區（為什麼見 latest_snapshot_written_at）。與隔壁 _ts_to_iso 產出的欄位是同一個契約
         last_snapshot_at=latest_snapshot_written_at(db),
+        last_fetch_success=tracked_repos_fetched_at(db),
         uptime_seconds=round(_time.monotonic() - _START_TIME, 1),
         **_format_scheduler_health(get_scheduler_health()),
     ))
@@ -295,7 +297,6 @@ def _format_scheduler_health(health: dict) -> dict:
 
     return {
         "fetch_in_progress": fetch_all_lock.locked(),
-        "last_fetch_success": _ts_to_iso(health.get("last_fetch_success")),
         "last_fetch_failure": _ts_to_iso(health.get("last_fetch_failure")),
         "last_fetch_error": health.get("last_fetch_error"),
         "last_alert_check": _ts_to_iso(health.get("last_alert_check")),
