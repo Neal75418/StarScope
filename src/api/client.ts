@@ -98,61 +98,8 @@ async function apiErrorFromResponse(response: Response): Promise<ApiError> {
   );
 }
 
-// 單次 API 請求（無重試）
-async function doFetch<T>(
-  url: string,
-  options: RequestInit,
-  callerSignal?: AbortSignal | null,
-  timeoutMs: number = DEFAULT_TIMEOUT_MS
-): Promise<T> {
-  const timeoutController = new AbortController();
-  // 逾時看這個旗標，不從 fetch 丟出的例外推斷：例外是什麼型別、叫什麼名字由執行環境決定，
-  // 自己的計時器有沒有觸發才是確定知道的
-  let timedOut = false;
-  const timeoutId = setTimeout(() => {
-    timedOut = true;
-    timeoutController.abort();
-  }, timeoutMs);
-
-  if (callerSignal && !callerSignal.aborted) {
-    callerSignal.addEventListener("abort", () => timeoutController.abort(), { once: true });
-  } else if (callerSignal?.aborted) {
-    timeoutController.abort();
-  }
-
-  let response: Response;
-  try {
-    // 確保 session secret 已初始化（首次 await 後快取，後續為同步快取命中）
-    const secret = await getSessionSecret();
-    const sessionHeader: Record<string, string> = secret ? { "X-Session-Secret": secret } : {};
-
-    response = await fetch(url, {
-      ...options,
-      signal: timeoutController.signal,
-      headers: {
-        "Content-Type": "application/json",
-        ...sessionHeader,
-        ...options.headers,
-      },
-    });
-  } catch (err) {
-    // 呼叫端取消優先於逾時：兩個都成立時呼叫端已經不要結果了，說成逾時會被當成「不確定有沒有做完」處理
-    if (callerSignal?.aborted) {
-      throw new ApiError(0, API_ERROR_MESSAGES.CANCELLED);
-    }
-    if (timedOut) {
-      throw new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT);
-    }
-    // 連不上 sidecar：立刻重探，連不上就讓查詢暫停等它回來（見 sidecarConnection.ts）
-    reportSidecarUnreachable();
-    throw new ApiError(
-      0,
-      `${API_ERROR_MESSAGES.NETWORK_ERROR}: ${err instanceof Error ? err.message : API_ERROR_MESSAGES.UNKNOWN_ERROR}`
-    );
-  } finally {
-    clearTimeout(timeoutId);
-  }
-
+/** 讀回應的內容：非 2xx 丟 ApiError，統一格式 (ApiResponse[T]) 拆出 data */
+async function readResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     throw await apiErrorFromResponse(response);
   }
@@ -175,6 +122,66 @@ async function doFetch<T>(
   }
 
   return json;
+}
+
+// 單次 API 請求（無重試）
+async function doFetch<T>(
+  url: string,
+  options: RequestInit,
+  callerSignal?: AbortSignal | null,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS
+): Promise<T> {
+  const timeoutController = new AbortController();
+  // 逾時看這個旗標，不從 fetch 丟出的例外推斷：例外是什麼型別、叫什麼名字由執行環境決定，
+  // 自己的計時器有沒有觸發才是確定知道的
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    timeoutController.abort();
+  }, timeoutMs);
+
+  if (callerSignal && !callerSignal.aborted) {
+    callerSignal.addEventListener("abort", () => timeoutController.abort(), { once: true });
+  } else if (callerSignal?.aborted) {
+    timeoutController.abort();
+  }
+
+  try {
+    // 確保 session secret 已初始化（首次 await 後快取，後續為同步快取命中）
+    const secret = await getSessionSecret();
+    const sessionHeader: Record<string, string> = secret ? { "X-Session-Secret": secret } : {};
+
+    const response = await fetch(url, {
+      ...options,
+      signal: timeoutController.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...sessionHeader,
+        ...options.headers,
+      },
+    });
+    // 計時到讀完內容才停：fetch 拿到 header 就 resolve，內容還在傳時也可能卡住或斷線
+    return await readResponse<T>(response);
+  } catch (err) {
+    // 伺服器有回應：錯誤狀態，或內容不是 JSON。都不是逾時或連不上。後者看名字，不看 instanceof：
+    // WebKit 的 response.json() 丟的是名叫 SyntaxError 的 DOMException
+    if (err instanceof ApiError || (err as Error | null)?.name === "SyntaxError") throw err;
+    // 呼叫端取消優先於逾時：兩個都成立時呼叫端已經不要結果了，說成逾時會被當成「不確定有沒有做完」處理
+    if (callerSignal?.aborted) {
+      throw new ApiError(0, API_ERROR_MESSAGES.CANCELLED);
+    }
+    if (timedOut) {
+      throw new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT);
+    }
+    // 連不上 sidecar：立刻重探，連不上就讓查詢暫停等它回來（見 sidecarConnection.ts）
+    reportSidecarUnreachable();
+    throw new ApiError(
+      0,
+      `${API_ERROR_MESSAGES.NETWORK_ERROR}: ${err instanceof Error ? err.message : API_ERROR_MESSAGES.UNKNOWN_ERROR}`
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 /** 不重送的 GitHub 錯誤：限流（429）、授權失效與被拒絕（後端回 502 帶這兩個 code）。說明見 apiCall */
@@ -676,7 +683,7 @@ function parseAttachmentFilename(header: string | null): string | null {
 export async function fetchExportFile(url: string): Promise<ExportFile> {
   const secret = await getSessionSecret();
   const timeoutController = new AbortController();
-  // 逾時看旗標，理由同 doFetch。計時到讀完 body 才停：fetch 拿到 header 就 resolve，內容還在傳時也可能卡住
+  // 逾時看旗標、計時到讀完 body 才停，理由同 doFetch
   let timedOut = false;
   const timeoutId = setTimeout(() => {
     timedOut = true;

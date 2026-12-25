@@ -50,18 +50,20 @@ function hangingFetch() {
   };
 }
 
-/** 已經拿到 header、內容還沒傳完的回應：arrayBuffer() 掛著，直到測試讓它失敗 */
-function hangingBody() {
+/** 已經拿到 header、內容還沒傳完的回應：讀內容（json()、arrayBuffer()）掛著，直到測試讓它失敗 */
+function hangingBody(status = 200) {
   let fail: ((reason: unknown) => void) | null = null;
+  const read = () =>
+    new Promise<never>((_resolve, reject) => {
+      fail = reject;
+    });
   const response = {
-    ok: true,
-    status: 200,
+    ok: status < 400,
+    status,
     headers: new Headers(),
-    arrayBuffer: () =>
-      new Promise<ArrayBuffer>((_resolve, reject) => {
-        fail = reject;
-      }),
-  } as Response;
+    json: read,
+    arrayBuffer: read,
+  } as unknown as Response;
   return {
     response,
     fail: (reason: unknown) => {
@@ -155,6 +157,110 @@ describe("doFetch", () => {
 
     expect(await outcome).toMatchObject({ status: 0, detail: API_ERROR_MESSAGES.CANCELLED });
     expect(reportSidecarUnreachable).not.toHaveBeenCalled();
+  });
+
+  // fetch 拿到 header 就 resolve，內容可能還在傳。只計時到那裡的話，內容卡住時沒有人會停下它，畫面一直在讀取
+  describe("while the content is still arriving", () => {
+    /** 拿到 header、內容掛著的一次請求 */
+    async function readingBody(call: () => Promise<unknown>, status?: number) {
+      const fetch = hangingFetch();
+      const body = hangingBody(status);
+      const outcome = call().catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(0);
+      fetch.resolve(body.response);
+      await vi.advanceTimersByTimeAsync(0);
+      return { fetch, body, outcome };
+    }
+    const add = () => addRepo({ owner: "a", name: "b" });
+
+    it("times out", async () => {
+      const { fetch, body, outcome } = await readingBody(add);
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS - 1);
+      expect(fetch.signal()?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetch.signal()?.aborted).toBe(true);
+      body.fail(new TypeError("Load failed"));
+
+      expect(await outcome).toMatchObject({ status: 0, detail: API_ERROR_MESSAGES.TIMED_OUT });
+      expect(reportSidecarUnreachable).not.toHaveBeenCalled();
+    });
+
+    it("reports an unreachable engine when the connection drops", async () => {
+      const { body, outcome } = await readingBody(add);
+
+      body.fail(new TypeError("Load failed"));
+
+      expect(await outcome).toMatchObject({
+        status: 0,
+        detail: `${API_ERROR_MESSAGES.NETWORK_ERROR}: Load failed`,
+      });
+      expect(reportSidecarUnreachable).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports a cancellation once the caller has aborted", async () => {
+      const caller = new AbortController();
+      const { fetch, body, outcome } = await readingBody(() => getRepos(caller.signal));
+
+      caller.abort();
+      expect(fetch.signal()?.aborted).toBe(true);
+      body.fail(new DOMException("Aborted", "AbortError"));
+
+      expect(await outcome).toMatchObject({ status: 0, detail: API_ERROR_MESSAGES.CANCELLED });
+      expect(reportSidecarUnreachable).not.toHaveBeenCalled();
+    });
+
+    it("still says the engine refused when its explanation never arrives", async () => {
+      // 狀態碼已經拿到了：伺服器確定沒做成，不是「不確定有沒有做完」的逾時
+      const { fetch, body, outcome } = await readingBody(add, 500);
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS);
+      expect(fetch.signal()?.aborted).toBe(true);
+      body.fail(new DOMException("Aborted", "AbortError"));
+
+      expect(await outcome).toMatchObject({
+        status: 500,
+        detail: API_ERROR_MESSAGES.UNKNOWN_ERROR,
+      });
+      expect(reportSidecarUnreachable).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ["Chromium", () => new SyntaxError("Unexpected token '<'")],
+    [
+      "WebKit",
+      () => new DOMException("The string did not match the expected pattern.", "SyntaxError"),
+    ],
+  ])("does not blame the connection for content %s says is not JSON", async (_name, error) => {
+    const fetch = hangingFetch();
+    const outcome = addRepo({ owner: "a", name: "b" }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(0);
+    fetch.resolve({ ok: true, status: 200, json: () => Promise.reject(error()) } as Response);
+
+    expect(await outcome).toMatchObject({
+      status: 0,
+      detail: expect.stringMatching(/^SyntaxError: /),
+    });
+    expect(reportSidecarUnreachable).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an answer", () => new Response('{"success":true,"data":{"id":7}}'), { id: 7 }],
+    [
+      "a refusal",
+      () => new Response('{"detail":"no"}', { status: 500 }),
+      expect.objectContaining({ status: 500, detail: "no" }),
+    ],
+    ["an empty answer", () => new Response(null, { status: 204 }), null],
+  ])("hands over %s and leaves no timer behind", async (_name, answer, result) => {
+    const fetch = hangingFetch();
+    const outcome = addRepo({ owner: "a", name: "b" }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(0);
+    fetch.resolve(answer());
+
+    expect(await outcome).toEqual(result);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

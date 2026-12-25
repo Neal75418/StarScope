@@ -253,7 +253,7 @@ describe("API Client", () => {
       mockFetch.mockResolvedValue({
         ok: true,
         json: async () => {
-          throw new Error("Invalid JSON");
+          throw new SyntaxError("Invalid JSON");
         },
       });
 

@@ -83,8 +83,8 @@ export function isGoneLocally(error: unknown): boolean {
 }
 
 /**
- * 連不上資料引擎（doFetch 把 fetch 失敗包成 status 0 的 Network error）。多半是請求沒送到，但送到之後、
- * 還沒開始回應就斷線也是這個，那時寫入可能已經做了。逾時（引擎慢）與伺服器回的錯誤都不算——引擎連得到，說成離線會叫使用者等網路，而問題不在網路
+ * 連不上資料引擎（doFetch 把送出或讀回應失敗包成 status 0 的 Network error）。多半是請求沒送到，但送到之後、
+ * 回應傳完之前斷線也是這個，那時寫入可能已經做完。逾時（引擎慢）與伺服器回的錯誤都不算——引擎連得到，說成離線會叫使用者等網路，而問題不在網路
  */
 export function isEngineUnreachable(error: unknown): boolean {
   return (
