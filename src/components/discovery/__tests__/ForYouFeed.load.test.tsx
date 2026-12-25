@@ -109,7 +109,7 @@ afterEach(() => {
 
 describe("ForYouFeed loading", () => {
   it("does not say there is nothing new while an outdated empty feed is being read again", async () => {
-    // 在設定頁改了興趣之後回來：快取裡的空推薦是舊的，「今天沒有新的推薦」「去新增興趣」都要等重讀回來才說得準
+    // 在設定頁改了興趣之後回來：快取裡的空推薦是舊的，「今天沒有新的推薦」「到設定頁新增興趣」都要等重讀回來才說得準
     const answer = later<FeedResponse>();
     vi.mocked(getFeed).mockReturnValueOnce(answer.promise);
     const client = createTestQueryClient();
@@ -181,7 +181,7 @@ describe("ForYouFeed loading", () => {
   });
 
   it("keeps the items and says they were not updated when a reload fails, until a retry comes back", async () => {
-    // 例如按「不感興趣」之後重讀失敗：略過的那張還在，要說這是之前讀到的
+    // 例如按「不感興趣」之後重讀失敗：標了不感興趣的那張還在，要說這是之前讀到的
     const retry = later<FeedResponse>();
     vi.mocked(getFeed)
       .mockResolvedValueOnce(feed([ITEM]))
@@ -229,7 +229,7 @@ describe("ForYouFeed loading", () => {
   });
 
   it("says today's feed could not be loaded when a reload of an empty feed fails", async () => {
-    // 空的 feed 重讀失敗：畫面上沒有東西能說是「之前讀到的」，也不能說成沒設定興趣
+    // 空的 feed 重讀失敗：畫面上沒有東西能說是「之前讀到的」，也不能說成「今天沒有新的推薦」
     vi.mocked(getFeed)
       .mockResolvedValueOnce(feed([]))
       .mockResolvedValueOnce(feed([]))

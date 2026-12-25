@@ -1451,7 +1451,7 @@ describe("Discovery", () => {
 
     it("says it is already off the watchlist when the local row is gone", async () => {
       // 不帶 GITHUB_NOT_FOUND 的 404＝本機已經沒有這一列（連按兩次、或背景同步先封存了）：
-      // 它已經不在追蹤清單，說「沒有取消追蹤、再試一次」剛好相反
+      // 它已經不在追蹤清單，說「沒有取消追蹤。請再試一次。」剛好相反
       mockWatchlistRepos = [{ id: 7, full_name: "a/one" }];
       mockUnstarRepo.mockRejectedValueOnce(new ApiError(404, "Repository not found"));
       renderDiscovery();

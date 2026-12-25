@@ -137,7 +137,7 @@ describe("WeeklySummary releases", () => {
 });
 
 describe("WeeklySummary empty lists", () => {
-  // 「近 7 天沒有」只在現在追蹤的每個都檢查過時才說：之後才加入的、那種檢查沒做完過的，空著不代表沒有
+  // 「近 7 天無新版本」「近 7 天無 HN 提及」只在現在追蹤的每個都檢查過時才說：之後才加入的、那種檢查沒做完過的，空著不代表沒有
   const NO_RELEASES = "No new releases in the last 7 days";
   const NO_HN = "No HN mentions in the last 7 days";
 

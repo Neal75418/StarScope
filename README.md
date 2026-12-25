@@ -186,7 +186,7 @@ npm install
 # 一定要用 venv：系統 python3 在 macOS 是 3.9，缺 StrEnum 會直接 ImportError）
 cd sidecar && python3.14 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt pyinstaller -c constraints.txt && cd ..
 
-# 環境設定（選用）：提升 GitHub API 配額、回填星數歷史用 app 內的「連結 GitHub」即可，不需要設定；
+# 環境設定（選用）：提升 GitHub API 配額、回填星數歷史用 app 內的「連接 GitHub」即可，不需要設定；
 # 要改用自己的 OAuth App 或 Personal Access Token 時才需要 sidecar/.env
 cp sidecar/.env.example sidecar/.env
 ```
@@ -283,7 +283,7 @@ JSON 端點成功時使用統一的 `ApiResponse[T]` 格式 `{success, data, mes
 | `star_history`    | `/api/star-history`    | 單一 repo 的星數歷史、回填（≤ 5000 stars，需要連結 GitHub）與回填狀態、追蹤清單的總星數歷史 |
 | `comparison`      | `/api/comparison`      | 多專案對比圖表資料（2–5 個 repo，7d／30d／90d／全部，可正規化） |
 | `weekly_summary`  | `/api/summary`         | 每週摘要報告 |
-| `digest`          | `/api/digest`          | 「自上次造訪」摘要、標記看過 |
+| `digest`          | `/api/digest`          | 「自上次以來」摘要、標記看過 |
 | `export`          | `/api/export`          | 追蹤清單與趨勢的 JSON／CSV 匯出 |
 | `github_auth`     | `/api/github-auth`     | OAuth Device Flow、連線狀態、中斷連線 |
 | `app_settings`    | `/api/settings`        | 排程間隔、快照保留、偵測門檻等設定；清除快取（後端目前不做事，前端讓快取失效並重新讀取）、重設資料、診斷資訊、最近日誌 |

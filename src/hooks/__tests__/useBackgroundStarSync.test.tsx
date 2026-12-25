@@ -180,7 +180,7 @@ describe("useBackgroundStarSync", () => {
   });
 
   it("reloads what is drawn from snapshots when the daily cleanup deleted old ones", async () => {
-    // 清理只刪超過保留天數的舊快照，最新快照的寫入時間不變：範圍比保留天數長的圖表與回填的「已有 N 天」
+    // 清理只刪超過保留天數的舊快照，最新快照的寫入時間不變：範圍比保留天數長的圖表與回填的「已有歷史資料 (N 天)」
     // 不重讀的話留著剛刪掉的那幾天
     const at = (cleanup: string | null) =>
       status("2026-09-29T10:00:00Z", "2026-11-26T03:00:00+00:00", null, null, cleanup);

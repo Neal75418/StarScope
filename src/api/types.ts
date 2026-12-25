@@ -638,7 +638,7 @@ export interface DiagnosticsResponse {
   last_alert_check_problem: { at: string; failed_rule_count: number | null } | null;
   last_backup: string | null;
   /**
-   * 後端此刻是否正在跑全量抓取。UI 的「抓取中」不能只看自己的 promise，也要看這個：
+   * 後端此刻是否正在跑全量抓取。UI 的「正在從 GitHub 抓取…」不能只看自己的 promise，也要看這個：
    * 手動觸發撞到排程中的抓取時 POST 會立刻回 409，promise 結束了但抓取還在跑。
    */
   fetch_in_progress: boolean;
@@ -768,7 +768,7 @@ export interface SyncResult {
   archived: number;
   /** "no_token" | "token_unreadable" | "already_running" | "fetch_failed" | "empty_response" | "race_lost" */
   skipped_reason: string | null;
-  /** 首次同步時「本機有、GitHub 沒有」的 repo，交由使用者決定去留 */
+  /** 首次同步時「app 裡有、GitHub 上沒有 star」的 repo，交由使用者決定去留 */
   pending_local_only: string[];
   /** GitHub 上新加星、但名稱被本機另一個專案佔著而這一輪沒有加入的：下次同步會再試 */
   name_held: string[];
@@ -802,7 +802,7 @@ export interface SyncStatus {
   /** 最晚觸發的警報的觸發時間：警報檢查（排程、收集器）不改快照與情境訊號的時間，「自上次以來」靠它補上新的警報 */
   last_triggered_alert_at: string | null;
   /** 最近一次快照清理真的刪掉舊快照的時間（原字串，只比對變了沒）：刪舊的不改最新快照的寫入時間，
-   *  從快照算的畫面（範圍比保留天數長的圖表、回填的「已有 N 天」）靠它重讀。沒清過是 null */
+   *  從快照算的畫面（範圍比保留天數長的圖表、回填的「已有歷史資料 (N 天)」）靠它重讀。沒清過是 null */
   last_snapshot_cleanup_at: string | null;
   /** 追蹤中的專案有幾個還沒被各種檢查涵蓋：說「沒有新版本／HN／訊號」之前要先知道每個都檢查過。
    *  標成 optional 原因同 repos_compared（前後端版本錯開時舊 sidecar 不會回），缺席要當成「還不知道」 */

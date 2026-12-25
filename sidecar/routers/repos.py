@@ -361,7 +361,7 @@ async def _add_or_restore_repo(
 
     if existing is not None:
         # 封存的列＝使用者取消過又反悔。復原同一列（快照、訊號、分類、警報規則都還在），
-        # 而不是回「已經在清單裡」——追蹤清單上沒有它、從加入這邊又加不回來。名稱順便改成 GitHub 上現在的；
+        # 而不是回「已經在追蹤清單」——追蹤清單上沒有它、從加入這邊又加不回來。名稱順便改成 GitHub 上現在的；
         # 沒有 github_id 的舊列順便補上，之後的寫入才能用 id 確認身分
         rename_to_github(existing, github_data, db)
         if existing.github_id is None and incoming_id is not None:
@@ -384,7 +384,7 @@ async def _add_or_restore_repo(
         db.flush()
     except IntegrityError:
         # 同一個 repo 的另一個加入請求（等不到回應後再送一次、star 同步同時建列）兩邊都先查到沒有，在我們等 GitHub 加星時先建好了：
-        # 照「已在追蹤」回，不是 500（畫面會說沒加入，其實已經加入）。找到的不是同一個 repo 就照原樣拋出
+        # 照「已經在追蹤清單」回，不是 500（畫面會說沒加入，其實已經加入）。找到的不是同一個 repo 就照原樣拋出
         db.rollback()
         winner = _find_tracked_or_archived(db, github_data.get("full_name") or f"{owner}/{name}", incoming_id)
         if (winner is None or winner.unstarred_at is not None
@@ -700,7 +700,7 @@ class SyncResultOut(BaseModel):
     renamed: int
     archived: int
     skipped_reason: str | None
-    # 首次同步時「本機有、GitHub 沒有」的清單，由使用者決定去留
+    # 首次同步時「app 裡有、GitHub 上沒有 star」的清單，由使用者決定去留
     pending_local_only: list[str] = []
     # GitHub 上新加星、但名稱被本機另一列佔著而這一輪沒有加入的。name_held：下次同步會再試；
     # name_held_by_deleted：佔名的那幾列在 GitHub 上都已經刪掉
@@ -739,7 +739,7 @@ class SyncStatusOut(BaseModel):
     # 最晚觸發的警報的觸發時間（見 latest_triggered_alert_at）：警報檢查不改快照與情境訊號的時間，「自上次以來」靠它補上新的警報
     last_triggered_alert_at: str | None
     # 最近一次快照清理真的刪掉舊快照的時間（設定的原字串）：刪舊的不改最新快照的寫入時間，
-    # 前端靠它重讀從快照算的畫面（範圍比保留天數長的圖表、回填的「已有 N 天」）
+    # 前端靠它重讀從快照算的畫面（範圍比保留天數長的圖表、回填的「已有歷史資料 (N 天)」）
     last_snapshot_cleanup_at: str | None
     # 畫面說「沒有新版本／HN／訊號」之前要知道現在追蹤的每個都檢查過：放這裡跟著每分鐘的輪詢，加入專案後也會重讀
     unchecked_repos: UncheckedReposOut
@@ -790,7 +790,7 @@ def sync_status(db: Annotated[Session, Depends(get_db)]) -> dict:
 @router.post("/repos/sync/resolve", response_model=ApiResponse[dict])
 async def resolve_local_only(payload: ResolvePayload,
                              db: Annotated[Session, Depends(get_db)]) -> dict | JSONResponse:
-    """處理首次同步列出的「本機有、GitHub 沒有」的 repo。
+    """處理首次同步列出的「app 裡有、GitHub 上沒有 star」的 repo。
 
     star：在 GitHub 加星，本機留在追蹤清單。archive：封存本機那一列（資料保留）。
     兩者都由使用者明確選擇——首次同步刻意不自己決定。

@@ -175,7 +175,7 @@ function setupBackend() {
   });
 }
 
-/** 儀表板「啟用中的警報」那張卡片顯示的值 */
+/** 儀表板「活躍警報」那張卡片顯示的值 */
 function DashboardPage() {
   const dashboard = useDashboard();
   // 跟頁面一樣看 load：還沒全部讀到過就不顯示數字

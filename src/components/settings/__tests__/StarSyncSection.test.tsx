@@ -521,7 +521,7 @@ describe("StarSyncSection", () => {
     });
 
     it("stops naming the ones a later sync has already listed again", async () => {
-      // 背景同步重算過、已經用新名稱列出的：還說「這幾個改了名」就是過期的提示
+      // 背景同步重算過、已經用新名稱列出的：還說「這幾個在列出之後改了名或刪掉了」就是過期的提示
       server = { ...server, last_sync_at: null, pending_local_only: ["a/old-name"] };
       leaves({ handled: 0, not_found: ["a/old-name"], not_on_github: [] });
       const { qc } = renderWithClient(<StarSyncSection />);

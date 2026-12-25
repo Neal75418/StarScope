@@ -64,7 +64,7 @@ class SyncResult:
     renamed: int = 0
     archived: int = 0
     skipped_reason: str | None = None
-    # 首次同步時「本機有、GitHub 沒有」的 repo。不自動封存，交由使用者決定
+    # 首次同步時「app 裡有、GitHub 上沒有 star」的 repo。不自動封存，交由使用者決定
     # 要推上去還是封存；其餘時候恆為空。
     pending_local_only: list[str] = field(default_factory=list)
     # GitHub 上新加星、但名稱被本機另一列佔著（讓不開）而這一輪沒有加入的。分兩種，畫面給的處理方式不同：
@@ -468,7 +468,7 @@ async def sync_starred_repos(db: Session, github: Any, *, background: bool = Fal
         save_star_sync_outcome(StarSyncOutcome(
             pending_local_only=pending, name_held=name_held, name_held_by_deleted=name_held_by_deleted,
             account_id=account_id), db)
-        # 首次同步列出「app 有、GitHub 沒有」的讓使用者決定，之後的同步才自動封存。有待決定的就還不算完成：
+        # 首次同步列出「app 裡有、GitHub 上沒有 star」的讓使用者決定，之後的同步才自動封存。有待決定的就還不算完成：
         # 不管是背景還是手動跑的，使用者沒處理（resolve 端點）之前記成完成的話，下一輪就把它們封存。加入照做。
         # 前端靠「有待決清單時沒有上次同步時間」判斷逾時的清單動作後來做完了沒（useStarSync 的 resolveDone）：
         # 改成之後的同步也列待決清單的話，那邊要一起改。

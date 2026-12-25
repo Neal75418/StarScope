@@ -188,6 +188,10 @@ export function describeExportFailure(
   return copy.saveFailed;
 }
 
+/**
+ * 寫入失敗時給使用者看的那一句。逾時、或 GitHub 上找不到（copy 有給時）用 copy 的整句；其餘是 notDone 加上原因，
+ * 說不出原因時請使用者再試一次
+ */
 export function describeWriteFailure(
   error: unknown,
   t: TranslationKeys,

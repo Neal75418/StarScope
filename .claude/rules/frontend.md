@@ -67,7 +67,7 @@ paths:
   `probe()`，不要直接打 health
 - 寫入（mutations 預設 `networkMode: 'always'`）在 sidecar 連不上時立刻失敗，不排隊：每個寫入都要在畫面上說明失敗
 - ⚠️ 查詢暫停時 `isLoading` 是 false（`isPending` 才是 true）：所以這次開 app 還沒連上過 sidecar 之前，
-  `App.tsx` 不渲染頁面，否則頁面會畫出「還沒追蹤任何專案」之類的空狀態
+  `App.tsx` 不渲染頁面，否則頁面會畫出「你還沒有追蹤任何儲存庫」之類的空狀態
 - ⚠️ 要 `reset()` 另一個 mutation 之前先問 `queryClient.isMutating({ mutationKey })`，不要看渲染當下的 `isPending`：
   React Query 以 setTimeout(0) 才通知畫面；對還在跑的 mutation 呼叫 `reset()`，會讓那次請求的結果（包括失敗）不再回到畫面。
   用 `lib/react-query.ts` 的 `resetUnlessRunning`，mutationKey 用 `useInstanceMutationKey` 產生（帶這個元件實例的 useId）：
@@ -135,7 +135,7 @@ paths:
   舊實例還在跑的那一個算進去，才不會再送一次（後端兩個一起把每個興趣搜一遍）。送出前同步問 `queryClient.isMutating`
   （擋 StrictMode 掛載時 effect 連跑兩次、重試連按）；effect 依賴 `useIsMutating`，別處的那一個做完時才會重新判斷
 - `useFeed()` 分開回傳 `load`（今日 feed）、`rereadingEmpty` 與 `generate`（`inProgress`／`failure`／`retry`）：產生失敗時查詢仍成功
-  回傳空清單，只看 `load` 會把 API 失敗誤報成「還沒設定興趣」。`generate.inProgress` 也涵蓋「讀到空清單、還沒產生過」、「產生完等
+  回傳空清單，只看 `load` 會把 API 失敗說成「今天沒有新的推薦」。`generate.inProgress` 也涵蓋「讀到空清單、還沒產生過」、「產生完等
   今日 feed 重讀回來」（用 `refetch`：斷線時 `invalidateQueries` 碰到暫停的查詢會直接 resolve）與別的掛載送的還在跑；
   `rereadingEmpty`（空的今日 feed 正在重讀）時畫面也是骨架，才不會照舊快取先閃一下空狀態
 - `useInterests()` 的寫入用 `mutateAsync` 回傳 Promise（呼叫端依實際結果決定 toast）；興趣與排除字詞的新增、移除（成功或失敗）

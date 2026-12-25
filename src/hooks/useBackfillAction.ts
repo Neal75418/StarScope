@@ -127,7 +127,7 @@ export function useBackfillAction({
       const message = getBackfillErrorMessage(err, t);
       if (isRequestTimeout(err)) setUnclear({ message, rowsBefore });
       else setErrorMessage(message);
-      // 失敗也可能已經寫了：重讀這個 repo 的圖表、比較頁的圖表與回填狀態（徽章的「已有 N 天資料」），逾時時伺服器多半還在做，
+      // 失敗也可能已經寫了：重讀這個 repo 的圖表、比較頁的圖表與回填狀態（徽章的「已有歷史資料 (N 天)」），逾時時伺服器多半還在做，
       // 接下來一陣子定期重讀。走 queryClient（元件卸載後仍有效）；這裡的說明是自己的 state，狀態讀回來不會清掉它
       const reload = () => {
         void queryClient.invalidateQueries({ queryKey: queryKeys.starsChart.repo(repoId) });

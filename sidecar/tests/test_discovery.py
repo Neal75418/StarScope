@@ -187,7 +187,7 @@ class TestDiscoverySearch:
     def test_search_github_failure_returns_502_with_the_same_code_as_other_endpoints(
         self, client, github_status, code
     ):
-        """授權失效、被拒絕要帶 code，前端才說得出「重新連結」「檢查權限」，不是「稍後再試」"""
+        """授權失效、被拒絕要帶 code，前端才說得出「重新連結」「可能是權限不足」，不是「稍後再試」"""
         mock_service = AsyncMock()
         mock_service.search_repos = AsyncMock(
             side_effect=GitHubAPIError("failed", status_code=github_status)

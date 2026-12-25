@@ -1,5 +1,5 @@
 /**
- * Star 同步區塊裡「待決定」那一塊處理完被拿掉時，鍵盤焦點移到哪裡。API 換成假的後端
+ * Star 同步區塊裡「app 裡有、GitHub 上沒有 star」那一塊處理完被拿掉時，鍵盤焦點移到哪裡。API 換成假的後端
  * （同 StarSyncSection.test.tsx：存著最近一次同步留下的清單，畫面上的清單從同步狀態讀）。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";

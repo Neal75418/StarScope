@@ -241,7 +241,7 @@ describe("InterestsSection write failures", () => {
   });
 
   it("does not take a 422 without the validation code for the too-short rule", async () => {
-    // 帶 VALIDATION_ERROR 的 422 才說成「去掉標點後太短」；沒帶代碼的 422 照一般的失敗說明
+    // 帶 VALIDATION_ERROR 的 422 才說「去掉標點符號後，至少要有 2 個字」；沒帶代碼的 422 照一般的失敗說明
     vi.mocked(addExclusion).mockRejectedValue(new ApiError(422, "Unprocessable"));
     const onToast = renderSection();
     await addExclude("spam");

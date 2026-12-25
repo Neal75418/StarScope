@@ -234,7 +234,7 @@ class GitHubAuthService:
             username = await self._get_username(access_token)
 
             # 清掉同步紀錄：新的連結（可能是另一個帳號、或斷開期間只在本機加入過）下一次同步要當成首次同步，
-            # 把 app 有、GitHub 沒有的列出來讓使用者決定。沿用上一個帳號的紀錄會把它們當成「在 GitHub 上取消了」整批封存。
+            # 把「app 裡有、GitHub 上沒有 star」的列出來讓使用者決定。沿用上一個帳號的紀錄會把它們當成「在 GitHub 上取消了」整批封存。
             # 先清再存：存 token 失敗（資料庫鎖住、keyring 寫不進去）時留下的是「沒有紀錄」，不是「新 token、舊紀錄」
             delete_setting(AppSettingKey.STAR_SYNC_BASELINE_ACCOUNT)
             delete_setting(AppSettingKey.LAST_STAR_SYNC_AT)

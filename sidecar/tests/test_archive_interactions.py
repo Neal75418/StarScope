@@ -88,7 +88,7 @@ def test_adding_an_archived_repo_restores_the_same_row(client, test_db,
                                                        archived_and_live, monkeypatch):
     """存在性檢查必須看得到封存的列。
 
-    看不到的話會一路往下 INSERT，撞上 full_name 唯一鍵回 500。看得到之後要復原，不是回 400 說「已經在清單裡」：
+    看不到的話會一路往下 INSERT，撞上 full_name 唯一鍵回 500。看得到之後要復原，不是回 400 說「已經在追蹤清單」：
     那樣的話追蹤清單上沒有它、從加入這邊又加不回來，使用者得自己想到去設定頁的封存清單。
     """
     from db.soft_delete import include_archived

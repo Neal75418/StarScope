@@ -315,7 +315,7 @@ export interface ResolveResult {
 }
 
 /**
- * 處理首次同步列出的「本機有、GitHub 上沒有 star」的 repo。
+ * 處理首次同步列出的「app 裡有、GitHub 上沒有 star」的 repo。
  * star：在 GitHub 加星，留在追蹤清單；archive：只在本機封存，資料保留。
  * 清單長的話由呼叫端分批（RESOLVE_LOCAL_ONLY_CHUNK），一批一個請求。
  */
@@ -334,6 +334,7 @@ export async function resolveLocalOnly(
   );
 }
 
+/** 讀同步狀態（欄位見 SyncStatus）。除了星標同步本身，也帶背景工作最近一次的時間，畫面用它們判斷要不要重讀 */
 export async function getSyncStatus(signal?: AbortSignal): Promise<SyncStatus> {
   return apiCall<SyncStatus>("/repos/sync/status", { signal });
 }

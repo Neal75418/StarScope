@@ -361,6 +361,7 @@ export function pushTrap(el: HTMLElement): void {
   traps.push(el);
 }
 
+/** useFocusTrap 關閉時把這個對話框從疊著的裡面拿掉，不在最上層也可以 */
 export function removeTrap(el: HTMLElement): void {
   const index = traps.lastIndexOf(el);
   if (index !== -1) traps.splice(index, 1);

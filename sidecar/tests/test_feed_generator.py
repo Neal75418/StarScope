@@ -496,7 +496,7 @@ async def test_a_rejected_token_stops_at_the_first_search_and_is_reported(test_d
 @pytest.mark.asyncio
 @pytest.mark.parametrize("first", [
     GitHubAPIError("server error", status_code=502),
-    # 403 也帶 code（GITHUB_FORBIDDEN），但說的是「GitHub 拒絕了這個操作、過一分鐘再試」：token 不行時再試也一樣，
+    # 403 也帶 code（GITHUB_FORBIDDEN），但說的是「GitHub 拒絕了這個操作……過一分鐘再試」：token 不行時再試也一樣，
     # 要到設定頁重新連結
     GitHubAPIError("forbidden", status_code=403),
     GitHubAPIError("Validation Failed", status_code=422),

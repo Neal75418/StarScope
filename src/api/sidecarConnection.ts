@@ -283,6 +283,7 @@ export function subscribeSidecarPhase(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** getSidecarPhase 的 hook 版：階段變了就重新 render */
 export function useSidecarPhase(): SidecarPhase {
   return useSyncExternalStore(subscribeSidecarPhase, getSidecarPhase);
 }
@@ -292,6 +293,7 @@ export function getSidecarBlock(): SidecarBlock | null {
   return block;
 }
 
+/** getSidecarBlock 的 hook 版：原因變了就重新 render */
 export function useSidecarBlock(): SidecarBlock | null {
   return useSyncExternalStore(subscribeSidecarPhase, getSidecarBlock);
 }

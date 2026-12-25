@@ -33,18 +33,19 @@ export async function fetchSearchResults(
   };
 }
 
-// 起始日期工具
+/** 這段期間從哪一天開始（YYYY-MM-DD，UTC），給 GitHub 搜尋的 created:> 用 */
 export function getStartDateForPeriod(period: TrendingPeriod): string {
   const now = new Date();
   now.setDate(now.getDate() - DISCOVERY_PERIOD_DAYS[period]);
   return now.toISOString().split("T")[0];
 }
 
+/** 這段期間的最低星數，給 GitHub 搜尋的 stars:>= 用 */
 export function getMinStarsForPeriod(period: TrendingPeriod): number {
   return DISCOVERY_PERIOD_MIN_STARS[period];
 }
 
-// 組合查詢邏輯
+/** 組出 GitHub 搜尋字串：關鍵字、期間（建立日期與最低星數）、程式語言，沒給的不放 */
 export function buildCombinedQuery(
   keyword: string,
   period: TrendingPeriod | undefined,

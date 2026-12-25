@@ -741,7 +741,7 @@ describe("Dashboard", () => {
 
   it("still renders signal spotlight when there are no signals — silence is indistinguishable from broken", () => {
     // 沒有訊號時整個區塊不渲染的話，「偵測沒在跑」與「跑過、沒東西」看起來一樣，都是什麼都不顯示。
-    // 所以要講「上次檢查了 N 個專案、目前沒有訊號」（偵測跑過時；這裡的摘要是跑過的）。
+    // 所以要講「上次檢查了 N 個專案，目前沒有訊號」（偵測跑過時；這裡的摘要是跑過的）。
     mockDashboard.signalSummary = makeSummary({ total_active: 0, by_type: {} });
     render(<Dashboard />);
     expect(screen.getByTestId("signal-spotlight-empty")).toBeInTheDocument();

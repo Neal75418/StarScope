@@ -120,7 +120,7 @@ describe("GitHubConnection loading", () => {
   });
 
   it("says GitHub could not be reached, without offering to connect, when GitHub could not confirm the token", async () => {
-    // 有 token、GitHub 那端逾時或回了錯誤時後端回 502：說是 GitHub 那端，不能顯示成未連線——按「連接」會重跑一次 Device Flow
+    // 有 token、GitHub 那端逾時或回了錯誤時後端回 502：說是 GitHub 那端，不能顯示成未連線——按「連接 GitHub」會重跑一次 Device Flow
     const firstRetry = later<GitHubConnectionStatus>();
     const secondRetry = later<GitHubConnectionStatus>();
     vi.mocked(getGitHubConnectionStatus)
@@ -568,7 +568,7 @@ describe("GitHubConnection writes", () => {
     });
 
     it("does not say it is unclear again when it reads as connected later", async () => {
-      // 「不確定有沒有斷開」收起來之後又讀到連著（例如在別處又連上了）：不能再冒出來，它講的是早就斷開的那一次
+      // 「不確定有沒有中斷連線」收起來之後又讀到連著（例如在別處又連上了）：不能再冒出來，它講的是早就斷開的那一次
       vi.mocked(getGitHubConnectionStatus)
         .mockResolvedValueOnce(CONNECTED)
         .mockResolvedValueOnce(DISCONNECTED)

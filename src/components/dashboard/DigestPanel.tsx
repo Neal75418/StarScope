@@ -75,7 +75,7 @@ export const DigestPanel = memo(function DigestPanel({
     : copy.firstVisit;
 
   // 照 loadStatus：沒讀到也沒失敗（讀取中、斷線暫停）顯示骨架；第一次就讀不到用 LoadError，重試中（含斷線時暫停）
-  // 說明與按鈕留著。讀到之後這個查詢不再重讀（新的由 appendNew 合併，失敗另外說），所以沒有「沒更新成功」那一列
+  // 說明與按鈕留著。讀到之後這個查詢不再重讀（新的由 appendNew 合併，失敗另外說），所以這裡不會出現「沒有更新成功」那一列
   const loadFailed = !load.ready && load.failed;
   let status: string;
   if (!digest) status = "";

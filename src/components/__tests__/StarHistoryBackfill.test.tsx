@@ -57,7 +57,7 @@ describe("StarHistoryBackfill", () => {
   });
 
   it("keeps the status on screen and says it was not updated when reading it again fails", async () => {
-    // 讀到過之後重讀失敗：「可以回填」那行是之前讀到的、還在畫面上，說「讀不到」的話像是什麼都沒有
+    // 讀到過之後重讀失敗：「符合回填資格」那行是之前讀到的、還在畫面上，說「讀不到」的話像是什麼都沒有
     vi.mocked(apiClient.getBackfillStatus)
       .mockResolvedValueOnce({
         repo_id: 1,

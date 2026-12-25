@@ -221,7 +221,7 @@ describe("BatchAddBar", () => {
     );
   });
 
-  // GitHub 限流時後端停止送出：叫人「再按一次重試」會馬上又撞上，要說是配額用完、稍後再試
+  // GitHub 限流時後端停止送出：說「再按一次可以重試」的話，照做會馬上又撞上，要說是配額用完、稍後再試
   it("stopped by GitHub's limit: says the quota is used up instead of suggesting to press again", async () => {
     const onDone = vi.fn();
     mockBatchAddRepos.mockResolvedValue(
@@ -433,7 +433,7 @@ describe("BatchAddBar", () => {
   });
 
   it("network failure: an error toast, not the still-processing hint, and refetches the tracked repos", async () => {
-    // 網路錯誤也是 status 0，但多半是連不上 sidecar、伺服器沒有在處理：說「仍在處理」會讓人一直等。
+    // 網路錯誤也是 status 0，但多半是連不上 sidecar、伺服器沒有在處理：說「仍在新增中」會讓人一直等。
     // 連線也可能在伺服器做到一半時斷掉，所以名單照樣重抓
     mockBatchAddRepos.mockRejectedValue(new ApiError(0, "Network error: Failed to fetch"));
     const client = createTestQueryClient();

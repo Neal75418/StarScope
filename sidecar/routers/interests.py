@@ -132,6 +132,7 @@ def delete_interest(interest_id: int, db: Annotated[Session, Depends(get_db)]) -
 
 @router.get("/exclusions", response_model=ApiResponse[ExclusionListResponse])
 def list_exclusions(db: Annotated[Session, Depends(get_db)]) -> dict:
+    """列出黑名單。一個都沒有時先寫入預設字詞：使用者全部刪掉之後再讀，預設的會回來。"""
     ensure_default_exclude_terms(db)
     rows = db.query(ExcludeTerm).order_by(ExcludeTerm.term).all()
     return success_response(ExclusionListResponse(

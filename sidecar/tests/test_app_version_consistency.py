@@ -1,6 +1,6 @@
 """應用程式的版號寫在七個地方，發版那筆要一起改；這裡逐處比對。
 
-讀者各不相同：設定頁「關於」讀 package.json，「診斷資訊」讀 sidecar 的 APP_VERSION，漏改其中一處就同時顯示
+讀者各不相同：設定頁「關於」讀 package.json，「系統診斷」讀 sidecar 的 APP_VERSION，漏改其中一處就同時顯示
 兩個版號，發版流程沒有別的地方擋。安裝檔名讀 tauri.conf.json，漏改要等打 tag、四個平台編完，
 scripts/release_assets.py 比對 tag 時才擋下。Cargo.toml 的版號 app 不讀（tauri.conf.json 有寫就以它為準），
 兩個 lock 裡本專案自己的那一筆跟著宣告檔改；這幾處一併比對，發版那筆才不會只改一半。

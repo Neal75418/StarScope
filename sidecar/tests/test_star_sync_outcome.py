@@ -1,6 +1,6 @@
 """星標同步的結果清單存在後端，設定頁從同步狀態讀。
 
-- 首次同步的待決清單（app 有、GitHub 沒有）與名稱被擋住沒加入的清單，只活在手動同步那次的回應裡的話：
+- 首次同步的待決清單（app 裡有、GitHub 上沒有 star）與名稱被擋住沒加入的清單，只活在手動同步那次的回應裡的話：
   背景同步列出的沒有地方看，按了同步還沒回來就離開設定頁，清單也就不見了。
 - 首次同步要等使用者處理完待決清單才算完成。只憑「手動同步跑完」就算完成的話，清單沒看到就離開，
   下一輪同步會把它們當成「在 GitHub 上取消了」整批封存。
@@ -265,7 +265,7 @@ def test_starring_without_a_github_connection_is_refused(client, test_db):
 
 
 def test_a_repo_gone_from_github_does_not_block_starring_the_rest(client, test_db):
-    """GitHub 上已經刪掉的 repo 本來就會落在「app 有、GitHub 沒有」的清單裡：整批加星不能因為它一筆 404 就全部失敗、
+    """GitHub 上已經刪掉的 repo 本來就會落在「app 裡有、GitHub 上沒有 star」的清單裡：整批加星不能因為它一筆 404 就全部失敗、
     清單永遠處理不完。它留在清單（只能封存），其他照樣加上去，回應說是哪幾個"""
     from tests.test_star_push import FakeGitHub as StarringGitHub
 

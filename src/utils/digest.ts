@@ -23,6 +23,7 @@ export function mergeDigest(prev: DigestResponse, next: DigestResponse): DigestR
   };
 }
 
+/** 這份摘要有沒有重點項目；還沒有摘要（undefined）時當作沒有 */
 export function hasHighlights(digest: DigestResponse | undefined): boolean {
   return digest?.items.some((i) => i.tier === "highlight") ?? false;
 }

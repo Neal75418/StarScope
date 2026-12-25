@@ -255,7 +255,7 @@ def test_alerts_hide_the_archived_repo_and_get_it_back_on_restore(client, test_d
 
     _archive(client, world)
     # 綁在封存 repo 上的規則不會再被檢查（check_all_alerts 看不到那個 repo）：
-    # 顯示出來只會被當成「所有 repo」的規則
+    # 顯示出來只會被當成「全部儲存庫」的規則
     assert triggered_repos() == [world["kept"]]
     assert rule_ids() == [world["global_rule"]]
     rule_url = f"/api/alerts/rules/{world['gone_rule']}"

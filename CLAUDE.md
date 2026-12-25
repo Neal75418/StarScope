@@ -134,7 +134,7 @@ CI 的 e2e 也只連假 GitHub（理由見 test.yml）。sidecar log 有 `上游
 
 目錄結構用 `ls` 就看得到（README 有完整樹狀圖），這裡只記從名字看不出來的：
 
-- `sidecar/routers/dependencies.py` **不是端點模組**，是 `Depends()` 的共用注入 helper——數路由模組時要扣掉它
+- `sidecar/routers/dependencies.py` **不是端點模組**，是各路由直接呼叫的共用查詢函式（不走 `Depends()`）——數路由模組時要扣掉它
 - `src-tauri/src/main.rs` 只是進入點，實作全在 `lib.rs`（sidecar 管理、系統匣、視窗控制、存檔 command `save_file`）
 - 前端測試散在各目錄的 `__tests__/`，不是集中一處
 

@@ -613,7 +613,7 @@ class TestSyncStatusCleanupAndAlerts:
     清理時間與最晚一筆警報的觸發時間，前端看它們變了沒，決定要不要重讀。"""
 
     def test_reports_when_old_snapshots_were_last_cleaned_up(self, client, test_db):
-        # 清理只刪舊快照：範圍比保留天數長的圖表與回填的「已有 N 天」要重讀
+        # 清理只刪舊快照：範圍比保留天數長的圖表與回填的「已有歷史資料 (N 天)」要重讀
         from db.models import AppSettingKey
         from services.settings import set_setting
 
@@ -868,7 +868,7 @@ class TestAddRepoMatchesTheExistingRowWhateverTheSpelling:
 
     def test_an_archived_row_with_the_same_github_id_wins_over_a_tracked_name_match(self, client, test_db, mock_repo):
         """id 相符的列已封存、名稱相符的列在追蹤中但是另一個 repo（它的名稱被 id 777 拿走了）：要加的是 777，
-        復原那一列，不是說「已在追蹤」。mock_repo（id 12345）是名稱相符的那個"""
+        復原那一列，不是說「已經在追蹤清單」。mock_repo（id 12345）是名稱相符的那個"""
         from db.models import Repo
         from utils.time import utc_now
 
@@ -1064,7 +1064,7 @@ class TestArchivedRowsAreIdentifiedByGithubIdBeforeWritingGitHub:
         github.star_repo.assert_not_called()
 
     def test_resolving_a_local_only_repo_stars_the_current_name_found_by_github_id(self, client, test_db):
-        """首次同步列出「本機有、GitHub 上沒有」的追蹤中的列：名稱一樣可能過期，例如改名時新名稱被本機另一列佔著、先保留了舊名"""
+        """首次同步列出「app 裡有、GitHub 上沒有 star」的追蹤中的列：名稱一樣可能過期，例如改名時新名稱被本機另一列佔著、先保留了舊名"""
         from db.models import Repo
 
         repo = Repo(owner="a", name="old", full_name="a/old", url="https://github.com/a/old", github_id=1)
@@ -1121,7 +1121,7 @@ def test_the_watchlist_carries_each_repos_github_id(client, mock_repo):
 
 class TestConcurrentAddsOfTheSameRepo:
     """同一個 repo 的兩個加入請求並行（等不到回應後又送一次；加入按鈕在請求中是停用的）：兩邊都先查到沒有，等 GitHub 加星的時候
-    另一邊先建好了，後到的撞 full_name 唯一鍵。不能變成 500（畫面說沒加入，其實已經加入），要回「已在追蹤」"""
+    另一邊先建好了，後到的撞 full_name 唯一鍵。不能變成 500（畫面說沒加入，其實已經加入），要回「已經在追蹤清單」"""
 
     @pytest.fixture
     def db_file(self, tmp_path):
@@ -1190,7 +1190,7 @@ class TestConcurrentAddsOfTheSameRepo:
         ],
     )
     def test_a_collision_with_anything_else_is_not_already_tracked(self, db_file, row_fields):
-        """撞上的不是剛被加進來的同一個 repo（別的 repo 佔著名稱、或是封存的列）：不能說「已在追蹤」，照原樣拋出"""
+        """撞上的不是剛被加進來的同一個 repo（別的 repo 佔著名稱、或是封存的列）：不能說「已經在追蹤清單」，照原樣拋出"""
         from sqlalchemy.exc import IntegrityError
 
         with pytest.raises(IntegrityError):

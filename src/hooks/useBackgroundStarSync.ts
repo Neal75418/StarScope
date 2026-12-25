@@ -27,8 +27,8 @@ export function useBackgroundStarSync(enabled: boolean): void {
   // undefined＝還沒讀到。沒有值的時間（例如從沒同步過）當空字串，之後變成有值也算一次變化。除了最後同步時間，還看：
   // - 最新快照的寫入時間：背景抓取（排程、收集器）沒有連帶同步時，最後同步時間不會變
   // - 情境訊號的寫入時間：HN 與新版本由另外的排程寫，快照時間不會變；近 7 天摘要的 HN 與新版本、卡片的情境徽章都從情境訊號來
-  // - 早期訊號的偵測時間：一輪抓取裡每個 repo 都剛抓過時快照時間不變、只有偵測做完，訊號區塊靠它換成「已檢查」
-  // - 快照清理的時間：刪掉的是最舊的，最新快照的寫入時間不變，範圍比保留天數長的圖表與回填的「已有 N 天」靠它重讀
+  // - 早期訊號的偵測時間：一輪抓取裡每個 repo 都剛抓過時快照時間不變、只有偵測做完，訊號區塊靠它換成「上次檢查了 N 個專案，目前沒有訊號」
+  // - 快照清理的時間：刪掉的是最舊的，最新快照的寫入時間不變，範圍比保留天數長的圖表與回填的「已有歷史資料 (N 天)」靠它重讀
   const lastChange =
     data === undefined
       ? undefined
@@ -46,7 +46,7 @@ export function useBackgroundStarSync(enabled: boolean): void {
     if (lastChange === undefined) return;
     const seen = seenRef.current;
     seenRef.current = lastChange;
-    // 直接比字串，不解析時間：只在乎「變了沒」。比較是給「重設所有資料」清掉快取、資料先變 undefined
+    // 直接比字串，不解析時間：只在乎「變了沒」。比較是給「重置所有資料」清掉快取、資料先變 undefined
     // 再讀回同一個值的情況，那不是新的同步（重設把快照刪光時，值從有變成沒有，算一次變化：重讀的都是重設後的請求，無害）
     if (seen !== undefined && seen !== lastChange) {
       // 同步狀態的 key 也在 repos 底下：跟著重讀的話，抓取（排程、收集器、全部重新整理）還在逐筆寫快照時，

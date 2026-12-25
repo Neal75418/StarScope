@@ -68,7 +68,7 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
   }, [queryClient]);
   const [flow, setFlow] = useState<ConnectionFlow>(IDLE);
   const [banner, setBanner] = useState<BannerState | null>(null);
-  // 中斷連結逾時之後讀到已經未連線＝伺服器後來斷開了：「不確定有沒有斷開」清掉（畫上去之前）。
+  // 中斷連結逾時之後讀到已經未連線＝伺服器後來斷開了：「不確定有沒有中斷連線」清掉（畫上去之前）。
   // 清掉而不是只藏起來：之後又讀到連著（在別處又連上了）也不會又冒出來
   if (banner?.clearsOnceDisconnected && load.ready && !status?.connected) setBanner(null);
   const [pollStatus, setPollStatus] = useState<string>("");

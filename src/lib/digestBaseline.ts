@@ -18,6 +18,7 @@ export interface WrittenAt {
   alertAt: string | null;
 }
 
+/** 從同步狀態取出跟摘要項目有關的那幾個寫入時間 */
 export function writtenAt(status: SyncStatus): WrittenAt {
   return {
     snapshotAt: status.last_snapshot_at,

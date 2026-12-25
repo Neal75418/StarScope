@@ -150,7 +150,7 @@ def _visible_rules(db: Session) -> OrmQuery[AlertRule]:
     """看得到的警報規則：全域規則，以及綁在照常追蹤的 repo 上的規則。
 
     綁在封存 repo 上的規則不會再觸發（check_all_alerts 看不到那個 repo），列出來 repo_name 是 None，
-    畫面會把它顯示成「所有 repo」。封存的 repo 在一般畫面上視同刪除，所以列出、用 id 查、改、刪都當它不存在，
+    畫面會把它顯示成「全部儲存庫」。封存的 repo 在一般畫面上視同刪除，所以列出、用 id 查、改、刪都當它不存在，
     restar 之後原封不動地回來。outer join 時封存條件落在 ON 子句，封存的 repo 會以 NULL 出現
     """
     # joinedload 避免存取 rule.repo 時的 N+1 查詢

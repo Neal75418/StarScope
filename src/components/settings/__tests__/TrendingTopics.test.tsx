@@ -352,7 +352,7 @@ describe("TrendingTopics 進度回報", () => {
   });
 
   it("says the saved results failed to load instead of claiming nothing was checked yet", async () => {
-    // 「尚未查詢過」與「讀不到上次的結果」是兩件事
+    // 「尚未查詢過」與「上次的查詢結果載入失敗」是兩件事
     vi.mocked(client.getTrendingTopics).mockRejectedValue(new Error("boom"));
     renderWith(<TrendingTopics onAdd={vi.fn()} />);
 

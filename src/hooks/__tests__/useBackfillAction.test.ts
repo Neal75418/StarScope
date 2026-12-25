@@ -381,7 +381,7 @@ describe("useBackfillAction", () => {
     expect(client.getQueryState(queryKeys.repos.lists())?.isInvalidated).toBe(true);
     expect(client.getQueryState(queryKeys.starsChart.data(1, "30d"))?.isInvalidated).toBe(true);
     expect(client.getQueryState(queryKeys.starsChart.data(2, "30d"))?.isInvalidated).toBe(false);
-    // 回填狀態（徽章「已有 N 天資料」）也一起：回填動作的說明是 hook 自己的 state，狀態讀回來不會清掉它
+    // 回填狀態（徽章「已有歷史資料 (N 天)」）也一起：回填動作的說明是 hook 自己的 state，狀態讀回來不會清掉它
     expect(client.getQueryState(queryKeys.backfill.status(1))?.isInvalidated).toBe(true);
   });
 

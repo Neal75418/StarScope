@@ -27,6 +27,7 @@ function extensionOf(filename: string): string {
   return dot === -1 ? "" : filename.slice(dot + 1).toLowerCase();
 }
 
+/** 存檔。Tauri 裡使用者在「另存新檔」按取消時回 "cancelled"；瀏覽器裡看不出有沒有取消，一律回 "saved" */
 export async function saveFile(
   name: string,
   contents: string | Uint8Array<ArrayBuffer>

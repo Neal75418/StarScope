@@ -432,7 +432,7 @@ class AppSettingKey(StrEnum):
     # （前端靠它判斷逾時的清單動作做完了沒）
     LAST_STAR_SYNC_AT = "last_star_sync_at"
     # 首次同步做完（沒被截斷、沒有待決清單，或待決清單處理完）時的 GitHub 帳號 id。同步的帳號是它才不算首次同步，
-    # 「app 有、GitHub 沒有」的才當成取消了 star 而封存；換了帳號時照樣列出來讓使用者決定。首次同步被截斷時不記，
+    # 「app 裡有、GitHub 上沒有 star」的才當成取消了 star 而封存；換了帳號時照樣列出來讓使用者決定。首次同步被截斷時不記，
     # 之後沒被截斷的那一輪才列出來
     STAR_SYNC_BASELINE_ACCOUNT = "star_sync_baseline_account"
     # 最近一次版本抓取開始的時間（naive 的 UTC isoformat；已安裝的舊版用 naive 的 utc_now 跟它相減，格式不能改）。
@@ -456,7 +456,7 @@ class AppSettingKey(StrEnum):
     # 改了興趣或排除字詞指紋就對不上
     FEED_GENERATED_FOR = "feed_generated_for"
     # 最近一次快照清理真的刪掉舊快照的時間（帶時區的 ISO）。刪舊的不會讓最新快照的寫入時間變：
-    # 前端從同步狀態讀它、變了就重讀從快照算的畫面（範圍比保留天數長的圖表、回填的「已有 N 天」）
+    # 前端從同步狀態讀它、變了就重讀從快照算的畫面（範圍比保留天數長的圖表、回填的「已有歷史資料 (N 天)」）
     LAST_SNAPSHOT_CLEANUP_AT = "last_snapshot_cleanup_at"
     # 最後一次開啟這個資料庫的 app 版本。純診斷用：使用者回報問題時，
     # 「這個 DB 上次是哪一版開的」是唯一能還原升級路徑的線索，而外部
@@ -567,7 +567,7 @@ class FeedItem(Base):
     reason_json: Mapped[str] = mapped_column(String(2048), nullable=False)
     feedback: Mapped[str | None] = mapped_column(String(20), nullable=True)  # FeedFeedback
     # 第一次點開連結的時間。刻意獨立於 feedback 而不是多加一個列舉值：
-    # 「點開」與「加入/略過」不互斥（先看一眼再決定是常態），共用一欄會讓後者
+    # 「點開」與回饋（「加入」或「不感興趣」）不互斥（先看一眼再決定是常態），共用一欄會讓後者
     # 覆蓋掉前者。存時間而非布林同樣成本，卻能分辨「當天就點」與「三天後才回頭點」。
     opened_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)

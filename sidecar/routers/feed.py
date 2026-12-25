@@ -156,6 +156,10 @@ async def trigger_generate(request: Request, db: Annotated[Session, Depends(get_
 @router.post("/items/{item_id}/feedback", response_model=ApiResponse[FeedItemOut])
 def submit_feedback(item_id: int, payload: FeedbackPayload,
                     db: Annotated[Session, Depends(get_db)]) -> dict:
+    """記下使用者對這一則的回饋（加入或不感興趣），再送會蓋掉前一次的。
+
+    不感興趣時也在 SeenRepo 標 dismissed，之後改送加入也不會拿掉。
+    """
     item = db.get(FeedItem, item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Feed item not found")
@@ -174,7 +178,7 @@ def submit_feedback(item_id: int, payload: FeedbackPayload,
 def mark_opened(item_id: int, db: Annotated[Session, Depends(get_db)]) -> dict:
     """記錄使用者點開了這個 repo 的連結。
 
-    為什麼需要它：feedback 只記「加入」與「略過」，而這兩個動作都很稀疏
+    為什麼需要它：feedback 只記「加入」與「不感興趣」，而這兩個動作都很稀疏
     （實測基準約每月 2 次）——光靠它們要幾個月才看得出 feed 準不準。「點開來看
     一眼」頻繁得多，是能在幾週內判讀的訊號，而且它跟 feedback 不互斥。
 

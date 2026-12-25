@@ -462,7 +462,7 @@ class TestLatestSideBoundToToday:
     baseline 端已經有回溯上限（見 TestWeeklyDeltaRespectsTheBacktrackLimit），但那
     只保護了「基準抓太舊」；latest 端沒有下限的話，抓取斷了好幾天的 repo 照樣會
     被算進本週數字，跟 analyzer 那側「今天沒有精確快照就整個回 None」互相矛盾——
-    同一頁上「近 7 天新增 900」與「還沒有可比較的成長」同時出現。
+    同一頁上「近 7 天新增星數 900」與「還沒有可比較的成長」同時出現。
     """
 
     def test_stale_latest_snapshot_drops_the_repo_from_weekly_numbers(

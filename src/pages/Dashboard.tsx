@@ -313,7 +313,7 @@ export function Dashboard() {
 
   if (showErrorPage) {
     // 後端的原字（例如「HTTP 500; Network error」）不上畫面。離線（外網斷了）不是讀不到的原因：資料引擎在本機，
-    // 斷網時照樣給得出資料，「離線、顯示快取資料」在這裡也沒有快取資料可顯示
+    // 斷網時照樣給得出資料；也不說「顯示快取資料」，這裡沒有快取資料可顯示
     const message = level === "sidecar-down" ? t.status.sidecarDown : t.dashboard.loadFailed;
     return (
       <AnimatedPage className="page">

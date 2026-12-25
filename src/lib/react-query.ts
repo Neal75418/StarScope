@@ -254,7 +254,7 @@ export function invalidateTrackedRepos(
   repoCardInvalidations.set(client, nextRequestSeq());
   void client.cancelQueries({ queryKey: queryKeys.repoCard.all });
   void client.invalidateQueries({ queryKey: queryKeys.repoCard.all });
-  // 從快照算的：展開的星數圖表、比較頁的圖表、趨勢頁的列表、回填區塊的「已有 N 天資料」、探索頁的「依追蹤清單推薦」
+  // 從快照算的：展開的星數圖表、比較頁的圖表、趨勢頁的列表、回填區塊的「已有歷史資料 (N 天)」、探索頁的「依追蹤清單推薦」
   // （星數與速度；也不列封存的）。抓取與全部重新整理會寫快照，背景偵測是發現別處寫了快照。畫面上的各重讀一次，
   // 其他的只標過期；理由同分類查詢，先中止再失效（不在畫面上、還在途中的請求也要中止：比較圖表、趨勢列表、
   // 回填狀態的請求不帶 signal，離開頁面之後照跑，晚到的是寫入前讀的）
@@ -305,7 +305,7 @@ export function forgetRepo(client: QueryClient, repoId: number): void {
 }
 
 /**
- * 重讀已觸發警報。有兩份快取：鈴鐺（一分鐘輪詢一次）與 Dashboard（啟用中的警報數、近期活動；不輪詢，掛著時不會自己重讀，
+ * 重讀已觸發警報。有兩份快取：鈴鐺（一分鐘輪詢一次）與 Dashboard（「活躍警報」的數字、近期活動；不輪詢，掛著時不會自己重讀，
  * 離開再回來也要過了 5 分鐘才重讀）。改到它的寫入之後兩份都要重讀：刪改規則（觸發紀錄跟著刪、標題是規則名）、立即檢查、
  * 封存或復原 repo（見 invalidateTrackedRepos）、通知中心的確認與清除。畫面上有的重讀結束（成功或失敗）才 resolve，
  * 不會 reject；沒有的只標成過期，下次掛上時重讀；呼叫當下已經暫停的（sidecar 連不上）不等。例外：Dashboard 那份還沒有

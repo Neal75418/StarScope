@@ -110,7 +110,7 @@ def test_resolve_star_pushes_to_github_and_keeps_the_repo(client, test_db, monke
 
 
 async def test_a_first_sync_with_repos_to_decide_is_not_done_yet(test_db, _has_token_but_never_synced):
-    """首次同步有「app 有、GitHub 沒有」的待決定時不算完成，再同步幾次都一樣：記成完成的話下一輪
+    """首次同步有「app 裡有、GitHub 上沒有 star」的待決定時不算完成，再同步幾次都一樣：記成完成的話下一輪
     就把它們封存。加入照做；使用者處理完待決清單（resolve 端點）才算完成，見 test_star_sync_outcome"""
     store = _has_token_but_never_synced
     _tracked(test_db, 1, "a/local-only")

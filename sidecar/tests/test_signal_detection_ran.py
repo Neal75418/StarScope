@@ -144,7 +144,7 @@ def test_a_repo_without_snapshots_is_not_counted_even_when_it_is_viral_on_hn(cli
 
 
 def test_not_recorded_when_no_repo_has_snapshots(client, test_db, monkeypatch):
-    # 每個都沒有快照：看星數變化的檢查一個都沒做，說「上次檢查了 N 個、沒有訊號」就錯了
+    # 每個都沒有快照：看星數變化的檢查一個都沒做，說「上次檢查了 N 個專案，目前沒有訊號」就錯了
     _repo(test_db, "a/one", snapshot=False)
     _repo(test_db, "a/two", snapshot=False)
     _each_repo_detects(monkeypatch, _nothing)

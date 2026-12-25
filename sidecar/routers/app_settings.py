@@ -226,7 +226,7 @@ class DiagnosticsResponse(BaseModel):
     # 最近一輪定時警報檢查沒做完時才有值：只有最近做完的時間的話，分不出排程沒跑與每輪都有規則沒檢查完
     last_alert_check_problem: AlertCheckProblem | None
     last_backup: str | None
-    # 前端的「抓取中」狀態要讀這個，而不是自己的 promise：手動觸發撞到排程中的
+    # 前端的「正在從 GitHub 抓取…」不能只看自己的 promise，也要看這個：手動觸發撞到排程中的
     # 抓取時 POST 會立刻回應，promise 結束了但抓取還在跑，畫面就會謊稱已完成
     fetch_in_progress: bool
 
@@ -352,7 +352,7 @@ def reset_all_data(body: ResetDataConfirmation, db: Annotated[Session, Depends(g
     clear_cursor(db)
     # 星標同步留給設定頁的清單講的是剛刪掉的 repo
     delete_setting(AppSettingKey.STAR_SYNC_OUTCOME, db)
-    # 之後加入的專案還沒檢查過訊號：留著的話儀表板會說「上次檢查了 N 個、沒有訊號」
+    # 之後加入的專案還沒檢查過訊號：留著的話儀表板會說「上次檢查了 N 個專案，目前沒有訊號」
     delete_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, db)
     delete_setting(AppSettingKey.LAST_SIGNAL_DETECTION_CHECKED, db)
     # 追蹤清單清空後，之前因為已在追蹤而沒推薦的專案可以推了：今天的推薦是空的時要再產生

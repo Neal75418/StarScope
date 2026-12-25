@@ -989,7 +989,7 @@ describe("WatchlistContext 追蹤清單讀不到時", () => {
   });
 
   it("stays on the page when everything is refreshed during the very first load", () => {
-    // 從系統匣按「全部重新整理」時照樣顯示頁面，不換成整頁的載入畫面
+    // 從系統匣按「Refresh All」時照樣顯示頁面，不換成整頁的載入畫面
     mockFetchAllRepos.mockReturnValueOnce(new Promise(() => {}));
     mockReposQueryState = {
       data: undefined,
@@ -1327,7 +1327,7 @@ describe("WatchlistContext: a write that got no response, once reading the watch
     });
 
     it("tells the dialog it was already on the watchlist when it was there before and after", async () => {
-      // 伺服器有回應的話會說「已在追蹤」：名稱大小寫跟清單上的不同也算
+      // 伺服器有回應的話會說「已經在追蹤清單」：名稱大小寫跟清單上的不同也算
       listed(REPO, OTHER);
       const { result, seen } = renderSeeing();
 
@@ -1340,7 +1340,7 @@ describe("WatchlistContext: a write that got no response, once reading the watch
 
     describe("with the dialog", () => {
       // 照追蹤清單頁的方式接上真的 AddRepoDialog（頁面測試用的是假對話框）。state.dialogAddedMeanwhile 只在清掉說明之前的
-      // 那一次 render 有值，對話框要在那一次就呼叫 onAddedMeanwhile；這裡把當時的值交出來，頁面照它決定說「加入了」還是「已在追蹤」
+      // 那一次 render 有值，對話框要在那一次就呼叫 onAddedMeanwhile；這裡把當時的值交出來，頁面照它決定說「已加入追蹤清單」還是「已經在追蹤清單」
       function DialogOnPage({
         onAddedMeanwhile,
       }: {

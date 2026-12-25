@@ -341,7 +341,7 @@ class TestDiagnosticsBackupSurvivesRestart:
         assert body["last_backup"].startswith("2026-08-22")
 
     def test_exposes_whether_a_fetch_is_running_right_now(self, client):
-        """前端的「抓取中」讀這個欄位，不是自己的 promise。
+        """前端的「正在從 GitHub 抓取…」除了自己的 promise，也看這個欄位。
 
         手動觸發撞到排程中的抓取時，POST 立刻回 409，本機 promise 當場結束，
         但抓取還在跑——實測 POST 14ms 就回應，真正的抓取 12 秒後才完成。少了這個

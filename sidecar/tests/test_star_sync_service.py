@@ -868,7 +868,7 @@ async def test_a_token_only_in_the_environment_syncs_end_to_end(test_db, monkeyp
 
 class TestANewConnectionStartsWithAFirstSync:
     """連結、斷開、token 失效被清掉時清掉同步紀錄：同一個帳號斷開期間只在本機加入的（那時沒有 token，不會在 GitHub 加星），
-    下一次同步也要當成首次同步，把「app 有、GitHub 沒有」的列出來讓使用者決定。沿用同步紀錄的話，這些會被當成
+    下一次同步也要當成首次同步，把「app 裡有、GitHub 上沒有 star」的列出來讓使用者決定。沿用同步紀錄的話，這些會被當成
     「在 GitHub 上取消了」而整批封存。換成另一個帳號由帳號紀錄擋（見 test_star_sync_account）"""
 
     @pytest.fixture(autouse=True)

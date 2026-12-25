@@ -8,7 +8,7 @@
 
 兩個已實測的邊界，改動前先讀：
 
-- 只攔截 SELECT。bulk delete/update 不受影響——「清空所有資料」必須真的清空。
+- 只攔截 SELECT。bulk delete/update 不受影響——「重置所有資料」必須真的清空。
 - 關聯載入會回 None 而不是滲漏。指向封存 repo 的 relationship 取得 None，
   呼叫端若直接當成物件使用會拋 AttributeError（見 services/recommender.py）。
 """

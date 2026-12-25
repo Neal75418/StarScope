@@ -26,7 +26,7 @@ function formatDateRange(start: string, end: string): string {
   return `${fmt(s)} – ${fmt(e)}`;
 }
 
-/** 清單空著時說什麼：現在追蹤的每個都檢查過才說「近 7 天沒有」；還不知道有沒有檢查過時只放「—」 */
+/** 清單空著時說什麼：現在追蹤的每個都檢查過才說「近 7 天無新版本」「近 7 天無 HN 提及」；還不知道有沒有檢查過時只放「—」 */
 function emptyText(unchecked: number | null, none: string, notAllChecked: string): string {
   if (unchecked === null) return "—";
   return unchecked > 0 ? interpolate(notAllChecked, { count: unchecked }) : none;

@@ -105,7 +105,7 @@ export const BatchAddBar = memo(function BatchAddBar({ selectedRepos, onDone }: 
         failures,
       } = await sendBatch(selectedRepos.map(({ owner, name }) => ({ owner, name })));
       if (rateLimited) {
-        // GitHub 說限流之後後端停止送出：「再按一次重試」會馬上又撞上，要說配額用完、稍後再試。選取留著。
+        // GitHub 說限流之後後端停止送出：說「再按一次可以重試」的話，照做會馬上又撞上，要說配額用完、稍後再試。選取留著。
         // 觸發限流的那一個、與之後還沒加入也不在追蹤清單的，後端記成 GITHUB_RATE_LIMIT（已在追蹤清單的算略過）。
         // 因為別的原因沒加入的（例如找不到、名稱被佔著）分開說：配額恢復了也不一定加得進去
         const quotaFailures = failures.filter((f) => f.code === ERROR_CODES.GITHUB_RATE_LIMIT);
