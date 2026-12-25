@@ -222,5 +222,21 @@ class TestALinkToSomeoneElsesRepoIsDisqualifying:
             "https://www.theverge.com/some-article", "gorhill", "uBlock",
         )
 
+    @pytest.mark.parametrize("url", [
+        "https://gist.github.com/someone/0123abcd",
+        "https://docs.github.com/en/sponsors",
+        "https://notgithub.com/someone/else",
+        f"{GH}/sponsors/servo",
+        f"{GH}/orgs/servo/discussions/1",
+        f"{GH}/blog/2164-introducing-unlimited-private-repositories",
+    ])
+    def test_a_page_that_is_not_a_repo_does_not_veto(self, url):
+        # 路徑一樣是兩層，但不是別人的 repo：交給標題比對
+        assert is_relevant_story("Servo is looking for sponsors", url, "servo", "servo")
+
+    @pytest.mark.parametrize("prefix", ["http://github.com", "https://www.github.com", "HTTPS://GitHub.com"])
+    def test_every_way_to_write_the_host_vetoes(self, prefix):
+        assert not is_relevant_story("Servo in 100 lines", f"{prefix}/someone/servo-clone", "servo", "servo")
+
     def test_a_git_suffix_is_still_the_same_repo(self):
         assert is_relevant_story("Clone it", f"{GH}/gorhill/uBlock.git", "gorhill", "uBlock")

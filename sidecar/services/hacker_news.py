@@ -107,16 +107,22 @@ def _is_generic_name(name: str) -> bool:
     return len(name) <= 4 or name in GENERIC_REPO_NAMES
 
 
+# github.com 底下第一段是這些的，是 GitHub 自己的頁面，不是某個帳號的 repo。只列 HN 上出現過、而且沒有同名帳號的
+GITHUB_OWN_PAGES = frozenset({
+    "about", "account", "apps", "blog", "collections", "dashboard", "explore", "features", "marketplace",
+    "newsroom", "notifications", "orgs", "readme", "settings", "sponsors", "stars", "topics", "trending", "users",
+})
+
+
 def _linked_github_repo(url: str) -> tuple[str, str] | None:
     """故事的連結若指向某個 GitHub repo，回傳 (owner, name)，否則 None。
 
     只認 github.com 的 owner/name 這一層；issues、releases 等更深的路徑同樣適用，
-    因為它們仍然屬於那個 repo。非 GitHub 的連結不表態，交給後面的比對。
-    已知的誤判：子網域（gist.github.com、docs.github.com）與 github.com/orgs/… 這類不是 repo 的兩層路徑，
-    也會被當成某個 repo。
+    因為它們仍然屬於那個 repo。其他連結不表態，交給後面的比對：非 GitHub 的、
+    子網域（gist.github.com、docs.github.com）、GitHub 自己的頁面（GITHUB_OWN_PAGES）。
     """
-    m = re.search(r"github\.com/([^/\s]+)/([^/\s?#]+)", url.lower())
-    if not m:
+    m = re.match(r"https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s?#]+)", url.lower())
+    if not m or m.group(1) in GITHUB_OWN_PAGES:
         return None
     # .git 後綴與尾端標點不影響 repo 身分
     return m.group(1), m.group(2).removesuffix(".git").rstrip(".,)")

@@ -146,6 +146,17 @@ class TestFiltering:
 
         assert set(_keys(build_digest(test_db, ZERO))) == {f"signal:{latest.id}", f"signal:{spike.id}"}
 
+    def test_a_story_whose_signal_was_replaced_by_another_story_is_still_listed(self, test_db, mock_repo):
+        # 同一個 repo 先後有兩則不同的討論爆紅：訊號只列最新那筆（講第二則），第一則就要自己列，不能整個不見
+        first = _hn(test_db, mock_repo, score=120, external_id="first", title="Show HN: thing")
+        second = _hn(test_db, mock_repo, score=250, external_id="second", title="Thing 2.0 is out")
+        _signal(test_db, mock_repo, severity=EarlySignalSeverity.LOW, signal_type=EarlySignalType.VIRAL_HN,
+                context_title=first.title)
+        latest = _signal(test_db, mock_repo, severity=EarlySignalSeverity.MEDIUM,
+                         signal_type=EarlySignalType.VIRAL_HN, context_title=second.title)
+
+        assert sorted(_keys(build_digest(test_db, ZERO))) == [f"hn:{first.id}", f"signal:{latest.id}"]
+
     def test_acknowledged_signals_are_left_out(self, test_db, mock_repo):
         _signal(test_db, mock_repo, severity=EarlySignalSeverity.HIGH, acknowledged=True)
 

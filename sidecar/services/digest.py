@@ -169,7 +169,7 @@ def _signal_payload(signal: EarlySignal, repo: Repo) -> dict[str, Any]:
 def _signal_is_highlight(signal: EarlySignal) -> bool:
     if signal.severity in DIGEST_HIGHLIGHT_SEVERITIES:
         return True
-    # viral_hn 訊號不到 200 分都是 low。同一則 HN 討論單獨列時 ≥ 50 分就是重點；這一批也有它的訊號時
+    # viral_hn 訊號不到 200 分都是 low。同一則 HN 討論單獨列時 ≥ 50 分就是重點；列成訊號時
     # 不另外列那則討論（見 build_digest），所以訊號也要是重點，不能掉到其他更新。velocity_value 存的是 HN 分數
     return (
         signal.signal_type == EarlySignalType.VIRAL_HN
@@ -202,17 +202,18 @@ def build_digest(db: Session, cursor: DigestCursor | None) -> dict[str, Any]:
     )
     if since is not None:
         signal_q = signal_q.filter(EarlySignal.detected_at >= since)
-    viral_titles: set[tuple[int, str]] = set()
     # 同一件事升級會建新的一筆（舊的被設成過期，見 anomaly_detector.save_detected_signals）；
     # 這一批每個 (repo, 類型) 只列最新的那筆，不是同一件事列好幾次
     latest: dict[tuple[int, str], tuple[EarlySignal, Repo]] = {}
     for signal, repo in signal_q.all():
-        if signal.signal_type == EarlySignalType.VIRAL_HN and signal.context_title:
-            viral_titles.add((signal.repo_id, signal.context_title))
         key = (signal.repo_id, signal.signal_type)
         if key not in latest or signal.id > latest[key][0].id:
             latest[key] = (signal, repo)
+    # 列成訊號的那則討論不再單獨列一次。只看真的列出來的訊號：被更新的一筆取代的，可能講的是另一則討論
+    viral_titles: set[tuple[int, str]] = set()
     for signal, repo in latest.values():
+        if signal.signal_type == EarlySignalType.VIRAL_HN and signal.context_title:
+            viral_titles.add((signal.repo_id, signal.context_title))
         items.append({
             "key": f"signal:{signal.id}",
             "tier": "highlight" if _signal_is_highlight(signal) else "other",
