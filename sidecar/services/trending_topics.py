@@ -18,8 +18,7 @@
    使用者自己看數字決定要不要加。
 
 全站總量變動很慢（typescript 有 40 萬個 repo，明天不會變 39 萬），所以另外快取，不跟樣本一起每次重抓：
-整份快取超過 GLOBAL_COUNT_TTL_DAYS 天沒有重寫才作廢，而一輪查完、有新候選詞查到總量時，會連舊的一起重寫、重新計時。
-穩定後每次重算只需查少數新候選詞。
+每個詞各自記查詢日期，超過 GLOBAL_COUNT_TTL_DAYS 天才重查。穩定後每次重算只需查新的候選詞與到期的。
 """
 
 import asyncio
@@ -48,7 +47,7 @@ TAIL_FACET = "30..99"
 MAX_CANDIDATES = 30
 # 回傳給前端的數量
 RESULT_SIZE = 20
-# 全站總量的快取超過這麼多天沒有重寫就整份作廢（什麼時候重寫見模組 docstring）
+# 一個詞的全站總量用幾天才重查
 GLOBAL_COUNT_TTL_DAYS = 7
 # 兩次搜尋請求之間的間隔。GitHub 搜尋配額是 30 次/分鐘，本流程要打 6–36 次，
 # 不節流就會在幾秒內撞上限（實測會直接回 429）。間隔 2.2 秒時每分鐘最多約 27 次（請求本身還要時間，實際更少），
@@ -110,28 +109,35 @@ async def _sample_facet(
     return counts
 
 
-def _load_global_cache(db: Session) -> dict[str, int]:
+@dataclass
+class GlobalCount:
+    """一個詞的全站總量，與查到它的日期（UTC）。"""
+    count: int
+    fetched_on: date
+
+
+def _load_global_cache(db: Session) -> dict[str, GlobalCount]:
+    """還沒到期的全站總量：{詞: GlobalCount}。"""
     raw = get_setting(AppSettingKey.TRENDING_GLOBAL_COUNTS, db)
     if not raw:
         return {}
+    today = utc_now().date()
     try:
-        payload = json.loads(raw)
-        cached_at = date.fromisoformat(payload.get("cached_at", "1970-01-01"))
-        if (utc_now().date() - cached_at).days > GLOBAL_COUNT_TTL_DAYS:
-            return {}
-        counts: dict[str, int] = payload.get("counts", {})
-        return counts
+        # 1.2.0 存的是另一種格式（沒有 topics，整份只有一個日期），當作沒有快取
+        cached = {
+            topic: GlobalCount(entry["count"], date.fromisoformat(entry["fetched_on"]))
+            for topic, entry in json.loads(raw).get("topics", {}).items()
+        }
     except Exception as e:  # 快取損毀不該讓功能整個壞掉
         logger.warning(f"[熱門主題] 全站總量快取無法解析，重新計算: {e}")
         return {}
+    # 日期在未來的（查的時候電腦時鐘快了）也重查，不然要等到那天再過 GLOBAL_COUNT_TTL_DAYS 天
+    return {t: c for t, c in cached.items() if 0 <= (today - c.fetched_on).days <= GLOBAL_COUNT_TTL_DAYS}
 
 
-def _save_global_cache(db: Session, counts: dict[str, int]) -> None:
-    set_setting(
-        AppSettingKey.TRENDING_GLOBAL_COUNTS,
-        json.dumps({"cached_at": utc_now().date().isoformat(), "counts": counts}),
-        db,
-    )
+def _save_global_cache(db: Session, counts: dict[str, GlobalCount]) -> None:
+    topics = {t: {"count": c.count, "fetched_on": c.fetched_on.isoformat()} for t, c in counts.items()}
+    set_setting(AppSettingKey.TRENDING_GLOBAL_COUNTS, json.dumps({"topics": topics}), db)
 
 
 async def compute_trending_topics(
@@ -143,7 +149,7 @@ async def compute_trending_topics(
 
     自己的請求已節流（見 SEARCH_INTERVAL_SECONDS）；搜尋配額跟每日推薦、探索搜尋共用，被限流時會丟 GitHubRateLimitError。
     首次最多打 36 次請求（取樣 6 次，加上最多 30 個候選詞各一次），光是節流的等待就約 80 秒，連請求本身大約兩分鐘；
-    之後全站總量多半命中快取，只剩取樣的 6 次請求（節流的等待約 13 秒）。
+    之後 GLOBAL_COUNT_TTL_DAYS 天內全站總量多半命中快取，只剩取樣的 6 次請求（節流的等待約 13 秒）；第一批到期那次又接近首次。
     """
     created_after = (utc_now().date() - timedelta(days=SAMPLE_DAYS)).isoformat()
 
@@ -172,7 +178,7 @@ async def compute_trending_topics(
         probe = await _paced_search(github, query=f"topic:{topic}", per_page=1)
         total = int(probe.get("total_count", 0) or 0)
         if total > 0:
-            global_counts[topic] = total
+            global_counts[topic] = GlobalCount(total, utc_now().date())
             fetched_any = True
         if on_progress:
             on_progress(PHASE_COUNTING, idx, len(to_fetch))
@@ -181,14 +187,14 @@ async def compute_trending_topics(
 
     results: list[TrendingTopic] = []
     for topic, sample_count in candidates:
-        total = global_counts.get(topic, 0)
-        if total <= 0:
+        cached = global_counts.get(topic)
+        if cached is None:  # GitHub 回的總量是 0，算不出比值
             continue
         results.append(TrendingTopic(
             topic=topic,
             sample_count=sample_count,
-            global_count=total,
-            heat=round(sample_count / total * 100_000, 1),
+            global_count=cached.count,
+            heat=round(sample_count / cached.count * 100_000, 1),
         ))
 
     results.sort(key=lambda r: -r.heat)
@@ -245,12 +251,12 @@ def save_progress(db: Session, phase: str, done: int, total: int) -> None:
 
 
 def clear_progress(db: Session) -> None:
-    """清掉進度。這一輪重算結束時呼叫，失敗也一樣。"""
+    """清掉進度。重算開始時與結束時呼叫，失敗也一樣。"""
     set_setting(AppSettingKey.TRENDING_PROGRESS, "", db)
 
 
 def load_progress(db: Session) -> dict | None:
-    """回傳進行中的進度；沒有在跑時回 None。例外：重算途中行程被強制結束的話，舊的進度會留到下一次重算。"""
+    """回傳進行中的進度；沒有在跑時回 None。例外：重算途中行程被強制結束的話，舊的進度會留到下一次重算開始。"""
     raw = get_setting(AppSettingKey.TRENDING_PROGRESS, db)
     if not raw:
         return None
@@ -268,6 +274,8 @@ _running_refresh: asyncio.Task[tuple[list[TrendingTopic], str]] | None = None
 async def _compute_and_save(github: GitHubService) -> tuple[list[TrendingTopic], str]:
     # 自己開 session：發起的請求可能比這一輪先結束（例如被取消），它的 session 那時會被關掉
     with get_db_session() as db:
+        # 上一輪中途被強制結束時進度還留著，不清的話第一次回報之前畫面顯示的是那一輪的
+        clear_progress(db)
         try:
             topics = await compute_trending_topics(
                 db, github, on_progress=lambda phase, done, total: save_progress(db, phase, done, total)
