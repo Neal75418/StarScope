@@ -10,7 +10,7 @@ from sqlalchemy import exists, func, insert, literal, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from constants import ALERT_COOLDOWN_GRACE_SECONDS, ALERT_COOLDOWN_SECONDS, MAX_ALERTS_PER_QUERY, AlertOperator
+from constants import ALERT_COOLDOWN_GRACE_SECONDS, ALERT_COOLDOWN_SECONDS, AlertOperator
 from db.models import AlertRule, TriggeredAlert, Signal, Repo
 from schemas.time import to_utc_iso
 from utils.time import as_naive_utc, utc_now
@@ -229,19 +229,6 @@ def latest_triggered_alert_at(db: Session) -> str | None:
     """
     latest = db.query(func.max(TriggeredAlert.triggered_at)).scalar()
     return to_utc_iso(latest) if latest else None
-
-
-def get_unacknowledged_alerts(db: Session, limit: int = MAX_ALERTS_PER_QUERY) -> list[TriggeredAlert]:
-    """取得未確認（未檢視）的警報，新的在前，最多 limit 筆。"""
-    # noinspection PyTypeChecker
-    alerts: list[TriggeredAlert] = (
-        db.query(TriggeredAlert)
-        .filter(TriggeredAlert.acknowledged.is_(False))
-        .order_by(TriggeredAlert.triggered_at.desc())
-        .limit(limit)
-        .all()
-    )
-    return alerts
 
 
 def acknowledge_alert(db: Session, alert_id: int, listed_triggered_at: datetime | None = None) -> bool:

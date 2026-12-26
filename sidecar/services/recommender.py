@@ -202,75 +202,6 @@ class RecommenderService:
 
         return total_score, shared_topics, same_language
 
-    @staticmethod
-    def find_similar_repos(repo_id: int, db: Session, limit: int = 10) -> list[dict]:
-        """
-        查詢指定 repo 的相似 repo。
-        總分、共同 topic 與是否同語言是 similar_repos 裡上次算好的；各維度分數用現在的資料重算，資料變過時跟總分對不起來。
-        """
-        similar_entries = db.query(SimilarRepo).options(
-            joinedload(SimilarRepo.similar)
-        ).filter(
-            SimilarRepo.repo_id == repo_id
-        ).order_by(
-            SimilarRepo.similarity_score.desc()
-        ).limit(limit).all()
-
-        if not similar_entries:
-            return []
-
-        # 取得來源 repo 以重新計算子分數
-        # noinspection PyTypeChecker
-        source_repo: Repo | None = db.query(Repo).filter(Repo.id == repo_id).first()
-        source_topics = _get_repo_topics(source_repo) if source_repo else set()
-
-        # 已封存的 repo 在關聯載入時回 None（見 db/soft_delete.py）。快取列本身還在，
-        # 所以要在這裡濾掉，否則下面把 None 當 Repo 用會拋 AttributeError。
-        similar_entries = [e for e in similar_entries if e.similar is not None]
-
-        # 批次載入所有需要的 star 數（1 次查詢取代 N+1）
-        # noinspection PyTypeChecker
-        all_repo_ids = [repo_id] + [int(e.similar.id) for e in similar_entries]
-        stars_map = build_stars_map(db, all_repo_ids)
-        source_stars = stars_map.get(repo_id)
-
-        results = []
-        for entry in similar_entries:
-            # noinspection PyTypeChecker
-            similar_repo: Repo = entry.similar
-            # noinspection PyTypeChecker
-            similar_id = int(similar_repo.id)
-
-            # 重新計算各維度分數（開銷低，僅對 limit 筆結果）
-            target_topics = _get_repo_topics(similar_repo)
-            topic_score = _jaccard_similarity(source_topics, target_topics)
-
-            language_score = 0.0
-            if source_repo and source_repo.language and similar_repo.language:
-                language_score = 1.0 if source_repo.language.lower() == similar_repo.language.lower() else 0.0
-
-            target_stars = stars_map.get(similar_id)
-            magnitude_score = _star_magnitude_similarity(source_stars, target_stars)
-
-            # noinspection PyTypeChecker
-            shared_topics_list = _parse_shared_topics(entry.shared_topics)
-
-            results.append({
-                "repo_id": similar_repo.id,
-                "full_name": similar_repo.full_name,
-                "description": similar_repo.description,
-                "language": similar_repo.language,
-                "url": similar_repo.url,
-                "similarity_score": entry.similarity_score,
-                "shared_topics": shared_topics_list,
-                "same_language": bool(entry.same_language),
-                "topic_score": round(topic_score, 3),
-                "language_score": round(language_score, 3),
-                "magnitude_score": round(magnitude_score, 3),
-            })
-
-        return results
-
     def recalculate_all(self, db: Session) -> dict:
         """
         重新計算所有 repo 的相似度。
@@ -333,11 +264,6 @@ def get_recommender_service() -> RecommenderService:
     return service
 
 
-def find_similar_repos(repo_id: int, db: Session, limit: int = 10) -> list[dict]:
-    """查詢相似 repo 的便利函式。"""
-    return RecommenderService.find_similar_repos(repo_id, db, limit)
-
-
 def recalculate_all_similarities(db: Session) -> dict:
     """重新計算所有相似度的便利函式。"""
     recommender = get_recommender_service()
@@ -388,7 +314,8 @@ def get_personalized_recommendations(db: Session, limit: int = 10) -> dict:
         .all()
     )
 
-    # 同 find_similar_repos：封存的 repo 在關聯載入時回 None，快取列卻還在
+    # 封存的 repo 在關聯載入時回 None（見 db/soft_delete.py），similar_repos 的列卻還在：先濾掉，
+    # 否則下面把 None 當 Repo 用會丟 AttributeError
     similar_entries = [e for e in similar_entries if e.similar is not None]
 
     if not similar_entries:

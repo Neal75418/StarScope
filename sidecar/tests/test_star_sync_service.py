@@ -9,7 +9,7 @@ import pytest
 
 from db.models import AppSettingKey, Repo
 from services.settings import set_setting
-from services.star_sync import RemoteStar, StarredFetch, sync_starred_repos
+from services.star_sync import RemoteStar, StarredFetch, sync_starred_repos, try_hold_sync_lock
 
 
 class FakeGitHub:
@@ -90,6 +90,14 @@ def _has_token_and_not_first_sync(test_db, monkeypatch):
     monkeypatch.setattr("services.star_sync.get_setting", _fake_settings({
         **NOT_FIRST_SYNC,
     }))
+
+
+@pytest.fixture
+def real_settings(monkeypatch):
+    """要看真的設定（讀 test_db）的測試用：把上面換掉的 get_setting 換回來"""
+    from services import settings
+
+    monkeypatch.setattr("services.star_sync.get_setting", settings.get_setting)
 
 
 def _fake_settings(values: dict) -> object:
@@ -269,6 +277,39 @@ async def test_a_killed_sync_does_not_wedge_every_future_sync(test_db, monkeypat
 
     assert result.skipped_reason != "already_running", "陳舊的鎖必須被視為未上鎖"
     assert result.added == 1
+
+
+@pytest.mark.parametrize(
+    ("offset_hours", "minutes_ago", "held"),
+    [
+        # None：naive 的 UTC，程式寫的就是這種
+        pytest.param(None, 9, True, id="fresh"),
+        pytest.param(None, 11, False, id="stale"),
+        # 照字面的時分比的話，下面第一筆會變成八小時前、被當成過期；第二筆會落在未來、被當成還沒過期
+        pytest.param(-8, 1, True, id="fresh-wall-clock-hours-behind"),
+        pytest.param(8, 11, False, id="stale-wall-clock-hours-ahead"),
+    ],
+)
+def test_a_lock_expires_after_ten_minutes_whatever_its_offset(test_db, real_settings, offset_hours, minutes_ago, held):
+    """帶時區的鎖照那個時刻比：直接跟 naive 的 UTC 相減會丟 TypeError，每一輪同步都失敗"""
+    from datetime import timedelta, timezone
+    from utils.time import utc_now
+
+    now = utc_now() if offset_hours is None else datetime.now(timezone(timedelta(hours=offset_hours)))
+    set_setting(AppSettingKey.STAR_SYNC_RUNNING, (now - timedelta(minutes=minutes_ago)).isoformat(), test_db)
+
+    assert (try_hold_sync_lock(test_db) is None) is held
+
+
+@pytest.mark.parametrize("raw", [
+    pytest.param("not a timestamp", id="garbage"),
+    pytest.param("0001-01-01T00:00:00+14:00", id="out-of-range-in-utc"),
+])
+def test_an_unreadable_lock_does_not_block_the_sync(test_db, real_settings, raw):
+    """寧可多跑一輪，也不要永久卡死"""
+    set_setting(AppSettingKey.STAR_SYNC_RUNNING, raw, test_db)
+
+    assert try_hold_sync_lock(test_db) is not None
 
 
 async def test_a_rename_that_frees_a_name_someone_else_took(test_db):
@@ -874,11 +915,8 @@ class TestANewConnectionStartsWithAFirstSync:
     「在 GitHub 上取消了」而整批封存。換成另一個帳號由帳號紀錄擋（見 test_star_sync_account）"""
 
     @pytest.fixture(autouse=True)
-    def _real_settings(self, monkeypatch):
-        """這個檔預設把同步讀的設定換成「永遠不是首次同步」：這裡要看真的設定有沒有被清掉，換回真的（讀 test_db）"""
-        from services import settings
-
-        monkeypatch.setattr("services.star_sync.get_setting", settings.get_setting)
+    def _uses_real_settings(self, real_settings):
+        """這裡要看真的設定有沒有被清掉"""
 
     @staticmethod
     def _local_repos_and_an_old_sync(test_db) -> None:

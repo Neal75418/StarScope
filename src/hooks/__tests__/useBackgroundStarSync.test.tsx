@@ -67,7 +67,6 @@ const status = (
   last_snapshot_cleanup_at: string | null = null
 ) => ({
   last_sync_at,
-  running: false,
   last_snapshot_at,
   last_context_signal_at,
   last_signal_detection_at,

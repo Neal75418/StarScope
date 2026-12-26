@@ -570,7 +570,7 @@ class TestDetectAllBatchPath:
 
     def test_batch_path_detects_the_spike_and_the_viral_hn(self, test_db, spiking_repo):
         """spiking_repo 的資料只偵測出暴漲與 HN 爆紅兩種。"""
-        batch_types = {(s.repo_id, s.signal_type) for s in AnomalyDetector().detect_all(test_db)}
+        batch_types = {(s.repo_id, s.signal_type) for s in AnomalyDetector().detect_all(test_db)[0]}
 
         assert batch_types == {
             (spiking_repo.id, EarlySignalType.SUDDEN_SPIKE),
@@ -580,7 +580,7 @@ class TestDetectAllBatchPath:
     def test_batch_viral_hn_uses_highest_score(self, test_db, spiking_repo):
         """批次 hn_signal_map 對同 repo 多筆 HN 訊號必須取最高分（150 非 120）。"""
         detector = AnomalyDetector()
-        batch_signals = detector.detect_all(test_db)
+        batch_signals, _ = detector.detect_all(test_db)
 
         viral = [s for s in batch_signals
                  if s.repo_id == spiking_repo.id and s.signal_type == EarlySignalType.VIRAL_HN]
@@ -608,7 +608,7 @@ class TestDetectAllBatchPath:
             test_db.add(Signal(repo_id=spiking_repo.id, signal_type=signal_type, value=value, calculated_at=utc_now()))
         test_db.commit()
 
-        signals = AnomalyDetector().detect_all(test_db)
+        signals, _ = AnomalyDetector().detect_all(test_db)
 
         assert {s.signal_type for s in signals} == set(self.REQUIRED_TEMPLATE_PARAMS) == set(EarlySignalType)
         for s in signals:
@@ -676,7 +676,7 @@ class TestDetectAllBatchPath:
                                      forks=0, watchers=0, open_issues=0))
         test_db.commit()
 
-        batch = [s for s in AnomalyDetector().detect_all(test_db) if s.signal_type == EarlySignalType.SUDDEN_SPIKE]
+        batch = [s for s in AnomalyDetector().detect_all(test_db)[0] if s.signal_type == EarlySignalType.SUDDEN_SPIKE]
 
         assert len(batch) == 1, "前提：要偵測到暴漲，不然比不出平均"
         # 30 筆、扣掉最新一段後 28 段平均：(15×5 + 13×50) / 28 ≈ 25.9；只取近 30 天的話剩 14 段（13×50 + 5）、平均約 46.8
@@ -697,7 +697,7 @@ class TestDetectAllBatchPath:
                            calculated_at=utc_now()))
         test_db.commit()
 
-        rising = [s for s in AnomalyDetector().detect_all(test_db)
+        rising = [s for s in AnomalyDetector().detect_all(test_db)[0]
                   if s.repo_id == mock_repo.id and s.signal_type == EarlySignalType.RISING_STAR]
 
         assert [s.star_count for s in rising] == [2000], "應取今天那筆，不是最舊的 9000"
@@ -724,7 +724,7 @@ class TestDetectAllBatchPath:
         def detect() -> int:
             test_db.expunge_all()
             with count_queries() as statements:
-                AnomalyDetector().detect_all_counting_checked(test_db)
+                AnomalyDetector().detect_all(test_db)
             return len(statements)
 
         track("new-0")
@@ -754,7 +754,7 @@ class TestDetectAllBatchPath:
         test_db.commit()
         _rising_star_conditions(test_db, mock_repo, velocity=12.0)
 
-        rising = [s for s in AnomalyDetector().detect_all(test_db)
+        rising = [s for s in AnomalyDetector().detect_all(test_db)[0]
                   if s.repo_id == mock_repo.id and s.signal_type == EarlySignalType.RISING_STAR]
 
         # velocity 由小到大是 3、12、30、50：嚴格小於 12 的只有 3 ⇒ 1/4
@@ -772,7 +772,7 @@ class TestDetectAllBatchPath:
         test_db.commit()
         _rising_star_conditions(test_db, mock_repo, velocity=12.0)
 
-        rising = [s for s in AnomalyDetector().detect_all(test_db)
+        rising = [s for s in AnomalyDetector().detect_all(test_db)[0]
                   if s.repo_id == mock_repo.id and s.signal_type == EarlySignalType.RISING_STAR]
 
         # 還在追蹤的是 12、50：沒有比 12 小的。封存的 3 算進去會是 1/3
@@ -783,7 +783,7 @@ class TestDetectAllBatchPath:
         _existing(test_db, mock_repo, EarlySignalSeverity.LOW)
         _rising_star_conditions(test_db, mock_repo, velocity=12.0)  # 1000 星、velocity 12 → low
 
-        rising = [s for s in AnomalyDetector().detect_all(test_db)
+        rising = [s for s in AnomalyDetector().detect_all(test_db)[0]
                   if s.repo_id == mock_repo.id and s.signal_type == EarlySignalType.RISING_STAR]
 
         assert rising == []
@@ -1074,7 +1074,7 @@ class TestSaveFailureIsDistinguishableFromNoSignals:
         from services import anomaly_detector as mod
 
         fake_signal = MagicMock(signal_type="sudden_spike")
-        monkeypatch.setattr(mod.AnomalyDetector, "detect_all_counting_checked", lambda _self, _db: ([fake_signal], 1))
+        monkeypatch.setattr(mod.AnomalyDetector, "detect_all", lambda _self, _db: ([fake_signal], 1))
         monkeypatch.setattr(mod, "save_detected_signals", lambda signals, db: None)
 
         result = mod.AnomalyDetector().run_detection(test_db)
@@ -1088,7 +1088,7 @@ class TestSaveFailureIsDistinguishableFromNoSignals:
     def test_successful_save_reports_clean(self, test_db, monkeypatch):
         from services import anomaly_detector as mod
 
-        monkeypatch.setattr(mod.AnomalyDetector, "detect_all_counting_checked", lambda _self, _db: ([], 1))
+        monkeypatch.setattr(mod.AnomalyDetector, "detect_all", lambda _self, _db: ([], 1))
 
         result = mod.AnomalyDetector().run_detection(test_db)
 
@@ -1354,7 +1354,7 @@ class TestThresholdsAreReadEachRound:
         ))
         test_db.commit()
         all_three = {EarlySignalType.SUDDEN_SPIKE, EarlySignalType.BREAKOUT, EarlySignalType.VIRAL_HN}
-        assert all_three <= {s.signal_type for s in AnomalyDetector().detect_all(test_db)}, "前提：預設門檻下三種都觸發"
+        assert all_three <= {s.signal_type for s in AnomalyDetector().detect_all(test_db)[0]}, "前提：預設門檻下三種都觸發"
 
         test_db.add(AppSetting(key=key, value=value))
         test_db.commit()
@@ -1405,7 +1405,7 @@ def _breakout_history(db, repo, monkeypatch, *, calculated_on: date, month_end_d
 
 
 def _breakouts(db) -> list[EarlySignal]:
-    return [s for s in AnomalyDetector().detect_all(db) if s.signal_type == EarlySignalType.BREAKOUT]
+    return [s for s in AnomalyDetector().detect_all(db)[0] if s.signal_type == EarlySignalType.BREAKOUT]
 
 
 def _set_calculated_at(db, repo, signal_type: str, at: datetime) -> None:
@@ -1556,7 +1556,7 @@ class TestBreakoutPrevWeeksRateUsesTheActualSpan:
         def detect() -> int:
             test_db.expunge_all()
             with count_queries() as statements:
-                AnomalyDetector().detect_all_counting_checked(test_db)
+                AnomalyDetector().detect_all(test_db)
             return len(statements)
 
         ids = [track("r-0")]

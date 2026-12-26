@@ -59,7 +59,6 @@ from services.star_sync import (
     read_star_sync_outcome,
     release_sync_lock,
     save_star_sync_outcome,
-    sync_is_running,
     sync_starred_repos,
     try_hold_sync_lock,
 )
@@ -405,12 +404,8 @@ async def add_repo(
 ) -> dict | JSONResponse:
     """
     將新 repo 加入追蹤清單。
-    可提供 owner+name 或 GitHub URL。
     """
-    try:
-        owner, name = repo_input.get_owner_name()
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    owner, name = repo_input.owner, repo_input.name
 
     # 驗證輸入以防止 SSRF
     _validate_github_identifier(owner, name)
@@ -497,14 +492,7 @@ async def batch_add_repos(
     stopped_code: BatchFailureCode | None = None
 
     for repo_input in batch.repos:
-        try:
-            owner, name = repo_input.get_owner_name()
-        except ValueError:
-            # owner 或 name 是空的；名稱就用拿得到的那幾段
-            raw = repo_input.url or "/".join(p for p in (repo_input.owner, repo_input.name) if p)
-            failures.append(BatchAddFailure(full_name=raw, code="INVALID_NAME"))
-            continue
-
+        owner, name = repo_input.owner, repo_input.name
         full_name = f"{owner}/{name}"
 
         try:
@@ -726,7 +714,6 @@ class UncheckedReposOut(BaseModel):
 
 class SyncStatusOut(BaseModel):
     last_sync_at: str | None
-    running: bool
     # 最新快照的寫入時間（見 latest_snapshot_written_at）。背景抓取（排程、launchd 收集器）不會通知前端：
     # 前端比對這個值，變了就重讀追蹤清單與儀表板
     last_snapshot_at: str | None
@@ -771,9 +758,6 @@ def sync_status(db: Annotated[Session, Depends(get_db)]) -> dict:
     outcome = read_star_sync_outcome(db)
     return success_response(SyncStatusOut(
         last_sync_at=get_setting(AppSettingKey.LAST_STAR_SYNC_AT, db),
-        # 不能用 bool(非空)：行程被殺時鎖會殘留，那樣會把過期的鎖也回報成同步中。
-        # 過期規則只在 star_sync 一處定義，這裡重用。
-        running=sync_is_running(db),
         last_snapshot_at=latest_snapshot_written_at(db),
         last_context_signal_at=latest_context_signal_written_at(db),
         last_signal_detection_at=get_setting(AppSettingKey.LAST_SIGNAL_DETECTION_AT, db),

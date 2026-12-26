@@ -233,7 +233,7 @@ class TestUpdateSignalThresholds:
             Signal(repo_id=mock_repo.id, signal_type=SignalType.VELOCITY, value=velocity, calculated_at=utc_now()),
         ])
         test_db.commit()
-        rising_before = [s for s in AnomalyDetector().detect_all(test_db) if s.signal_type == EarlySignalType.RISING_STAR]
+        rising_before = [s for s in AnomalyDetector().detect_all(test_db)[0] if s.signal_type == EarlySignalType.RISING_STAR]
         assert bool(rising_before) is fires_before, "前提：用預設門檻時的結果"
 
         resp = client.put("/api/settings/signal-thresholds", json={"rising_star_min_velocity": new_minimum})

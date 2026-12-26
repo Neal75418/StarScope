@@ -5,7 +5,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { ChartDataPoint } from "../api/client";
+import type { StarHistoryPoint } from "../api/client";
 import { getStarsChart, getStarHistory } from "../api/client";
 import { loadStatus, queryKeys } from "../lib/react-query";
 
@@ -15,15 +15,10 @@ async function fetchChartDataPoints(
   repoId: number,
   timeRange: TimeRange,
   signal: AbortSignal
-): Promise<ChartDataPoint[]> {
+): Promise<StarHistoryPoint[]> {
   if (timeRange === "all") {
     const response = await getStarHistory(repoId, signal);
-    return response.history.map((point) => ({
-      date: point.date,
-      stars: point.stars,
-      forks: 0,
-      open_issues: 0,
-    }));
+    return response.history;
   }
   const response = await getStarsChart(repoId, timeRange, signal);
   return response.data_points;
@@ -32,7 +27,7 @@ async function fetchChartDataPoints(
 export function useStarsChart(repoId: number) {
   const [timeRange, setTimeRange] = useState<TimeRange>("30d");
 
-  const query = useQuery<ChartDataPoint[], Error>({
+  const query = useQuery<StarHistoryPoint[], Error>({
     queryKey: queryKeys.starsChart.data(repoId, timeRange),
     queryFn: ({ signal }) => fetchChartDataPoints(repoId, timeRange, signal),
   });
@@ -44,6 +39,5 @@ export function useStarsChart(repoId: number) {
     load: loadStatus(query),
     timeRange,
     setTimeRange,
-    refetch: query.refetch,
   };
 }

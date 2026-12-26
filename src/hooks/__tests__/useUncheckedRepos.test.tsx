@@ -18,7 +18,6 @@ vi.mock("../../api/client", async (importOriginal) => ({
 
 const STATUS: SyncStatus = {
   last_sync_at: null,
-  running: false,
   last_snapshot_at: null,
   last_context_signal_at: null,
   last_signal_detection_at: null,

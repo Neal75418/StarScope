@@ -267,7 +267,9 @@ def test_the_time_is_shown_in_local_time():
 class TestTheMainFetch:
     async def test_a_background_round_sends_nothing_while_paused(self, test_db, caplog):
         caplog.set_level(logging.INFO)
-        _track(test_db)
+        just_fetched = _track(test_db)[0]
+        test_db.add(RepoSnapshot(repo_id=just_fetched.id, stars=1, snapshot_date=utc_now().date(), fetched_at=utc_now()))
+        test_db.commit()
         _pause(test_db)
         until = core_rate_limited_until(test_db, authenticated=True)
         assert until is not None
@@ -275,13 +277,13 @@ class TestTheMainFetch:
 
         with patch("services.scheduler.get_db_session", new=_db_ctx(test_db)), \
              patch("services.scheduler.fetch_repo_data", new_callable=AsyncMock) as fetch:
-            counts = await fetch_all_repos_job(skip_recent_minutes=0)
+            counts = await fetch_all_repos_job(skip_recent_minutes=30)
 
         assert fetch.await_count == 0
         assert counts is not None
         assert counts["rate_limited_until"] == local_time_text(until)
-        # 沒送出的算沒更新（同被限流停下時沒打的）
-        assert (counts["success"], counts["errors"]) == (0, 3)
+        # 沒送出的算沒更新（同被限流停下時沒打的）；剛抓過的本來就不用送，不算
+        assert (counts["success"], counts["errors"], counts["skipped"]) == (0, 2, 1)
         # 診斷頁：重開 app 之後這個行程沒有上一輪可看，要說是限流、到什麼時候
         error = str(get_scheduler_health()["last_fetch_error"])
         assert "速率限制" in error

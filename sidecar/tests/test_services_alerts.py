@@ -9,7 +9,6 @@ from db.models import AlertRule, TriggeredAlert, Signal, Repo
 from services.alerts import (
     evaluate_condition,
     check_all_alerts,
-    get_unacknowledged_alerts,
     acknowledge_alert,
 )
 # 單元測試直接呼叫模組的內部函式（測的是實作細節）
@@ -528,15 +527,6 @@ class TestCheckAllAlerts:
 
     # 「同 repo 多筆同型 Signal 取最新」不需要測：schema 的 UNIQUE(repo_id, signal_type) 讓這種狀態不可能存在，
     # signal_lookup 比 calculated_at 只是多一層保險
-
-
-class TestGetUnacknowledgedAlerts:
-    """get_unacknowledged_alerts 函式的測試。"""
-
-    def test_returns_empty_when_no_alerts(self, test_db):
-        """沒有警報時回傳空清單。"""
-        result = get_unacknowledged_alerts(test_db)
-        assert result == []
 
 
 class TestAcknowledgeAlert:

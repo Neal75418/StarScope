@@ -34,6 +34,10 @@ def _status(client) -> dict:
     return data
 
 
+def _lock_released(db) -> bool:
+    return not get_setting(AppSettingKey.STAR_SYNC_RUNNING, db)
+
+
 def _sync_via_settings_page(client, github: FakeGitHub) -> dict:
     with patch("routers.repos.get_github_service", return_value=github):
         response = client.post("/api/repos/sync")
@@ -307,14 +311,15 @@ def test_handling_the_list_while_a_sync_runs_is_refused(client, test_db):
 
     _tracked(test_db, 1, "a/one")
     _sync_via_settings_page(client, FakeGitHub(stars=[_star(3, "a/remote")]))
-    set_setting(AppSettingKey.STAR_SYNC_RUNNING, utc_now().isoformat(), test_db)
+    running_since = utc_now().isoformat()
+    set_setting(AppSettingKey.STAR_SYNC_RUNNING, running_since, test_db)
 
     response = _resolve_response(client, FakeGitHub(), "archive", ["a/one"])
 
     assert response.status_code == 409
     assert response.json()["code"] == "STAR_SYNC_RUNNING"
     # 被拒絕的不能放鎖：那是正在跑的同步的
-    assert _status(client)["running"] is True
+    assert get_setting(AppSettingKey.STAR_SYNC_RUNNING, test_db) == running_since
     row = test_db.query(Repo).filter(Repo.full_name == "a/one").one()
     assert row.unstarred_at is None
     assert _status(client)["pending_local_only"] == ["a/one"]
@@ -351,7 +356,7 @@ def test_a_longer_list_in_one_request_is_refused(client, test_db):
     assert row.unstarred_at is None
     status = _status(client)
     assert status["pending_local_only"] == ["a/one"]
-    assert status["running"] is False
+    assert _lock_released(test_db)
     # 剛好上限是收的
     assert _resolve_response(client, FakeGitHub(), "archive", too_many[:RESOLVE_MAX_NAMES_PER_REQUEST]).status_code == 200
 
@@ -374,7 +379,7 @@ def test_a_sync_started_while_the_list_is_handled_waits_its_turn(client, test_db
     assert during == ["already_running"]
     status = _status(client)
     assert status["pending_local_only"] == []
-    assert status["running"] is False
+    assert _lock_released(test_db)
 
 
 def test_handling_that_outlived_its_lock_writes_nothing_and_leaves_the_next_holder_alone(client, test_db, test_session_local):
@@ -521,7 +526,7 @@ def test_a_github_failure_partway_keeps_what_was_starred(client, test_db, failur
     test_db.expire_all()
     assert test_db.query(Repo).filter(Repo.github_id == 1).one().full_name == "a/one-new"
     status = _status(client)
-    assert status["running"] is False
+    assert _lock_released(test_db)
     assert status["pending_local_only"] == ["a/two", "a/three"]
     assert status["last_sync_at"] is None
 
@@ -550,5 +555,5 @@ def test_a_failure_that_is_not_from_github_keeps_nothing_half_done(client, test_
     test_db.expire_all()
     assert test_db.query(Repo).filter(Repo.github_id == 1).one().full_name == "a/one"
     status = _status(client)
-    assert status["running"] is False
+    assert _lock_released(test_db)
     assert status["pending_local_only"] == ["a/one", "a/two"]

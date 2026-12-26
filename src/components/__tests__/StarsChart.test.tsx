@@ -61,8 +61,6 @@ describe("StarsChart", () => {
       { date: "2024-01-22T00:00:00Z", stars: 221500, forks: 30300, open_issues: 0 },
       { date: "2024-01-29T00:00:00Z", stars: 222000, forks: 30400, open_issues: 0 },
     ],
-    min_stars: 220000,
-    max_stars: 222000,
   };
 
   beforeEach(() => {
@@ -219,8 +217,8 @@ describe("StarsChart", () => {
       can_backfill: true,
       current_stars: 100,
       max_stars_allowed: 5000,
-      has_backfilled_data: false,
-      backfilled_days: 0,
+      has_history: false,
+      history_days: 0,
       backfilled_rows: 0,
       message: "",
     });
@@ -260,8 +258,8 @@ describe("StarsChart", () => {
       can_backfill: true,
       current_stars: 100,
       max_stars_allowed: 5000,
-      has_backfilled_data: false,
-      backfilled_days: 0,
+      has_history: false,
+      history_days: 0,
       backfilled_rows: 0,
       message: "",
     });
@@ -298,8 +296,8 @@ describe("StarsChart", () => {
       can_backfill: true,
       current_stars: 100,
       max_stars_allowed: 5000,
-      has_backfilled_data: false,
-      backfilled_days: 0,
+      has_history: false,
+      history_days: 0,
       backfilled_rows: 0,
       message: "",
     });
@@ -326,7 +324,7 @@ describe("StarsChart", () => {
   it("shows empty state when data has less than 2 points", async () => {
     vi.mocked(apiClient.getStarsChart).mockResolvedValue({
       ...mockChartData,
-      data_points: [{ date: "2024-01-01T00:00:00Z", stars: 220000, forks: 30000, open_issues: 0 }],
+      data_points: [{ date: "2024-01-01T00:00:00Z", stars: 220000 }],
     });
 
     renderWithClient(<StarsChart repoId={1} />);

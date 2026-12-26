@@ -128,19 +128,6 @@ class TestReposEndpoints:
         assert data["data"]["language"] == "JavaScript"
         assert data["message"] == "Repository facebook/react added to watchlist"
 
-    def test_add_repo_via_url(self, client):
-        """用 GitHub URL 加入新的 repo。"""
-        with patch("routers.repos.get_github_service") as mock_gh:
-            mock_gh.return_value = _mock_github_service()
-
-            response = client.post("/api/repos", json={
-                "url": "https://github.com/facebook/react"
-            })
-
-        assert response.status_code == 201
-        data = response.json()
-        assert data["data"]["full_name"] == "facebook/react"
-
     def test_add_repo_duplicate(self, client, mock_repo):
         """加入已經存在的 repo 回 400。"""
         response = client.post("/api/repos", json={
@@ -155,12 +142,12 @@ class TestReposEndpoints:
     def test_add_repo_invalid_format(self, client):
         """格式不對（只有 name、沒有 owner）時加入 repo 回 422。"""
         response = client.post("/api/repos", json={"name": "invalid"})
-        assert response.status_code == 422  # 沒給 url 時，Pydantic model_validator 要求 owner 與 name 都要有
+        assert response.status_code == 422
 
     def test_add_repo_missing_fields(self, client):
         """缺必填欄位時加入 repo 回 422。"""
         response = client.post("/api/repos", json={})
-        assert response.status_code == 422  # Pydantic model_validator 要求 owner+name 或 url
+        assert response.status_code == 422
 
     def test_get_repo_success(self, client, mock_repo):
         """用 ID 取得單一 repo。"""
@@ -512,26 +499,10 @@ class TestInputValidation:
         assert response.status_code == 201
         assert mock_gh.return_value.get_repo.await_args.args == (owner, "test")
 
-    @pytest.mark.parametrize("suffix", ["?tab=readme-ov-file", "#readme", "/", "/issues?q=is%3Aopen", ".git", ".git?x=1"])
-    def test_the_rest_of_a_pasted_url_is_not_part_of_the_name(self, client, suffix):
-        """從瀏覽器複製的網址常帶著分頁或錨點：名稱只到那裡為止。"""
+    def test_spaces_around_the_owner_and_name_are_dropped(self, client):
         with patch("routers.repos.get_github_service") as mock_gh:
             mock_gh.return_value = _mock_github_service()
-            response = client.post("/api/repos", json={"url": f"https://github.com/facebook/react{suffix}"})
-
-        assert response.status_code == 201
-        assert mock_gh.return_value.get_repo.await_args.args == ("facebook", "react")
-
-    @pytest.mark.parametrize("body", [
-        {"owner": " facebook ", "name": " react "},
-        {"url": " https://github.com/facebook/react "},
-        {"url": "http://github.com/facebook/react"},
-        {"url": "github.com/facebook/react"},
-    ])
-    def test_every_way_to_write_the_repo_is_accepted(self, client, body):
-        with patch("routers.repos.get_github_service") as mock_gh:
-            mock_gh.return_value = _mock_github_service()
-            response = client.post("/api/repos", json=body)
+            response = client.post("/api/repos", json={"owner": " facebook ", "name": " react "})
 
         assert response.status_code == 201
         assert mock_gh.return_value.get_repo.await_args.args == ("facebook", "react")
@@ -551,67 +522,6 @@ class TestInputValidation:
             response = client.post("/api/repos", json={"owner": "valid", "name": "a" * 100})
 
         assert response.status_code == 201
-
-
-class TestSyncStatusRespectsLockExpiry:
-    def test_stale_lock_reads_not_running(self, client, test_db):
-        """行程被殺時鎖會殘留。只看是不是空字串的話，狀態端點會把過期的鎖也回報成同步中：
-        過期規則只在 star_sync 定義（STALE_LOCK_MINUTES），狀態端點要用同一套。"""
-        from datetime import timedelta
-        from services.settings import set_setting
-        from db.models import AppSettingKey
-        from utils.time import utc_now  # 生產寫入的是 naive UTC，fixture 必須同型
-
-        stale = (utc_now() - timedelta(minutes=11)).isoformat()
-        set_setting(AppSettingKey.STAR_SYNC_RUNNING, stale, test_db)
-
-        body = client.get("/api/repos/sync/status").json()["data"]
-        assert body["running"] is False
-
-    def test_fresh_lock_reads_running(self, client, test_db):
-        from services.settings import set_setting
-        from db.models import AppSettingKey
-        from utils.time import utc_now
-
-        set_setting(AppSettingKey.STAR_SYNC_RUNNING, utc_now().isoformat(), test_db)
-
-        body = client.get("/api/repos/sync/status").json()["data"]
-        assert body["running"] is True
-
-    @pytest.mark.parametrize(
-        ("offset_hours", "minutes_ago", "running"),
-        [
-            pytest.param(0, 1, True, id="fresh-utc"),
-            # 照字面的時分比的話，下面第一筆會變成八小時前、被當成過期；第二筆會落在未來、被當成還沒過期
-            pytest.param(-8, 1, True, id="fresh-wall-clock-hours-behind"),
-            pytest.param(8, 11, False, id="stale-wall-clock-hours-ahead"),
-        ],
-    )
-    def test_a_lock_with_an_offset_is_the_same_moment(self, client, test_db, offset_hours, minutes_ago, running):
-        """寫入的是 naive 的 UTC，讀到帶時區的也照那個時刻比：直接相減會丟 TypeError，狀態端點回 500、每一輪同步都失敗"""
-        from datetime import datetime, timedelta, timezone
-        from services.settings import set_setting
-        from db.models import AppSettingKey
-
-        at = datetime.now(timezone(timedelta(hours=offset_hours))) - timedelta(minutes=minutes_ago)
-        set_setting(AppSettingKey.STAR_SYNC_RUNNING, at.isoformat(), test_db)
-
-        body = client.get("/api/repos/sync/status").json()["data"]
-        assert body["running"] is running
-
-    @pytest.mark.parametrize("raw", [
-        pytest.param("not a timestamp", id="garbage"),
-        pytest.param("0001-01-01T00:00:00+14:00", id="out-of-range-in-utc"),
-    ])
-    def test_an_unreadable_lock_reads_not_running(self, client, test_db, raw):
-        """寧可多跑一輪，也不要永久卡死"""
-        from services.settings import set_setting
-        from db.models import AppSettingKey
-
-        set_setting(AppSettingKey.STAR_SYNC_RUNNING, raw, test_db)
-
-        body = client.get("/api/repos/sync/status").json()["data"]
-        assert body["running"] is False
 
 
 class TestSyncStatusLastSnapshotAt:

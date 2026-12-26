@@ -60,7 +60,6 @@ beforeEach(() => {
     last_signal_detection_at: null,
     last_triggered_alert_at: null,
     last_snapshot_cleanup_at: null,
-    running: false,
     pending_local_only: [],
     name_held: [],
     name_held_by_deleted: [],

@@ -76,7 +76,6 @@ class TestEarlySignalsEndpoints:
         summary = data["data"]
         assert summary["total_active"] == 0
         assert summary["by_type"] == {}
-        assert summary["by_severity"] == {}
         assert summary["repos_with_signals"] == 0
 
     def test_get_repo_signals_not_found(self, client):

@@ -18,8 +18,8 @@ const readyStatus: apiClient.BackfillStatus = {
   can_backfill: true,
   current_stars: 100,
   max_stars_allowed: 5000,
-  has_backfilled_data: false,
-  backfilled_days: 0,
+  has_history: false,
+  history_days: 0,
   backfilled_rows: 0,
   message: "Ready to backfill",
 };
@@ -75,8 +75,8 @@ describe("useBackfillStatus", () => {
     can_backfill: true,
     current_stars: 100,
     max_stars_allowed: 5000,
-    has_backfilled_data: false,
-    backfilled_days: 0,
+    has_history: false,
+    history_days: 0,
     backfilled_rows: 0,
     message: "Ready to backfill",
   };

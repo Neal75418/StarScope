@@ -461,13 +461,12 @@ def test_batch_reports_why_each_repo_was_not_added(client, test_db, monkeypatch,
 
 
 @pytest.mark.parametrize("entry, full_name", [
-    ({"url": "https://github.com/bad.owner/b"}, "bad.owner/b"),
-    ({"url": "https://github.com/x\n/b"}, "x\n/b"),
-    ({"url": "https://github.com/x/b\n?c"}, "x/b\n"),
     ({"owner": "bad.owner", "name": "b"}, "bad.owner/b"),
+    ({"owner": "x\ny", "name": "b"}, "x\ny/b"),
     ({"owner": "x" * 40, "name": "b"}, f"{'x' * 40}/b"),
     ({"owner": "x", "name": "b c"}, "x/b c"),
-    ({"owner": "", "name": "b"}, "b"),
+    ({"owner": "", "name": "b"}, "/b"),
+    ({"owner": "x", "name": ""}, "x/"),
 ])
 def test_batch_reports_an_unusable_entry_as_an_invalid_name(client, test_db, fake_github, entry, full_name):
     """名稱不合法的那一筆算沒加入，原因是名稱不對、不拿去問 GitHub；其餘照常加入，不會整批退回。"""

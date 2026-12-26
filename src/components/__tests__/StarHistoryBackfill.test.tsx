@@ -65,8 +65,8 @@ describe("StarHistoryBackfill", () => {
         can_backfill: true,
         current_stars: 100,
         max_stars_allowed: 5000,
-        has_backfilled_data: false,
-        backfilled_days: 0,
+        has_history: false,
+        history_days: 0,
         backfilled_rows: 0,
         message: "",
       })
@@ -161,8 +161,8 @@ describe("StarHistoryBackfill", () => {
           can_backfill: true,
           current_stars: 100,
           max_stars_allowed: 5000,
-          has_backfilled_data: false,
-          backfilled_days: 0,
+          has_history: false,
+          history_days: 0,
           backfilled_rows: 0,
           message: "",
         }))
@@ -195,14 +195,14 @@ describe("StarHistoryBackfill", () => {
     ["keeps saying it is unclear when only a fetch added a row", 11, 0, true],
   ])("after a backfill got no response, %s", async (_label, daysAfter, rowsAfter, stillUnclear) => {
     // 接線：回填動作拿到的是讀到的狀態裡回填新建的列數（按下去時與重讀之後），不是全部的快照列
-    const status = (backfilled_days: number, backfilled_rows: number) => ({
+    const status = (history_days: number, backfilled_rows: number) => ({
       repo_id: 1,
       repo_name: "test/repo",
       can_backfill: true,
       current_stars: 100,
       max_stars_allowed: 5000,
-      has_backfilled_data: backfilled_days > 1,
-      backfilled_days,
+      has_history: history_days > 1,
+      history_days,
       backfilled_rows,
       message: "",
     });
@@ -248,8 +248,8 @@ describe("StarHistoryBackfill", () => {
       can_backfill: true,
       current_stars: 100,
       max_stars_allowed: 5000,
-      has_backfilled_data: false,
-      backfilled_days: 0,
+      has_history: false,
+      history_days: 0,
       backfilled_rows: 0,
       message: "",
     });

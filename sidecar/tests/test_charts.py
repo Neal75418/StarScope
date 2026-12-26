@@ -25,8 +25,6 @@ class TestChartEndpoints:
             # 由舊到新、到今天為止，每一點的日期與星數是同一筆快照的
             assert [(p["date"], p["stars"]) for p in data["data_points"]] == [
                 (s.snapshot_date.isoformat(), s.stars) for s in snapshots[-expected:]]
-            assert data["min_stars"] == data["data_points"][0]["stars"]
-            assert data["max_stars"] == 2500
 
     def test_each_range_covers_its_days(self, client, test_db, mock_repo):
         """31 天的 fixture 分不出 30d 與 90d：放 120 天，三個範圍各自含今天往回 N 天"""

@@ -36,8 +36,9 @@ class BackfillStatus(BaseModel):
     can_backfill: bool
     current_stars: int
     max_stars_allowed: int
-    has_backfilled_data: bool
-    backfilled_days: int
+    # 有沒有歷史資料（兩個以上的快照日）與幾天：抓取與回填寫下的都算
+    has_history: bool
+    history_days: int
     # 回填新建的列（不是觀測列，見 RepoSnapshot.observed）：抓取不會讓它變多，前端逾時之後拿它確認回填後來做完了
     backfilled_rows: int
     message: str
@@ -68,8 +69,6 @@ class StarHistoryResponse(BaseModel):
     repo_id: int
     repo_name: str
     history: list[StarHistoryPoint]
-    is_backfilled: bool
-    total_points: int
 
 
 class PortfolioHistoryPoint(BaseModel):
@@ -85,7 +84,6 @@ class PortfolioHistoryPoint(BaseModel):
 class PortfolioHistoryResponse(BaseModel):
     """所有追蹤 repo 的聚合 star 歷史。"""
     history: list[PortfolioHistoryPoint]
-    total_points: int
     days: int
 
 
@@ -135,7 +133,6 @@ def get_portfolio_history(
 
     return success_response(data=PortfolioHistoryResponse(
         history=history,
-        total_points=len(history),
         days=days,
     ))
 
@@ -264,7 +261,6 @@ def get_backfill_status(
     ).count()
 
     can_backfill = current_stars <= MAX_STARS_FOR_BACKFILL
-    has_data = snapshot_count > 1  # 兩筆以上就算，不分抓取或回填寫下的；只算回填的看 backfilled_rows
 
     if can_backfill:
         message = "Repository is eligible for star history backfill."
@@ -277,8 +273,8 @@ def get_backfill_status(
         can_backfill=can_backfill,
         current_stars=current_stars,
         max_stars_allowed=MAX_STARS_FOR_BACKFILL,
-        has_backfilled_data=has_data,
-        backfilled_days=snapshot_count,
+        has_history=snapshot_count > 1,
+        history_days=snapshot_count,
         backfilled_rows=backfilled_rows,
         message=message,
     )
@@ -416,18 +412,9 @@ def get_star_history(
         for s in snapshots
     ]
 
-    # 只看最舊的一筆是不是在 30 天以前：App 自己抓了超過 30 天的 repo 也會是 True，不代表回填過
-    is_backfilled = False
-    if history:
-        oldest = history[0].date
-        today = utc_now().date()
-        is_backfilled = (today - oldest).days > 30
-
     history_data = StarHistoryResponse(
         repo_id=repo.id,
         repo_name=repo.full_name,
         history=history,
-        is_backfilled=is_backfilled,
-        total_points=len(history),
     )
     return success_response(data=history_data)

@@ -13,11 +13,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from schemas.time import to_utc_iso
-from db.models import (
-    Repo, RepoSnapshot, Signal, TriggeredAlert,
-    EarlySignal, ContextSignal,
-)
-from constants import SignalType, ContextSignalType
+from db.models import ContextSignal, Repo, RepoSnapshot
+from constants import ContextSignalType
 from utils.time import utc_today
 
 logger = logging.getLogger(__name__)
@@ -28,18 +25,14 @@ def _fetch_snapshot_deltas(
     period_start: date,
     period_end: date,
     days: int = 7,
-) -> tuple[dict[int, int], dict[int, int], int]:
-    """取得每個 repo 的最新 / N 天前快照並計算星數差異。
-
-    Returns:
-        ``(latest_map, repo_deltas, total_new_stars)``
-    """
+) -> dict[int, int]:
+    """每個比得了的 repo 從 N 天前到今天的星數差，``{repo_id: 差值}``。"""
     # 「最新」端要求精確落在 period_end（今天），與 analyzer.calculate_delta 的
     # current_snapshot 一致（backtrack=0，見 _find_snapshot(snap_by_date, today, 0)）。
     # 用不設下限的 func.max 取「這個 repo 有史以來最新一筆」的話，抓取斷了好幾天
     # 的 repo 會拿過期快照冒充「最新」，跟更早的基準配對出一個涵蓋範圍遠超過
     # 宣稱窗口的 delta（例如「7 天」實際跨了 12 天），而且畫面上看不出任何異常。
-    # join Repo 讓 soft_delete 的封存條件排除封存 repo：否則它的星數算進總數、還以 "unknown" 出現在漲跌榜
+    # join Repo 讓 soft_delete 的封存條件排除封存 repo：否則它的星數也算進總數
     latest_snapshots = (
         db.query(RepoSnapshot)
         .join(RepoSnapshot.repo)
@@ -79,117 +72,14 @@ def _fetch_snapshot_deltas(
     old_map: dict[int, int] = {s.repo_id: s.stars for s in old_snapshots}
 
     # 每個 repo 的星數差值。沒有今天的快照，或 N 天前（days）與再往前 backtrack_limit 天內都沒有快照的 repo，不會出現在這裡——
-    # 呼叫端要靠 len(repo_deltas) 才分得出「淨變化是 0」與「沒有東西可比」，
-    # 光看 total_new_stars 兩者都是 0。
+    # 呼叫端要靠它的長度才分得出「淨變化是 0」與「沒有東西可比」，光看加總兩者都是 0。
     repo_deltas: dict[int, int] = {}
     for repo_id, current_stars in latest_map.items():
         old_stars = old_map.get(repo_id)
         if old_stars is not None:
             repo_deltas[repo_id] = current_stars - old_stars
 
-    total_new_stars = sum(repo_deltas.values())
-
-    return latest_map, repo_deltas, total_new_stars
-
-
-def _preload_signal_and_repo_maps(
-    db: Session,
-) -> tuple[dict[int, dict[str, float]], dict[int, Repo]]:
-    """預載每個 repo 的 velocity、trend、acceleration 與 repo 資訊，回傳 ``(signal_map, repo_info)``。
-
-    要用別種訊號時先加進這裡的查詢：沒載入的種類在 signal_map 裡查不到。
-    """
-    # join Repo：封存 repo 的訊號不能算進加速／減速的 repo 數
-    all_signals = db.query(Signal).join(Signal.repo).filter(
-        Signal.signal_type.in_([SignalType.VELOCITY, SignalType.TREND, SignalType.ACCELERATION])
-    ).all()
-    signal_map: dict[int, dict[str, float]] = {}
-    for sig in all_signals:
-        signal_map.setdefault(sig.repo_id, {})[sig.signal_type] = sig.value
-
-    repos = db.query(Repo).all()
-    repo_info: dict[int, Repo] = {r.id: r for r in repos}
-
-    return signal_map, repo_info
-
-
-def _build_repo_summary(
-    repo_id: int,
-    repo_info: dict[int, Repo],
-    latest_map: dict[int, int],
-    repo_deltas: dict[int, int],
-    signal_map: dict[int, dict[str, float]],
-) -> dict[str, Any]:
-    """組裝單一 repo 的摘要資訊。"""
-    repo = repo_info.get(repo_id)
-    sigs = signal_map.get(repo_id, {})
-    return {
-        "repo_id": repo_id,
-        "full_name": repo.full_name if repo else "unknown",
-        "stars": latest_map.get(repo_id, 0),
-        "stars_delta_7d": repo_deltas.get(repo_id, 0),
-        "velocity": round(sigs.get(SignalType.VELOCITY, 0), 2),
-        "trend": int(sigs.get(SignalType.TREND, 0)),
-    }
-
-
-def _find_top_movers(
-    repo_deltas: dict[int, int],
-    repo_info: dict[int, Repo],
-    latest_map: dict[int, int],
-    signal_map: dict[int, dict[str, float]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """找出星數增長前 5 名與衰退前 3 名的 repo。
-
-    Returns:
-        ``(top_gainers, top_losers)``
-    """
-    sorted_by_delta = sorted(repo_deltas.items(), key=lambda x: x[1], reverse=True)
-    top_gainers = [
-        _build_repo_summary(rid, repo_info, latest_map, repo_deltas, signal_map)
-        for rid, _ in sorted_by_delta[:5]
-        if repo_deltas[rid] > 0
-    ]
-
-    top_losers = [
-        _build_repo_summary(rid, repo_info, latest_map, repo_deltas, signal_map)
-        for rid, delta in reversed(sorted_by_delta)
-        if delta < 0
-    ][:3]
-
-    return top_gainers, top_losers
-
-
-def _get_alert_and_signal_stats(
-    db: Session,
-    week_ago: datetime,
-) -> tuple[int, int, dict[str, int]]:
-    """查詢本週觸發的警報與偵測到的早期訊號。
-
-    Returns:
-        ``(alerts_triggered, early_signals_detected, early_signals_by_type)``
-    """
-    # 兩個計數都 join Repo：封存 repo 的警報與訊號不算進本週的數字
-    alerts_triggered: int = (
-        db.query(func.count(TriggeredAlert.id))
-        .join(TriggeredAlert.repo)
-        .filter(TriggeredAlert.triggered_at >= week_ago)
-        .scalar()
-        or 0
-    )
-
-    early_signals = (
-        db.query(EarlySignal)
-        .join(EarlySignal.repo)
-        .filter(EarlySignal.detected_at >= week_ago)
-        .all()
-    )
-    early_signals_detected = len(early_signals)
-    early_signals_by_type: dict[str, int] = {}
-    for es in early_signals:
-        early_signals_by_type[es.signal_type] = early_signals_by_type.get(es.signal_type, 0) + 1
-
-    return alerts_triggered, early_signals_detected, early_signals_by_type
+    return repo_deltas
 
 
 def _get_hn_mentions(
@@ -225,25 +115,6 @@ def _get_hn_mentions(
         }
         for hn in hn_signals
     ]
-
-
-def _count_acceleration(
-    signal_map: dict[int, dict[str, float]],
-) -> tuple[int, int]:
-    """統計加速 / 減速中的 repo 數量。
-
-    Returns:
-        ``(accelerating, decelerating)``
-    """
-    accelerating = 0
-    decelerating = 0
-    for sigs in signal_map.values():
-        acc = sigs.get(SignalType.ACCELERATION, 0)
-        if acc > 0:
-            accelerating += 1
-        elif acc < 0:
-            decelerating += 1
-    return accelerating, decelerating
 
 
 def _get_releases(
@@ -301,29 +172,19 @@ def get_weekly_summary(db: Session, days: int = 7) -> dict[str, Any]:
     week_ago = datetime.combine(period_start, datetime.min.time())
 
     total_repos: int = db.query(func.count(Repo.id)).scalar() or 0
-    latest_map, repo_deltas, total_new_stars = _fetch_snapshot_deltas(db, baseline_date, period_end, days)
-    signal_map, repo_info = _preload_signal_and_repo_maps(db)
-    top_gainers, top_losers = _find_top_movers(repo_deltas, repo_info, latest_map, signal_map)
-    alerts_triggered, early_signals_detected, early_signals_by_type = _get_alert_and_signal_stats(db, week_ago)
+    repo_deltas = _fetch_snapshot_deltas(db, baseline_date, period_end, days)
+    repo_info: dict[int, Repo] = {r.id: r for r in db.query(Repo).all()}
     hn_mentions = _get_hn_mentions(db, week_ago, repo_info)
     releases = _get_releases(db, week_ago, repo_info)
-    accelerating, decelerating = _count_acceleration(signal_map)
 
     return {
         "period_start": period_start.isoformat(),
         "period_end": period_end.isoformat(),
         "total_repos": total_repos,
-        "total_new_stars": total_new_stars,
-        # 有幾個 repo 算得出差值（條件見 _fetch_snapshot_deltas）。0 代表 total_new_stars 與
-        # top_gainers/top_losers 全都不具意義——不是「這段期間沒動」，是還沒得比。
+        "total_new_stars": sum(repo_deltas.values()),
+        # 有幾個 repo 算得出差值（條件見 _fetch_snapshot_deltas）。0 代表 total_new_stars 沒有意義：
+        # 不是「這段期間沒動」，是還沒得比。
         "repos_compared": len(repo_deltas),
-        "top_gainers": top_gainers,
-        "top_losers": top_losers,
-        "alerts_triggered": alerts_triggered,
-        "early_signals_detected": early_signals_detected,
-        "early_signals_by_type": early_signals_by_type,
         "hn_mentions": hn_mentions,
         "releases": releases,
-        "accelerating": accelerating,
-        "decelerating": decelerating,
     }

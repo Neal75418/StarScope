@@ -58,10 +58,9 @@ class EarlySignalListResponse(BaseModel):
 
 
 class SignalSummary(BaseModel):
-    """依類型與嚴重等級的訊號摘要。"""
+    """活躍訊號的摘要。"""
     total_active: int
     by_type: dict
-    by_severity: dict
     repos_with_signals: int
     # 「沒有訊號」有兩種：檢查跑過但沒東西，以及某些檢查還沒有足夠歷史。
     # breakout 需要 stars_delta_30d，而那需要 30 天前的快照——剛加入、沒回填過 star 歷史的專案，
@@ -225,14 +224,6 @@ def get_signal_summary(
     for signal_type, count in type_counts:
         by_type[signal_type] = count
 
-    by_severity = {}
-    severity_counts = active_query.with_entities(
-        EarlySignal.severity,
-        func.count(EarlySignal.id)
-    ).group_by(EarlySignal.severity).all()
-    for severity, count in severity_counts:
-        by_severity[severity] = count
-
     repos_with_signals = active_query.with_entities(
         EarlySignal.repo_id
     ).distinct().count()
@@ -241,7 +232,6 @@ def get_signal_summary(
     summary = SignalSummary(
         total_active=total_active,
         by_type=by_type,
-        by_severity=by_severity,
         repos_with_signals=repos_with_signals,
         snapshot_days_covered=_snapshot_days_covered(db),
         detection_ran=repos_checked is not None,

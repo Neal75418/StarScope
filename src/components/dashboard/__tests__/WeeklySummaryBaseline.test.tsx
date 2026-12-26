@@ -1,6 +1,6 @@
 /**
  * 「近 7 天摘要」在沒有 7 天前快照可比時，不能講得像已經比過了。
- * 那時後端的總和是 0，跟「比過、沒有變動」的 0 分不出來，要看 repos_compared。另外驗不畫訊號總覽。
+ * 那時後端的總和是 0，跟「比過、沒有變動」的 0 分不出來，要看 repos_compared。
  */
 
 import { describe, it, expect, vi } from "vitest";
@@ -39,15 +39,8 @@ function summary(overrides: Partial<WeeklySummaryResponse> = {}): WeeklySummaryR
     total_repos: 94,
     total_new_stars: 0,
     repos_compared: 94,
-    top_gainers: [],
-    top_losers: [],
-    alerts_triggered: 0,
-    early_signals_detected: 0,
-    early_signals_by_type: {},
     hn_mentions: [],
     releases: [],
-    accelerating: 0,
-    decelerating: 0,
     ...overrides,
   };
 }
@@ -94,24 +87,5 @@ describe("WeeklySummary against an older sidecar", () => {
     renderWith(withoutField as WeeklySummaryResponse);
 
     expect(screen.getByTestId("weekly-total-stars")).toHaveTextContent(/not comparable/i);
-  });
-});
-
-describe("WeeklySummary signals overview", () => {
-  it("不渲染訊號總覽——那四個數字都有更好的去處", () => {
-    // 訊號總覽只有數字，點不進去、也看不出是哪幾個。要看是哪幾個：警報在「自上次以來」（上次看過之後的），
-    // 早期訊號在「訊號焦點」（最多 5 則）。
-    // 四個都用畫面上別處不會有的數字
-    const { container } = renderWith(
-      summary({
-        alerts_triggered: 701,
-        early_signals_detected: 702,
-        accelerating: 703,
-        decelerating: 704,
-      })
-    );
-
-    expect(screen.getByTestId("weekly-releases")).toBeInTheDocument();
-    expect(container).not.toHaveTextContent(/70[1-4]/);
   });
 });

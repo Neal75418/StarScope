@@ -540,12 +540,3 @@ def release_sync_lock(db: Session, stamp: str) -> None:
         # 兩邊重疊過，留下紀錄才查得到（寫入前的確認見 confirm_sync_lock）
         logger.warning("[Star 同步] 鎖在放掉之前已經不是自己的（這一輪做到鎖過期被別人接手，例如中途系統睡眠；或兩個行程幾乎同時拿鎖），"
                        "不替對方放鎖")
-
-
-def sync_is_running(db: Session) -> bool:
-    """同步是否進行中——含 10 分鐘過期判斷。
-
-    只用 bool(非空字串) 判斷的話，行程被殺後殘留的鎖過期了，sync/status 端點還會回報同步中；
-    這裡把 _lock_is_held 的同一套規則開放給查詢端。
-    """
-    return _lock_is_held(get_setting(AppSettingKey.STAR_SYNC_RUNNING, db))

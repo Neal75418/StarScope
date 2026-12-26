@@ -27,11 +27,6 @@ vi.mock("../../../hooks/useWeeklySummary", () => ({
       total_repos: 5,
       total_new_stars: 1000,
       repos_compared: 5,
-      top_gainers: [],
-      top_losers: [],
-      alerts_triggered: 0,
-      early_signals_detected: 0,
-      early_signals_by_type: {},
       hn_mentions: [
         {
           repo_id: 1,
@@ -49,8 +44,6 @@ vi.mock("../../../hooks/useWeeklySummary", () => ({
         },
       ],
       releases: [],
-      accelerating: 1,
-      decelerating: 0,
     },
     // 元件用 loadStatus 讀這些欄位
     isError: false,

@@ -2,7 +2,7 @@
 
 這幾處對封存的 repo 有特別處理，少了那段處理就會：
 
-- 相似推薦（services/recommender.py 的 find_similar_repos 與 get_personalized_recommendations）：
+- 相似推薦（services/recommender.py 的 get_personalized_recommendations）：
   指向封存 repo 的 relationship 載入成 None，沒先濾掉就當 Repo 用，AttributeError
 - 比較（routers/comparison.py）：把封存的當成不存在，整個請求 404，而不是少一項
 - 新增 repo（routers/repos.py）：存在性檢查看不到封存的列，INSERT 撞 full_name 唯一鍵回 500
@@ -41,20 +41,6 @@ def archived_and_live(test_db):
                value=9.0, calculated_at=utc_now())])
     test_db.commit()
     return live, gone
-
-
-def test_find_similar_repos_survives_an_archived_target(test_db, archived_and_live):
-    """關聯載入回 None——直接當 Repo 用會 AttributeError。"""
-    from services.recommender import find_similar_repos
-
-    live, gone = archived_and_live
-    test_db.add(SimilarRepo(repo_id=live.id, similar_repo_id=gone.id,
-                            similarity_score=0.9))
-    test_db.commit()
-
-    results = find_similar_repos(live.id, test_db)
-
-    assert all(r["full_name"] != "a/gone" for r in results)
 
 
 def test_personalized_recommendations_survive_an_archived_target(test_db,

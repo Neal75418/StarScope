@@ -55,15 +55,8 @@ function renderWith(releases: WeeklyRelease[], unchecked: UncheckedRepos | null 
     total_repos: 94,
     total_new_stars: 0,
     repos_compared: 94,
-    top_gainers: [],
-    top_losers: [],
-    alerts_triggered: 0,
-    early_signals_detected: 0,
-    early_signals_by_type: {},
     hn_mentions: [],
     releases,
-    accelerating: 0,
-    decelerating: 0,
   } satisfies WeeklySummaryResponse;
 
   const client = createTestQueryClient();
@@ -115,15 +108,8 @@ describe("WeeklySummary releases", () => {
       total_repos: 94,
       total_new_stars: 0,
       repos_compared: 94,
-      top_gainers: [],
-      top_losers: [],
-      alerts_triggered: 0,
-      early_signals_detected: 0,
-      early_signals_by_type: {},
       hn_mentions: [],
       releases: [],
-      accelerating: 0,
-      decelerating: 0,
     } satisfies WeeklySummaryResponse;
     state.data = withoutField;
 

@@ -335,7 +335,6 @@ describe("useDigest", () => {
     // HN 與新版本的排程不持有抓取的鎖：抓取結束（fetch_in_progress 轉 false）那一刻還沒寫進去
     const status = (last_context_signal_at: string | null): SyncStatus => ({
       last_sync_at: null,
-      running: false,
       last_snapshot_at: null,
       last_context_signal_at,
       last_signal_detection_at: null,
@@ -455,7 +454,6 @@ describe("useDigest", () => {
       last_context_signal_at: string | null
     ): SyncStatus => ({
       last_sync_at: null,
-      running: false,
       last_snapshot_at,
       last_context_signal_at,
       last_signal_detection_at: null,

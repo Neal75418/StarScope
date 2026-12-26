@@ -13,7 +13,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
-import { ChartDataPoint } from "../api/client";
+import type { StarHistoryPoint } from "../api/client";
 import { formatNumber, formatChartDate, formatCalendarDate } from "../utils/format";
 import { useStarsChart, TimeRange } from "../hooks/useStarsChart";
 import { LoadError } from "./LoadError";
@@ -65,7 +65,7 @@ function TimeRangeSelector({ current, onChange, labels }: TimeRangeSelectorProps
   );
 }
 
-function ChartContent({ data }: { data: ChartDataPoint[] }) {
+function ChartContent({ data }: { data: StarHistoryPoint[] }) {
   const { t } = useI18n();
   return (
     <ResponsiveContainer width="100%" height={STARS_CHART_HEIGHT}>

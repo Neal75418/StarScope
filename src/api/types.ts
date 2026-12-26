@@ -50,9 +50,8 @@ export interface RepoListResponse {
 }
 
 export interface RepoCreate {
-  owner?: string;
-  name?: string;
-  url?: string;
+  owner: string;
+  name: string;
 }
 
 /**
@@ -123,9 +122,11 @@ export interface BackfillStatus {
   can_backfill: boolean;
   current_stars: number;
   max_stars_allowed: number;
-  has_backfilled_data: boolean;
-  backfilled_days: number;
-  /** 回填新建的列數：抓取不會讓它變多（backfilled_days 是全部的快照列，抓取每個 UTC 日也加一列） */
+  /** 有兩天以上的快照，不論是回填的還是每天抓取累積的 */
+  has_history: boolean;
+  /** 有幾天的快照：回填的與每天抓取的都算 */
+  history_days: number;
+  /** 回填新建的列數：抓取不會讓它變多（history_days 是全部的快照列，抓取每個 UTC 日也加一列） */
   backfilled_rows: number;
   message: string;
 }
@@ -153,8 +154,6 @@ export interface StarHistoryResponse {
   repo_id: number;
   repo_name: string;
   history: StarHistoryPoint[];
-  is_backfilled: boolean;
-  total_points: number;
 }
 
 // 圖表型別
@@ -162,7 +161,6 @@ export interface StarHistoryResponse {
 /**
  * 比較圖表：數字是 null 時不能當成 0。正規化且基期為 0 的算不出百分比（整條都是 null），回填的日子沒有 forks 與 open_issues。
  * 畫的時候把中間的 null 連過去，開頭與結尾的那幾天沒有線，整條都是 null 就整條不畫。
- * 星數圖表：只有 stars 能用。回填的日子 forks 是 0 不是 null，後端也不回 open_issues；「全部」的這兩欄由 useStarsChart 填 0
  */
 export interface ChartDataPoint {
   date: string;
@@ -175,9 +173,7 @@ export interface StarsChartResponse {
   repo_id: number;
   repo_name: string;
   time_range: string;
-  data_points: ChartDataPoint[];
-  min_stars: number;
-  max_stars: number;
+  data_points: StarHistoryPoint[];
 }
 
 // API 錯誤類別
@@ -311,7 +307,6 @@ export interface EarlySignalListResponse {
 export interface SignalSummary {
   total_active: number;
   by_type: Record<string, number>;
-  by_severity: Record<string, number>;
   repos_with_signals: number;
   /**
    * 最早的快照到今天涵蓋幾天。用來區分「檢查過但沒訊號」與「某些檢查的歷史還不夠」：
@@ -500,15 +495,6 @@ export interface SearchFilters {
 
 // 週報摘要型別
 
-export interface WeeklyRepoSummary {
-  repo_id: number;
-  full_name: string;
-  stars: number;
-  stars_delta_7d: number;
-  velocity: number;
-  trend: number;
-}
-
 export interface WeeklyHNMention {
   repo_id: number;
   repo_name: string;
@@ -534,19 +520,12 @@ export interface WeeklySummaryResponse {
   total_repos: number;
   total_new_stars: number;
   /** 有幾個 repo 算得出星數差值：今天有快照，days 天前（或再往前幾天內）也有。條件見 weekly_summary.py 的
-   *  _fetch_snapshot_deltas。0 時 total_new_stars、top_gainers、top_losers 都不具意義。
+   *  _fetch_snapshot_deltas。0 時 total_new_stars 不具意義。
    *  標成 optional 是因為舊版 sidecar 不會回這個欄位（開發時前後端版本會錯開），
    *  消費端必須把「缺席」和 0 當同一件事處理。 */
   repos_compared?: number;
-  top_gainers: WeeklyRepoSummary[];
-  top_losers: WeeklyRepoSummary[];
-  alerts_triggered: number;
-  early_signals_detected: number;
-  early_signals_by_type: Record<string, number>;
   hn_mentions: WeeklyHNMention[];
   releases: WeeklyRelease[];
-  accelerating: number;
-  decelerating: number;
 }
 
 // 對比模式型別
@@ -587,7 +566,6 @@ export interface PortfolioHistoryPoint {
 
 export interface PortfolioHistoryResponse {
   history: PortfolioHistoryPoint[];
-  total_points: number;
   days: number;
 }
 
@@ -795,7 +773,6 @@ export interface UncheckedRepos {
 
 export interface SyncStatus {
   last_sync_at: string | null;
-  running: boolean;
   /** 最新快照的寫入時間：背景抓取（排程、launchd 收集器）不會通知前端，變了就重讀追蹤清單與儀表板 */
   last_snapshot_at: string | null;
   /** 最新情境訊號（HN、新版本）的寫入時間：由另外的排程寫，快照時間不會跟著變 */

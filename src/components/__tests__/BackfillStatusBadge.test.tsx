@@ -11,11 +11,11 @@ const mockT = {
 } as unknown as TranslationKeys;
 
 describe("BackfillStatusBadge", () => {
-  it("shows eligible message when has_backfilled_data is false", () => {
+  it("shows eligible message when has_history is false", () => {
     render(
       <BackfillStatusBadge
         repoId={1}
-        status={{ has_backfilled_data: false, can_backfill: true }}
+        status={{ has_history: false, history_days: 0 }}
         lastUpdated={null}
         lastUpdatedText=""
         t={mockT}
@@ -26,11 +26,11 @@ describe("BackfillStatusBadge", () => {
     expect(screen.getByText("Eligible for backfill")).toHaveClass("eligible");
   });
 
-  it("shows backfilled message when has_backfilled_data is true", () => {
+  it("shows backfilled message when has_history is true", () => {
     render(
       <BackfillStatusBadge
         repoId={1}
-        status={{ has_backfilled_data: true, backfilled_days: 30, can_backfill: false }}
+        status={{ has_history: true, history_days: 30 }}
         lastUpdated={null}
         lastUpdatedText=""
         t={mockT}
@@ -46,7 +46,7 @@ describe("BackfillStatusBadge", () => {
     render(
       <BackfillStatusBadge
         repoId={1}
-        status={{ has_backfilled_data: false, can_backfill: true }}
+        status={{ has_history: false, history_days: 0 }}
         lastUpdated={lastUpdated}
         lastUpdatedText="5m ago"
         t={mockT}
@@ -61,7 +61,7 @@ describe("BackfillStatusBadge", () => {
     const { container } = render(
       <BackfillStatusBadge
         repoId={1}
-        status={{ has_backfilled_data: false, can_backfill: true }}
+        status={{ has_history: false, history_days: 0 }}
         lastUpdated={null}
         lastUpdatedText=""
         t={mockT}
@@ -76,7 +76,7 @@ describe("BackfillStatusBadge", () => {
     render(
       <BackfillStatusBadge
         repoId={1}
-        status={{ has_backfilled_data: false, can_backfill: true }}
+        status={{ has_history: false, history_days: 0 }}
         lastUpdated={lastUpdated}
         lastUpdatedText="5m ago"
         t={mockT}
@@ -88,20 +88,5 @@ describe("BackfillStatusBadge", () => {
       "title",
       lastUpdated.toLocaleString("zh-TW")
     );
-  });
-
-  it("handles undefined backfilled_days gracefully", () => {
-    render(
-      <BackfillStatusBadge
-        repoId={1}
-        status={{ has_backfilled_data: true, can_backfill: false }}
-        lastUpdated={null}
-        lastUpdatedText=""
-        t={mockT}
-      />
-    );
-
-    expect(screen.getByText("Backfilled 0 days of history")).toBeInTheDocument();
-    expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
   });
 });

@@ -203,44 +203,6 @@ class TestRecommenderServiceCalculateSimilarity:
         assert score < TOPIC_WEIGHT + LANGUAGE_WEIGHT
 
 
-class TestRecommenderServiceFindSimilarRepos:
-    """RecommenderService.find_similar_repos 的測試。"""
-
-    def test_returns_empty_for_no_similar(self, test_db, mock_repo):
-        """沒有相似 repo 時回傳空清單。"""
-        result = RecommenderService.find_similar_repos(mock_repo.id, test_db)
-        assert result == []
-
-    def test_returns_similar_repos(self, test_db, mock_repo):
-        """回傳資料庫裡的相似 repo。"""
-        other_repo = Repo(
-            full_name="test/similar-repo",
-            owner="test",
-            name="similar-repo",
-            url="https://github.com/test/similar-repo",
-            description="A similar repo",
-            language="Python",
-        )
-        test_db.add(other_repo)
-        test_db.commit()
-
-        similar = SimilarRepo(
-            repo_id=mock_repo.id,
-            similar_repo_id=other_repo.id,
-            similarity_score=0.8,
-            shared_topics=json.dumps(["python"]),
-            same_language=True,
-        )
-        test_db.add(similar)
-        test_db.commit()
-
-        result = RecommenderService.find_similar_repos(mock_repo.id, test_db)
-
-        assert len(result) == 1
-        assert result[0]["full_name"] == "test/similar-repo"
-        assert result[0]["similarity_score"] == pytest.approx(0.8)
-
-
 class TestRecalculateAll:
     """recalculate_all 方法的測試。"""
 

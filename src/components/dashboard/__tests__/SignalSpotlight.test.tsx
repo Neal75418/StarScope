@@ -14,7 +14,6 @@ import { translations } from "../../../i18n/translations";
 const summary = (over: Partial<SignalSummary> = {}): SignalSummary => ({
   total_active: 0,
   by_type: {},
-  by_severity: {},
   repos_with_signals: 0,
   snapshot_days_covered: 40,
   detection_ran: true,

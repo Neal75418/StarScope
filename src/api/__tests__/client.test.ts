@@ -126,17 +126,6 @@ describe("API Client", () => {
         })
       );
     });
-
-    it("creates repo with url", async () => {
-      const mockResponse = { id: 1, full_name: "vuejs/vue" };
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockResponse,
-      });
-
-      const result = await addRepo({ url: "https://github.com/vuejs/vue" });
-      expect(result.full_name).toBe("vuejs/vue");
-    });
   });
 
   describe("unstarRepo", () => {
@@ -225,8 +214,6 @@ describe("API Client", () => {
         repo_name: "facebook/react",
         time_range: "30d",
         data_points: [],
-        min_stars: 0,
-        max_stars: 200000,
       };
       mockFetch.mockResolvedValueOnce({
         ok: true,
@@ -503,7 +490,7 @@ describe("API Client", () => {
 
   describe("getSignalSummary", () => {
     it("returns signal summary", async () => {
-      const mockResponse = { total_active: 5, by_type: {}, by_severity: {}, repos_with_signals: 3 };
+      const mockResponse = { total_active: 5, by_type: {}, repos_with_signals: 3 };
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => mockResponse,

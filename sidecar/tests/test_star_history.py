@@ -28,8 +28,8 @@ class TestStarHistoryStatus:
         assert data["max_stars_allowed"] == 5000
         assert data["can_backfill"] is True
         assert data["current_stars"] == snapshots[-1].stars
-        assert data["has_backfilled_data"] is True
-        assert data["backfilled_days"] == len(snapshots)
+        assert data["has_history"] is True
+        assert data["history_days"] == len(snapshots)
         assert data["backfilled_rows"] == 0
 
     def test_backfilled_rows_grow_with_a_backfill_not_with_a_fetch(self, client, test_db, mock_repo):
@@ -53,7 +53,7 @@ class TestStarHistoryStatus:
         create_or_update_snapshot(mock_repo, {"stargazers_count": 3}, test_db)
         test_db.commit()
         fetched = status()
-        assert (fetched["backfilled_days"], fetched["backfilled_rows"]) == (1, 0)
+        assert (fetched["has_history"], fetched["history_days"], fetched["backfilled_rows"]) == (False, 1, 0)
 
         mock_service = AsyncMock()
         mock_service.token_unreadable = False
@@ -65,7 +65,7 @@ class TestStarHistoryStatus:
             assert client.post(f"/api/star-history/{mock_repo.id}/backfill").json()["data"]["snapshots_created"] == 2
 
         backfilled = status()
-        assert (backfilled["backfilled_days"], backfilled["backfilled_rows"]) == (3, 2)
+        assert (backfilled["has_history"], backfilled["history_days"], backfilled["backfilled_rows"]) == (True, 3, 2)
 
     def test_get_status_repo_not_found(self, client):
         """查不存在的 repo 的回填狀態回 404。"""
@@ -255,7 +255,6 @@ class TestStarHistoryGet:
         data = resp["data"]
         assert data["repo_id"] == repo.id
         assert data["repo_name"] == repo.full_name
-        assert data["total_points"] == len(snapshots)
         assert len(data["history"]) == len(snapshots)
         dates = [point["date"] for point in data["history"]]
         assert dates == sorted(dates)
@@ -284,31 +283,6 @@ class TestStarHistoryGet:
         data = resp["data"]
         assert data["repo_id"] == mock_repo.id
         assert data["history"] == []
-        assert data["total_points"] == 0
-        assert data["is_backfilled"] is False
-
-    def test_get_history_is_backfilled(self, client, test_db, mock_repo):
-        """最舊一筆距今超過 30 天時 is_backfilled 為 True。"""
-        today = utc_now().date()
-        # 每 10 天一筆，最舊一筆在 60 天前
-        for i in range(60, 0, -10):
-            snapshot = RepoSnapshot(
-                repo_id=mock_repo.id,
-                stars=100 + (60 - i),
-                forks=0,
-                watchers=0,
-                open_issues=0,
-                snapshot_date=today - timedelta(days=i),
-                fetched_at=utc_now(),
-            )
-            test_db.add(snapshot)
-        test_db.commit()
-
-        response = client.get(f"/api/star-history/{mock_repo.id}")
-        assert response.status_code == 200
-        resp = response.json()
-        assert resp["success"] is True
-        assert resp["data"]["is_backfilled"] is True
 
     def test_get_history_repo_not_found(self, client):
         """查不存在的 repo 的星數歷史回 404。"""

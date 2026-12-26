@@ -168,7 +168,6 @@ describe("useStartupPage", () => {
     vi.mocked(getDigest).mockResolvedValue(withTier("other"));
     queryClient.setQueryData(queryKeys.repos.syncStatus(), {
       last_sync_at: null,
-      running: false,
       last_snapshot_at: "2026-11-27T01:00:00+00:00",
       last_context_signal_at: "2026-11-27T01:05:00+00:00",
       last_signal_detection_at: null,
@@ -197,7 +196,6 @@ describe("useStartupPage", () => {
     // 啟動時沒有重點、落在別頁；啟動時的抓取接著寫入新版本，之後才切到儀表板：要補上這段期間的
     const synced = (last_context_signal_at: string | null) => ({
       last_sync_at: null,
-      running: false,
       last_snapshot_at: "2026-11-26T03:00:00+00:00",
       last_context_signal_at,
       last_signal_detection_at: null,

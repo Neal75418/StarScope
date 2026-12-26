@@ -29,7 +29,6 @@ class ChartDataPoint(BaseModel):
     """圖表的單一資料點。"""
     date: date
     stars: int
-    forks: int
 
 
 class StarsChartResponse(BaseModel):
@@ -38,8 +37,6 @@ class StarsChartResponse(BaseModel):
     repo_name: str
     time_range: str
     data_points: list[ChartDataPoint]
-    min_stars: int
-    max_stars: int
 
 
 @router.get("/{repo_id}/stars", response_model=ApiResponse[StarsChartResponse])
@@ -68,24 +65,14 @@ def get_stars_chart(
         .all()
     )
 
-    # forks 含回填的列寫的 0（見 RepoSnapshot.observed）；前端只畫 stars
     # noinspection PyTypeChecker
     data_points = [
         ChartDataPoint(
             date=s.snapshot_date,
-            stars=s.stars,
-            forks=s.forks
+            stars=s.stars
         )
         for s in snapshots
     ]
-
-    if data_points:
-        stars_values = [p.stars for p in data_points]
-        min_stars = min(stars_values)
-        max_stars = max(stars_values)
-    else:
-        min_stars = 0
-        max_stars = 0
 
     # noinspection PyTypeChecker
     chart_data = StarsChartResponse(
@@ -93,7 +80,5 @@ def get_stars_chart(
         repo_name=repo.full_name,
         time_range=time_range,
         data_points=data_points,
-        min_stars=min_stars,
-        max_stars=max_stars,
     )
     return success_response(data=chart_data)

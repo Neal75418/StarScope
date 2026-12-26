@@ -4,8 +4,9 @@
 
 from datetime import timedelta
 
-from constants import SignalType
-from db.models import RepoSnapshot, TriggeredAlert, AlertRule, EarlySignal, ContextSignal
+import pytest
+
+from db.models import RepoSnapshot, ContextSignal
 from utils.time import utc_now, utc_today
 
 
@@ -19,10 +20,6 @@ class TestWeeklySummaryEndpoint:
         data = response.json()["data"]
         assert data["total_repos"] == 0
         assert data["total_new_stars"] == 0
-        assert data["top_gainers"] == []
-        assert data["top_losers"] == []
-        assert data["alerts_triggered"] == 0
-        assert data["early_signals_detected"] == 0
         assert data["hn_mentions"] == []
 
     def test_with_repo_and_snapshots(self, client, mock_repo, test_db):
@@ -51,8 +48,6 @@ class TestWeeklySummaryEndpoint:
         data = response.json()["data"]
         assert data["total_repos"] == 1
         assert data["total_new_stars"] == 200  # 1200 - 1000
-        assert len(data["top_gainers"]) == 1
-        assert data["top_gainers"][0]["stars_delta_7d"] == 200
 
     def test_total_is_the_sum_across_repos_not_an_average(self, client, mock_repo, test_db):
         """兩個 repo 才分得出加總與平均。
@@ -85,99 +80,19 @@ class TestWeeklySummaryEndpoint:
         data = client.get("/api/summary/weekly").json()["data"]
         assert data["total_new_stars"] == 300, "應為 100+200 的加總，不是平均 150"
 
-    def test_top_losers(self, client, mock_repo, test_db):
-        """差值為負的 repo 出現在 top_losers。"""
+    def test_a_drop_makes_the_total_negative(self, client, mock_repo, test_db):
+        """星數變少時總和是負的，不會被當成 0。"""
         today = utc_today()
-        now = utc_now()
-
-        old_snap = RepoSnapshot(
-            repo_id=mock_repo.id,
-            snapshot_date=today - timedelta(days=8),
-            fetched_at=now - timedelta(days=8),
-            stars=1000, forks=50, watchers=10, open_issues=5,
-        )
-        new_snap = RepoSnapshot(
-            repo_id=mock_repo.id,
-            snapshot_date=today,
-            fetched_at=now,
-            stars=900, forks=50, watchers=10, open_issues=5,
-        )
-        test_db.add_all([old_snap, new_snap])
+        test_db.add_all([
+            RepoSnapshot(repo_id=mock_repo.id, snapshot_date=today - timedelta(days=8), fetched_at=utc_now(),
+                         stars=1000, forks=50, watchers=10, open_issues=5),
+            RepoSnapshot(repo_id=mock_repo.id, snapshot_date=today, fetched_at=utc_now(),
+                         stars=900, forks=50, watchers=10, open_issues=5),
+        ])
         test_db.commit()
 
-        response = client.get("/api/summary/weekly")
-        data = response.json()["data"]
+        data = client.get("/api/summary/weekly").json()["data"]
         assert data["total_new_stars"] == -100
-        assert len(data["top_losers"]) == 1
-        assert data["top_losers"][0]["stars_delta_7d"] == -100
-        assert data["top_gainers"] == []
-
-    def test_alerts_triggered_count(self, client, mock_repo, test_db):
-        """計算本週觸發的警報數。"""
-        now = utc_now()
-
-        rule = AlertRule(
-            name="Test Rule",
-            signal_type=SignalType.VELOCITY,
-            operator=">",
-            threshold=10.0,
-        )
-        test_db.add(rule)
-        test_db.flush()
-
-        # 7 天內的警報
-        recent_alert = TriggeredAlert(
-            rule_id=rule.id,
-            repo_id=mock_repo.id,
-            signal_value=50.0,
-            triggered_at=now - timedelta(days=1),
-        )
-        # 7 天外的舊警報
-        old_alert = TriggeredAlert(
-            rule_id=rule.id,
-            repo_id=mock_repo.id,
-            signal_value=30.0,
-            triggered_at=now - timedelta(days=10),
-        )
-        test_db.add_all([recent_alert, old_alert])
-        test_db.commit()
-
-        response = client.get("/api/summary/weekly")
-        data = response.json()["data"]
-        assert data["alerts_triggered"] == 1
-
-    def test_early_signals_by_type(self, client, mock_repo, test_db):
-        """早期訊號依類型分組。"""
-        now = utc_now()
-
-        signals = [
-            EarlySignal(
-                repo_id=mock_repo.id, signal_type="rising_star", severity="high",
-                description="Rising", detected_at=now - timedelta(days=1),
-            ),
-            EarlySignal(
-                repo_id=mock_repo.id, signal_type="rising_star", severity="medium",
-                description="Rising 2", detected_at=now - timedelta(days=2),
-            ),
-            EarlySignal(
-                repo_id=mock_repo.id, signal_type="sudden_spike", severity="high",
-                description="Spike", detected_at=now - timedelta(days=1),
-            ),
-            # 舊訊號不算進去
-            EarlySignal(
-                repo_id=mock_repo.id, signal_type="breakout", severity="low",
-                description="Old", detected_at=now - timedelta(days=10),
-            ),
-        ]
-        test_db.add_all(signals)
-        test_db.commit()
-
-        response = client.get("/api/summary/weekly")
-        data = response.json()["data"]
-        assert data["early_signals_detected"] == 3
-        assert data["early_signals_by_type"]["rising_star"] == 2
-        assert data["early_signals_by_type"]["sudden_spike"] == 1
-        assert "breakout" not in data["early_signals_by_type"]
 
     def test_hn_mentions(self, client, mock_repo, test_db):
         """近 7 天發表的 HN 故事會列出來。
@@ -243,23 +158,6 @@ class TestWeeklySummaryEndpoint:
             "分數高的舊故事會排在前面，把真正本週的東西擠掉"
         )
 
-    def test_accelerating_decelerating(self, client, test_db):
-        """acceleration 為正的算加速、為負的算減速，剛好 0 的兩邊都不算。"""
-        from db.models import Repo, Signal
-
-        for number, value in enumerate([5.0, 0.2, 0.0, -0.1]):
-            repo = Repo(owner="a", name=f"r{number}", full_name=f"a/r{number}",
-                        url=f"https://github.com/a/r{number}", github_id=number + 1)
-            test_db.add(repo)
-            test_db.flush()
-            test_db.add(Signal(repo_id=repo.id, signal_type="acceleration", value=value))
-        test_db.commit()
-
-        response = client.get("/api/summary/weekly")
-        data = response.json()["data"]
-        assert data["accelerating"] == 2
-        assert data["decelerating"] == 1
-
     def test_period_dates(self, client):
         """period_start 與 period_end 是合法的 ISO 日期。"""
         response = client.get("/api/summary/weekly")
@@ -306,7 +204,9 @@ class TestReposComparedDistinguishesNoDataFromNoChange:
         assert result["repos_compared"] == 0
         assert result["total_new_stars"] == 0, "沒有基準線時總和仍是 0，這正是要靠另一個欄位分辨的原因"
 
-    def test_a_real_baseline_is_counted(self, test_db):
+    @pytest.mark.parametrize(("before", "now"), [(100, 180), pytest.param(0, 80, id="from-zero-stars")])
+    def test_a_real_baseline_is_counted(self, test_db, before, now):
+        """N 天前是 0 顆星也是基準：當成沒有的話，從零開始漲的 repo 不會算進總數"""
         from db.models import Repo
         from services.weekly_summary import get_weekly_summary
         repo = Repo(owner="a", name="c", full_name="a/c",
@@ -315,8 +215,8 @@ class TestReposComparedDistinguishesNoDataFromNoChange:
         test_db.flush()
         today = utc_today()
         test_db.add_all([
-            RepoSnapshot(repo_id=repo.id, stars=100, forks=1, snapshot_date=today - timedelta(days=8)),
-            RepoSnapshot(repo_id=repo.id, stars=180, forks=1, snapshot_date=today),
+            RepoSnapshot(repo_id=repo.id, stars=before, forks=1, snapshot_date=today - timedelta(days=8)),
+            RepoSnapshot(repo_id=repo.id, stars=now, forks=1, snapshot_date=today),
         ])
         test_db.commit()
 
@@ -570,17 +470,17 @@ class TestEventWindowBoundary:
         period_start = today - timedelta(days=6)  # days=7：含今天共 7 個日曆天
         inside = datetime.combine(period_start, time.min)
         outside = inside - timedelta(seconds=1)
+        # 兩種事件各有自己的時間條件，都要驗
         test_db.add_all([
-            EarlySignal(repo_id=mock_repo.id, signal_type="rising_star", severity="low",
-                        description="in", detected_at=inside),
-            EarlySignal(repo_id=mock_repo.id, signal_type="sudden_spike", severity="low",
-                        description="out", detected_at=outside),
+            ContextSignal(repo_id=mock_repo.id, signal_type=kind, external_id=f"{kind}-{title}", title=title,
+                          url=f"https://example.com/{kind}/{title}", score=1, published_at=at)
+            for kind in ("hacker_news", "release") for title, at in (("in", inside), ("out", outside))
         ])
         test_db.commit()
 
         with patch("services.weekly_summary.utc_today", return_value=today):
             data = client.get("/api/summary/weekly").json()["data"]
 
-        assert data["early_signals_detected"] == 1
-        assert data["early_signals_by_type"] == {"rising_star": 1}
+        assert [m["hn_title"] for m in data["hn_mentions"]] == ["in"]
+        assert [r["title"] for r in data["releases"]] == ["in"]
 

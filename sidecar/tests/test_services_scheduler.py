@@ -219,8 +219,9 @@ class TestFetchAllReposJob:
              patch('services.scheduler.fetch_repo_data', new_callable=AsyncMock) as mock_fetch, \
              patch('services.scheduler.update_repo_from_github'):
             mock_fetch.return_value = {"stargazers_count": 1}
-            await fetch_all_repos_job(skip_recent_minutes=30)
+            counts = await fetch_all_repos_job(skip_recent_minutes=30)
 
+        assert counts == {"success": 2, "errors": 0, "skipped": 1}
         fetched = {(call.args[0], call.args[1]) for call in mock_fetch.call_args_list}
         assert (fresh.owner, fresh.name) not in fetched     # 5 分鐘前抓過 → 跳過
         assert (stale.owner, stale.name) in fetched          # 2 小時前 → 要抓
@@ -1442,7 +1443,7 @@ class TestEarlySignalDetectionRunsAfterFetch:
 
         monkeypatch.setattr(det, "run_detection", fake_run_detection)
         monkeypatch.setattr(sched, "_build_need_fetch_query",
-                            lambda db, m, log: (_FakeQuery(), 0, None))
+                            lambda db, m, log: (_FakeQuery(), 0))
 
         async with sched.fetch_all_lock:
             await sched.fetch_all_repos_holding_lock(skip_recent_minutes=0)
@@ -1460,7 +1461,7 @@ class TestEarlySignalDetectionRunsAfterFetch:
 
         monkeypatch.setattr(det, "run_detection", boom)
         monkeypatch.setattr(sched, "_build_need_fetch_query",
-                            lambda db, m, log: (_FakeQuery(), 0, None))
+                            lambda db, m, log: (_FakeQuery(), 0))
 
         # 不該拋出
         async with sched.fetch_all_lock:

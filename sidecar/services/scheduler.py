@@ -185,16 +185,15 @@ def _build_need_fetch_query(
     db: Session,
     skip_recent_minutes: int,
     log: logging.LoggerAdapter,
-) -> tuple[Query[Repo], int, int] | None:
+) -> tuple[Query[Repo], int] | None:
     """建立需要抓取的 repo 查詢，跳過近期已抓取的項目。
 
     Returns:
-        ``(need_fetch_query, total_count, skipped_count)`` tuple，或
+        ``(need_fetch_query, total_count)`` tuple，或
         ``None``（當監控清單為空時）。
 
         - ``need_fetch_query``: 需要抓取的 repo 查詢
         - ``total_count``: 監控清單中的 repo 總數
-        - ``skipped_count``: 固定是 0；跳過幾個由呼叫端從抓取結果反推（少一次 COUNT 查詢）
     """
     recent_threshold = utc_now() - timedelta(minutes=skip_recent_minutes)
 
@@ -218,8 +217,7 @@ def _build_need_fetch_query(
         log.info("監控清單無 repo，跳過抓取")
         return None
 
-    # skipped_count 在 job 完成後從結果反推，避免額外的 COUNT 查詢
-    return need_fetch_query, total_count, 0
+    return need_fetch_query, total_count
 
 
 def _apply_fetched_repo_data(
@@ -356,7 +354,7 @@ async def fetch_all_repos_holding_lock(
             result = _build_need_fetch_query(db, skip_recent_minutes, log)
             if result is None:
                 return {"success": 0, "errors": 0, "skipped": 0}
-            need_fetch_query, total_count, _ = result
+            need_fetch_query, total_count = result
 
             success_count = 0
             error_count = 0
@@ -829,8 +827,6 @@ def _register_release_job(scheduler) -> None:
 
 def _register_cleanup_jobs(scheduler) -> None:
     """註冊清理工作（快照清理 + 資料庫備份）。"""
-    from apscheduler.triggers.cron import CronTrigger
-
     # 每日清理過期快照（保留天數從 DB 設定讀取，預設 90 天）
     scheduler.add_job(
         _cleanup_snapshots_job,
@@ -875,8 +871,6 @@ def start_scheduler(fetch_interval_minutes: int) -> None:
     """
     # 從 DB 讀取排程間隔（若已設定則覆蓋參數）
     try:
-        from db.models import AppSettingKey
-        from services.settings import get_setting
         with get_db_session() as db:
             stored = get_setting(AppSettingKey.FETCH_INTERVAL_MINUTES, db)
             if stored:

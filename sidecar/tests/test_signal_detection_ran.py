@@ -40,7 +40,7 @@ def _repo(db, full_name: str, *, snapshot: bool = True) -> None:
 
 
 def _each_repo_detects(monkeypatch, detect) -> None:
-    """換掉逐個 repo 的偵測：detect(repo) 回傳訊號清單或丟例外（detect_all_counting_checked 逐個接住、寫進日誌就繼續）"""
+    """換掉逐個 repo 的偵測：detect(repo) 回傳訊號清單或丟例外（detect_all 逐個接住、寫進日誌就繼續）"""
     monkeypatch.setattr(anomaly_detector.AnomalyDetector, "detect_all_for_repo",
                         staticmethod(lambda repo, **_kwargs: detect(repo)))
 
@@ -71,7 +71,7 @@ def test_records_when_detection_finished(client, test_db, monkeypatch):
 
 
 def test_not_recorded_when_no_repo_could_be_checked(client, test_db, monkeypatch):
-    # 偵測器有 bug、每個 repo 都丟例外：detect_all_counting_checked 逐個接住，回來的訊號清單是空的，看起來跟「檢查過、沒有」一樣
+    # 偵測器有 bug、每個 repo 都丟例外：detect_all 逐個接住，回來的訊號清單是空的，看起來跟「檢查過、沒有」一樣
     _repo(test_db, "a/one")
     _repo(test_db, "a/two")
 

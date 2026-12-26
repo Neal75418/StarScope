@@ -102,7 +102,6 @@ function makeSummary(overrides: Partial<SignalSummary> = {}): SignalSummary {
   return {
     total_active: 3,
     by_type: { rising_star: 2, sudden_spike: 1 },
-    by_severity: { high: 1, medium: 1, low: 1 },
     repos_with_signals: 2,
     snapshot_days_covered: 40,
     detection_ran: true,
@@ -178,7 +177,6 @@ vi.mock("../../hooks/useDashboard", () => ({
 let mockLevel: "online" | "offline" | "sidecar-down" = "online";
 vi.mock("../../contexts/AppStatusContext", () => ({
   useAppStatus: () => ({
-    isOnline: true,
     level: mockLevel,
     showBanner: false,
     bannerMessage: null,

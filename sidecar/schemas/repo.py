@@ -1,11 +1,10 @@
 """Repo 相關 API 端點的 Pydantic schemas。"""
 
-import re
 from typing import Annotated, Literal
 
 from schemas.time import UtcDateTime
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints
 
 
 class RepoCreate(BaseModel):
@@ -14,42 +13,8 @@ class RepoCreate(BaseModel):
     名稱的格式與長度不在這裡驗，由端點驗（routers/repos._validate_github_identifier）：
     在這裡驗的話，批次加入裡有一筆不對就整批回 422，其他的都加不進去。
     """
-    owner: Annotated[str, StringConstraints(strip_whitespace=True)] | None = None
-    name: Annotated[str, StringConstraints(strip_whitespace=True)] | None = None
-    url: str | None = None  # 替代方式：提供完整 GitHub URL
-
-    @field_validator("url")
-    @classmethod
-    def parse_github_url(cls, v: str | None) -> str | None:
-        """驗證並正規化 GitHub URL。"""
-        if v is None:
-            return None
-        v = v.strip()
-        # 開頭要是 github.com/<owner>/<repo>（前面可以有 http:// 或 https://）；再往後的路徑、?、# 都丟掉
-        match = re.match(r"(?:https?://)?github\.com/([^/]+)/([^/?#]+)", v)
-        if match:
-            # git clone 用的網址結尾是 .git，不是名稱的一部分
-            return f"https://github.com/{match.group(1)}/{match.group(2).removesuffix('.git')}"
-        raise ValueError("Invalid GitHub URL format. Expected: https://github.com/owner/repo")
-
-    @model_validator(mode="after")
-    def validate_input(self) -> "RepoCreate":
-        """確保提供 owner+name 或 url 其一。"""
-        has_owner_name = self.owner is not None and self.name is not None
-        has_url = self.url is not None
-        if not has_owner_name and not has_url:
-            raise ValueError("Must provide either owner+name or a valid GitHub URL")
-        return self
-
-    def get_owner_name(self) -> tuple[str, str]:
-        """從輸入中提取 owner 和 name。"""
-        if self.owner and self.name:
-            return self.owner, self.name
-        if self.url:
-            match = re.match(r"https?://github\.com/([^/]+)/([^/]+)/?", self.url)
-            if match:
-                return match.group(1), match.group(2)
-        raise ValueError("Must provide either owner+name or a valid GitHub URL")
+    owner: Annotated[str, StringConstraints(strip_whitespace=True)]
+    name: Annotated[str, StringConstraints(strip_whitespace=True)]
 
 
 class RepoResponse(BaseModel):

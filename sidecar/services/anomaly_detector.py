@@ -596,7 +596,7 @@ class AnomalyDetector:
         回傳 {repos_scanned（repo 總數，不是檢查完的數量）, signals_detected（寫入筆數）,
         by_type（偵測到的各類型筆數，存不進去時也照算）, save_failed}。
         """
-        all_signals, checked = self.detect_all_counting_checked(db)
+        all_signals, checked = self.detect_all(db)
         saved = save_detected_signals(all_signals, db)
         save_failed = saved is None
 
@@ -631,19 +631,14 @@ class AnomalyDetector:
             "save_failed": save_failed,
         }
 
-    def detect_all(self, db: Session) -> list["EarlySignal"]:
-        """
-        對所有 repo 執行異常偵測，回傳偵測到的訊號列表。
-        不寫入 DB。
-        """
-        signals, _ = self.detect_all_counting_checked(db)
-        return signals
+    def detect_all(self, db: Session) -> tuple[list["EarlySignal"], int]:
+        """對所有 repo 執行異常偵測，回傳（偵測到的訊號，檢查完的 repo 數）；不寫入資料庫。
 
-    def detect_all_counting_checked(self, db: Session) -> tuple[list["EarlySignal"], int]:
-        """同 detect_all，另外回傳檢查完的 repo 數：有快照、detect_all_for_repo 也沒丟例外的。某個 repo 失敗時記進日誌就繼續，
-        回來的訊號清單看不出有沒有真的檢查過（每個都失敗時跟「都沒有訊號」一樣是空的）；
+        檢查完的是有快照、detect_all_for_repo 也沒丟例外的。另外回傳這個數，是因為某個 repo 失敗時記進日誌就繼續，
+        訊號清單看不出有沒有真的檢查過（每個都失敗時跟「都沒有訊號」一樣是空的）。
         沒有快照的（星標同步剛匯入、抓取還沒成功過）照樣跑偵測，但只檢查得到 HN 熱門（不需要星數），不算檢查過：
-        「上次檢查了 N 個」說的是看星數變化的那幾種檢查"""
+        「上次檢查了 N 個」說的是看星數變化的那幾種檢查
+        """
         # 門檻每一輪讀一次：設定頁改了之後的下一輪就用新值（App 與背景收集器都是在全量抓取的尾端跑這裡）
         thresholds = load_thresholds(db)
 

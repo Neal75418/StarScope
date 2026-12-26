@@ -23,9 +23,9 @@ function createWrapper() {
 }
 
 describe("useStarsChart", () => {
-  const mockChartData: apiClient.ChartDataPoint[] = [
-    { date: "2024-01-01", stars: 100, forks: 10, open_issues: 0 },
-    { date: "2024-01-08", stars: 150, forks: 15, open_issues: 0 },
+  const mockChartData: apiClient.StarHistoryPoint[] = [
+    { date: "2024-01-01", stars: 100 },
+    { date: "2024-01-08", stars: 150 },
   ];
 
   const mockStarHistory: apiClient.StarHistoryPoint[] = [
@@ -56,8 +56,6 @@ describe("useStarsChart", () => {
       repo_name: "test/repo",
       time_range: "30d",
       data_points: mockChartData,
-      min_stars: 100,
-      max_stars: 150,
     });
 
     const { result } = renderHook(() => useStarsChart(1), { wrapper: createWrapper() });
@@ -90,8 +88,6 @@ describe("useStarsChart", () => {
       repo_name: "test/repo",
       time_range: "7d",
       data_points: mockChartData,
-      min_stars: 100,
-      max_stars: 150,
     });
 
     const { result } = renderHook(() => useStarsChart(1), { wrapper: createWrapper() });
@@ -115,15 +111,11 @@ describe("useStarsChart", () => {
       repo_name: "test/repo",
       time_range: "30d",
       data_points: mockChartData,
-      min_stars: 100,
-      max_stars: 150,
     });
     vi.mocked(apiClient.getStarHistory).mockResolvedValue({
       repo_id: 1,
       repo_name: "test/repo",
       history: mockStarHistory,
-      is_backfilled: false,
-      total_points: 2,
     });
 
     const { result } = renderHook(() => useStarsChart(1), { wrapper: createWrapper() });
@@ -139,34 +131,7 @@ describe("useStarsChart", () => {
     await waitFor(() => {
       expect(apiClient.getStarHistory).toHaveBeenCalledWith(1, expect.any(AbortSignal));
     });
-  });
-
-  it("refetches data when refetch is called", async () => {
-    vi.mocked(apiClient.getStarsChart).mockResolvedValue({
-      repo_id: 1,
-      repo_name: "test/repo",
-      time_range: "30d",
-      data_points: mockChartData,
-      min_stars: 100,
-      max_stars: 150,
-    });
-
-    const { result } = renderHook(() => useStarsChart(1), { wrapper: createWrapper() });
-
-    await waitFor(() => {
-      expect(result.current.load.ready).toBe(true);
-    });
-
-    const initialCallCount = vi.mocked(apiClient.getStarsChart).mock.calls.length;
-
-    await act(async () => {
-      await result.current.refetch();
-    });
-
-    await waitFor(() => {
-      expect(vi.mocked(apiClient.getStarsChart).mock.calls.length).toBeGreaterThan(
-        initialCallCount
-      );
-    });
+    // 照後端給的畫，不補後端沒有的欄位
+    await waitFor(() => expect(result.current.data).toEqual(mockStarHistory));
   });
 });
