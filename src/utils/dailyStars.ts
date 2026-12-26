@@ -111,14 +111,14 @@ export function computeDailyStars(
   };
 }
 
-/** 刻度的間距：收斂到 1／2／5 乘 10 的次方 */
+/** 刻度的間距：收斂到 1／2／5 乘 10 的次方，最小是 1（星數沒有半顆，再小的話四捨五入後同一個數字會標兩次） */
 function niceStep(range: number, targetTicks: number): number {
   if (range <= 0) return 1;
   const rough = range / targetTicks;
   const magnitude = 10 ** Math.floor(Math.log10(rough));
   const normalized = rough / magnitude;
   const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
-  return step * magnitude;
+  return Math.max(1, step * magnitude);
 }
 
 /**

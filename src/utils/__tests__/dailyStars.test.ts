@@ -224,6 +224,15 @@ describe("starAxisTicks", () => {
     expect(starAxisTicks([bar(17958)]).every(Number.isInteger)).toBe(true);
   });
 
+  it.each([
+    ["一顆", [1], [0, 1]],
+    ["兩顆", [2], [0, 1, 2]],
+    ["有增有減", [-1, 1], [-1, 0, 1]],
+  ])("一天只動一兩顆星時（%s）刻度不重複", (_what, stars, expected) => {
+    // 間距算成 0.5 的話，四捨五入後同一個數字會標兩次
+    expect(starAxisTicks(stars.map(bar))).toEqual(expected);
+  });
+
   it("全部為零時仍給得出刻度，不會除以零或無限迴圈", () => {
     const ticks = starAxisTicks([bar(0), bar(0)]);
 

@@ -2,7 +2,7 @@
  * Star 歷史圖表，使用 Recharts 繪製。
  */
 
-import { useMemo, useEffect, useState } from "react";
+import { useMemo } from "react";
 import type { ReactNode } from "react";
 import {
   LineChart,
@@ -35,25 +35,13 @@ const TOOLTIP_STYLE = {
   borderRadius: "4px",
 };
 
-/** 掛載時從 CSS 變數讀一次圖表顏色，之後變數變了不會跟著更新。 */
-function useChartColors() {
-  const [colors, setColors] = useState({
-    grid: "#333",
-    tick: "#888",
-    line: "#f0db4f",
-    tooltipText: "#fff",
-  });
-  useEffect(() => {
-    const style = getComputedStyle(document.documentElement);
-    setColors({
-      grid: style.getPropertyValue("--chart-grid").trim() || "#333",
-      tick: style.getPropertyValue("--chart-tick").trim() || "#888",
-      line: style.getPropertyValue("--chart-line").trim() || "#f0db4f",
-      tooltipText: style.getPropertyValue("--chart-tooltip-text").trim() || "#fff",
-    });
-  }, []);
-  return colors;
-}
+/** 直接寫 CSS 變數、不先讀成顏色：切換主題時，開著的圖表才會跟著換 */
+const CHART_COLORS = {
+  grid: "var(--chart-grid)",
+  tick: "var(--chart-tick)",
+  line: "var(--chart-line)",
+  tooltipText: "var(--chart-tooltip-text)",
+};
 
 interface TimeRangeSelectorProps {
   current: TimeRange;
@@ -77,48 +65,36 @@ function TimeRangeSelector({ current, onChange, labels }: TimeRangeSelectorProps
   );
 }
 
-interface ChartColors {
-  grid: string;
-  tick: string;
-  line: string;
-  tooltipText: string;
-}
-
-interface ChartContentProps {
-  data: ChartDataPoint[];
-  colors: ChartColors;
-}
-
-function ChartContent({ data, colors }: ChartContentProps) {
+function ChartContent({ data }: { data: ChartDataPoint[] }) {
   const { t } = useI18n();
   return (
     <ResponsiveContainer width="100%" height={STARS_CHART_HEIGHT}>
       <LineChart data={data} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke={colors.grid} />
+        <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} />
         <XAxis
           dataKey="date"
-          tick={{ fill: colors.tick, fontSize: 11 }}
+          tick={{ fill: CHART_COLORS.tick, fontSize: 11 }}
           tickFormatter={formatChartDate}
           interval="preserveStartEnd"
         />
         <YAxis
-          tick={{ fill: colors.tick, fontSize: 11 }}
+          tick={{ fill: CHART_COLORS.tick, fontSize: 11 }}
           tickFormatter={(value) => formatNumber(value)}
           width={50}
         />
         <Tooltip
           contentStyle={TOOLTIP_STYLE}
-          labelStyle={{ color: colors.tooltipText }}
+          labelStyle={{ color: CHART_COLORS.tooltipText }}
           formatter={(value) => [formatNumber(value as number), t.chart.stars]}
           labelFormatter={(label) => formatCalendarDate(String(label))}
         />
         <Line
           type="monotone"
           dataKey="stars"
-          stroke={colors.line}
+          stroke={CHART_COLORS.line}
           strokeWidth={2}
           dot={false}
-          activeDot={{ r: 4, fill: colors.line }}
+          activeDot={{ r: 4, fill: CHART_COLORS.line }}
         />
       </LineChart>
     </ResponsiveContainer>
@@ -128,7 +104,6 @@ function ChartContent({ data, colors }: ChartContentProps) {
 export function StarsChart({ repoId, currentStars }: StarsChartProps) {
   const { data, load, timeRange, setTimeRange } = useStarsChart(repoId);
   const { t } = useI18n();
-  const chartColors = useChartColors();
 
   const timeRangeLabels = useMemo<Record<TimeRange, string>>(
     () => ({
@@ -162,7 +137,7 @@ export function StarsChart({ repoId, currentStars }: StarsChartProps) {
   } else if (data.length < 2) {
     body = <div className="chart-empty">{t.chart.insufficientData}</div>;
   } else {
-    body = <ChartContent data={data} colors={chartColors} />;
+    body = <ChartContent data={data} />;
   }
 
   return (
