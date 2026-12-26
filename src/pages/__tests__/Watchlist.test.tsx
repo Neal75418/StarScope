@@ -247,12 +247,16 @@ const categoryOpsArgs = vi.hoisted(() => ({
   onReport: undefined as unknown,
   removed: true,
 }));
+/** 跟真的一樣：函式的參照固定，但每次 render 都包在新的物件裡 */
+const mockRemoveFromCategory = vi.hoisted(() => vi.fn(async () => categoryOpsArgs.removed));
+/** 每次畫卡片時收到的分類 context */
+const seenCategoryContexts = vi.hoisted(() => [] as unknown[]);
 // noinspection JSUnusedGlobalSymbols
 vi.mock("../../hooks/useCategoryOperations", () => ({
   useCategoryOperations: (reload: unknown, onReport: unknown) => {
     categoryOpsArgs.reload = reload;
     categoryOpsArgs.onReport = onReport;
-    return { removeFromCategory: vi.fn(async () => categoryOpsArgs.removed) };
+    return { removeFromCategory: mockRemoveFromCategory };
   },
 }));
 
@@ -277,21 +281,24 @@ vi.mock("../../components/RepoCard", () => ({
       selectedId?: number | null;
       onRemoveFromCategory?: (categoryId: number, repoId: number) => void;
     };
-  }) => (
-    <div data-testid={`repo-card-${repo.id}`}>
-      {repo.full_name}
-      {categoryContext?.selectedId != null && categoryContext.onRemoveFromCategory && (
-        <button
-          type="button"
-          onClick={() =>
-            categoryContext.onRemoveFromCategory?.(categoryContext.selectedId as number, repo.id)
-          }
-        >
-          remove {repo.id} from category
-        </button>
-      )}
-    </div>
-  ),
+  }) => {
+    seenCategoryContexts.push(categoryContext);
+    return (
+      <div data-testid={`repo-card-${repo.id}`}>
+        {repo.full_name}
+        {categoryContext?.selectedId != null && categoryContext.onRemoveFromCategory && (
+          <button
+            type="button"
+            onClick={() =>
+              categoryContext.onRemoveFromCategory?.(categoryContext.selectedId as number, repo.id)
+            }
+          >
+            remove {repo.id} from category
+          </button>
+        )}
+      </div>
+    );
+  },
 }));
 
 vi.mock("../../components/AddRepoDialog", () => ({
@@ -348,6 +355,7 @@ vi.mock("../../components/EmptyState", () => ({
 describe("Watchlist", () => {
   beforeEach(() => {
     categoryOpsArgs.removed = true;
+    seenCategoryContexts.length = 0;
     mockLevel = "online";
     signalSummary.value = signalSummaryQuery({ data: { repos_with_signals: 0 } });
     unchecked.value = { releases: 0, hn: 0, signals: 0, any: 0, tracked: 1 };
@@ -436,6 +444,22 @@ describe("Watchlist", () => {
       }
     }
   );
+
+  it("gives the cards the same category context when the page renders again", () => {
+    // 每次都換一份的話 RepoCard 的 memo 全部失效：選了分類時，頁面每重畫一次，畫面上的卡片就全部重畫
+    mockState.repos = [makeRepo({ id: 1 })];
+    mockSelectors.displayedRepos = mockState.repos;
+    mockState.filters.selectedCategoryId = 5;
+    const { rerender } = render(<Watchlist />);
+    const drawnOnce = seenCategoryContexts.length;
+    expect(seenCategoryContexts[0]).toMatchObject({ selectedId: 5 });
+
+    rerender(<Watchlist />);
+
+    // 假的批次資料每次都是新物件，卡片一定會重畫、收到這一次的 context
+    expect(seenCategoryContexts.length).toBeGreaterThan(drawnOnce);
+    expect(new Set(seenCategoryContexts).size).toBe(1);
+  });
 
   it("tells removing from a category to report through toasts that take a style, and to re-read the list", () => {
     // 移出分類失敗時逾時要用警告、已經不在用 info：傳只收訊息的 error 的話，樣式字串會被當成訊息顯示

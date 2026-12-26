@@ -50,6 +50,16 @@ describe("useCategoryOperations", () => {
     expect(onReport).not.toHaveBeenCalled();
   });
 
+  it("gives the same function when rendered again with the same callbacks", () => {
+    // 追蹤清單把它包成一個函式傳給每張卡片：每次都換的話，選了分類時 RepoCard 的 memo 全部失效
+    const { result, rerender } = renderHook(() => useCategoryOperations(reload, onReport));
+    const first = result.current.removeFromCategory;
+
+    rerender();
+
+    expect(result.current.removeFromCategory).toBe(first);
+  });
+
   it("says it was not removed, in the app's words, and reads the list again when removing fails", async () => {
     // 用 app 自己的話說，不把後端的英文原字直接給使用者看；失敗也可能是別處改過，一律重讀
     mockRemove.mockRejectedValue(new ApiError(500, "Internal Server Error"));

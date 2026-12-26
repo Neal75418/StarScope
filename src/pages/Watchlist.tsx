@@ -125,9 +125,9 @@ export function Watchlist() {
   const cardProblems = useRepoCardLoadProblems({ batchOwnsData, batchLoading });
 
   // 把 repo 移出分類：成功與失敗都重讀追蹤清單，失敗的說明（逾時用警告、已經不在用 info）走 toast
-  const categoryOps = useCategoryOperations(actions.invalidateRepos, actions.showToast);
+  const { removeFromCategory } = useCategoryOperations(actions.invalidateRepos, actions.showToast);
 
-  // handleRemove 會傳給每張卡片：每次 render 都給新的函式的話，RepoCard 的 memo 全部失效
+  // 下面兩個會傳給每張卡片：每次 render 都給新的函式的話，RepoCard 的 memo 全部失效
   const handleRemove = useCallback(
     (repoId: number) => {
       const repo = state.repos.find((r) => r.id === repoId);
@@ -140,12 +140,12 @@ export function Watchlist() {
 
   const handleRemoveFromCategory = useCallback(
     async (categoryId: number, repoId: number) => {
-      const success = await categoryOps.removeFromCategory(categoryId, repoId);
+      const success = await removeFromCategory(categoryId, repoId);
       if (success) {
         actions.success(t.categories.removedFromCategory);
       }
     },
-    [categoryOps, actions, t.categories.removedFromCategory]
+    [removeFromCategory, actions, t.categories.removedFromCategory]
   );
 
   const handleAddRepo = useCallback(
