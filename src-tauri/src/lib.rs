@@ -167,41 +167,6 @@ fn get_session_secret(state: tauri::State<'_, SessionSecretState>) -> String {
     state.secret.clone()
 }
 
-#[cfg(target_os = "macos")]
-use objc2_app_kit::{NSWindow, NSWindowButton, NSWindowCollectionBehavior};
-
-/// 停用 macOS 原生的全螢幕按鈕：macOS 26 beta 上切換全螢幕時，app 會在系統的 SkyLight 框架裡當掉。
-/// macOS 26 正式版還會不會，沒驗過。
-#[cfg(target_os = "macos")]
-fn disable_fullscreen_button(window: &tauri::WebviewWindow) {
-    if let Err(e) = window.with_webview(|webview| {
-        // SAFETY: ns_window_ptr is guaranteed to be valid within the with_webview callback scope.
-        // The webview object remains alive throughout the closure execution, ensuring the pointer
-        // reference is valid. We verify the pointer is non-null before dereferencing.
-        unsafe {
-            let ns_window_ptr = webview.ns_window();
-
-            if ns_window_ptr.is_null() {
-                warn!("取得 NSWindow 指標失敗 — 指標為 null");
-                return;
-            }
-
-            let ns_window: &NSWindow = &*(ns_window_ptr as *const NSWindow);
-
-            let mut behavior = ns_window.collectionBehavior();
-            behavior.remove(NSWindowCollectionBehavior::FullScreenPrimary);
-            behavior.remove(NSWindowCollectionBehavior::FullScreenAuxiliary);
-            ns_window.setCollectionBehavior(behavior);
-
-            if let Some(zoom_button) = ns_window.standardWindowButton(NSWindowButton::ZoomButton) {
-                zoom_button.setEnabled(false);
-            }
-        }
-    }) {
-        warn!("停用全螢幕按鈕失敗: {e}");
-    }
-}
-
 /// Sidecar 啟動重試的最大次數。
 const MAX_RETRIES: u32 = 3;
 /// Sidecar 啟動重試的初始延遲（毫秒），每次重試倍增。
@@ -1111,7 +1076,8 @@ fn cleanup_sidecar(app: &AppHandle) {
     };
 
     // 先藏起視窗：收 sidecar 最多等 SIDECAR_STOP_TIMEOUT，這段時間視窗不該停在畫面上沒反應。
-    // 關視窗、Cmd+Q、系統列 Quit 都走到這裡；主執行緒上的 hide() 是同步執行的
+    // 關視窗、Cmd+Q、系統列 Quit 都走到這裡；主執行緒上的 hide() 是同步執行的。
+    // macOS 全螢幕時藏不掉，畫面會停到 sidecar 結束（閒著時約 0.2 秒）
     for window in app.webview_windows().values() {
         if let Err(e) = window.hide() {
             warn!("隱藏視窗失敗: {e}");
@@ -1172,11 +1138,6 @@ pub fn run() {
             get_sidecar_status
         ])
         .setup(|app| {
-            #[cfg(target_os = "macos")]
-            if let Some(window) = app.get_webview_window("main") {
-                disable_fullscreen_button(&window);
-            }
-
             start_sidecar(app);
             setup_tray(app)?;
 
