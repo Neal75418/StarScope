@@ -353,6 +353,45 @@ describe("TrendingTopics 進度回報", () => {
     expect(bar).not.toHaveAttribute("aria-valuenow");
   });
 
+  it.each([
+    ["succeeded", () => Promise.resolve({ topics: [TOPIC], computed_at: "2026-08-15T11:00:00Z" })],
+    ["failed", () => Promise.reject(new Error("Network error: Load failed"))],
+  ])(
+    "starts over instead of showing where the last refresh ended when it %s",
+    async (_what, end) => {
+      let finishFirst = () => {};
+      vi.mocked(client.refreshTrendingTopics)
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finishFirst = () => resolve(end());
+          })
+        )
+        .mockReturnValue(new Promise(() => {}));
+      vi.mocked(client.getTrendingProgress).mockResolvedValue({
+        running: true,
+        phase: "counting",
+        done: 30,
+        total: 30,
+      });
+      renderWith(<TrendingTopics onAdd={vi.fn()} />);
+      await screen.findByText("local-first");
+      fireEvent.click(screen.getByTestId("trending-refresh-btn"));
+      await screen.findByText(/30\/30/);
+      await act(async () => finishFirst());
+      await waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
+
+      // 這一輪的進度還沒回來
+      vi.mocked(client.getTrendingProgress)
+        .mockClear()
+        .mockReturnValue(new Promise(() => {}));
+      fireEvent.click(screen.getByTestId("trending-refresh-btn"));
+
+      expect(await screen.findByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+      expect(screen.queryByText(/30\/30/)).toBeNull();
+      expect(client.getTrendingProgress).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it("says the saved results failed to load instead of claiming nothing was checked yet", async () => {
     // 「尚未查詢過」與「上次的查詢結果載入失敗」是兩件事
     vi.mocked(client.getTrendingTopics).mockRejectedValue(new Error("boom"));

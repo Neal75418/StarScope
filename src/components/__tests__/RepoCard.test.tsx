@@ -10,6 +10,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "../../lib/react-query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { RepoCard } from "../RepoCard";
+import { getBackfillStatus } from "../../api/client";
 import type { RepoWithSignals } from "../../api/client";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -284,5 +285,35 @@ describe("RepoCard focus when the card goes away", () => {
     await act(async () => {});
 
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe("RepoCard chart", () => {
+  function showChart(stars: number) {
+    vi.mocked(getBackfillStatus).mockClear();
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <RepoCard
+          repo={{ ...repo, stars }}
+          handlers={{ onFetch: noop, onRemove: noop }}
+          chartExpanded
+        />
+      </QueryClientProvider>
+    );
+  }
+
+  it("does not check whether history can be filled in when the repo has too many stars for it", async () => {
+    // 會問的話，先冒出「檢查中」再消失
+    showChart(5001);
+
+    await screen.findByRole("button", { name: "Retry" });
+    expect(getBackfillStatus).not.toHaveBeenCalled();
+  });
+
+  it("checks whether history can be filled in up to that many stars", async () => {
+    showChart(5000);
+
+    await screen.findByRole("button", { name: "Retry" });
+    expect(getBackfillStatus).toHaveBeenCalledWith(1);
   });
 });

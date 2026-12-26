@@ -50,10 +50,9 @@ export function useTrendingTopics() {
 
   const isRefreshing = refreshMutation.isPending;
 
-  // 只在重算進行中輪詢。gcTime 0 只在沒有元件用這個查詢時（例如離開頁面）清掉進度；
-  // 留在同一頁再按一次重算，新的進度回來之前 data 還是上一輪最後讀到的
+  // 只在重算進行中輪詢。queryKey 帶按下去的時間：每一輪各自一份，再按一次時才不會先顯示上一輪最後讀到的進度
   const progressQuery = useQuery({
-    queryKey: [...queryKeys.interests.trending(), "progress"],
+    queryKey: [...queryKeys.interests.trending(), "progress", refreshMutation.submittedAt],
     queryFn: ({ signal }) => getTrendingProgress(signal),
     enabled: isRefreshing,
     refetchInterval: isRefreshing ? PROGRESS_POLL_MS : false,

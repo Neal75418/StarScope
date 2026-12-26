@@ -106,6 +106,46 @@ describe("useDiscovery", () => {
     expect(sentSearches()).toHaveLength(1);
   });
 
+  it("says a search is waiting to be sent from the change until it is sent", async () => {
+    const { result } = renderDiscovery();
+    expect(result.current.searchPending).toBe(false);
+
+    act(() => result.current.setPeriod("weekly"));
+    expect(result.current.searchPending).toBe(true);
+    await advance(299);
+    expect(result.current.searchPending).toBe(true);
+    await advance(1);
+    expect(result.current.searchPending).toBe(false);
+
+    // 同樣的條件再搜一次、改了又改回來：手上的就是這組條件的結果，不算在等
+    act(() => result.current.setPeriod("weekly"));
+    expect(result.current.searchPending).toBe(false);
+    act(() => result.current.setFilters({ minStars: 1000 }));
+    expect(result.current.searchPending).toBe(true);
+    act(() => result.current.removeMinStars());
+    expect(result.current.searchPending).toBe(false);
+
+    act(() => result.current.setFilters({ minStars: 1000 }));
+    await advance(300);
+    expect(result.current.searchPending).toBe(false);
+
+    act(() => result.current.setKeyword("vue"));
+    act(() => result.current.reset());
+    expect(result.current.searchPending).toBe(false);
+  });
+
+  it("does not say so again when the day changes", async () => {
+    // 期間換成日期才送出：拿送出的字串比的話，換了一天就對不上，會一直說在等
+    const { result, rerender } = renderDiscovery();
+    act(() => result.current.setPeriod("weekly"));
+    await advance(300);
+
+    vi.setSystemTime(new Date("2026-09-26T12:00:00Z"));
+    rerender();
+
+    expect(result.current.searchPending).toBe(false);
+  });
+
   it("clears the conditions and the results, and does not send the search that was still waiting", async () => {
     const { result } = renderDiscovery();
     await searchForAll(result);

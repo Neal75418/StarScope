@@ -3,29 +3,31 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { hashKey } from "@tanstack/react-query";
 import type { SearchFilters } from "../api/client";
 import type { TrendingPeriod } from "../components/discovery";
 import { useDiscoverySearch } from "./useDiscoverySearch";
 
 export type SortOption = "stars" | "forks" | "updated";
 
-export interface DiscoveryState {
-  // 篩選狀態
+interface SearchConditions {
   keyword: string;
   period: TrendingPeriod | undefined;
   filters: SearchFilters;
-  // UI 狀態
+}
+
+export interface DiscoveryState extends SearchConditions {
   hasSearched: boolean;
 }
 
-const INITIAL_STATE: DiscoveryState = {
-  keyword: "",
-  period: undefined,
-  filters: {},
-  hasSearched: false,
-};
+const NO_CONDITIONS: SearchConditions = { keyword: "", period: undefined, filters: {} };
+const INITIAL_STATE: DiscoveryState = { ...NO_CONDITIONS, hasSearched: false };
 
-/** 搜尋輸入的 debounce 延遲（毫秒），避免每次按鍵都觸發 API 請求。 */
+/** 比使用者選的條件，不比送出的查詢字串：期間在字串裡是日期，換了一天，同一組條件的字串就不一樣 */
+const isSameSearch = (a: SearchConditions, b: SearchConditions) =>
+  hashKey([a.keyword, a.period, a.filters]) === hashKey([b.keyword, b.period, b.filters]);
+
+/** 條件換了之後等多久才送出（毫秒）：連續改好幾個條件時只搜一次 */
 const SEARCH_DEBOUNCE_MS = 300;
 
 export function useDiscovery() {
@@ -40,6 +42,8 @@ export function useDiscovery() {
     loadMore: fetchMore,
   } = useDiscoverySearch();
   const [state, setState] = useState<DiscoveryState>(INITIAL_STATE);
+  /** 最後一次送出的條件 */
+  const [sent, setSent] = useState<SearchConditions>(NO_CONDITIONS);
 
   // 透過 ref 追蹤最新 state，避免 useCallback 的 stale closure 問題
   const stateRef = useRef(state);
@@ -57,6 +61,7 @@ export function useDiscovery() {
       setState({ keyword: kw, period: p, filters: f, hasSearched: true });
       clearTimeout(searchTimerRef.current);
       searchTimerRef.current = setTimeout(() => {
+        setSent({ keyword: kw, period: p, filters: f });
         void executeSearch(kw, p, f, 1);
       }, SEARCH_DEBOUNCE_MS);
     },
@@ -98,6 +103,7 @@ export function useDiscovery() {
   const reset = useCallback(() => {
     clearTimeout(searchTimerRef.current);
     setState(INITIAL_STATE);
+    setSent(NO_CONDITIONS);
     resetSearch();
   }, [resetSearch]);
 
@@ -132,6 +138,7 @@ export function useDiscovery() {
   const restoreState = useCallback(
     (restored: { keyword: string; period: TrendingPeriod | undefined; filters: SearchFilters }) => {
       setState({ ...restored, hasSearched: true });
+      setSent(restored);
       clearTimeout(searchTimerRef.current);
       void executeSearch(restored.keyword, restored.period, restored.filters, 1);
     },
@@ -144,6 +151,8 @@ export function useDiscovery() {
     hasMore,
     loading,
     status,
+    /** 條件換了、搜尋還沒送出（延遲送出）：repos 與 status 都還是上一組條件的 */
+    searchPending: !isSameSearch(state, sent),
     keyword: state.keyword,
     period: state.period,
     filters: state.filters,

@@ -26,6 +26,8 @@ interface DiscoveryResultsProps {
   loading: boolean;
   /** 搜尋的讀取狀態（見 useDiscoverySearch 的 SearchStatus） */
   status: SearchStatus;
+  /** 條件換了、搜尋還沒送出：repos 與 status 都還是上一組條件的（見 useDiscovery） */
+  searchPending: boolean;
   watchlistFullNames: Set<string>;
   /** 追蹤清單的 GitHub id：本機那一列可能還是改名前的名稱，只比名稱會把它當成沒追蹤 */
   watchlistGithubIds?: Set<number>;
@@ -55,6 +57,7 @@ export const DiscoveryResults = memo(function DiscoveryResults({
   hasMore,
   loading,
   status,
+  searchPending,
   watchlistFullNames,
   watchlistGithubIds,
   watchlistSignalMap,
@@ -82,9 +85,12 @@ export const DiscoveryResults = memo(function DiscoveryResults({
     enabled: hasMore && !loading && !status.nextPageFailed,
   });
 
+  // 還沒送出時，上一組條件的結果先留著；上一組沒有結果或讀不到的話不能留著那句，那說的不是新的條件
+  const waitingToSearch = searchPending && repos.length === 0;
+
   // 第一頁就讀不到：說原因並給重試，重試中說明、原因與按鈕都留著（useDiscoverySearch 記住最後一次讀完時的原因）；
   // 後端的原字不上畫面。GitHub 不收這組條件時不給重試（同樣條件再搜一次、改了條件都會重新讀）
-  if (hasSearched && !status.load.ready && status.load.failed) {
+  if (hasSearched && !waitingToSearch && !status.load.ready && status.load.failed) {
     return (
       <div className={styles.emptyState}>
         <LoadError
@@ -105,9 +111,8 @@ export const DiscoveryResults = memo(function DiscoveryResults({
     );
   }
 
-  // 這組條件還沒讀到結果（第一次搜尋，或換了條件）。看讀取狀態不看 isFetching：斷線時讀取是暫停的（isFetching 為 false），
-  // 只看它的話會走到下面的「沒有結果」
-  if (!status.load.ready && !status.load.failed && status.load.inProgress) {
+  // 這組條件還沒送出，或還沒讀到結果（第一次搜尋、換了條件、斷線時暫停；讀不到的在上面就說了）
+  if (waitingToSearch || !status.load.ready) {
     return (
       <div className={styles.emptyState}>
         <p>{t.discovery.searching}</p>

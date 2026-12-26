@@ -196,7 +196,7 @@ export const RepoCard = memo(function RepoCard({
 
       {!compact && <RepoCardStats repo={repo} />}
 
-      {!compact && <RepoCardPanels repoId={repo.id} showChart={showChart} />}
+      {!compact && <RepoCardPanels repoId={repo.id} stars={repo.stars} showChart={showChart} />}
     </div>
   );
 });

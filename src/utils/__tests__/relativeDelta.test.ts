@@ -28,6 +28,11 @@ describe("relativeDelta", () => {
     expect(relativeDelta(1000, undefined)).toBeNull();
   });
 
+  it("沒有星數時回 null——當成 0 的話，掉星的會算出 -100%", () => {
+    expect(relativeDelta(null, -5)).toBeNull();
+    expect(relativeDelta(undefined, -5)).toBeNull();
+  });
+
   it("負成長給負值", () => {
     // pathwaycom/pathway：七天 -58，現在 62.4K
     expect(relativeDelta(62400, -58)).toBeLessThan(0);

@@ -1,7 +1,7 @@
 /**
  * DiscoveryResults：搜尋結果裡哪些已經在追蹤清單，以及還沒搜尋、搜尋中、搜尋失敗時怎麼說。
  */
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { DiscoveryResults } from "../DiscoveryResults";
@@ -9,6 +9,15 @@ import type { DiscoveryRepo } from "../../../api/client";
 import type { SearchStatus } from "../../../hooks/useDiscoverySearch";
 import type { WatchlistSignal } from "../DiscoveryResults";
 import { translations } from "../../../i18n/translations";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createTestQueryClient } from "../../../lib/react-query";
+import { useDiscovery } from "../../../hooks/useDiscovery";
+import { fetchSearchResults } from "../../../utils/searchHelpers";
+
+vi.mock("../../../utils/searchHelpers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/searchHelpers")>()),
+  fetchSearchResults: vi.fn(),
+}));
 
 // 自動捲動的 sentinel：jsdom 沒有 IntersectionObserver 會改走按鈕，這裡直接看它被要求開著還是關著；
 // 要看 sentinel 本身的測試把 supported 打開
@@ -88,6 +97,7 @@ function renderResults(props: {
       hasMore={hasMore}
       loading={loading}
       status={status}
+      searchPending={false}
       onAddToWatchlist={onAddToWatchlist}
       onLoadMore={onLoadMore}
       addingRepoIds={addingRepoIds}
@@ -97,7 +107,123 @@ function renderResults(props: {
   );
 }
 
+/** 接真的 useDiscovery：按下搜尋到真的送出之間有一段延遲。每顆按鈕搜一個關鍵字 */
+function SearchPage() {
+  const discovery = useDiscovery();
+  return (
+    <>
+      {["react", "typo", "down", ""].map((keyword) => (
+        <button key={keyword} onClick={() => discovery.setKeyword(keyword)}>
+          search {keyword || "nothing"}
+        </button>
+      ))}
+      <DiscoveryResults
+        repos={discovery.repos}
+        totalCount={discovery.totalCount}
+        hasMore={discovery.hasMore}
+        loading={discovery.loading}
+        status={discovery.status}
+        searchPending={discovery.searchPending}
+        hasSearched={discovery.hasSearched}
+        watchlistFullNames={new Set()}
+        onAddToWatchlist={vi.fn()}
+        onLoadMore={vi.fn()}
+        addingRepoIds={new Set()}
+      />
+    </>
+  );
+}
+
 describe("DiscoveryResults", () => {
+  describe("between pressing search and sending it", () => {
+    const { searching, empty, error } = translations.en.discovery;
+    const search = (keyword: string) =>
+      fireEvent.click(screen.getByRole("button", { name: `search ${keyword}` }));
+    /** 等到送出，並讓讀到的結果畫上去（React Query 晚一格才通知畫面） */
+    const sent = async () => {
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      await act(() => vi.advanceTimersByTimeAsync(10));
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      // react 有一筆、typo 沒有、down 讀不到
+      vi.mocked(fetchSearchResults)
+        .mockReset()
+        .mockImplementation(async (query) => {
+          if (query.includes("down")) throw new Error("Network error: Load failed");
+          const repos = query.includes("react") ? [REPO] : [];
+          return { repos, totalCount: repos.length, hasMore: false };
+        });
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <SearchPage />
+        </QueryClientProvider>
+      );
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("says it is searching, not that nothing was found, on the first search and after clearing it", async () => {
+      vi.mocked(fetchSearchResults).mockReturnValue(new Promise(() => {}));
+      expect(screen.getByText(empty.startSearch)).toBeInTheDocument();
+
+      search("react");
+      expect(fetchSearchResults).not.toHaveBeenCalled();
+      expect(screen.getByText(searching)).toBeInTheDocument();
+      await sent();
+      expect(fetchSearchResults).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(searching)).toBeInTheDocument();
+
+      search("nothing");
+      await sent();
+      search("react");
+      expect(screen.getByText(searching)).toBeInTheDocument();
+    });
+
+    it.each([
+      ["found nothing", "typo", empty.noResults],
+      ["failed", "down", error.searchFailed],
+    ])("does not go on saying that the previous search %s", async (_what, previous, message) => {
+      search(previous);
+      await sent();
+      expect(screen.getByText(message, { exact: false })).toBeInTheDocument();
+
+      search("react");
+      expect(screen.queryByText(message, { exact: false })).toBeNull();
+      expect(screen.getByText(searching)).toBeInTheDocument();
+      await sent();
+      expect(screen.getByText(REPO.full_name)).toBeInTheDocument();
+    });
+
+    it.each([
+      ["found nothing", "typo", empty.noResults],
+      ["failed", "down", error.searchFailed],
+    ])(
+      "keeps saying that a search %s when the same one is made again",
+      async (_what, same, message) => {
+        search(same);
+        await sent();
+
+        search(same);
+
+        expect(screen.getByText(message, { exact: false })).toBeInTheDocument();
+        expect(screen.queryByText(searching)).toBeNull();
+      }
+    );
+
+    it("keeps the previous results", async () => {
+      search("react");
+      await sent();
+
+      search("typo");
+      expect(screen.getByText(REPO.full_name)).toBeInTheDocument();
+      await sent();
+      expect(screen.getByText(empty.noResults)).toBeInTheDocument();
+    });
+  });
+
   it("knows a result is tracked by its GitHub id when the local row still has the old name", () => {
     // 本機那一列還叫 a/old（還沒抓到改名），搜尋結果是 GitHub 上現在的名稱 a/new
     const onAddToWatchlist = vi.fn();
@@ -457,6 +583,7 @@ describe("DiscoveryResults", () => {
                   }
                 : READ
             }
+            searchPending={false}
             watchlistFullNames={new Set()}
             onAddToWatchlist={vi.fn()}
             onLoadMore={vi.fn()}

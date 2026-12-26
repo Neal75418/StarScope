@@ -465,6 +465,7 @@ export function Discovery() {
           hasMore={discovery.hasMore}
           loading={discovery.loading}
           status={discovery.status}
+          searchPending={discovery.searchPending}
           watchlistFullNames={watchlistFullNames}
           watchlistGithubIds={watchlistGithubIds}
           watchlistSignalMap={watchlistSignalMap}

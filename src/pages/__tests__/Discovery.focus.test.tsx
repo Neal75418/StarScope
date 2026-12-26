@@ -1,5 +1,6 @@
 /**
- * 探索頁拿掉篩選標籤（一個或清除全部）、批次加入做完或批次加入列跟著背景重讀拿掉之後，鍵盤焦點移到哪裡。
+ * 探索頁拿掉篩選標籤（一個或清除全部）、批次加入做完或批次加入列跟著背景重讀拿掉之後，鍵盤焦點移到哪裡；
+ * 以及沒有結果時換條件，當下說什麼。
  * 頁面、篩選標籤、結果區、批次加入列與搜尋（含 300ms 的 debounce）用真的；篩選列換成幾顆直接套條件的按鈕，
  * 搜尋與批次加入的 API 換成假的：搜尋可以先不回，看「搜尋中」那段時間焦點在哪裡。
  */
@@ -164,6 +165,23 @@ describe("Discovery focus after a filter tag is removed", () => {
     await removeWithKeyboard(user, "language");
 
     await waitFor(() => expect(screen.getByRole("group", { name: "#cli" })).toHaveFocus());
+  });
+});
+
+describe("Discovery when the conditions change after nothing was found", () => {
+  it("says it is searching right away, before the new search is sent", async () => {
+    const user = userEvent.setup();
+    search.ids = [];
+    renderPage();
+    await user.click(screen.getByText("set-language"));
+    await screen.findByText("No repositories found", {}, { timeout: 2000 });
+
+    await user.click(screen.getByText("set-star-range"));
+
+    expect(screen.queryByText("No repositories found")).toBeNull();
+    expect(screen.getByText("Searching...")).toBeInTheDocument();
+    // 送出、讀完之後照樣說沒有
+    await screen.findByText("No repositories found", {}, { timeout: 2000 });
   });
 });
 

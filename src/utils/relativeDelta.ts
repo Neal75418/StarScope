@@ -9,15 +9,15 @@
 /**
  * @param stars 目前星數
  * @param delta 期間增量
- * @returns 相對變化的比值（0.6 = +60%）；期初不大於零或無增量資料時回 null
+ * @returns 相對變化的比值（0.6 = +60%）；期初不大於零、沒有星數或沒有增量時回 null
  */
 export function relativeDelta(
   stars: number | null | undefined,
   delta: number | null | undefined
 ): number | null {
-  if (delta == null) return null;
+  if (stars == null || delta == null) return null;
   // 期初為 0 時「從 0 漲到 5」是無限大成長，排序會被它永遠霸佔
-  const base = (stars ?? 0) - delta;
+  const base = stars - delta;
   if (base <= 0) return null;
   return delta / base;
 }
