@@ -562,7 +562,7 @@ def test_the_heartbeat_says_the_fetch_waited_for_the_limit():
 
 @pytest.fixture
 def default_session_is_the_test_db(test_session_local):
-    """連結、斷開與連線檢查不經 DI、用預設的 session 讀寫設定：換成測試的資料庫"""
+    """連結、斷開與檢查連結狀態不經 DI、用預設的 session 讀寫設定：換成測試的資料庫"""
     with patch("services.settings.SessionLocal", test_session_local):
         yield
 

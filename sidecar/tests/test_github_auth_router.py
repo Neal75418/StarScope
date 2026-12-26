@@ -206,7 +206,7 @@ class TestConnectionStatus:
     """/api/github-auth/status 端點的測試。"""
 
     def test_get_status_connected(self, client):
-        """已連線時取得連線狀態。"""
+        """已連結時取得連結狀態。"""
         with patch("routers.github_auth.get_github_auth_service") as mock_get:
             mock_service = AsyncMock()
             mock_service.get_connection_status.return_value = MockConnectionStatus()
@@ -222,7 +222,7 @@ class TestConnectionStatus:
         assert data["data"]["rate_limit_total"] == 5000
 
     def test_an_unreadable_keyring_is_not_disconnected(self, client):
-        """讀不到鑰匙圈：回 503 帶 TOKEN_UNREADABLE，前端說讀不到 token，不給「連接 GitHub」"""
+        """讀不到鑰匙圈：回 503 帶 TOKEN_UNREADABLE，前端說讀不到 token，不給「連結 GitHub」"""
         def unreadable():
             raise TokenUnreadableError("keyring locked")
 
@@ -233,7 +233,7 @@ class TestConnectionStatus:
         assert response.json()["code"] == "TOKEN_UNREADABLE"
 
     def test_get_status_disconnected(self, client):
-        """未連線時取得連線狀態。"""
+        """未連結時取得連結狀態。"""
         with patch("routers.github_auth.get_github_auth_service") as mock_get:
             mock_service = AsyncMock()
             mock_service.get_connection_status.return_value = MockConnectionStatus(
@@ -252,10 +252,10 @@ class TestConnectionStatus:
 
 
 class TestConnectionStatusWhenGitHubCannotConfirm:
-    """有 token、GitHub 那端確認不了：是上游失敗（502），不是未連線。
+    """有 token、GitHub 那端確認不了：是上游失敗（502），不是未連結。
 
-    回 200 connected false 的話，設定頁會顯示未連線與「連接 GitHub」，按下去重跑一次 Device Flow；
-    已連線的卡片也會在診斷區塊每分鐘的重讀碰上 GitHub 逾時時變成未連線。接真的 service，假的是 token 的來源與 GitHub 的回應。
+    回 200 connected false 的話，設定頁會顯示未連結與「連結 GitHub」，按下去重跑一次 Device Flow；
+    已連結的卡片也會在診斷區塊每分鐘的重讀碰上 GitHub 逾時時變成未連結。接真的 service，假的是 token 的來源與 GitHub 的回應。
     """
 
     def _status(self, client, *, raises: Exception | None = None, status_code: int = 200):
@@ -293,7 +293,7 @@ class TestDisconnect:
     """/api/github-auth/disconnect 端點的測試。"""
 
     def test_disconnect_when_connected(self, client):
-        """目前已連線時中斷連結。
+        """目前已連結時中斷連結。
 
         service.disconnect() 是同步的（不是 async），所以這個方法用 MagicMock，
         service 本身仍用 AsyncMock（poll_for_token 等其他方法是 async）。
@@ -311,7 +311,7 @@ class TestDisconnect:
         assert "Successfully disconnected" in data["data"]["message"]
 
     def test_disconnect_when_not_connected(self, client):
-        """未連線時中斷連結。"""
+        """未連結時中斷連結。"""
         with patch("routers.github_auth.get_github_auth_service") as mock_get:
             mock_service = AsyncMock()
             mock_service.disconnect = MagicMock(return_value=False)
@@ -325,7 +325,7 @@ class TestDisconnect:
         assert "No GitHub connection" in data["data"]["message"]
 
     def test_a_token_left_in_the_keyring_is_not_disconnected(self, client):
-        """Keyring 裡的 token 刪不掉、或確認不了刪掉沒有：回錯誤，不說斷開了（前端說沒有中斷連線、請解鎖或允許存取再試）。
+        """Keyring 裡的 token 刪不掉、或確認不了刪掉沒有：回錯誤，不說斷開了（前端說沒有中斷連結、請解鎖或允許存取再試）。
         接真的 service 與 delete_setting，假的是 keyring：照 keyring 25.7.0 的 macOS backend，刪除被拒絕時丟 PasswordDeleteError"""
         from keyring.errors import PasswordDeleteError
 

@@ -67,7 +67,7 @@ _DEVICE_CODE_FIELDS = tuple(field.name for field in fields(DeviceCodeResponse))
 
 @dataclass
 class ConnectionStatus:
-    """GitHub 連線狀態。"""
+    """GitHub 連結狀態。"""
     connected: bool
     username: str | None = None
     rate_limit_remaining: int | None = None
@@ -242,7 +242,7 @@ class GitHubAuthService:
     @staticmethod
     async def _fetch_and_store_username(token: str) -> str | None:
         """問 GitHub 這個 token 的帳號名稱並存起來，回傳問到的名稱。名稱只是顯示用的：問不到、存不進去都只記 warning、
-        不往上丟，連結與連線檢查照樣成功；沒有存著的名稱時，下一次連線檢查會再問"""
+        不往上丟，連結與檢查連結狀態照樣成功；沒有存著的名稱時，下一次檢查會再問"""
         username = None
         # noinspection PyBroadException
         try:
@@ -263,7 +263,7 @@ class GitHubAuthService:
     @staticmethod
     async def _get_username(token: str) -> str | None:
         """取得 token 對應的 GitHub 使用者名稱。"""
-        # 用連線檢查的短逾時：呼叫這裡的請求（連結、連線檢查）前面已經問過一次 GitHub，前端只等 30 秒
+        # 用檢查連結狀態的短逾時：呼叫這裡的請求（連結、檢查連結狀態）前面已經問過一次 GitHub，前端只等 30 秒
         async with httpx.AsyncClient(timeout=GITHUB_STATUS_CHECK_TIMEOUT_SECONDS) as client:
             response = await client.get(
                 GITHUB_USER_URL,
@@ -280,7 +280,7 @@ class GitHubAuthService:
     @staticmethod
     async def get_connection_status() -> ConnectionStatus:
         """
-        取得目前的 GitHub 連線狀態。
+        取得目前的 GitHub 連結狀態。
         檢查是否有有效的 token 並回傳使用者資訊。
 
         Raises:
@@ -291,7 +291,7 @@ class GitHubAuthService:
             其他刪 token 時的錯誤（刪資料庫那一份時出錯，Keyring 還沒動）照樣往上丟，見 delete_setting
         """
         # 必須與 GitHubService 用同一套解析（Keyring → DB → 環境變數）。
-        # 只查 get_setting 會漏掉 env token：API 明明打得通，設定頁卻顯示「未連線」。
+        # 只查 get_setting 會漏掉 env token：API 明明打得通，設定頁卻顯示「未連結」。
         token = resolve_github_token()
         # 讀得到 Keyring 了：之前因為讀不到而沒有 token 的 service 跟著換上（沒有 token 也換，這時是沒連結）。
         # 不等 GitHub 回應：確認不了（502、逾時）時也讀得到。跟連結或中斷交錯時的情形見 note_github_token_readable
@@ -301,8 +301,8 @@ class GitHubAuthService:
             return ConnectionStatus(connected=False)
 
         # 透過檢查速率限制驗證 token 是否仍有效。
-        # 確認不了（逾時、連不上、GitHub 回了預期外的狀態）時不能回 connected false：token 還在，設定頁卻會顯示未連線與
-        # 「連接 GitHub」，按下去重跑一次 Device Flow。逾時與連不上（httpx.TransportError）不接，由 main.py 的
+        # 確認不了（逾時、連不上、GitHub 回了預期外的狀態）時不能回 connected false：token 還在，設定頁卻會顯示未連結與
+        # 「連結 GitHub」，按下去重跑一次 Device Flow。逾時與連不上（httpx.TransportError）不接，由 main.py 的
         # upstream_unreachable_handler 回 502；預期外的狀態丟 GitHubAPIError，也是 502
         # 改連 e2e 的假 GitHub 時（打包版不會改連）跟 GitHubService 一樣：問改連的網址、不帶 token、不讀 HTTP_PROXY 等環境變數
         # （httpx 連 127.0.0.1 也會走 proxy）。token 沒送出去，假 GitHub 的回答就不是對它的判斷：下面清掉或補寫設定的路都不走
@@ -336,7 +336,7 @@ class GitHubAuthService:
                     _clear_account_records()
                     # 記下的限流也是這個 token 碰到的（同斷開）
                     forget_core_rate_limit()
-                # 讓 service 改用現在的 token：不換的話它一直帶著被拒的 token（之後的連線檢查讀到沒有 token 就回未連線，
+                # 讓 service 改用現在的 token：不換的話它一直帶著被拒的 token（之後檢查連結狀態時讀到沒有 token 就回未連結，
                 # note_github_token_readable 只在讀不到時換）
                 refresh_github_token()
                 return ConnectionStatus(
@@ -352,8 +352,8 @@ class GitHubAuthService:
                 username = get_setting(AppSettingKey.GITHUB_USERNAME)
 
                 if not username and not override:
-                    # env/PAT 連線不會經過 Device Flow，username 從未被寫入，
-                    # 前端會渲染出懸空的「已連接 @」。補抓一次並快取；連結時沒問到的也在這裡補
+                    # 環境變數的 token 不會經過 Device Flow，username 從未被寫入，
+                    # 設定頁的卡片就只說「已連結」、不說是哪個帳號。補抓一次並存起來；連結時沒問到的也在這裡補
                     username = await GitHubAuthService._fetch_and_store_username(token)
 
                 return ConnectionStatus(
@@ -387,7 +387,7 @@ class GitHubAuthService:
         if token_deleted:
             # 記下的限流是剛刪掉的 token 碰到的。沒有存著的 token 時，用的（環境變數的，或本來就沒有）沒換，額度也沒換
             forget_core_rate_limit()
-            logger.info("[GitHub 驗證] GitHub 已成功斷開連結")
+            logger.info("[GitHub 驗證] GitHub 已中斷連結")
 
         return token_deleted
 

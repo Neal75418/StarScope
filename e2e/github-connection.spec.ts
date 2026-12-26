@@ -1,7 +1,7 @@
 /**
  * GitHub Connection E2E 測試。
- * 設定頁的 GitHub 連線區塊說還沒連線、給連接的按鈕；錯誤說明很長時關閉鈕不折行；診斷區塊顯示版本號與資料庫大小。
- * 已連線的樣子不驗：e2e 的 sidecar 一律沒有 token。
+ * 設定頁的 GitHub 連結區塊說還沒連結、給連結的按鈕；錯誤說明很長時關閉鈕不折行；診斷區塊顯示版本號與資料庫大小。
+ * 已連結的樣子不驗：e2e 的 sidecar 一律沒有 token。
  */
 
 import { test, expect } from "@playwright/test";
@@ -15,11 +15,11 @@ test.describe("GitHub Connection", () => {
     const githubSection = page.locator("#github");
     await expect(githubSection).toBeVisible({ timeout: 5000 });
 
-    await expect(githubSection.getByText(/^(Not connected|未連線)$/)).toBeVisible({
+    await expect(githubSection.getByText(/^(Not connected|未連結)$/)).toBeVisible({
       timeout: 5000,
     });
     await expect(
-      githubSection.getByRole("button", { name: /^(Connect GitHub|連接 GitHub)$/ })
+      githubSection.getByRole("button", { name: /^(Connect GitHub|連結 GitHub)$/ })
     ).toBeVisible();
   });
 
@@ -37,7 +37,7 @@ test.describe("GitHub Connection", () => {
     await page.getByTestId("nav-settings").focus();
     await page.keyboard.press("Enter");
 
-    await page.getByRole("button", { name: "連接 GitHub" }).press("Enter");
+    await page.getByRole("button", { name: "連結 GitHub" }).press("Enter");
 
     const error = page.locator("#github").getByRole("alert");
     await expect(error).toContainText("系統密碼儲存");

@@ -115,7 +115,7 @@ def get_setting(key: str, db: Session | None = None) -> str | None:
 def _store_token_in_keyring(key: str, token: str) -> bool:
     """把 token 存進 Keyring，再讀一次確認；回傳確認了沒有。
     存的時候沒有出錯、只是讀不回來（例如剛好鎖上）時回 False，不算失敗：token 多半已經在 Keyring 裡，當成失敗的話
-    剛好在這時讀它的 GitHub service 會一直當成沒有 token，設定卡之後讀得到卻說已連接。
+    剛好在這時讀它的 GitHub service 會一直當成沒有 token，設定卡之後讀得到卻說已連結。
 
     Raises:
         ValueError: 讀回來的不是這個 token

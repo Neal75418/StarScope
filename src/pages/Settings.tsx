@@ -101,7 +101,7 @@ export function Settings() {
             <GitHubConnection />
           </section>
 
-          {/* Star 同步與封存：緊接 GitHub 連線，與「先連帳號再同步」的實際順序一致 */}
+          {/* Star 同步與封存：緊接 GitHub 連結，與「先連帳號再同步」的實際順序一致 */}
           <div id="star-sync">
             <StarSyncSection />
           </div>

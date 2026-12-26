@@ -1,5 +1,5 @@
 /**
- * GitHub 連線中狀態元件。
+ * GitHub 連結中狀態元件。
  */
 
 import { useI18n } from "../../i18n";

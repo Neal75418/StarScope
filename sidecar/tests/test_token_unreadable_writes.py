@@ -360,8 +360,8 @@ def test_a_disconnect_the_keychain_refused_leaves_the_account_possibly_connected
 
 
 def test_a_computer_with_no_credential_store_is_not_connected(client, test_db, no_credential_store):
-    """沒有任何密碼儲存的電腦，用環境變數的 token 連過（連線檢查補存了 username、同步存了同步結果），之後拿掉環境變數：
-    token 從來存不進去，是沒連結、不是讀不到。設定卡說未連線，取消追蹤跟沒連結一樣只改本機（同 v1.1.1）。
+    """沒有任何密碼儲存的電腦，用環境變數的 token 連過（檢查連結狀態時補存了 username、同步存了同步結果），之後拿掉環境變數：
+    token 從來存不進去，是沒連結、不是讀不到。設定卡說未連結，取消追蹤跟沒連結一樣只改本機（同 v1.1.1）。
     走真的 get_github_service → resolve_github_token → get_setting，不 patch"""
     from services.github import reset_github_service
 

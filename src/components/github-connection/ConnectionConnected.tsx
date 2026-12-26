@@ -1,5 +1,5 @@
 /**
- * GitHub 已連線狀態元件。
+ * GitHub 已連結狀態元件。
  */
 
 import { useState, useEffect, useCallback } from "react";

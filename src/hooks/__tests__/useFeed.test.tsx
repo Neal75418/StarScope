@@ -198,7 +198,7 @@ describe("useFeed", () => {
     await waitFor(() => expect(apiClient.sendFeedFeedback).toHaveBeenCalledWith(1, "dismissed"));
   });
 
-  it("feedback 成功後 invalidate feed.all（starred 統計靠它刷新）", async () => {
+  it("feedback 成功後 invalidate feed.all（starred 統計靠它更新）", async () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,
@@ -228,7 +228,7 @@ describe("useFeed", () => {
     );
   });
 
-  it("generate 成功後重讀今日 feed、失效 stats（shown 統計靠它刷新）", async () => {
+  it("generate 成功後重讀今日 feed、失效 stats（shown 統計靠它更新）", async () => {
     vi.mocked(apiClient.getFeed).mockResolvedValue({
       feed_date: "2026-08-01",
       has_interests: true,

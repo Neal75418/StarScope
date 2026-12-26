@@ -144,7 +144,7 @@ paths:
 
 ## 自上次以來摘要（Dashboard 段一）
 
-- 「新」＝資料列 id 大於游標，不是時間：release／HN 是 upsert（重抓會刷新 `fetched_at`），`published_at` 可能早於得知的時間
+- 「新」＝資料列 id 大於游標，不是時間：release／HN 是 upsert（重抓會更新 `fetched_at`），`published_at` 可能早於得知的時間
 - `POST /api/digest/seen` 帶 GET 回應的 cursor（不是當下最大 id）；後端只進不退，但刪除規則／repo／context 清理後會壓低
   （表沒有 AUTOINCREMENT，id 會重用）
 - `queryKeys.digest` 刻意不在 `dashboard` 底下：Dashboard 重整會 invalidate 整棵，重抓只回新項目會蓋掉這批；重整改走 `appendNew`

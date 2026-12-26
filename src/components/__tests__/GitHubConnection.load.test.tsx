@@ -120,7 +120,7 @@ describe("GitHubConnection loading", () => {
   });
 
   it("says GitHub could not be reached, without offering to connect, when GitHub could not confirm the token", async () => {
-    // 有 token、GitHub 那端逾時或回了錯誤時後端回 502：說是 GitHub 那端，不能顯示成未連線——按「連接 GitHub」會重跑一次 Device Flow
+    // 有 token、GitHub 那端逾時或回了錯誤時後端回 502：說是 GitHub 那端，不能顯示成未連結——按「連結 GitHub」會重跑一次 Device Flow
     const firstRetry = later<GitHubConnectionStatus>();
     const secondRetry = later<GitHubConnectionStatus>();
     vi.mocked(getGitHubConnectionStatus)
@@ -195,7 +195,7 @@ describe("GitHubConnection loading", () => {
 
   it("says GitHub refused the check, without offering to connect, when GitHub answered 403", async () => {
     // 403 時授權不一定失效（短時間內請求太多；或同一個帳號多次驗證失敗，被 GitHub 暫時鎖住時連正確的 token 也是 403）：
-    // 不能說成未連線
+    // 不能說成未連結
     vi.mocked(getGitHubConnectionStatus).mockRejectedValueOnce(
       new ApiError(502, "GitHub API error: Unexpected status: 403", "GITHUB_FORBIDDEN")
     );
@@ -222,7 +222,7 @@ describe("GitHubConnection loading", () => {
   });
 
   it("says GitHub rejected the token but it could not be removed, offering neither connect nor disconnect", async () => {
-    // GitHub 回 401、Keyring 裡的 token 卻刪不掉（被鎖住、沒有允許存取）：token 還在，卡片不能換成未連線。
+    // GitHub 回 401、Keyring 裡的 token 卻刪不掉（被鎖住、沒有允許存取）：token 還在，卡片不能換成未連結。
     // 連結要存新 token、斷開要刪這一個，都碰同一個 Keyring：解鎖或允許存取之後重試，檢查會把它刪掉
     vi.mocked(getGitHubConnectionStatus).mockRejectedValueOnce(
       new ApiError(503, "GitHub token could not be removed from the keyring", "TOKEN_NOT_DELETED")
@@ -394,7 +394,7 @@ describe("GitHubConnection writes", () => {
       withCause(copy.errors.startFailed, t.failure.githubUnavailable)
     );
     expect(screen.queryByText(/Failed to initiate/)).toBeNull();
-    // 卡片回到未連線，可以再按一次連結
+    // 卡片回到未連結，可以再按一次連結
     expect(screen.getByRole("button", { name: copy.connect })).toBeInTheDocument();
   });
 
@@ -478,7 +478,7 @@ describe("GitHubConnection writes", () => {
   });
 
   it("says disconnecting did not happen because the token could not be removed, and how to fix it", async () => {
-    // Keyring 裡的 token 刪不掉：後端當成還連著，卡片留在已連線，說解鎖或允許存取之後再試
+    // Keyring 裡的 token 刪不掉：後端當成還連著，卡片留在已連結，說解鎖或允許存取之後再試
     vi.mocked(getGitHubConnectionStatus).mockResolvedValue(CONNECTED);
     vi.mocked(disconnectGitHub).mockRejectedValueOnce(
       new ApiError(503, "GitHub token could not be removed from the keyring", "TOKEN_NOT_DELETED")
@@ -523,7 +523,7 @@ describe("GitHubConnection writes", () => {
     });
 
     it("stops saying it is unclear once reading again shows it disconnected", async () => {
-      // 伺服器後來斷開了：卡片換成未連線，不確定的說明收起來
+      // 伺服器後來斷開了：卡片換成未連結，不確定的說明收起來
       vi.mocked(getGitHubConnectionStatus)
         .mockResolvedValueOnce(CONNECTED)
         .mockResolvedValue(DISCONNECTED);
@@ -568,7 +568,7 @@ describe("GitHubConnection writes", () => {
     });
 
     it("does not say it is unclear again when it reads as connected later", async () => {
-      // 「不確定有沒有中斷連線」收起來之後又讀到連著（例如在別處又連上了）：不能再冒出來，它講的是早就斷開的那一次
+      // 「不確定有沒有中斷連結」收起來之後又讀到連著（例如在別處又連上了）：不能再冒出來，它講的是早就斷開的那一次
       vi.mocked(getGitHubConnectionStatus)
         .mockResolvedValueOnce(CONNECTED)
         .mockResolvedValueOnce(DISCONNECTED)
@@ -587,7 +587,7 @@ describe("GitHubConnection writes", () => {
   });
 
   it("keeps saying disconnecting did not happen until it is dismissed, even once it reads as disconnected", async () => {
-    // 讀到未連線時會自己收起來的只有逾時的「不確定」：伺服器回了錯誤的（這裡是 500），說明留給使用者關
+    // 讀到未連結時會自己收起來的只有逾時的「不確定」：伺服器回了錯誤的（這裡是 500），說明留給使用者關
     vi.mocked(getGitHubConnectionStatus)
       .mockResolvedValueOnce(CONNECTED)
       .mockResolvedValue({ connected: false });

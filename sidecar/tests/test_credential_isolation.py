@@ -2,7 +2,7 @@
 
 client 測試打的端點（刪除 repo 會到 GitHub 取消 star、查 rate limit）走 get_github_service()，而 token 解析順序是
 Keychain → 資料庫 → 環境變數。在開發機上不隔離的話，測試會讀到 Keychain 裡的真 token 並用它打 GitHub；忘了 mock 的寫入路徑
-（斷開連線、儲存 token）更會直接改動開發者的帳號設定。靠每條測試自己記得 mock 守不住，
+（中斷連結、儲存 token）更會直接改動開發者的帳號設定。靠每條測試自己記得 mock 守不住，
 所以在 conftest 一律隔離。
 
 斷言一律先算成布林值：這些測試正是在「真的洩漏了」的時候才會紅，那時 pytest 的

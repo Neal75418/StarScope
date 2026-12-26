@@ -42,7 +42,7 @@ test.describe("Alert Rules", () => {
     await expect(form.getByRole("textbox", { name: /^(Alert Name|警報名稱)$/ })).toBeVisible();
     await expect(form.getByRole("combobox", { name: /^(Condition|條件)$/ })).toBeVisible();
     await expect(form.getByRole("combobox", { name: /^(Operator|運算子)$/ })).toBeVisible();
-    await expect(form.getByRole("spinbutton", { name: /^(Threshold|閾值)$/ })).toBeVisible();
+    await expect(form.getByRole("spinbutton", { name: /^(Threshold|門檻)$/ })).toBeVisible();
     await expect(form.locator('button[type="submit"]')).toBeVisible();
   });
 

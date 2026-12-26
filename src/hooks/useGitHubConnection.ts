@@ -1,5 +1,5 @@
 /**
- * GitHub OAuth Device Flow 連線管理。
+ * 用 GitHub OAuth Device Flow 連結帳號，也處理中斷連結。
  */
 
 import { useState, useCallback, useEffect, useRef } from "react";
@@ -19,7 +19,7 @@ import { logger } from "../utils/logger";
 import { GITHUB_CONNECTION_CHANGED_EVENT } from "../constants/events";
 
 /**
- * 使用者發起、進行中的流程。idle 時卡片照連線狀態的讀取結果顯示；其他時候照流程顯示，
+ * 使用者發起、進行中的流程。idle 時卡片照連結狀態的讀取結果顯示；其他時候照流程顯示，
  * 共用查詢的重讀（診斷區塊每分鐘一次）蓋不掉進行中的 Device Flow。代碼只在等待授權時存在
  */
 export type ConnectionFlow =
@@ -36,7 +36,7 @@ const IDLE: ConnectionFlow = { kind: "idle" };
  */
 export type ConnectionBanner = FailureNotice;
 
-/** 中斷連結逾時的說明另外記著：之後讀到已經未連線就清掉 */
+/** 中斷連結逾時的說明另外記著：之後讀到已經未連結就清掉 */
 type BannerState = ConnectionBanner & { clearsOnceDisconnected?: true };
 
 interface UseGitHubConnectionResult {
@@ -68,7 +68,7 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
   }, [queryClient]);
   const [flow, setFlow] = useState<ConnectionFlow>(IDLE);
   const [banner, setBanner] = useState<BannerState | null>(null);
-  // 中斷連結逾時之後讀到已經未連線＝伺服器後來斷開了：「不確定有沒有中斷連線」清掉（畫上去之前）。
+  // 中斷連結逾時之後讀到已經未連結＝伺服器後來斷開了：「不確定有沒有中斷連結」清掉（畫上去之前）。
   // 清掉而不是只藏起來：之後又讀到連著（在別處又連上了）也不會又冒出來
   if (banner?.clearsOnceDisconnected && load.ready && !status?.connected) setBanner(null);
   const [pollStatus, setPollStatus] = useState<string>("");
@@ -87,7 +87,7 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
   const handlePollingSuccess = useCallback(
     (newStatus: typeof status) => {
       void (async () => {
-        // 卡片 idle 時照連線狀態顯示：先寫好再回到 idle
+        // 卡片 idle 時照連結狀態顯示：先寫好再回到 idle
         await setStatus(newStatus);
         setFlow(IDLE);
         rereadStarSyncStatus();
@@ -136,7 +136,7 @@ export function useGitHubConnection(): UseGitHubConnectionResult {
         logger.warn("[GitHubConnection] 自動開啟瀏覽器失敗:", openErr);
       }
     } catch (err) {
-      // 回到照連線狀態顯示（未連線的卡片，可以再按一次連結）；後端的原字不上畫面
+      // 回到照連結狀態顯示（未連結的卡片，可以再按一次連結）；後端的原字不上畫面
       setFlow(IDLE);
       setBanner({
         message: describeWriteFailure(err, t, {

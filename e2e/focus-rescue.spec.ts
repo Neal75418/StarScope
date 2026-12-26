@@ -1047,8 +1047,8 @@ test.describe("Focus after a settings card is replaced", () => {
     page,
     browserName,
   }) => {
-    // 卡片整張換掉時焦點移到區塊標題，不移到換上的卡片的按鈕（按下去就改了連線）；從標題按 Tab 接著走到新卡片的按鈕。
-    // 連線狀態與代碼都用假資料，不送到 sidecar；輪詢間隔拉長，測試期間不會去問
+    // 卡片整張換掉時焦點移到區塊標題，不移到換上的卡片的按鈕（按下去就會開始連結或中斷連結）；從標題按 Tab 接著走到新卡片的按鈕。
+    // 連結狀態與代碼都用假資料，不送到 sidecar；輪詢間隔拉長，測試期間不會去問
     await page.route(`${SIDECAR}/api/github-auth/status`, (route) =>
       route.fulfill({ json: { success: true, data: { connected: false }, message: null } })
     );
@@ -1070,7 +1070,7 @@ test.describe("Focus after a settings card is replaced", () => {
     await openPage(page, "nav-settings");
     const card = page.locator(".github-connection");
     const heading = card.getByRole("heading", { level: 3 });
-    const connect = card.getByRole("button", { name: /^(Connect GitHub|連接 GitHub)$/ });
+    const connect = card.getByRole("button", { name: /^(Connect GitHub|連結 GitHub)$/ });
     await expect(connect).toBeVisible({ timeout: 15000 });
 
     await connect.focus();

@@ -419,7 +419,7 @@ class TestAnEnvTokenWithStrayWhitespace:
 
 
 class TestAnUnreadableKeyring:
-    """鑰匙圈讀不到（被鎖住、拒絕存取）不等於沒有 token：連線檢查要說讀不到，service 先用不帶 token 的請求。"""
+    """鑰匙圈讀不到（被鎖住、拒絕存取）不等於沒有 token：檢查連結狀態時要說讀不到，service 先用不帶 token 的請求。"""
 
     @pytest.fixture(autouse=True)
     def _fresh_service(self):
@@ -514,7 +514,7 @@ class TestAnUnreadableKeyring:
 
     @pytest.mark.parametrize("token", ["kc-token", None])
     def test_the_connection_check_reading_the_keyring_updates_the_service(self, token):
-        """設定頁的連線檢查讀得到 Keyring：換上讀到的，沒有 token 也換（這時是沒連結，不是讀不到）。
+        """設定頁的連結狀態檢查讀得到 Keyring：換上讀到的，沒有 token 也換（這時是沒連結，不是讀不到）。
         用檢查剛解析出來的，不再讀一次 Keyring"""
         service = self._unreadable_service()
         with patch('services.settings.get_setting') as read_again:
@@ -1522,7 +1522,7 @@ class TestARejectedTokenIsRemembered:
         assert service.token_rejected is False
 
     async def test_the_connection_check_accepting_it_clears_it(self):
-        """設定頁的連線檢查用自己的 client 問，問成功了另外告訴 service"""
+        """設定頁的連結狀態檢查用自己的 client 問，問成功了另外告訴 service"""
         service = await self._service_answering([401])
         with pytest.raises(GitHubAPIError):
             await service.get_repo("o", "r")

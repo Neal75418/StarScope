@@ -42,7 +42,7 @@ export function DiagnosticsSection() {
 
   // 與 useConnectionStatus 共用同一把 key：這支端點每次都實際打一趟 GitHub 驗證
   // token（實測 414ms 與 766ms），兩把 key 就是同一份資料抓兩次，而這裡還每分鐘
-  // 輪詢。共用之後輪詢也順便讓連線面板保持新鮮。
+  // 輪詢。共用之後，輪詢也順便更新 GitHub 連結卡片。
   const ghQuery = useQuery({
     queryKey: queryKeys.connection.status(),
     queryFn: ({ signal }) => getGitHubConnectionStatus(signal),
@@ -183,7 +183,7 @@ export function DiagnosticsSection() {
               </span>
             </div>
             {/* GitHub API 配額：讀到過就顯示讀到的值，之後重讀失敗也照舊（上面的 GitHub 連結卡片會說沒有更新成功）；
-                還沒讀到而且失敗（重讀中也是）說讀不到，不要跟未連線一樣整列不見；未連線與第一次讀取中不顯示。
+                還沒讀到而且失敗（重讀中也是）說讀不到，不要跟未連結一樣整列不見；未連結與第一次讀取中不顯示。
                 重試交給卡片（同一個查詢） */}
             {ghQuery.data?.rate_limit_remaining != null ? (
               <div className="diagnostics-item">

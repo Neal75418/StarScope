@@ -1,5 +1,5 @@
 /**
- * GitHub 連線區塊的卡片整張換掉（連接、取消、中斷連線、授權完成）或錯誤橫幅關掉時，鍵盤焦點移到哪裡。
+ * GitHub 連結區塊的卡片整張換掉（連結、取消、中斷連結、授權完成）或錯誤橫幅關掉時，鍵盤焦點移到哪裡。
  * 輪詢同 GitHubConnection.flow.test.tsx：直接呼叫 useDeviceFlowPolling 交給卡片的 callback。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -101,7 +101,7 @@ describe("GitHubConnection focus when the card or banner goes away", () => {
     const user = userEvent.setup();
     await renderAwaitingAuth(user);
     screen.getByRole("button", { name: "Copy" }).focus();
-    // 成功之後會再讀一次拿配額：讓它卡住，卡片靠成功時寫進去的狀態顯示已連線
+    // 成功之後會再讀一次拿配額：讓它卡住，卡片靠成功時寫進去的狀態顯示已連結
     vi.mocked(getGitHubConnectionStatus).mockReturnValue(new Promise(() => {}));
 
     await act(async () => {

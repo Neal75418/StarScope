@@ -387,7 +387,7 @@ async def github_api_error_handler(request: Request, exc: GitHubAPIError):
 
 @app.exception_handler(TokenUnreadableError)
 async def token_unreadable_handler(request: Request, exc: TokenUnreadableError):
-    # 讀不到 Keyring 不等於沒連結 GitHub：code 讓前端說讀不到 token。連線狀態不給「連接 GitHub」（重跑一次連結，存回 Keyring 時可能一樣失敗），
+    # 讀不到 Keyring 不等於沒連結 GitHub：code 讓前端說讀不到 token。設定頁的卡片不給「連結 GitHub」（重跑一次連結，存回 Keyring 時可能一樣失敗），
     # 要寫 GitHub 的操作不會退成只改本機（見 star_sync.ensure_github_writable）
     logger.warning(f"[GitHub 驗證] {request.method} {request.url.path} 讀不到 token: {exc!r}")
     return JSONResponse(

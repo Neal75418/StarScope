@@ -30,7 +30,7 @@ DEFAULT_SNAPSHOT_RETENTION_DAYS = 90
 MIN_SNAPSHOT_RETENTION_DAYS = 30
 MAX_SNAPSHOT_RETENTION_DAYS = 730
 
-# GitHub 連線狀態檢查逾時（比一般 API 短，因為只是 health check）
+# GitHub 連結狀態檢查逾時（比一般 API 短，因為只是 health check）
 GITHUB_STATUS_CHECK_TIMEOUT_SECONDS = 10.0
 
 # 情境訊號清理

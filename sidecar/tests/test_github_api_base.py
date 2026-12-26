@@ -1,7 +1,7 @@
 """GitHub API 網址的覆蓋（STARSCOPE_GITHUB_API_BASE）：e2e 用它改連本機的假 GitHub。
 
 預設網址是 token 會送去的地方，所以覆蓋只收 http://127.0.0.1、打包版一律忽略、沒有獨立資料目錄時起不來、
-覆蓋時不帶 token、也不走 proxy（GitHubService 與設定頁的連線狀態查詢都一樣）。
+覆蓋時不帶 token、也不走 proxy（GitHubService 與設定頁的連結狀態查詢都一樣）。
 """
 
 import logging
@@ -141,7 +141,7 @@ _RATE_LIMIT = {"resources": {"core": {"remaining": 60, "limit": 60, "reset": 170
 
 
 class TestConnectionStatusFollowsTheOverride:
-    """設定頁的連線狀態查詢（services/github_auth.py 的 get_connection_status）自己建 httpx client，不經過 GitHubService：
+    """設定頁的連結狀態查詢（services/github_auth.py 的 get_connection_status）自己建 httpx client，不經過 GitHubService：
     改連時一樣要問假 GitHub、不帶 token、不走 proxy；沒改連時照常帶 token 問 GitHub。
     改連時 token 根本沒送出去，假 GitHub 怎麼回答都不是 GitHub 對這個 token 的判斷：不能拿來清掉或補寫存著的設定
     """

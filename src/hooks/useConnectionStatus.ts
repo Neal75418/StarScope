@@ -1,6 +1,6 @@
 /**
- * GitHub 連線狀態查詢。設定頁的診斷區塊共用同一把 key、每分鐘重讀（見 DiagnosticsSection）：
- * 畫面依讀取狀態顯示（loadStatus），不要把一次失敗轉成卡片的狀態——重讀失敗時已讀到的連線狀態要留著。
+ * GitHub 連結狀態查詢。設定頁的診斷區塊共用同一把 key、每分鐘重讀（見 DiagnosticsSection）：
+ * 畫面依讀取狀態顯示（loadStatus），不要把一次失敗轉成卡片的狀態——重讀失敗時已讀到的連結狀態要留著。
  */
 
 import { useCallback, useState } from "react";
@@ -11,14 +11,14 @@ import { loadStatus, queryKeys } from "../lib/react-query";
 import type { LoadStatus } from "../lib/react-query";
 
 interface UseConnectionStatusResult {
-  /** 讀到的連線狀態。null 有兩種：中斷連結成功後（同未連線），或還沒讀到過；用 load.ready 分辨 */
+  /** 讀到的連結狀態。null 有兩種：中斷連結成功後（同未連結），或還沒讀到過；用 load.ready 分辨 */
   status: GitHubConnectionStatus | null;
   /** 讀取狀態（見 loadStatus）。中斷連結成功後設成 null 也算讀到了 */
   load: LoadStatus;
   /** 最近一次讀取失敗的錯誤，重讀中也留著。畫面在還沒讀到過、讀取失敗時用它說是哪一端讀不到 */
   loadError: Error | null;
   /**
-   * 寫入連線狀態（連結、中斷連結成功時）。先作廢還在路上的讀取再寫：診斷區塊每分鐘重讀、按 ↻ 送出的讀取
+   * 寫入連結狀態（連結、中斷連結成功時）。先作廢還在路上的讀取再寫：診斷區塊每分鐘重讀、按 ↻ 送出的讀取
    * 晚到的話，會把寫進去的蓋回去。寫完才 resolve，不會 reject
    */
   setStatus: (status: GitHubConnectionStatus | null) => Promise<void>;

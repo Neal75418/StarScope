@@ -1,5 +1,5 @@
 /**
- * 批次操作列：固定底部，顯示批次加入分類、刷新、移除操作。
+ * 批次操作列：固定底部，顯示批次加入分類、重新整理、移除操作。
  */
 
 import { useState, useCallback, useId, useMemo, useRef, memo } from "react";

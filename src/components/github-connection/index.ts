@@ -1,5 +1,5 @@
 /**
- * GitHub 連線子元件匯出。
+ * GitHub 連結子元件匯出。
  */
 
 export { ConnectionLoading } from "./ConnectionLoading";

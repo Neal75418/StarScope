@@ -1,7 +1,7 @@
 /**
- * Watchlist 批次操作：加入分類、批次刷新、批次移除。
+ * Watchlist 批次操作：加入分類、重新整理、移除。
  * 逐一操作 + 收集結果，避免 Promise.all fast-fail。
- * 刷新與移除會打 GitHub：碰到限流、讀不到 token、token 被拒就停，後面的算沒有做成（見 sendEach）
+ * 重新整理與移除會打 GitHub：碰到限流、讀不到 token、token 被拒就停，後面的算沒有做成（見 sendEach）
  */
 
 import { useState, useCallback } from "react";

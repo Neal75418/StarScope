@@ -38,7 +38,7 @@ class PollResponseModel(BaseModel):
 
 
 class ConnectionStatusModel(BaseModel):
-    """連線狀態的回應 model。"""
+    """連結狀態的回應 model。"""
     connected: bool
     username: str | None = None
     rate_limit_remaining: int | None = None
@@ -111,9 +111,9 @@ async def poll_authorization(request: PollRequestModel) -> dict:
 @router.get("/status", response_model=ApiResponse[ConnectionStatusModel])
 async def get_connection_status() -> dict:
     """
-    取得目前的 GitHub 連線狀態。
+    取得目前的 GitHub 連結狀態。
 
-    回傳是否已連線、使用者名稱及 API 速率限制資訊。
+    回傳是否已連結、使用者名稱及 API 速率限制資訊。
     不是純讀取：GitHub 不接受存著的 token（401）時會清掉它與同步紀錄，回 connected false；
     Keyring 裡的卻刪不掉、或確認不了刪掉沒有時回 503 TOKEN_NOT_DELETED（main.py），同步紀錄不清。
     確認不了（逾時、連不上、GitHub 回了其他狀態）時回 502，不回 connected false；

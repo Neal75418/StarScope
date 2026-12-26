@@ -1,5 +1,5 @@
 /**
- * GitHub 連線等待授權狀態。
+ * GitHub 連結等待授權狀態。
  */
 
 import { DeviceCodeResponse } from "../../api/client";

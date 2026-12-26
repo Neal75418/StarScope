@@ -248,7 +248,7 @@ describe("DiagnosticsSection loading", () => {
   });
 
   it("keeps showing no quota row when re-reading a not-connected status fails", async () => {
-    // 最後讀到的是未連線（沒有配額）：上面的 GitHub 連結卡片會說沒有更新成功，這一列照讀到的不顯示
+    // 最後讀到的是未連結（沒有配額）：上面的 GitHub 連結卡片會說沒有更新成功，這一列照讀到的不顯示
     vi.mocked(getDiagnostics).mockResolvedValue(DIAGNOSTICS);
     vi.mocked(getGitHubConnectionStatus)
       .mockResolvedValueOnce({ connected: false })

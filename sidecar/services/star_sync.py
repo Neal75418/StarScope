@@ -282,7 +282,7 @@ def _lock_is_held(raw: str | None) -> bool:
     return (utc_now() - started) < timedelta(minutes=STALE_LOCK_MINUTES)
 
 
-# 這台電腦可能連著 GitHub 帳號的紀錄。username 在連結時寫（token 存進 Keyring 之後；存不進去就不寫），連線檢查發現
+# 這台電腦可能連著 GitHub 帳號的紀錄。username 在連結時寫（token 存進 Keyring 之後；存不進去就不寫），檢查連結狀態時發現
 # 沒有時也會補抓（只用環境變數 token 的人走這條）；同步（與處理待決清單）寫其餘兩個。中斷連結與 token 被 GitHub 拒絕時
 # 先刪 Keyring 裡的 token 再全部清掉（刪不掉就都不清），連結時先全部清掉再存 token。重置資料只清同步結果。
 # v1.1.1 只有 username 與上次同步時間，而且從不清上次同步時間（中斷連結、token 被拒、重新連結都不清）：
@@ -304,7 +304,7 @@ def ensure_github_writable(github: Any, db: Session) -> None:
     這時先重讀一次 Keyring，還是讀不到就不做。
 
     Keyring 裡有沒有 token 讀不到，看的是 _MAY_BE_CONNECTED 那幾個紀錄：任一個在就當成可能還連著。
-    全都沒有的多半是從沒連結過或中斷連結之後，跟沒連結一樣只改本機。例外是連結時與之後的連線檢查都沒抓到 username、
+    全都沒有的多半是從沒連結過或中斷連結之後，跟沒連結一樣只改本機。例外是連結時與之後檢查連結狀態時都沒抓到 username、
     又還沒同步過：Keyring 裡其實還有 token，在讀不到期間取消追蹤的，之後的首次同步會復原。
     只看其中一個不夠：待決清單還沒處理時沒有上次同步時間、重置資料與從 v1.1.1 升級上來時沒有同步結果、
     連結之後還沒同步過時只有 username，連結時沒抓到 username 的就沒有 username

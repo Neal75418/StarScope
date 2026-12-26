@@ -342,7 +342,7 @@ class TestGetSettingToken:
     def test_a_moved_token_that_cannot_be_read_back_is_used(
             self, test_db, test_session_local, caplog, read_failure, kept_by_the_keyring):
         """搬進 Keyring 時沒有出錯，只是接著讀不回來確認（例如剛好鎖上）：照常用這個 token。當成搬移失敗的話，
-        剛好由 GitHub service 讀到這一次時，它會一直當成沒有 token，設定卡之後讀得到卻說已連接。確認不了時資料庫那一份先留著，下次讀到 Keyring 有才刪、沒有就再搬"""
+        剛好由 GitHub service 讀到這一次時，它會一直當成沒有 token，設定卡之後讀得到卻說已連結。確認不了時資料庫那一份先留著，下次讀到 Keyring 有才刪、沒有就再搬"""
         test_db.add(AppSetting(key="github_token", value="ghp_db_token"))
         test_db.commit()
         store: dict[tuple[str, str], str] = {}
@@ -989,7 +989,7 @@ class TestNoCredentialStore:
         assert delete_setting(AppSettingKey.GITHUB_TOKEN, test_db) is False
 
     def test_storing_the_token_still_fails(self, test_db, no_credential_store):
-        """存不進去要讓連結失敗：當成存好了的話，卡片說已連線，token 其實沒存下來"""
+        """存不進去要讓連結失敗：當成存好了的話，卡片說已連結，token 其實沒存下來"""
         with pytest.raises(NoKeyringError):
             set_setting(AppSettingKey.GITHUB_TOKEN, "ghp_new", test_db)
 

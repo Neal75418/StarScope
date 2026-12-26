@@ -201,8 +201,8 @@ describe("useGitHubConnection", () => {
     });
 
     it("after connecting", async () => {
-      // 連上之後有兩道防線擋住晚到的讀取：寫入前先取消它、寫入後再重讀一次連線狀態（重讀預設也會取消還在路上的）。
-      // 只少一道的話，這條照樣會過；中斷連結成功後不重讀連線狀態，少了「寫入前取消」由 after disconnecting 那條抓
+      // 連上之後有兩道防線擋住晚到的讀取：寫入前先取消它、寫入後再重讀一次連結狀態（重讀預設也會取消還在路上的）。
+      // 只少一道的話，這條照樣會過；中斷連結成功後不重讀連結狀態，少了「寫入前取消」由 after disconnecting 那條抓
       vi.mocked(pollAuthorization).mockResolvedValue({ status: "success", username: "someone" });
       const { result } = renderConnection();
       await act(async () => {

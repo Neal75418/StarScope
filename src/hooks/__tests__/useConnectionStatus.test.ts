@@ -100,7 +100,7 @@ describe("useConnectionStatus", () => {
 
     expect(client.getQueryData(queryKeys.connection.status())).toBeNull();
     await waitFor(() => expect(result.current.status).toBeNull());
-    // 中斷連結之後設成 null 也算讀到了（同未連線），不是回到讀取中
+    // 中斷連結之後設成 null 也算讀到了（同未連結），不是回到讀取中
     expect(result.current.load.ready).toBe(true);
   });
 });

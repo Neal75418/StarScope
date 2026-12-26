@@ -9,6 +9,13 @@ vi.unmock("../index");
 
 import { getInitialLanguage, saveLanguage, interpolate, getTranslations } from "../index";
 
+/** 翻譯裡用到這些字的是哪幾個鍵，例如 "watchlist.connection.title" */
+function keysSaying(words: RegExp, value: unknown, key: string[] = []): string[] {
+  if (typeof value === "string") return words.test(value) ? [key.join(".")] : [];
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([name, child]) => keysSaying(words, child, [...key, name]));
+}
+
 describe("i18n utilities", () => {
   const LANGUAGE_STORAGE_KEY = "starscope-language";
 
@@ -108,6 +115,36 @@ describe("i18n utilities", () => {
       for (const text of [title, subtitle, empty, exclusionsSubtitle]) {
         expect(text).not.toMatch(/feed|for you/i);
       }
+    });
+
+    it("says 連結 for the GitHub account and 連線 only for the data engine", () => {
+      const zh = getTranslations("zh-TW");
+      const { connect, notConnected, disconnect } = zh.githubConnection;
+      const engine = /^(watchlist\.connection|status\.card\.notResponding)\./;
+
+      expect(zh.failure.githubAuth).toContain(`重新${connect}`);
+      expect(zh.failure.githubNotConnected).toContain(connect);
+      expect(zh.starHistory.backfillNeedsGithub).toContain(connect);
+      expect(zh.settings.starSync.skipped.no_token).toContain(connect);
+      expect(notConnected).toBe("未連結");
+      expect(disconnect).toBe("中斷連結");
+      expect(keysSaying(/連線/, zh).filter((key) => !engine.test(key))).toEqual([]);
+    });
+
+    it("does not bring back 連接, 刷新 or 閾值", () => {
+      // 「連接埠」是另一個詞
+      expect(keysSaying(/連接(?!埠)|刷新|閾值/, getTranslations("zh-TW"))).toEqual([]);
+    });
+  });
+
+  describe("text about checking or managing the GitHub section in Settings", () => {
+    it.each(["en", "zh-TW"] as const)("calls the section by its title (%s)", (language) => {
+      const t = getTranslations(language);
+      const title = t.githubConnection.title.toLowerCase();
+
+      expect(t.failure.githubForbidden.toLowerCase()).toContain(title);
+      expect(t.discovery.batchAdd.forbiddenLater.toLowerCase()).toContain(title);
+      expect(t.settings.subtitle.toLowerCase()).toContain(title);
     });
   });
 

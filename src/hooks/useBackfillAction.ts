@@ -111,7 +111,7 @@ export function useBackfillAction({
         try {
           await onSuccess();
         } catch (refreshErr) {
-          logger.warn("[BackfillAction] 回填成功但刷新失敗:", refreshErr);
+          logger.warn("[BackfillAction] 回填成功，但重讀失敗:", refreshErr);
         }
         // 這個 repo 每個範圍的圖表都重讀（同失敗那條路）：只重讀目前這個範圍的話，
         // 切到之前看過的其他範圍（例如「全部」），5 分鐘內還是回填前的資料。比較頁的圖表也是從快照算的

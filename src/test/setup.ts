@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 // 測試一律不打真的網路：開發時 127.0.0.1:8008 上跑著真的 sidecar（開發模式不驗 session secret），
-// 連線狀態那支會拿真的 token 打 GitHub、token 失效時還會刪掉它。沒有 mock 的 fetch 在這裡擋下並記下來，
+// 連結狀態那支會拿真的 token 打 GitHub、token 失效時還會刪掉它。沒有 mock 的 fetch 在這裡擋下並記下來，
 // 回傳跟 sidecar 沒開時一樣的連線失敗；jsdom 的 XMLHttpRequest、WebSocket 也會真的連線，一建立就丟錯並記下來。
 // 換的是測試的全域：iframe 的 contentWindow 與 jsdom 執行的 <script> 用 jsdom 自己的 window，擋不到。
 // 這條測試結束時（afterEach）有記錄就紅；最後一條測試結束後、這個檔的 hook 跑完之前同步發出的，由 afterAll

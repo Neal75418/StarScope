@@ -150,7 +150,7 @@ export const queryKeys = {
     status: (repoId: number) => [...queryKeys.backfill.all, "status", repoId] as const,
   },
 
-  // 連線
+  // GitHub 連結狀態與診斷資訊
   connection: {
     all: ["connection"] as const,
     status: () => [...queryKeys.connection.all, "status"] as const,

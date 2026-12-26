@@ -69,4 +69,4 @@ def setup_query_logging(engine: Engine) -> None:
         elif logger.isEnabledFor(logging.DEBUG):
             logger.debug(f"[查詢日誌] 查詢完成 ({elapsed:.3f}s)")
 
-    logger.info(f"[查詢日誌] 資料庫查詢日誌已啟用（慢查詢閾值: {SLOW_QUERY_THRESHOLD:.1f}s）")
+    logger.info(f"[查詢日誌] 資料庫查詢日誌已啟用（慢查詢門檻：{SLOW_QUERY_THRESHOLD:.1f}s）")

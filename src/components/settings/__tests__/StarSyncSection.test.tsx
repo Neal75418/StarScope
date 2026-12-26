@@ -519,7 +519,7 @@ describe("StarSyncSection", () => {
   it.each([
     // 未連結時按同步說要先連結；接著在同一頁上方連結成功，這句不能留著
     ["why it was skipped", { ...NOTHING, skipped_reason: "no_token" }, "star-sync-skipped"],
-    // 中斷連線之後，計數講的是上一個帳號
+    // 中斷連結之後，計數講的是上一個帳號
     ["the counts", { ...NOTHING, added: 3 }, "star-sync-result"],
   ])(
     "drops %s from the last sync once GitHub is connected or disconnected",
@@ -1190,7 +1190,7 @@ describe("StarSyncSection: a sync that got no response", () => {
   });
 
   it("keeps saying it is unclear when the sync record has been dropped meanwhile", async () => {
-    // 檢查 GitHub 連線拿到 401 時後端會刪掉同步紀錄：上次同步時間變成沒有，不是有一輪同步做完了
+    // 檢查 GitHub 連結拿到 401 時後端會刪掉同步紀錄：上次同步時間變成沒有，不是有一輪同步做完了
     vi.mocked(client.syncStars).mockImplementation(() => {
       server = { ...server, last_sync_at: null };
       return Promise.reject(TIMED_OUT());
@@ -1259,7 +1259,7 @@ describe("StarSyncSection: a pending-list action that got no response", () => {
   });
 
   it("keeps saying it is unclear when the list is gone because the sync record was dropped", async () => {
-    // 檢查 GitHub 連線拿到 401 時後端會刪掉同步紀錄，清單跟著沒了：處理完的話會記上首次同步完成
+    // 檢查 GitHub 連結拿到 401 時後端會刪掉同步紀錄，清單跟著沒了：處理完的話會記上首次同步完成
     vi.mocked(client.resolveLocalOnly).mockImplementation(() => {
       server = { ...server, pending_local_only: [] };
       return Promise.reject(TIMED_OUT());
@@ -1312,7 +1312,7 @@ describe("StarSyncSection: a pending-list action that got no response", () => {
     await waitFor(() => expect(screen.queryByTestId("star-sync-pending")).toBeNull());
     await settle();
 
-    // 檢查 GitHub 連線拿到 401 時後端刪掉同步紀錄，上次同步時間（判斷清單動作後來做完了沒的依據）就沒了：已經收起來的
+    // 檢查 GitHub 連結拿到 401 時後端刪掉同步紀錄，上次同步時間（判斷清單動作後來做完了沒的依據）就沒了：已經收起來的
     // 「不確定」不能又跑出來。測的是還沒重新連結的時候（在 app 裡重新連結會把清單動作的結果清掉，本來就不會再出現）
     server = { ...server, last_sync_at: null, pending_local_only: [] };
     await act(async () => {
@@ -1325,7 +1325,7 @@ describe("StarSyncSection: a pending-list action that got no response", () => {
   });
 
   it.each([
-    ["the sync record was dropped", null], // 例如檢查 GitHub 連線拿到 401
+    ["the sync record was dropped", null], // 例如檢查 GitHub 連結拿到 401
     ["a background sync finished", "2026-08-16T02:00:00Z"],
   ])(
     "keeps saying it did not go through when the names leave the list because %s",

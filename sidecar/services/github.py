@@ -112,7 +112,7 @@ def github_api_override() -> str | None:
     """改連的網址（e2e 的假 GitHub）；照常連 GitHub 時回 None。
 
     看的是模組載入時 resolve_github_api_base 解出來的結果（打包版一律不改連）。不經過 GitHubService 自己送請求的地方
-    （設定頁的連線狀態查詢）也問這裡，不要自己讀環境變數
+    （設定頁的連結狀態查詢）也問這裡，不要自己讀環境變數
     """
     return GITHUB_API_BASE if GITHUB_API_BASE != DEFAULT_GITHUB_API_BASE else None
 
@@ -566,12 +566,12 @@ class GitHubService:
 
         背景的定時更新與抓新版本看到就整輪不送：短時間內多次無效的驗證，GitHub 會暫時連正確的 token 也拒絕。
         換 token（連結、斷開、設定頁確認失效後清掉）就不算；同一個 token 拿到成功的回應就清掉：使用者自己的操作、
-        star 同步、每日推薦，或設定頁的連線檢查（note_token_accepted）
+        star 同步、每日推薦，或設定頁的連結狀態檢查（note_token_accepted）
         """
         return self._rejected_auth is not None and self._rejected_auth == self.headers.get("Authorization")
 
     def note_token_accepted(self, token: str) -> None:
-        """GitHub 剛接受了這個 token，請求不是經過這個 client 送的（設定頁的連線檢查）：清掉它被拒絕過的記號。"""
+        """GitHub 剛接受了這個 token，請求不是經過這個 client 送的（設定頁的連結狀態檢查）：清掉它被拒絕過的記號。"""
         if build_github_headers(token).get("Authorization") == self._rejected_auth:
             self._rejected_auth = None
 
@@ -961,8 +961,8 @@ def github_token_from_env() -> str:
 def resolve_github_token() -> str | None:
     """從 Keyring/資料庫（OAuth）或環境變數解析 GitHub token。
 
-    這是「目前用哪個 token」的單一來源：GitHubService 與連線狀態查詢都必須走它，
-    否則會出現「API 打得通但設定頁顯示未連線」這種不一致（env token 情境）。
+    這是「目前用哪個 token」的單一來源：GitHubService 與連結狀態查詢都必須走它，
+    否則會出現「API 打得通但設定頁顯示未連結」這種不一致（env token 情境）。
 
     Raises:
         TokenUnreadableError: Keyring 讀不到，環境變數也沒有：不能當成沒連結 GitHub
@@ -994,7 +994,7 @@ def resolve_github_token() -> str | None:
 def _resolve_token_for_service() -> tuple[str | None, bool]:
     """service 用的 token，與它是不是因為讀不到 Keyring 而沒有（有環境變數的 token 時用它，不算）。
     讀不到時先不帶 token：只能讀公開的資料，要寫 GitHub 的操作先重讀、還是讀不到就看情況不做
-    （見 star_sync.ensure_github_writable）；設定頁的連線檢查讀得到時換上（見 note_github_token_readable）"""
+    （見 star_sync.ensure_github_writable）；設定頁的連結狀態檢查讀得到時換上（見 note_github_token_readable）"""
     from services.settings import TokenUnreadableError
 
     try:
@@ -1056,7 +1056,7 @@ def refresh_github_token() -> None:
 
 
 def note_github_token_readable(token: str | None) -> None:
-    """設定頁的連線檢查讀得到 Keyring（resolve_github_token 沒有丟 TokenUnreadableError）：預設的 service 是因為
+    """設定頁的連結狀態檢查讀得到 Keyring（resolve_github_token 沒有丟 TokenUnreadableError）：預設的 service 是因為
     讀不到而沒有 token 的話，換上這次讀到的（沒有 token 也換：這時是沒連結，不是讀不到）。用剛解析出來的，不再讀一次
     Keyring（每讀一次都可能跳一次授權視窗）。
 
@@ -1071,7 +1071,7 @@ def note_github_token_readable(token: str | None) -> None:
 
 
 def note_github_token_accepted(token: str) -> None:
-    """設定頁的連線檢查用自己的 client 問 GitHub：問成功了也要讓預設的 service 知道（見 GitHubService.token_rejected）。
+    """設定頁的連結狀態檢查用自己的 client 問 GitHub：問成功了也要讓預設的 service 知道（見 GitHubService.token_rejected）。
     還沒建立過時不用做什麼：記號只在 service 自己收到 401 時才有"""
     with _service_lock:
         service = _default_service

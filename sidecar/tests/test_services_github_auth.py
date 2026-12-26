@@ -369,7 +369,7 @@ class TestGetUsername:
             result = await GitHubAuthService._get_username("token")
 
             assert result == "testuser"
-            # 名稱只是顯示用的，不能為了它等到前端先放棄（連結與連線檢查的請求前端都只等 30 秒）
+            # 名稱只是顯示用的，不能為了它等到前端先放棄（連結與檢查連結狀態的請求前端都只等 30 秒）
             assert mock_client_class.call_args.kwargs["timeout"] == GITHUB_STATUS_CHECK_TIMEOUT_SECONDS
 
     @pytest.mark.asyncio
@@ -393,7 +393,7 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_returns_disconnected_without_token(self):
-        """沒有任何 token 時回傳未連線。"""
+        """沒有任何 token 時回傳未連結。"""
         with patch('services.github_auth.resolve_github_token', return_value=None), \
              patch('services.github_auth.get_setting', return_value=None):
             result = await GitHubAuthService.get_connection_status()
@@ -403,7 +403,7 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_returns_connected_with_valid_token(self):
-        """token 有效時回傳已連線。"""
+        """token 有效時回傳已連結。"""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
@@ -432,7 +432,7 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_a_valid_token_lets_the_background_send_again(self):
-        """GitHub 之前回過 401 的 token，連線檢查確認又能用了：背景的定時更新與抓新版本恢復送出"""
+        """GitHub 之前回過 401 的 token，檢查連結狀態時確認又能用了：背景的定時更新與抓新版本恢復送出"""
         service = GitHubService(token="valid_token")
         await service._note_token_answer(httpx.Response(401, request=httpx.Request(
             "GET", "https://api.github.com/user", headers=build_github_headers("valid_token"))))
@@ -455,7 +455,7 @@ class TestGetConnectionStatus:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("status", [401, 403])
     async def test_a_token_still_refused_stays_rejected(self, status):
-        """只設在環境變數的 token 被撤銷了：連線檢查清不掉它，也不能把背景的記號清掉"""
+        """只設在環境變數的 token 被撤銷了：檢查連結狀態時清不掉它，也不能把背景的記號清掉"""
         service = GitHubService(token="env_token")
         await service._note_token_answer(httpx.Response(401, request=httpx.Request(
             "GET", "https://api.github.com/user", headers=build_github_headers("env_token"))))
@@ -479,9 +479,9 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_env_only_token_reports_connected_and_backfills_username(self):
-        """只在環境變數設 token（沒跑過 Device Flow）時也算已連線，並補抓 username。
+        """只在環境變數設 token（沒跑過 Device Flow）時也算已連結，並補抓 username。
 
-        get_connection_status 只查 Keyring/DB 的話，API 打得通、啟動日誌也說「GitHub token 已設定」，設定頁卻顯示未連線。
+        get_connection_status 只查 Keyring/DB 的話，API 打得通、啟動日誌也說「GitHub token 已設定」，設定頁卻顯示未連結。
         不 mock resolve_github_token：Keyring/DB 沒有時退到環境變數的那一段要真的跑。
         """
         rate_response = MagicMock()
@@ -500,13 +500,13 @@ class TestGetConnectionStatus:
 
             result = await GitHubAuthService.get_connection_status()
 
-            assert result.connected is True, "env token 必須算已連接"
+            assert result.connected is True, "env token 必須算已連結"
             assert result.username == "enviro-user"
             mock_set.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_backfills_username_for_db_token_without_username(self):
-        """連結時沒抓到帳號名稱的話，只會存下 token：連線檢查要補抓一次並存起來。"""
+        """連結時沒抓到帳號名稱的話，只會存下 token：檢查連結狀態時要補抓一次並存起來。"""
         rate_response = MagicMock()
         rate_response.status_code = 200
         rate_response.json.return_value = {"resources": {"core": {"remaining": 4500, "limit": 5000}}}
@@ -528,7 +528,7 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_username_backfill_failure_is_fail_open(self):
-        """username 是顯示性欄位：補抓失敗不得影響連線狀態。"""
+        """username 是顯示性欄位：補抓失敗不得影響連結狀態。"""
         rate_response = MagicMock()
         rate_response.status_code = 200
         rate_response.json.return_value = {"resources": {"core": {"remaining": 4500, "limit": 5000}}}
@@ -553,7 +553,7 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_handles_401_invalid_token(self, forget_rate_limit):
-        """遇到 401（token 無效）時清掉存著的連線資料。"""
+        """遇到 401（token 無效）時清掉存著的帳號資料。"""
         mock_response = MagicMock()
         mock_response.status_code = 401
 
@@ -608,8 +608,8 @@ class TestGetConnectionStatus:
     @pytest.mark.asyncio
     async def test_a_refused_token_that_was_deleted_reads_as_disconnected_even_if_clearing_the_records_fails(
             self, caplog, forget_rate_limit):
-        """GitHub 回 401、存著的 token 已經刪掉，之後清紀錄時資料庫出錯：照樣回未連線，service 也換掉 token。
-        不換的話它一直帶著被拒的 token：之後的連線檢查讀到沒有 token 就回未連線，不會再換（note_github_token_readable
+        """GitHub 回 401、存著的 token 已經刪掉，之後清紀錄時資料庫出錯：照樣回未連結，service 也換掉 token。
+        不換的話它一直帶著被拒的 token：之後檢查連結狀態時讀到沒有 token 就回未連結，不會再換（note_github_token_readable
         只在讀不到時換）。記一行 warning，只有例外的型別與訊息"""
         from sqlalchemy.exc import OperationalError
 
@@ -695,7 +695,7 @@ class TestGetConnectionStatus:
 
     @pytest.mark.asyncio
     async def test_timeout_is_not_reported_as_disconnected(self):
-        """逾時是確認不了、不是未連線：往上丟，由 main.py 的 handler 回 502（見 test_github_auth_router）。
+        """逾時是確認不了、不是未連結：往上丟，由 main.py 的 handler 回 502（見 test_github_auth_router）。
         token 不能被清掉。"""
         with patch('services.github_auth.resolve_github_token', return_value="token"), \
              patch('services.github_auth.delete_setting') as mock_delete, \
@@ -765,7 +765,7 @@ class TestDisconnect:
     def test_a_token_left_in_the_keyring_clears_nothing(self, forget_rate_limit):
         """Keyring 裡的 token 刪不掉、或確認不了刪掉沒有：同步紀錄與 username 都留著，service 也不換 token。
         清掉的話，讀不到的期間要寫 GitHub 的操作會當成沒連結、只改本機，之後讀得到時同步把它們復原；
-        token 讀得到時 refresh 又把它讀回來，卡片說未連線、app 卻還用它"""
+        token 讀得到時 refresh 又把它讀回來，卡片說未連結、app 卻還用它"""
         deleted: list[str] = []
 
         def delete(key, db=None):
@@ -992,7 +992,7 @@ class TestOnceTheTokenIsStoredTheConnectionStands:
         pytest.param(MagicMock(status_code=502), id="github-error"),
     ])
     async def test_an_account_name_that_cannot_be_fetched(self, user_answer):
-        """之前那個帳號的名稱也不能留著：配上新的 token，設定卡會顯示錯的帳號。沒有名稱時連線檢查會補抓"""
+        """之前那個帳號的名稱也不能留著：配上新的 token，設定卡會顯示錯的帳號。沒有名稱時，檢查連結狀態會補抓"""
         set_setting(AppSettingKey.GITHUB_USERNAME, "old-account")
 
         result = await self._authorize(user_answer)
