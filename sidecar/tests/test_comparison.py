@@ -110,6 +110,26 @@ class TestComparisonEndpoint:
         # 第二個 repo 沒有訊號
         assert data["repos"][1]["velocity"] is None
 
+    def test_current_stars_are_the_latest_known_whatever_the_range(self, client, mock_multiple_repos, test_db):
+        """沒有快照時不知道星數，回 None；真的是 0 顆的回 0；只有範圍之前的資料、又是回填的，也照樣回那時的星數。"""
+        never_fetched, no_stars, only_earlier = mock_multiple_repos
+        now = utc_now()
+        test_db.add_all([
+            RepoSnapshot(repo_id=no_stars.id, snapshot_date=now.date(), fetched_at=now,
+                         stars=0, forks=0, watchers=0, open_issues=0),
+            RepoSnapshot(repo_id=only_earlier.id, snapshot_date=now.date() - timedelta(days=60), fetched_at=now,
+                         stars=700, forks=0, watchers=0, open_issues=0),
+        ])
+        test_db.commit()
+
+        response = client.post("/api/comparison/chart", json={
+            "repo_ids": [never_fetched.id, no_stars.id, only_earlier.id], "time_range": "30d",
+        })
+        assert response.status_code == 200
+        repos = response.json()["data"]["repos"]
+        assert [r["current_stars"] for r in repos] == [None, 0, 700]
+        assert [len(r["data_points"]) for r in repos] == [0, 1, 0]
+
     @pytest.mark.parametrize("backfilled", [True, False])
     @pytest.mark.parametrize(("time_range", "oldest", "expected"), [
         ("30d", 31, True),

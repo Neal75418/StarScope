@@ -69,6 +69,15 @@ describe("MetricsTable", () => {
     expect(screen.getByText("200.0K")).toBeInTheDocument();
   });
 
+  it.each([
+    ["a dash when the stars are not known yet", null, "—"],
+    ["0 when it really has none", 0, "0"],
+  ])("shows %s", (_what, current_stars, shown) => {
+    render(<MetricsTable repos={[makeComparisonRepo({ current_stars })]} t={mockT as never} />);
+    const stars = screen.getByRole("row", { name: /facebook\/react/ }).querySelectorAll("td")[1];
+    expect(stars.textContent).toBe(shown);
+  });
+
   it("renders velocity and acceleration", () => {
     render(
       <MetricsTable

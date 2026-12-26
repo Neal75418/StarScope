@@ -133,6 +133,51 @@ describe("DiffSummaryPanel", () => {
   );
 });
 
+describe("還沒有任何快照、不知道星數的 repo", () => {
+  // 剛從 GitHub 同步進來、第一次抓取還沒完成的就是這樣。當成 0 顆的話，差距會是另一個的全部星數
+  const unknown = { current_stars: null, velocity: null, stars_delta_7d: null };
+  const labels = () =>
+    screen
+      .queryAllByTestId("diff-summary-card")
+      .map((c) => c.querySelector(".diff-summary-label")?.textContent);
+
+  it("只剩一個知道星數時，不說誰領先、差多少", () => {
+    render(<DiffSummaryPanel repos={[makeRepo(), makeRepo({ repo_id: 2, ...unknown })]} />);
+
+    expect(labels()).toEqual(["Fastest Growing", "Most Gained (7d)"]);
+  });
+
+  it("真的是 0 顆的照樣比", () => {
+    render(
+      <DiffSummaryPanel
+        repos={[
+          makeRepo({ repo_id: 1, repo_name: "a/none", current_stars: 0 }),
+          makeRepo({ repo_id: 2, repo_name: "a/big", current_stars: 900 }),
+        ]}
+      />
+    );
+
+    const cards = screen.getAllByTestId("diff-summary-card");
+    expect(cards[labels().indexOf("Star Gap")]).toHaveTextContent("big vs none900");
+  });
+
+  it("知道的有兩個以上時，只比知道的", () => {
+    render(
+      <DiffSummaryPanel
+        repos={[
+          makeRepo({ repo_id: 1, repo_name: "vuejs/vue", ...unknown }),
+          makeRepo({ repo_id: 2, repo_name: "a/small", current_stars: 300 }),
+          makeRepo({ repo_id: 3, repo_name: "a/big", current_stars: 900 }),
+        ]}
+      />
+    );
+
+    const cards = screen.getAllByTestId("diff-summary-card");
+    expect(cards[0]).toHaveTextContent("Leadera/big900");
+    expect(cards[labels().indexOf("Star Gap")]).toHaveTextContent("big vs small600");
+  });
+});
+
 describe("差距那張卡的主詞會換人", () => {
   // 「追趕中」講的是第二名（它在逼近），「拉開中」講的是領先者（它在甩開）。
   // 兩種情況都用第二名的話，被甩開的那個會被標成「拉開中」，跟事實相反

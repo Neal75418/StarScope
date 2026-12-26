@@ -74,7 +74,8 @@ class ComparisonRepoData(BaseModel):
     repo_name: str
     color: str
     data_points: list[ChartDataPoint]
-    current_stars: int
+    # 還沒有任何快照（例如剛從 GitHub 同步進來、還沒抓過）時不知道有幾顆星：None，不是 0
+    current_stars: int | None
     velocity: float | None = None
     acceleration: float | None = None
     trend: int | None = None
@@ -194,7 +195,7 @@ def comparison_chart(
             repo_name=repo.full_name,
             color=PALETTE[i % len(PALETTE)],
             data_points=data_points,
-            current_stars=latest.stars if latest else 0,
+            current_stars=latest.stars if latest else None,
             velocity=round(sigs.get(SignalType.VELOCITY, 0), 2) if SignalType.VELOCITY in sigs else None,
             acceleration=round(sigs.get(SignalType.ACCELERATION, 0), 2) if SignalType.ACCELERATION in sigs else None,
             trend=int(sigs[SignalType.TREND]) if SignalType.TREND in sigs else None,

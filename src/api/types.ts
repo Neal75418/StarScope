@@ -535,7 +535,8 @@ export interface ComparisonRepoData {
   repo_name: string;
   color: string;
   data_points: ChartDataPoint[];
-  current_stars: number;
+  /** null 是還沒有任何快照、不知道有幾顆星，不是 0 */
+  current_stars: number | null;
   velocity: number | null;
   acceleration: number | null;
   trend: number | null;

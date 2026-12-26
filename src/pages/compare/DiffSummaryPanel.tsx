@@ -27,14 +27,21 @@ export const DiffSummaryPanel = memo(function DiffSummaryPanel({ repos }: DiffSu
 
     const result: Insight[] = [];
 
+    // 還沒有任何快照的不知道有幾顆星，不排進去：當成 0 的話，差距會是另一個的全部星數。只剩一個知道的就沒得比
+    const sortedByStars = repos
+      .filter((r): r is ComparisonRepoData & { current_stars: number } => r.current_stars !== null)
+      .sort((a, b) => b.current_stars - a.current_stars);
+
     // 領先者 — 當前星數最高
-    const leader = repos.reduce((best, r) => (r.current_stars > best.current_stars ? r : best));
-    result.push({
-      label: t.compare.diff.leader,
-      repoName: leader.repo_name,
-      value: formatNumber(leader.current_stars),
-      color: leader.color,
-    });
+    if (sortedByStars.length >= 2) {
+      const leader = sortedByStars[0];
+      result.push({
+        label: t.compare.diff.leader,
+        repoName: leader.repo_name,
+        value: formatNumber(leader.current_stars),
+        color: leader.color,
+      });
+    }
 
     // 成長最快 — 速度最高
     const withVelocity = repos.filter((r) => r.velocity != null);
@@ -65,7 +72,6 @@ export const DiffSummaryPanel = memo(function DiffSummaryPanel({ repos }: DiffSu
     }
 
     // 差距 — 第一名與第二名的星數差
-    const sortedByStars = [...repos].sort((a, b) => b.current_stars - a.current_stars);
     if (sortedByStars.length >= 2) {
       const gap = sortedByStars[0].current_stars - sortedByStars[1].current_stars;
       result.push({
