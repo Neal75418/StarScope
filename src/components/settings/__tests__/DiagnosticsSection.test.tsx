@@ -18,7 +18,7 @@ vi.mock("../../../hooks/useSmartInterval", () => ({
 }));
 
 vi.mock("../../../contexts/AppStatusContext", () => ({
-  useAppStatus: () => ({ isOnline: true, level: "online", showBanner: false, bannerMessage: null }),
+  useAppStatus: () => ({ level: "online", showBanner: false, bannerMessage: null }),
 }));
 
 const mockGetDiagnostics = vi.fn();

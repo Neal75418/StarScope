@@ -16,7 +16,7 @@ import { API_ERROR_MESSAGES } from "../../../constants/api";
 vi.mock("../../../api/client");
 vi.mock("../../../utils/url", () => ({ safeOpenUrl: vi.fn() }));
 vi.mock("../../../contexts/AppStatusContext", () => ({
-  useAppStatus: () => ({ isOnline: true, level: "online", showBanner: false, bannerMessage: null }),
+  useAppStatus: () => ({ level: "online", showBanner: false, bannerMessage: null }),
 }));
 
 function renderWithClient(ui: ReactNode) {

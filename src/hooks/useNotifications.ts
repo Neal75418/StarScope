@@ -8,29 +8,18 @@ import { useNotificationActions } from "./useNotificationActions";
 import { useOSNotification } from "./useOSNotification";
 import { useToast } from "../components/Toast";
 import { DATA_RESET_EVENT } from "../constants/events";
-import type { Page } from "../types/navigation";
 import type { LocalMarks } from "../utils/notificationHelpers";
 
-type NotificationType = "alert" | "signal" | "system";
-
+/** 鈴鐺裡的一則：一筆已觸發的警報 */
 export interface Notification {
+  /** 警報 id 加觸發時間（見 alertsToNotifications） */
   id: string;
-  type: NotificationType;
+  alertId: number;
   title: string;
   message: string;
+  /** 觸發時間的原字串：畫面顯示與排序用，標已讀、清除時也送回後端比對（警報 id 會重用） */
   timestamp: string;
   read: boolean;
-  link?: {
-    page: Page;
-    params?: Record<string, string>;
-  };
-  metadata?: {
-    repoName?: string;
-    signalType?: string;
-    alertId?: number;
-    /** 觸發時間的原字串，確認時送回後端比對（id 會重用） */
-    triggeredAt?: string;
-  };
 }
 
 export function useNotifications() {
@@ -76,10 +65,5 @@ export function useNotifications() {
     markAllAsRead,
     clearNotification,
     refresh,
-    osNotification: {
-      isGranted: osNotification.isGranted,
-      isLoading: osNotification.isLoading,
-      requestPermission: osNotification.requestNotificationPermission,
-    },
   };
 }

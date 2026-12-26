@@ -42,8 +42,6 @@ export interface AppStatus {
   bannerMessage: StatusMessageKey | null;
   /** Sidecar 是否可用。 */
   isSidecarUp: boolean;
-  /** 是否在線。 */
-  isOnline: boolean;
 }
 
 /** Rate limit 橫幅自動消失時間（毫秒）。 */
@@ -104,7 +102,6 @@ export function AppStatusProvider({ children }: { children: ReactNode }) {
         showBanner: true,
         bannerMessage: "sidecarStarting",
         isSidecarUp: false,
-        isOnline,
       };
     }
     if (sidecarPhase === "down") {
@@ -113,7 +110,6 @@ export function AppStatusProvider({ children }: { children: ReactNode }) {
         showBanner: true,
         bannerMessage: downMessage(sidecarBlock),
         isSidecarUp: false,
-        isOnline,
       };
     }
     if (!isOnline) {
@@ -122,7 +118,6 @@ export function AppStatusProvider({ children }: { children: ReactNode }) {
         showBanner: true,
         bannerMessage: "offline",
         isSidecarUp,
-        isOnline: false,
       };
     }
     if (isRateLimited) {
@@ -131,7 +126,6 @@ export function AppStatusProvider({ children }: { children: ReactNode }) {
         showBanner: true,
         bannerMessage: "rateLimited",
         isSidecarUp,
-        isOnline: true,
       };
     }
     return {
@@ -139,7 +133,6 @@ export function AppStatusProvider({ children }: { children: ReactNode }) {
       showBanner: false,
       bannerMessage: null,
       isSidecarUp,
-      isOnline: true,
     };
   }, [isOnline, isSidecarUp, sidecarPhase, sidecarBlock, isRateLimited]);
 

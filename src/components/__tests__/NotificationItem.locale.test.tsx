@@ -34,7 +34,7 @@ describe("NotificationItem trigger time", () => {
       <NotificationItem
         notification={{
           id: "alert-1",
-          type: "alert",
+          alertId: 1,
           title: "Star spike",
           message: "facebook/react",
           timestamp,

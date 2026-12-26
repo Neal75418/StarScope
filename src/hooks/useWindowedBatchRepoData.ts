@@ -52,7 +52,6 @@ interface UseWindowedBatchRepoDataOptions {
 interface UseWindowedBatchRepoDataResult {
   dataMap: Record<number, BatchRepoData>;
   loading: boolean;
-  error: Error | null;
   setVisibleRange: (range: VisibleRange) => void;
   /** 批次是否仍是卡片的資料來源（失敗時交還給卡片自行抓取）。 */
   batchOwnsData: boolean;
@@ -76,16 +75,16 @@ export function useWindowedBatchRepoData(
   const [badgesMap, setBadgesMap] = useState<Record<string, { badges: ContextBadge[] }>>({});
   const [signalsMap, setSignalsMap] = useState<Record<string, { signals: EarlySignal[] }>>({});
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
+  const [batchFailed, setBatchFailed] = useState(false);
   const loadingIdsRef = useRef<Set<number>>(new Set());
   const inFlightCountRef = useRef(0);
   const controllersRef = useRef<Set<AbortController>>(new Set());
-  // 世代計數：error 同時是 batchOwnsData（=false 時整頁掉回每卡自抓的 N+1 模式），
+  // 世代計數：batchFailed 決定 batchOwnsData（=false 時整頁掉回每卡自抓的 N+1 模式），
   // 只允許「最新一批」的失敗寫入，否則被取代批次的暫時性失敗會蓋掉當前視窗的健康狀態
   const generationRef = useRef(0);
   // 被取代的批次失敗時加一，讓 missingIds 重算、還要的 id 再抓一次（loadingIdsRef 是 ref，變了不會讓它重算）。兩種情況不加：
-  // - 還有別的批次在路上：等它回來時處理。這時就加的話，兩批都一直失敗、時間又錯開時會互相重送，一直設不了 error
-  // - 最新一批失敗過：卡片已經改走自己讀，再抓會清掉 error、卡片又改回等批次
+  // - 還有別的批次在路上：等它回來時處理。這時就加的話，兩批都一直失敗、時間又錯開時會互相重送，一直設不了 batchFailed
+  // - 最新一批失敗過：卡片已經改走自己讀，再抓會清掉 batchFailed、卡片又改回等批次
   const [supersededFailures, setSupersededFailures] = useState(0);
   const latestFailedRef = useRef(false);
   // 每個 id 是在哪個資料版本送出時讀到的：跟目前版本不同就算沒載入、會重抓，抓到之前先顯示舊的
@@ -141,7 +140,7 @@ export function useWindowedBatchRepoData(
     inFlightCountRef.current += 1;
 
     setLoading(true);
-    setError(null);
+    setBatchFailed(false);
     latestFailedRef.current = false;
 
     const chunks = chunkArray(missingIds, MAX_BATCH_SIZE);
@@ -177,11 +176,10 @@ export function useWindowedBatchRepoData(
       .catch((err) => {
         settle();
         if (controller.signal.aborted) return;
-        const errorObj = err instanceof Error ? err : new Error(String(err));
-        logger.error("[useWindowedBatchRepoData] 批次資料抓取失敗:", errorObj);
+        logger.error("[useWindowedBatchRepoData] 批次資料抓取失敗:", err);
         if (generation === generationRef.current) {
           latestFailedRef.current = true;
-          setError(errorObj);
+          setBatchFailed(true);
         } else if (inFlightCountRef.current === 0 && !latestFailedRef.current) {
           setSupersededFailures((n) => n + 1);
         }
@@ -246,11 +244,10 @@ export function useWindowedBatchRepoData(
   return {
     dataMap,
     loading,
-    error,
     setVisibleRange: handleSetVisibleRange,
     // 批次是否仍是這些卡片的資料來源。卡片據此決定「要不要自己去抓」——
     // 批次成功時永遠不需要（後端對沒有資料的 repo 也會回空陣列，
     // 所以到貨後 preloaded 必為 defined）；只有批次失敗才放行個別請求當退路。
-    batchOwnsData: error === null,
+    batchOwnsData: !batchFailed,
   };
 }

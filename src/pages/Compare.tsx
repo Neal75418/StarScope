@@ -28,7 +28,7 @@ import { LoadError } from "../components/LoadError";
 import { loadStatus } from "../lib/react-query";
 import { TIME_RANGES } from "../constants/chart";
 import { STORAGE_KEYS } from "../constants/storage";
-import { RepoSelector, MAX_COMPARE_REPOS, type RepoSelectorHandle } from "./compare/RepoSelector";
+import { RepoSelector, MAX_COMPARE_REPOS } from "./compare/RepoSelector";
 import { MetricsTable } from "./compare/MetricsTable";
 import { CompareTooltip } from "./compare/CompareTooltip";
 import { ChartDownloadButton } from "./compare/ChartDownloadButton";
@@ -64,7 +64,6 @@ export function Compare() {
   const [metric, setMetric] = useState<CompareMetric>("stars");
   const [chartType, setChartType] = useState<CompareChartType>("line");
   const chartRef = useRef<HTMLDivElement>(null);
-  const selectorRef = useRef<RepoSelectorHandle>(null);
 
   const reposQuery = useReposQuery();
 
@@ -125,7 +124,7 @@ export function Compare() {
     consumeNavigationState();
   }, [navigationState, consumeNavigationState]);
 
-  // RepoSelector 是 memo(forwardRef(...))：inline arrow 每次 render 都是新引用，
+  // RepoSelector 是 memo：inline arrow 每次 render 都是新引用，
   // 會讓 memo 永遠 miss，切換 metric/時間範圍時整份 repo chip 清單跟著重繪。
   const handleGoDiscover = useCallback(() => navigateTo("discovery"), [navigateTo]);
 
@@ -228,7 +227,6 @@ export function Compare() {
       {reposLoad.ready ? (
         <FadeIn delay={0.1}>
           <RepoSelector
-            ref={selectorRef}
             repos={repos}
             selectedIds={selectedIds}
             onToggle={toggleRepo}

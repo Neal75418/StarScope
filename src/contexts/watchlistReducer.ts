@@ -30,7 +30,7 @@ export type LoadingState =
   | { type: "idle" }
   | { type: "initializing" }
   | { type: "fetching"; repoId: number }
-  | { type: "adding"; fullName: string }
+  | { type: "adding" }
   | { type: "removing"; repoId: number }
   | { type: "recalculating" };
 
@@ -45,7 +45,6 @@ export interface WatchlistReducerState {
    */
   isRefreshingAll: boolean;
   error: WatchlistNotice | null;
-  isConnected: boolean;
 
   // UI 狀態
   ui: {
@@ -72,7 +71,7 @@ export interface WatchlistReducerState {
  */
 export type WatchlistAction =
   // Repo 操作（repos 資料由 React Query 管理，reducer 只追蹤 loadingState/UI）
-  | { type: "ADD_REPO_START"; payload: { fullName: string } }
+  | { type: "ADD_REPO_START" }
   | { type: "ADD_REPO_SUCCESS" }
   | { type: "ADD_REPO_FAILURE"; payload: { error: WatchlistNotice } }
   | { type: "REMOVE_REPO_START"; payload: { repoId: number } }
@@ -135,7 +134,6 @@ export interface WatchlistActions {
   openDialog: () => void;
   closeDialog: () => void;
   openRemoveConfirm: (repoId: number, repoName: string) => void;
-  closeRemoveConfirm: () => void;
   confirmRemove: () => Promise<void>;
   cancelRemove: () => void;
 
@@ -148,7 +146,6 @@ export interface WatchlistActions {
   success: (message: string) => void;
   error: (message: string) => void;
   info: (message: string) => void;
-  warning: (message: string) => void;
 
   // 錯誤處理
   clearError: () => void;
@@ -168,7 +165,6 @@ export const initialState: WatchlistReducerState = {
   loadingState: { type: "idle" },
   isRefreshingAll: false,
   error: null,
-  isConnected: false,
   ui: {
     dialog: {
       isOpen: false,
@@ -199,7 +195,7 @@ export function watchlistReducer(
     case "ADD_REPO_START":
       return {
         ...state,
-        loadingState: { type: "adding", fullName: action.payload.fullName },
+        loadingState: { type: "adding" },
         error: null,
         ui: {
           ...state.ui,

@@ -182,17 +182,9 @@ export function useDiscoverySearch() {
     };
   }, [failure, ready, inProgress, t, refetch, fetchNextPage]);
 
-  /**
-   * 搜尋一組條件。跟目前同一組時不重送，只有上次失敗的才重試失敗的那一段。
-   * _page 沒有作用：後面的頁由 loadMore 載入。
-   */
+  /** 搜尋一組條件（後面的頁由 loadMore 載入）。跟目前同一組時不重送，只有上次失敗的才重試失敗的那一段 */
   const executeSearch = useCallback(
-    (
-      keyword: string,
-      period: TrendingPeriod | undefined,
-      filters: SearchFilters,
-      _page: number = 1
-    ) => {
+    (keyword: string, period: TrendingPeriod | undefined, filters: SearchFilters) => {
       const combined = buildCombinedQuery(keyword, period, filters.language);
 
       // filter-only 搜尋：query 為空但有 active filters 時，用 stars:>=0 作為最小查詢

@@ -9,8 +9,8 @@ import { loadStatus, queryKeys } from "../lib/react-query";
 
 export function useComparison(
   repoIds: number[],
-  timeRange: ComparisonTimeRange = "30d",
-  normalize: boolean = false
+  timeRange: ComparisonTimeRange,
+  normalize: boolean
 ) {
   const query = useQuery<ComparisonChartResponse, Error>({
     queryKey: queryKeys.comparison.chart(repoIds, timeRange, normalize),

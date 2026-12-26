@@ -95,25 +95,6 @@ describe("useSelectionMode", () => {
     expect(result.current.selectedIds.has(30)).toBe(true);
   });
 
-  it("clearSelection clears all without exiting mode", () => {
-    const { result } = renderHook(() => useSelectionMode());
-
-    act(() => {
-      result.current.enter();
-      result.current.toggleSelection(1);
-      result.current.toggleSelection(2);
-    });
-
-    expect(result.current.selectedCount).toBe(2);
-
-    act(() => {
-      result.current.clearSelection();
-    });
-
-    expect(result.current.selectedCount).toBe(0);
-    expect(result.current.isActive).toBe(true);
-  });
-
   it("reconcile prunes IDs not in the visible set", () => {
     const { result } = renderHook(() => useSelectionMode());
 

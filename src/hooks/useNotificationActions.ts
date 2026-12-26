@@ -25,7 +25,7 @@ import { logger } from "../utils/logger";
 
 interface ActionFeedback {
   toast: Toast;
-  /** 重讀已觸發警報：通知清單（輪詢的那份查詢）與 Dashboard 的那份（呼叫端卸載後仍有效） */
+  /** 重讀已觸發警報：通知清單（輪詢的那份查詢）與 Dashboard 的那份（呼叫端卸載後仍有效）。重讀失敗不會 reject */
   refresh: () => Promise<void>;
 }
 
@@ -39,14 +39,6 @@ function isAlertGone(error: unknown): boolean {
     error.status === 404 &&
     error.code === ERROR_CODES.TRIGGERED_ALERT_NOT_FOUND
   );
-}
-
-/** 要送確認的警報：id 與清單上看到的觸發時間 */
-function alertTarget(notification: Notification | undefined) {
-  if (notification?.type !== "alert") return null;
-  const alertId = notification.metadata?.alertId;
-  if (alertId == null) return null;
-  return { alertId, triggeredAt: notification.metadata?.triggeredAt };
 }
 
 export function useNotificationActions(
@@ -93,9 +85,7 @@ export function useNotificationActions(
   );
 
   const reload = useCallback(() => {
-    refresh().catch((err: unknown) => {
-      logger.warn("[NotificationActions] 確認後重讀通知失敗:", err);
-    });
+    void refresh();
   }, [refresh]);
 
   /** 失敗後重讀：失敗也可能是伺服器其實做完了。有逾時的話伺服器可能還在做，接下來一陣子定期重讀 */
@@ -122,17 +112,15 @@ export function useNotificationActions(
 
   const markAsRead = useCallback(
     async (notificationId: string) => {
-      const target = alertTarget(notificationsRef.current.find((n) => n.id === notificationId));
+      const notification = notificationsRef.current.find((n) => n.id === notificationId);
+      if (!notification) return;
 
       setNotifications((prev) =>
         prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n))
       );
-      // 非警報沒有後端可確認，畫面上的已讀就是全部
-      if (target === null) return;
-
       claimRead(notificationId);
       try {
-        await acknowledgeTriggeredAlert(target.alertId, target.triggeredAt);
+        await acknowledgeTriggeredAlert(notification.alertId, notification.timestamp);
       } catch (err) {
         dropClaim(notificationId);
         if (isAlertGone(err)) {
@@ -141,7 +129,7 @@ export function useNotificationActions(
         }
         if (await clearedMeanwhile(notificationId)) return;
         logger.warn(
-          `[NotificationActions] 警報確認失敗，還原已讀狀態 (alertId: ${target.alertId}):`,
+          `[NotificationActions] 警報確認失敗，還原已讀狀態 (alertId: ${notification.alertId}):`,
           err
         );
         setNotifications((prev) =>
@@ -167,27 +155,19 @@ export function useNotificationActions(
   );
 
   const markAllAsRead = useCallback(async () => {
-    const unreadAlerts: { notifId: string; alertId: number; triggeredAt?: string }[] = [];
-    for (const n of notificationsRef.current) {
-      if (n.read) continue;
-      const target = alertTarget(n);
-      if (target !== null) unreadAlerts.push({ notifId: n.id, ...target });
-    }
+    const unread = notificationsRef.current.filter((n) => !n.read);
+    if (unread.length === 0) return;
 
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    if (unreadAlerts.length === 0) return;
-
-    for (const { notifId } of unreadAlerts) claimRead(notifId);
+    for (const { id } of unread) claimRead(id);
     const results = await Promise.allSettled(
-      unreadAlerts.map(({ alertId, triggeredAt }) =>
-        acknowledgeTriggeredAlert(alertId, triggeredAt)
-      )
+      unread.map(({ alertId, timestamp }) => acknowledgeTriggeredAlert(alertId, timestamp))
     );
 
     const notAcknowledged: { notifId: string; error: unknown }[] = [];
 
     results.forEach((r, i) => {
-      const { notifId } = unreadAlerts[i];
+      const notifId = unread[i].id;
       if (r.status === "fulfilled") return;
       dropClaim(notifId);
       if (!isAlertGone(r.reason)) notAcknowledged.push({ notifId, error: r.reason });
@@ -233,12 +213,11 @@ export function useNotificationActions(
   const clearNotification = useCallback(
     async (notificationId: string) => {
       const notification = notificationsRef.current.find((n) => n.id === notificationId);
-      const target = alertTarget(notification);
+      if (!notification) return;
 
       setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
-      if (target === null) return;
 
-      // 警報類型：請後端清除（一併確認）。送出前先記下：輪詢在清除回來之前讀回它，也照樣不顯示
+      // 請後端清除（一併確認）。送出前先記下：輪詢在清除回來之前讀回它，也照樣不顯示
       const dismissals = localMarksRef.current.dismissals;
       dismissals.add(notificationId);
       let settle: (cleared: boolean) => void = () => {};
@@ -249,7 +228,7 @@ export function useNotificationActions(
         })
       );
       try {
-        await dismissTriggeredAlert(target.alertId, target.triggeredAt);
+        await dismissTriggeredAlert(notification.alertId, notification.timestamp);
       } catch (err) {
         dismissals.delete(notificationId);
         if (isAlertGone(err)) {
@@ -257,15 +236,13 @@ export function useNotificationActions(
           reload();
           return;
         }
-        logger.warn(`[NotificationActions] 清除通知失敗 (alertId: ${target.alertId}):`, err);
+        logger.warn(`[NotificationActions] 清除通知失敗 (alertId: ${notification.alertId}):`, err);
         // 還原：照清除前的樣子加回列表，接著的重讀會換成後端的狀態
-        if (notification) {
-          setNotifications((prev) => {
-            // 避免重複：清單裡已經有它就不再加
-            if (prev.some((n) => n.id === notificationId)) return prev;
-            return [...prev, notification];
-          });
-        }
+        setNotifications((prev) => {
+          // 避免重複：清單裡已經有它就不再加
+          if (prev.some((n) => n.id === notificationId)) return prev;
+          return [...prev, notification];
+        });
         // 放行等著的標已讀：它接著照常說明（沒做成或不確定），並把加回的這則改回未讀
         settle(false);
         reportFailure(err, t.notifications.failed.clear);

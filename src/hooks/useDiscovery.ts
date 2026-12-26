@@ -62,7 +62,7 @@ export function useDiscovery() {
       clearTimeout(searchTimerRef.current);
       searchTimerRef.current = setTimeout(() => {
         setSent({ keyword: kw, period: p, filters: f });
-        void executeSearch(kw, p, f, 1);
+        executeSearch(kw, p, f);
       }, SEARCH_DEBOUNCE_MS);
     },
     [executeSearch]
@@ -134,17 +134,6 @@ export function useDiscovery() {
     setFilters({ ...stateRef.current.filters, hideArchived: undefined });
   }, [setFilters]);
 
-  // 用一整組條件直接搜尋，不等 debounce
-  const restoreState = useCallback(
-    (restored: { keyword: string; period: TrendingPeriod | undefined; filters: SearchFilters }) => {
-      setState({ ...restored, hasSearched: true });
-      setSent(restored);
-      clearTimeout(searchTimerRef.current);
-      void executeSearch(restored.keyword, restored.period, restored.filters, 1);
-    },
-    [executeSearch]
-  );
-
   return {
     repos,
     totalCount,
@@ -170,6 +159,5 @@ export function useDiscovery() {
     removeHideArchived,
     reset,
     loadMore: fetchMore,
-    restoreState,
   };
 }

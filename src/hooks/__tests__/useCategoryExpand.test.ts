@@ -9,10 +9,9 @@ describe("useCategoryExpand", () => {
       stopPropagation: vi.fn(),
     }) as unknown as MouseEvent;
 
-  it("returns initial state with empty expandedIds", () => {
+  it("starts with every category collapsed", () => {
     const { result } = renderHook(() => useCategoryExpand());
 
-    expect(result.current.expandedIds.size).toBe(0);
     expect(result.current.isExpanded(1)).toBe(false);
   });
 
@@ -56,7 +55,6 @@ describe("useCategoryExpand", () => {
     expect(result.current.isExpanded(1)).toBe(true);
     expect(result.current.isExpanded(2)).toBe(true);
     expect(result.current.isExpanded(3)).toBe(true);
-    expect(result.current.expandedIds.size).toBe(3);
   });
 
   it("can collapse one category while keeping others expanded", () => {

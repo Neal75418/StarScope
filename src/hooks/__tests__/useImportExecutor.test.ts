@@ -60,7 +60,7 @@ describe("useImportExecutor", () => {
     });
 
     expect(invalidateReposMock).toHaveBeenCalledTimes(1);
-    expect(result.current.result).toMatchObject({ total: 2, success: 2 });
+    expect(result.current.result).toMatchObject({ success: 2 });
   });
 
   it("有 repo 加入失敗時也 invalidate：失敗後一律重讀受影響的資料", async () => {

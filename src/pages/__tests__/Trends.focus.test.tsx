@@ -30,7 +30,7 @@ vi.mock("../../contexts/WatchlistContext", () => ({
   useWatchlistActions: () => ({ showToast: vi.fn(), invalidateRepos: vi.fn() }),
 }));
 vi.mock("../../contexts/AppStatusContext", () => ({
-  useAppStatus: () => ({ isOnline: true, level: "online", showBanner: false, bannerMessage: null }),
+  useAppStatus: () => ({ level: "online", showBanner: false, bannerMessage: null }),
 }));
 vi.mock("../../contexts/NavigationContext", () => ({
   useNavigation: () => ({

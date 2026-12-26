@@ -3,14 +3,13 @@
  * 僅支援頂層分類排序。
  */
 
-import { useState, useCallback, useRef } from "react";
+import { useCallback, useRef } from "react";
 import type { CategoryTreeNode, CategoryUpdate } from "../api/client";
 import { updateCategory } from "../api/client";
 import { logger } from "../utils/logger";
 
 interface UseCategoryReorderResult {
   reorder: (activeId: number, overId: number) => Promise<void>;
-  isReordering: boolean;
 }
 
 export function useCategoryReorder(
@@ -20,7 +19,6 @@ export function useCategoryReorder(
   // 拖曳失敗（或一半成功）對使用者完全無聲，清單跳到第三種排列也沒有解釋
   onError?: (err: unknown) => void
 ): UseCategoryReorderResult {
-  const [isReordering, setIsReordering] = useState(false);
   const isReorderingRef = useRef(false);
 
   const reorder = useCallback(
@@ -44,7 +42,6 @@ export function useCategoryReorder(
       if (changed.length === 0) return;
 
       isReorderingRef.current = true;
-      setIsReordering(true);
       const updates: Promise<unknown>[] = changed.map(async ({ node, newOrder }) => {
         const update: CategoryUpdate = { sort_order: newOrder };
         try {
@@ -73,11 +70,10 @@ export function useCategoryReorder(
         await onTreeChange(); // 失敗時也要重讀分類樹，回到一致的狀態
       } finally {
         isReorderingRef.current = false;
-        setIsReordering(false);
       }
     },
     [tree, onTreeChange, onError]
   );
 
-  return { reorder, isReordering };
+  return { reorder };
 }

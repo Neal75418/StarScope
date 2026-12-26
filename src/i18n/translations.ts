@@ -116,9 +116,6 @@ export const translations = {
         title: "Last 7 Days",
         starsThisWeek: "stars in the last 7 days",
         hnMentions: "HN Mentions",
-        earlySignals: "Early Signals",
-        accelerating: "accelerating",
-        decelerating: "decelerating",
         awaitingBaselineShort: "not comparable yet",
         noHnMentions: "No HN mentions in the last 7 days",
         hnUnchecked: "Not every tracked repo has been checked on HN yet ({count} to go)",
@@ -237,10 +234,7 @@ export const translations = {
         similarTo: "Similar to {repo}",
         topics: "topics: {topics}",
         sameLanguage: "same language",
-        noData:
-          "No recommendations yet. Add more repos and calculate similarities to get personalized suggestions.",
         velocity: "Velocity",
-        trend: "Trend",
         matchScore: "Match",
         loadError: "Couldn't load recommendations.",
         refreshFailed: "Couldn't update the recommendations. Showing what was loaded earlier.",
@@ -386,7 +380,6 @@ export const translations = {
           'Head over to Discover and hit ⭐ Track on today\'s picks. Already know the repo? Use "Add Repository" above to enter it directly.',
         noCategory: "No repositories in this category.",
         noCategoryDesc: "Try selecting a different category or add new repositories.",
-        noFilter: "No repositories match the current filter.",
         noSearch: "No repositories match your search.",
         noSearchDesc: "Try adjusting your search terms.",
       },
@@ -418,11 +411,6 @@ export const translations = {
       viewMode: {
         list: "List view",
         grid: "Grid view",
-      },
-      statusTags: {
-        hot: "Hot",
-        stale: "Stale",
-        signal: "Signal",
       },
       summary: {
         title: "Summary",
@@ -480,9 +468,7 @@ export const translations = {
       hide: "Hide",
       showChart: "Show chart",
       hideChart: "Hide chart",
-      similar: "Similar",
       refresh: "Refresh",
-      exportHistory: "Export",
       remove: "Remove",
       removeFromCategory: "Remove from Category",
       activeSignals: "Active signals: {count}",
@@ -495,13 +481,6 @@ export const translations = {
     trends: {
       title: "Trends",
       subtitle: "Your tracked repositories ranked by momentum",
-      period: {
-        "7d": "7 Days",
-        "30d": "30 Days",
-      },
-      rank: "Rank",
-      repository: "Repository",
-      sortBy: "Sort by",
       sortOptions: {
         velocity: "Stars/Day",
         stars_delta_7d: "7d Delta",
@@ -537,7 +516,6 @@ export const translations = {
         starsLabel: "Minimum stars",
       },
       expand: {
-        description: "Description",
         noDescription: "No description available.",
         details: "Details for {repo}",
         collapse: "Collapse",
@@ -662,17 +640,9 @@ export const translations = {
       loadError: "Couldn't load this setting.",
       refreshFailed: "Couldn't update this setting. Showing what was loaded earlier.",
       appearance: {
-        title: "Appearance",
-        theme: "Theme",
-        dark: "Dark",
-        light: "Light",
-        system: "System",
         switchToLight: "Switch to Light Mode",
         switchToDark: "Switch to Dark Mode",
         switchLanguage: "切換為繁體中文",
-        language: "Language",
-        english: "English",
-        chinese: "繁體中文",
       },
       osNotification: {
         title: "System Notifications",
@@ -782,22 +752,6 @@ export const translations = {
           deleteTitle: "Delete Alert Rule",
           deleteMessage:
             "Are you sure you want to delete this alert rule? This action cannot be undone.",
-        },
-      },
-      export: {
-        title: "Export Data",
-        subtitle: "Download your watchlist data for backup or analysis.",
-        json: "JSON",
-        csv: "CSV",
-        cards: {
-          watchlist: {
-            title: "Watchlist",
-            desc: "Export all tracked repositories with their current stats.",
-          },
-        },
-        toast: {
-          success: "Data exported successfully",
-          failed: "Export failed",
         },
       },
       archived: {
@@ -913,18 +867,6 @@ export const translations = {
         noValidReposText: "No valid repositories found",
         parseFailed: "File parsing failed",
         readFailed: "Couldn't read the file",
-        starredImport: {
-          title: "Import from GitHub Stars",
-          description: "Import repositories you've starred on GitHub.",
-          fetchStars: "Fetch Starred Repos",
-          loading: "Loading starred repos...",
-          selectAll: "Select All",
-          deselectAll: "Deselect All",
-          importSelected: "Import Selected",
-          noNew: "No new starred repos found",
-          notConnected: "Connect your GitHub account first",
-          selected: "selected",
-        },
       },
       data: {
         title: "Data Management",
@@ -970,7 +912,6 @@ export const translations = {
       about: {
         title: "About",
         version: "Version",
-        checkUpdates: "Check for Updates",
         github: "View on GitHub",
         license: "License",
         mit: "MIT License",
@@ -1178,11 +1119,6 @@ export const translations = {
       edit: "Edit",
       close: "Close",
       search: "Search",
-      filter: "Filter",
-      all: "All",
-      none: "None",
-      yes: "Yes",
-      no: "No",
       retry: "Retry",
       retrying: "Retrying…",
       dismiss: "Dismiss",
@@ -1217,8 +1153,6 @@ export const translations = {
       // 跟卡片分開顯示的訊息前面寫是哪一個儲存庫：連著兩個失敗時才分得出來，也不會被「同一句只留一則」合併
       aboutRepo: "{name}: {message}",
       refreshPartial: "Refreshed {ok}, {failed} failed — data for those repos is stale",
-      refreshed: "Data refreshed",
-      copied: "Copied to clipboard",
     },
     // 寫入失敗的原因與下一步，接在「沒有做成」那一句後面
     failure: {
@@ -1367,7 +1301,6 @@ export const translations = {
     },
     // 星數歷史回填
     starHistory: {
-      title: "Star History",
       backfill: "Backfill History",
       backfilling: "Backfilling...",
       backfillComplete: "Backfill complete! Created {count} data points.",
@@ -1384,13 +1317,9 @@ export const translations = {
         goneFromGitHub:
           "Not backfilled. GitHub can't find this repository — it may have been deleted, renamed or made private.",
       },
-      notEligible: "Not eligible for backfill (>5000 stars)",
       eligible: "Eligible for backfill",
       alreadyBackfilled: "Historical data available ({days} days)",
       checking: "Checking...",
-      totalPoints: "{count} data points",
-      earliestDate: "Earliest: {date}",
-      latestDate: "Latest: {date}",
       maxStars: "Max {count} stars for backfill",
       // 離線體驗
       offline: "Offline - showing cached data",
@@ -1438,10 +1367,7 @@ export const translations = {
     // 相對時間
     relativeTime: {
       justNow: "Just now",
-      hoursAgo: "{hours}h ago",
-      daysAgo: "{days}d ago",
       suffix: " ago",
-      today: "today",
     },
   },
   "zh-TW": {
@@ -1552,9 +1478,6 @@ export const translations = {
         title: "近 7 天摘要",
         starsThisWeek: "近 7 天新增星數",
         hnMentions: "HN 提及",
-        earlySignals: "早期訊號",
-        accelerating: "加速中",
-        decelerating: "減速中",
         awaitingBaselineShort: "尚無可比對的基準",
         noHnMentions: "近 7 天無 HN 提及",
         hnUnchecked: "還有 {count} 個追蹤中的專案沒查過 HN",
@@ -1670,9 +1593,7 @@ export const translations = {
         similarTo: "與 {repo} 相似",
         topics: "主題：{topics}",
         sameLanguage: "相同語言",
-        noData: "尚無推薦。新增更多儲存庫並計算相似度以獲取個人化建議。",
         velocity: "成長速度",
-        trend: "趨勢",
         matchScore: "匹配度",
         loadError: "讀不到推薦。",
         refreshFailed: "推薦沒有更新成功，顯示的是之前讀到的內容。",
@@ -1800,7 +1721,6 @@ export const translations = {
           "到探索頁看看今天的推薦，按下 ⭐ 追蹤。已經知道要追哪個專案？用上方的「新增儲存庫」直接輸入。",
         noCategory: "此分類中沒有儲存庫。",
         noCategoryDesc: "試試選擇其他分類，或新增儲存庫。",
-        noFilter: "沒有符合篩選條件的儲存庫。",
         noSearch: "沒有符合搜尋條件的儲存庫。",
         noSearchDesc: "試試調整搜尋關鍵字。",
       },
@@ -1831,11 +1751,6 @@ export const translations = {
       viewMode: {
         list: "列表檢視",
         grid: "格狀檢視",
-      },
-      statusTags: {
-        hot: "熱門",
-        stale: "過時",
-        signal: "訊號",
       },
       summary: {
         title: "摘要",
@@ -1888,9 +1803,7 @@ export const translations = {
       hide: "隱藏",
       showChart: "顯示圖表",
       hideChart: "隱藏圖表",
-      similar: "相似",
       refresh: "重新整理",
-      exportHistory: "匯出",
       remove: "移除",
       removeFromCategory: "從分類移除",
       activeSignals: "{count} 個活躍訊號",
@@ -1903,13 +1816,6 @@ export const translations = {
     trends: {
       title: "趨勢分析",
       subtitle: "你追蹤清單中依動能排序的儲存庫",
-      period: {
-        "7d": "7 天",
-        "30d": "30 天",
-      },
-      rank: "排名",
-      repository: "儲存庫",
-      sortBy: "排序依據",
       sortOptions: {
         velocity: "每日星星",
         stars_delta_7d: "7 天變化",
@@ -1943,7 +1849,6 @@ export const translations = {
         starsLabel: "最低星數",
       },
       expand: {
-        description: "說明",
         noDescription: "無可用說明。",
         details: "{repo} 的詳細資料",
         collapse: "收合",
@@ -2065,17 +1970,9 @@ export const translations = {
       loadError: "這項設定載入失敗。",
       refreshFailed: "這項設定沒有更新成功，顯示的是之前讀到的內容。",
       appearance: {
-        title: "外觀",
-        theme: "主題",
-        dark: "深色",
-        light: "淺色",
-        system: "系統",
         switchToLight: "切換至淺色模式",
         switchToDark: "切換至深色模式",
         switchLanguage: "Switch to English",
-        language: "語言",
-        english: "English",
-        chinese: "繁體中文",
       },
       osNotification: {
         title: "系統通知",
@@ -2180,22 +2077,6 @@ export const translations = {
           deleteMessage: "確定要刪除此警報規則嗎？此操作無法復原。",
         },
       },
-      export: {
-        title: "匯出資料",
-        subtitle: "下載追蹤清單資料以進行備份或分析。",
-        json: "JSON",
-        csv: "CSV",
-        cards: {
-          watchlist: {
-            title: "追蹤清單",
-            desc: "匯出所有追蹤儲存庫及其目前統計資料。",
-          },
-        },
-        toast: {
-          success: "資料匯出成功",
-          failed: "匯出失敗",
-        },
-      },
       archived: {
         title: "已封存",
         description: "你取消追蹤的專案。歷史資料仍保留，重新追蹤就會整組回來。",
@@ -2298,18 +2179,6 @@ export const translations = {
         noValidReposText: "未找到有效的 Repository",
         parseFailed: "檔案解析失敗",
         readFailed: "讀不到這個檔案",
-        starredImport: {
-          title: "從 GitHub Stars 匯入",
-          description: "匯入你在 GitHub 上已加星號的儲存庫。",
-          fetchStars: "取得已加星號的儲存庫",
-          loading: "正在載入已加星號的儲存庫...",
-          selectAll: "全選",
-          deselectAll: "取消全選",
-          importSelected: "匯入已選取",
-          noNew: "沒有新的已加星號儲存庫",
-          notConnected: "請先連結 GitHub 帳號",
-          selected: "已選取",
-        },
       },
       data: {
         title: "資料管理",
@@ -2355,7 +2224,6 @@ export const translations = {
       about: {
         title: "關於",
         version: "版本",
-        checkUpdates: "檢查更新",
         github: "在 GitHub 上查看",
         license: "授權條款",
         mit: "MIT 授權",
@@ -2549,11 +2417,6 @@ export const translations = {
       edit: "編輯",
       close: "關閉",
       search: "搜尋",
-      filter: "篩選",
-      all: "全部",
-      none: "無",
-      yes: "是",
-      no: "否",
       retry: "重試",
       retrying: "重試中…",
       dismiss: "關閉",
@@ -2587,8 +2450,6 @@ export const translations = {
       repoRemoved: "儲存庫已從追蹤清單移除",
       aboutRepo: "{name}：{message}",
       refreshPartial: "已更新 {ok} 個、{failed} 個失敗——失敗那些顯示的仍是舊資料",
-      refreshed: "資料已重新整理",
-      copied: "已複製到剪貼簿",
     },
     failure: {
       withCause: "{outcome}{cause}",
@@ -2720,7 +2581,6 @@ export const translations = {
     },
     // 星數歷史回填
     starHistory: {
-      title: "星數歷史",
       backfill: "回填歷史",
       backfilling: "回填中...",
       backfillComplete: "回填完成！建立了 {count} 個資料點。",
@@ -2734,13 +2594,9 @@ export const translations = {
         timedOut: "還沒有回應，不確定有沒有回填完成。圖表接下來幾分鐘會自己更新。",
         goneFromGitHub: "沒有回填。GitHub 上找不到這個儲存庫，可能已被刪除、改名或設為私人。",
       },
-      notEligible: "不符合回填資格 (>5000 星)",
       eligible: "符合回填資格",
       alreadyBackfilled: "已有歷史資料 ({days} 天)",
       checking: "檢查中...",
-      totalPoints: "{count} 個資料點",
-      earliestDate: "最早：{date}",
-      latestDate: "最近：{date}",
       maxStars: "最多 {count} 星可回填",
       // 離線體驗
       offline: "離線中 - 顯示快取資料",
@@ -2787,10 +2643,7 @@ export const translations = {
     // 相對時間
     relativeTime: {
       justNow: "剛剛",
-      hoursAgo: "{hours} 小時前",
-      daysAgo: "{days} 天前",
       suffix: "前",
-      today: "今天",
     },
   },
 };

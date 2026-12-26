@@ -57,7 +57,7 @@ describe("useWindowedBatchRepoData", () => {
 
     expect(result.current.dataMap).toEqual({});
     expect(result.current.loading).toBe(false);
-    expect(result.current.error).toBeNull();
+    expect(result.current.batchOwnsData).toBe(true);
   });
 
   it("fetches data for visible repo IDs", async () => {
@@ -105,18 +105,15 @@ describe("useWindowedBatchRepoData", () => {
 
   it("handles API error gracefully", async () => {
     const { getContextBadgesBatch } = await import("../../api/client");
-    // 每次呼叫都要失敗：下面每次 render 都是新的陣列，失敗後重畫會再送一次，只排一次失敗的話第二次就成功、error 被清掉
+    // 每次呼叫都要失敗：下面每次 render 都是新的陣列，失敗後重畫會再送一次，只排一次失敗的話第二次就成功、又改回由批次負責
     vi.mocked(getContextBadgesBatch).mockImplementation(() =>
       Promise.reject(new Error("Network error"))
     );
 
     const { result } = renderHook(() => useWindowedBatchRepoData([1], { debounceMs: 0 }));
 
-    await waitFor(() => {
-      expect(result.current.error).not.toBeNull();
-    });
+    await waitFor(() => expect(result.current.batchOwnsData).toBe(false));
 
-    expect(result.current.error?.message).toBe("Network error");
     expect(result.current.loading).toBe(false);
   });
 
@@ -242,12 +239,11 @@ describe("useWindowedBatchRepoData", () => {
     rerender({ ids: [3] });
     await waitFor(() => expect(result.current.dataMap[3]).toBeDefined());
 
-    // 舊批次 A 這時才失敗——不得動到 error
+    // 舊批次 A 這時才失敗——不能因此把卡片交出去
     await act(async () => {
       rejectA?.(new Error("stale batch failure"));
     });
 
-    expect(result.current.error).toBeNull();
     expect(result.current.batchOwnsData).toBe(true);
   });
 
@@ -285,7 +281,7 @@ describe("useWindowedBatchRepoData", () => {
         [3],
         [1, 2],
       ]);
-      expect(result.current.error).toBeNull();
+      expect(result.current.batchOwnsData).toBe(true);
     });
 
     it("does not fetch again when the latest batch fails", async () => {
@@ -309,7 +305,7 @@ describe("useWindowedBatchRepoData", () => {
       await act(async () => {
         rejectLatest?.(new Error("down"));
       });
-      await waitFor(() => expect(result.current.error).not.toBeNull());
+      await waitFor(() => expect(result.current.batchOwnsData).toBe(false));
       await act(() => new Promise((r) => setTimeout(r, 50)));
 
       expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(1);
@@ -347,12 +343,12 @@ describe("useWindowedBatchRepoData", () => {
     }
 
     it("stops when both batches on their way fail", async () => {
-      // A 失敗時 B 還在路上：交給 B 回來時處理（成功會重算還缺的；失敗就設 error、卡片改走自己讀）。
+      // A 失敗時 B 還在路上：交給 B 回來時處理（成功會重算還缺的；失敗就讓卡片改走自己讀）。
       // A 失敗當下就重抓的話，兩批失敗的時間錯開時會輪流取代對方、一直重送
       const { result, getContextBadgesBatch, failA, failB } = await twoBatchesOnTheirWay();
       await failA();
       await failB();
-      await waitFor(() => expect(result.current.error).not.toBeNull());
+      await waitFor(() => expect(result.current.batchOwnsData).toBe(false));
       await act(() => new Promise((r) => setTimeout(r, 100)));
 
       expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(2);
@@ -360,10 +356,10 @@ describe("useWindowedBatchRepoData", () => {
     });
 
     it("does not fetch again when the latest batch failed before the replaced one", async () => {
-      // B（最新）先失敗、卡片已改走自己讀；A 才失敗時再抓的話，會把 error 清掉、卡片又改回等批次
+      // B（最新）先失敗、卡片已改走自己讀；A 才失敗時再抓的話，卡片又改回等批次
       const { result, getContextBadgesBatch, failA, failB } = await twoBatchesOnTheirWay();
       await failB();
-      await waitFor(() => expect(result.current.error).not.toBeNull());
+      await waitFor(() => expect(result.current.batchOwnsData).toBe(false));
       await failA();
       await act(() => new Promise((r) => setTimeout(r, 100)));
 
@@ -395,7 +391,7 @@ describe("useWindowedBatchRepoData", () => {
       await act(async () => {
         rejects[0]?.(new Error("down"));
       });
-      await waitFor(() => expect(result.current.error).not.toBeNull());
+      await waitFor(() => expect(result.current.batchOwnsData).toBe(false));
 
       rerender({ ids: [1, 2, 3] });
       await waitFor(() => expect(vi.mocked(getContextBadgesBatch)).toHaveBeenCalledTimes(2));
@@ -412,7 +408,7 @@ describe("useWindowedBatchRepoData", () => {
         [4],
         [1, 2, 3],
       ]);
-      expect(result.current.error).toBeNull();
+      expect(result.current.batchOwnsData).toBe(true);
     });
   });
 

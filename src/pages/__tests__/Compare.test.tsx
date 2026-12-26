@@ -196,7 +196,7 @@ vi.mock("../../i18n", async () => {
 
 // 圖表讀不到時的原因看 level；這裡的測試都在連得上的狀態
 vi.mock("../../contexts/AppStatusContext", () => ({
-  useAppStatus: () => ({ isOnline: true, level: "online", showBanner: false, bannerMessage: null }),
+  useAppStatus: () => ({ level: "online", showBanner: false, bannerMessage: null }),
 }));
 vi.mock("../../components/motion", () => ({
   AnimatedPage: ({ children, className }: { children: ReactNode; className?: string }) => (

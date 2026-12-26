@@ -15,16 +15,8 @@ describe("queryKeys", () => {
       expect(queryKeys.repos.all).toEqual(["repos"]);
     });
 
-    it("generates list key with filters", () => {
-      expect(queryKeys.repos.list({ page: 1, perPage: 20 })).toEqual([
-        "repos",
-        "list",
-        { page: 1, perPage: 20 },
-      ]);
-    });
-
-    it("generates detail key", () => {
-      expect(queryKeys.repos.detail(42)).toEqual(["repos", "detail", 42]);
+    it("generates the list key", () => {
+      expect(queryKeys.repos.lists()).toEqual(["repos", "list"]);
     });
 
     it("keeps the category views under the repos prefix", () => {
@@ -44,12 +36,6 @@ describe("queryKeys", () => {
 
     it("generates summary key", () => {
       expect(queryKeys.signals.summary()).toEqual(["signals", "summary"]);
-    });
-  });
-
-  describe("contextBadges", () => {
-    it("generates batch key", () => {
-      expect(queryKeys.contextBadges.batch([10, 20])).toEqual(["contextBadges", "batch", [10, 20]]);
     });
   });
 
@@ -82,12 +68,6 @@ describe("queryKeys", () => {
       expect(
         queryKeys.discovery.search({ query: "react", filters: { language: "TypeScript" } })
       ).toEqual(["discovery", "search", { query: "react", filters: { language: "TypeScript" } }]);
-    });
-  });
-
-  describe("githubAuth", () => {
-    it("generates status key", () => {
-      expect(queryKeys.githubAuth.status).toEqual(["githubAuth", "status"]);
     });
   });
 

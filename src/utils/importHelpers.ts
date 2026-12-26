@@ -13,7 +13,6 @@ export interface ParsedRepo {
 }
 
 export interface ImportResult {
-  total: number;
   success: number;
   skipped: number;
   failed: number;

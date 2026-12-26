@@ -107,7 +107,7 @@ describe("useCategoryReorder", () => {
   });
 
   it("ignores overlapping reorder calls while one is in flight", async () => {
-    // updateCategory 永不 resolve，讓 isReordering 一直是 true
+    // updateCategory 永不 resolve：第一次排序一直在途中
     vi.mocked(client.updateCategory).mockImplementation(() => new Promise(() => {}));
 
     const tree = [makeNode(1, "A", 0), makeNode(2, "B", 1), makeNode(3, "C", 2)];
@@ -118,8 +118,6 @@ describe("useCategoryReorder", () => {
     act(() => {
       result.current.reorder(2, 1);
     });
-
-    expect(result.current.isReordering).toBe(true);
 
     const firstBatchCalls = vi.mocked(client.updateCategory).mock.calls.length;
     expect(firstBatchCalls).toBeGreaterThan(0);
@@ -148,7 +146,7 @@ describe("useCategoryReorder", () => {
   });
   it("still refreshes the tree and unlocks after a failed update", async () => {
     // 單筆失敗會讓 Promise.all reject。真正會傷到使用者的不是那次更新失敗，
-    // 而是 isReordering 沒解開——那會讓拖曳從此無聲失效，畫面上看不出原因。
+    // 而是擋重複拖曳的鎖沒解開——那會讓拖曳從此無聲失效，畫面上看不出原因。
     const failed = new Error("boom");
     // 依 id 決定哪一筆失敗，而不是靠呼叫順序——排序後的更新順序不是 tree 的順序
     vi.mocked(client.updateCategory).mockImplementation((id) =>
@@ -160,16 +158,17 @@ describe("useCategoryReorder", () => {
 
     const { result } = renderHook(() => useCategoryReorder(tree, mockOnTreeChange));
 
-    act(() => {
-      result.current.reorder(2, 1);
+    await act(async () => {
+      await result.current.reorder(2, 1);
     });
+    expect(mockOnTreeChange).toHaveBeenCalledTimes(1);
+    const sentOnce = vi.mocked(client.updateCategory).mock.calls.length;
 
-    await waitFor(() => {
-      expect(mockOnTreeChange).toHaveBeenCalled();
+    // 再拖一次還送得出去
+    await act(async () => {
+      await result.current.reorder(2, 1);
     });
-    await waitFor(() => {
-      expect(result.current.isReordering).toBe(false);
-    });
+    expect(client.updateCategory).toHaveBeenCalledTimes(sentOnce * 2);
 
     // 內層 catch 的存在理由：外層只知道「有東西失敗了」，是哪一筆只有這裡知道
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("更新分類 1 排序失敗"), failed);

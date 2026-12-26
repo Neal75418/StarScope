@@ -66,6 +66,8 @@ export type { LoadingState, WatchlistAction, WatchlistActions } from "./watchlis
 export interface WatchlistState extends WatchlistReducerState {
   /** 追蹤清單（React Query 的快取）；還沒讀到時是空陣列 */
   repos: RepoWithSignals[];
+  /** 資料引擎連得上 */
+  isConnected: boolean;
   /**
    * 追蹤清單讀到了沒：頁面依它顯示「讀不到＋重試」，以及能不能說「清單是空的」。
    * 這裡的 inProgress 只代表讀不到之後的重讀；平常的背景重讀不算
@@ -266,7 +268,7 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
         const wasListed = stateRef.current.repos.some(
           (repo) => normalizeRepoName(repo.full_name) === normalizeRepoName(fullName)
         );
-        dispatch({ type: "ADD_REPO_START", payload: { fullName } });
+        dispatch({ type: "ADD_REPO_START" });
 
         try {
           await addRepo({ owner: parsed.owner, name: parsed.name });
@@ -406,8 +408,6 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
           payload: { repoId, repoName },
         }),
 
-      closeRemoveConfirm: () => dispatch({ type: "CLOSE_REMOVE_CONFIRM" }),
-
       confirmRemove: async () => {
         const { repoId } = stateRef.current.ui.removeConfirm;
         if (repoId === null) return;
@@ -453,7 +453,6 @@ export function WatchlistProvider({ children }: WatchlistProviderProps) {
       success: (message: string) => showToastFn("success", message),
       error: (message: string) => showToastFn("error", message),
       info: (message: string) => showToastFn("info", message),
-      warning: (message: string) => showToastFn("warning", message),
 
       // 錯誤處理
       clearError: () => dispatch({ type: "CLEAR_ERROR" }),

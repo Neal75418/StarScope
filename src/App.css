@@ -695,16 +695,6 @@ body {
   background-color: var(--danger-subtle);
 }
 
-.notification-type.signal {
-  color: var(--accent-fg);
-  background-color: var(--accent-subtle);
-}
-
-.notification-type.system {
-  color: var(--fg-muted);
-  background-color: var(--bg-subtle);
-}
-
 .notification-content {
   flex: 1;
   min-width: 0;
@@ -3135,18 +3125,6 @@ main
 .import-actions {
   display: flex;
   gap: 8px;
-}
-
-.import-form--mb {
-  margin-bottom: 1.5rem;
-}
-
-.import-hint--small {
-  font-size: 0.75rem;
-}
-
-.import-error--mt {
-  margin-top: 0.5rem;
 }
 
 .form-row {

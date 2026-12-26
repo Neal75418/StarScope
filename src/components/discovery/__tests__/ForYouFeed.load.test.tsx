@@ -25,7 +25,6 @@ vi.mock("../../../utils/url", () => ({ safeOpenUrl: vi.fn() }));
 let mockLevel: "online" | "offline" | "sidecar-down" = "online";
 vi.mock("../../../contexts/AppStatusContext", () => ({
   useAppStatus: () => ({
-    isOnline: true,
     level: mockLevel,
     showBanner: false,
     bannerMessage: null,

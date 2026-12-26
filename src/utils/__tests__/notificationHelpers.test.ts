@@ -28,7 +28,7 @@ function makeAlert(overrides: Partial<TriggeredAlert> = {}): TriggeredAlert {
 function makeNotification(overrides: Partial<Notification> = {}): Notification {
   return {
     id: "alert-1",
-    type: "alert",
+    alertId: 1,
     title: "Star spike",
     message: "test message",
     timestamp: "2024-01-20T00:00:00Z",
@@ -50,10 +50,9 @@ describe("notificationHelpers", () => {
 
       expect(result).toHaveLength(2);
       expect(result[0].id).toBe("alert-1-2024-01-20T00:00:00Z");
-      expect(result[0].type).toBe("alert");
       expect(result[0].title).toBe("Star spike");
-      expect(result[0].metadata?.alertId).toBe(1);
-      expect(result[0].metadata?.triggeredAt).toBe("2024-01-20T00:00:00Z");
+      expect(result.map((n) => n.alertId)).toEqual([1, 2]);
+      expect(result[0].timestamp).toBe("2024-01-20T00:00:00Z");
     });
 
     it("tells apart two alerts that share an id but were triggered at different times", () => {
@@ -75,15 +74,6 @@ describe("notificationHelpers", () => {
       ]);
 
       expect(result.map((n) => n.read)).toEqual([true, false]);
-    });
-
-    it("includes correct link and metadata", () => {
-      const alerts = [makeAlert({ id: 5, repo_name: "vuejs/vue", signal_type: "velocity" })];
-      const result = alertsToNotifications(alerts);
-
-      expect(result[0].link).toEqual({ page: "watchlist", params: { repo: "vuejs/vue" } });
-      expect(result[0].metadata?.repoName).toBe("vuejs/vue");
-      expect(result[0].metadata?.signalType).toBe("velocity");
     });
   });
 

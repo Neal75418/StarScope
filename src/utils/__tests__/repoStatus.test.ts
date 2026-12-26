@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { isHotRepo, isStaleRepo, hasActiveSignals } from "../repoStatus";
-import type { RepoWithSignals, EarlySignal } from "../../api/client";
+import { isHotRepo, isStaleRepo } from "../repoStatus";
+import type { RepoWithSignals } from "../../api/client";
 
 function makeRepo(overrides: Partial<RepoWithSignals> = {}): RepoWithSignals {
   return {
@@ -59,21 +59,5 @@ describe("isStaleRepo", () => {
   it("returns false when last_fetched < 30 days ago", () => {
     const recent = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString();
     expect(isStaleRepo(makeRepo({ last_fetched: recent }))).toBe(false);
-  });
-});
-
-describe("hasActiveSignals", () => {
-  it("returns true when there are unacknowledged signals", () => {
-    const signals = [{ acknowledged: false }] as EarlySignal[];
-    expect(hasActiveSignals(signals)).toBe(true);
-  });
-
-  it("returns false when all signals are acknowledged", () => {
-    const signals = [{ acknowledged: true }] as EarlySignal[];
-    expect(hasActiveSignals(signals)).toBe(false);
-  });
-
-  it("returns false for empty array", () => {
-    expect(hasActiveSignals([])).toBe(false);
   });
 });

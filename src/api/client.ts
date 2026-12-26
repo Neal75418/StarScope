@@ -257,9 +257,9 @@ async function apiCall<T>(
       }
     }
   }
-  // 因為 429 放棄時廣播 rate-limited 事件，AppStatus 靠它顯示全域橫幅。橫幅說的是 GitHub 限流，
-  // 本機節流（slowapi）是點太快，不廣播。後端的 429 都帶 code；萬一沒帶，當成 GitHub 的
-  if (lastError?.status === 429 && lastError.code !== ERROR_CODES.LOCAL_RATE_LIMIT) {
+  // 因為 429 放棄時廣播 rate-limited 事件，AppStatus 靠它顯示全域橫幅。橫幅說的是 GitHub 限流；
+  // 本機節流（slowapi）是點太快，在迴圈裡就直接拋出、走不到這裡。後端的 429 都帶 code；萬一沒帶，當成 GitHub 的
+  if (lastError?.status === 429) {
     window.dispatchEvent(new CustomEvent(RATE_LIMITED_EVENT));
   }
   throw lastError ?? new ApiError(0, API_ERROR_MESSAGES.RETRIES_EXHAUSTED);

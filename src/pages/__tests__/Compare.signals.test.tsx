@@ -71,7 +71,6 @@ vi.mock("../../contexts/NavigationContext", () => ({
 }));
 vi.mock("../../contexts/AppStatusContext", () => ({
   useAppStatus: () => ({
-    isOnline: true,
     level: "online",
     showBanner: false,
     bannerMessage: null,

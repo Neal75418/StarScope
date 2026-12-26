@@ -85,10 +85,7 @@ export function useImportExecutor({ parsedRepos, setParsedRepos }: UseImportExec
     if (outcome.uncertain > 0) keepRefetchingAfterTimeout(invalidateRepos);
 
     if (!controller.signal.aborted) {
-      complete({
-        total: parsedRepos.length,
-        ...outcome,
-      });
+      complete(outcome);
     }
   }, [parsedRepos, isImporting, reset, complete, updateRepo, invalidateRepos, t]);
 

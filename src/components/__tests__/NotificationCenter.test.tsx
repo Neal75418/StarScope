@@ -33,7 +33,7 @@ vi.mock("../../hooks/useNotifications", () => ({
 function makeNotification(overrides: Partial<Notification> = {}): Notification {
   return {
     id: "n-1",
-    type: "alert",
+    alertId: 1,
     title: "Star spike",
     message: "react got 500 stars",
     timestamp: new Date().toISOString(),
@@ -266,7 +266,6 @@ describe("NotificationCenter", () => {
       makeNotification({
         id: "n-10",
         read: false,
-        link: { page: "watchlist" },
       }),
     ];
     render(<NotificationCenter onNavigate={mockOnNavigate} />);
@@ -283,24 +282,12 @@ describe("NotificationCenter", () => {
       makeNotification({
         id: "n-11",
         read: true,
-        link: { page: "dashboard" },
       }),
     ];
     render(<NotificationCenter onNavigate={mockOnNavigate} />);
     await user.click(screen.getByText("Star spike"));
     expect(mockMarkAsRead).not.toHaveBeenCalled();
-    expect(mockOnNavigate).toHaveBeenCalledWith("dashboard");
-  });
-
-  it("does not navigate when notification has no link", async () => {
-    const user = userEvent.setup();
-    mockReturnValue.isOpen = true;
-    mockReturnValue.unreadCount = 1;
-    mockReturnValue.notifications = [makeNotification({ link: undefined })];
-    render(<NotificationCenter onNavigate={mockOnNavigate} />);
-    await user.click(screen.getByText("Star spike"));
-    expect(mockMarkAsRead).toHaveBeenCalled();
-    expect(mockOnNavigate).not.toHaveBeenCalled();
+    expect(mockOnNavigate).toHaveBeenCalledWith("watchlist");
   });
 
   it("clears notification when clear button clicked", async () => {
@@ -313,35 +300,13 @@ describe("NotificationCenter", () => {
     expect(mockClearNotification).toHaveBeenCalledWith("n-20");
   });
 
-  it("renders alert notification icon", () => {
+  it("renders the alert icon", () => {
     mockReturnValue.isOpen = true;
-    mockReturnValue.notifications = [makeNotification({ type: "alert" })];
+    mockReturnValue.notifications = [makeNotification()];
     render(<NotificationCenter onNavigate={mockOnNavigate} />);
     expect(screen.getByText("!")).toBeInTheDocument();
     // 圖示是裝飾：通知是哪一則、說什麼，由標題與內容講
     expect(screen.getByText("!").closest(".notification-icon")).toHaveAttribute(
-      "aria-hidden",
-      "true"
-    );
-  });
-
-  it("renders signal notification icon", () => {
-    mockReturnValue.isOpen = true;
-    mockReturnValue.notifications = [makeNotification({ type: "signal" })];
-    render(<NotificationCenter onNavigate={mockOnNavigate} />);
-    expect(screen.getByText("⚡")).toBeInTheDocument();
-    expect(screen.getByText("⚡").closest(".notification-icon")).toHaveAttribute(
-      "aria-hidden",
-      "true"
-    );
-  });
-
-  it("renders system notification icon", () => {
-    mockReturnValue.isOpen = true;
-    mockReturnValue.notifications = [makeNotification({ type: "system" })];
-    render(<NotificationCenter onNavigate={mockOnNavigate} />);
-    expect(screen.getByText("ℹ")).toBeInTheDocument();
-    expect(screen.getByText("ℹ").closest(".notification-icon")).toHaveAttribute(
       "aria-hidden",
       "true"
     );
@@ -425,12 +390,10 @@ describe("NotificationCenter", () => {
 
   // 按住不放時 keydown 會一直重複：每一下都導頁、標已讀的話，按多久就做幾次
   describe("holding a key on a notification", () => {
-    const renderOneWithLink = () => {
+    const renderOne = () => {
       mockReturnValue.isOpen = true;
       mockReturnValue.unreadCount = 1;
-      mockReturnValue.notifications = [
-        makeNotification({ id: "n-40", link: { page: "dashboard" } }),
-      ];
+      mockReturnValue.notifications = [makeNotification({ id: "n-40" })];
       render(<NotificationCenter onNavigate={mockOnNavigate} />);
       const body = screen.getByText("Star spike").closest(".notification-body") as HTMLElement;
       body.focus();
@@ -439,18 +402,18 @@ describe("NotificationCenter", () => {
 
     it("goes to its page once for one press of Enter", async () => {
       const user = userEvent.setup();
-      renderOneWithLink();
+      renderOne();
 
       await user.keyboard("{Enter}");
 
       expect(mockOnNavigate).toHaveBeenCalledTimes(1);
-      expect(mockOnNavigate).toHaveBeenCalledWith("dashboard");
+      expect(mockOnNavigate).toHaveBeenCalledWith("watchlist");
       expect(mockMarkAsRead).toHaveBeenCalledTimes(1);
     });
 
     it("goes to its page once while Enter is held", async () => {
       const user = userEvent.setup();
-      renderOneWithLink();
+      renderOne();
 
       await user.keyboard("{Enter>5/}");
 
@@ -460,7 +423,7 @@ describe("NotificationCenter", () => {
 
     it("goes to its page once while Enter is held on a platform that does not mark the repeats", () => {
       // 舊版 WebKitGTK 按住時每一下的 repeat 都是 false：只看 repeat 的話每一下都會導頁
-      const body = renderOneWithLink();
+      const body = renderOne();
 
       for (let i = 0; i < 3; i++) fireEvent.keyDown(body, { key: "Enter" });
       fireEvent.keyUp(body, { key: "Enter" });

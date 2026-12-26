@@ -6,7 +6,6 @@ import { useState, useCallback } from "react";
 import type { MouseEvent } from "react";
 
 interface UseCategoryExpandResult {
-  expandedIds: Set<number>;
   isExpanded: (id: number) => boolean;
   toggleExpanded: (categoryId: number, e: MouseEvent) => void;
 }
@@ -29,5 +28,5 @@ export function useCategoryExpand(): UseCategoryExpandResult {
     });
   }, []);
 
-  return { expandedIds, isExpanded, toggleExpanded };
+  return { isExpanded, toggleExpanded };
 }

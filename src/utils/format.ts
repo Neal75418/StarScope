@@ -79,11 +79,11 @@ export function formatRelativeTime(
   const justNow = options?.justNowText ?? "<1m";
   const sfx = options?.suffix ?? "";
 
-  if (diffMs < 0) return justNow;
   const diffMins = Math.floor(diffMs / MS_PER_MINUTE);
   const diffHours = Math.floor(diffMs / MS_PER_HOUR);
   const diffDays = Math.floor(diffMs / MS_PER_DAY);
 
+  // 時間在未來（兩邊時鐘有落差）時是負的，也走這裡
   if (diffMins < 1) return justNow;
   if (diffMins < 60) return `${diffMins}m${sfx}`;
   if (diffHours < 24) return `${diffHours}h${sfx}`;

@@ -81,7 +81,6 @@ vi.mock("../../contexts/NavigationContext", () => ({
 let mockLevel: "online" | "offline" = "online";
 vi.mock("../../contexts/AppStatusContext", () => ({
   useAppStatus: () => ({
-    isOnline: true,
     level: mockLevel,
     showBanner: false,
     bannerMessage: null,
@@ -111,7 +110,6 @@ vi.mock("../../hooks/useWatchlistSort", () => ({
     sortKey: "added_at",
     sortDirection: "desc",
     setSort: mockSetSort,
-    restoreSort: vi.fn(),
   }),
 }));
 
@@ -137,7 +135,6 @@ vi.mock("../../hooks/useSelectionMode", () => ({
     selectAll: mockSelectAll,
     deselect: selectionFns.deselect,
     finish: selectionFns.finish,
-    clearSelection: vi.fn(),
     reconcile: vi.fn(),
   }),
 }));
@@ -239,7 +236,6 @@ vi.mock("../../hooks/useWindowedBatchRepoData", () => ({
     return {
       dataMap: {},
       loading: batchLoader.loading,
-      error: null,
       setVisibleRange: vi.fn(),
       batchOwnsData: batchLoader.batchOwnsData,
     };
@@ -392,7 +388,6 @@ describe("Watchlist", () => {
       openDialog: mockOpenDialog,
       closeDialog: mockCloseDialog,
       openRemoveConfirm: mockOpenRemoveConfirm,
-      closeRemoveConfirm: vi.fn(),
       confirmRemove: mockConfirmRemove,
       cancelRemove: mockCancelRemove,
       setCategory: mockSetCategory,
@@ -402,7 +397,6 @@ describe("Watchlist", () => {
       success: mockSuccess,
       error: mockError,
       info: mockInfo,
-      warning: vi.fn(),
       clearError: mockClearError,
       retry: mockHandleRetry,
       registerErrorBanner: mockRegisterErrorBanner.mockReturnValue(mockUnregisterErrorBanner),

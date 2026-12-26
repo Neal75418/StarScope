@@ -60,10 +60,6 @@ export const queryKeys = {
   repos: {
     all: ["repos"] as const,
     lists: () => [...queryKeys.repos.all, "list"] as const,
-    list: (filters: { page?: number; perPage?: number } = {}) =>
-      [...queryKeys.repos.lists(), filters] as const,
-    details: () => [...queryKeys.repos.all, "detail"] as const,
-    detail: (id: number) => [...queryKeys.repos.details(), id] as const,
     archived: () => [...queryKeys.repos.all, "archived"] as const,
     syncStatus: () => [...queryKeys.repos.all, "sync-status"] as const,
     // 分類的數量不算封存的 repo，追蹤名單一變就要重讀：放在 repos 底下，
@@ -74,17 +70,9 @@ export const queryKeys = {
   // 早期訊號
   signals: {
     all: ["signals"] as const,
-    lists: () => [...queryKeys.signals.all, "list"] as const,
-    list: (filters: { repoId?: number } = {}) => [...queryKeys.signals.lists(), filters] as const,
     batch: (repoIds: number[]) => [...queryKeys.signals.all, "batch", repoIds] as const,
     dashboard: () => [...queryKeys.signals.all, "dashboard"] as const,
     summary: () => [...queryKeys.signals.all, "summary"] as const,
-  },
-
-  // 情境徽章
-  contextBadges: {
-    all: ["contextBadges"] as const,
-    batch: (repoIds: number[]) => [...queryKeys.contextBadges.all, "batch", repoIds] as const,
   },
 
   // 探索
@@ -92,11 +80,6 @@ export const queryKeys = {
     all: ["discovery"] as const,
     search: (params: { query: string; filters: Record<string, unknown> }) =>
       [...queryKeys.discovery.all, "search", params] as const,
-  },
-
-  // GitHub 認證
-  githubAuth: {
-    status: ["githubAuth", "status"] as const,
   },
 
   // 趨勢
@@ -277,8 +260,7 @@ export function invalidateTrackedRepos(
  * 會拿到同一個 id，留著的話新卡片的徽章、訊號、HN 討論、星數圖表與回填狀態先顯示舊 repo 的。key 是 id 陣列的
  * （趨勢頁、比較頁的訊號，比較圖表）含這個 id 的也清。直接移除、不只標過期：標過期時畫面還是先顯示快取。
  * 呼叫時這些查詢不該有人在看：移除有 observer 的查詢，observer 會變成孤兒、之後的失效碰不到它（永久刪除只在設定頁，
- * 這些都沒掛著）。queryKeys 裡沒有消費者的 repos.detail、signals.list、contextBadges.batch 沒列，用到時要加進來；
- * localStorage 那份見 forgetRepoInStorage
+ * 這些都沒掛著）。localStorage 那份見 forgetRepoInStorage
  */
 export function forgetRepo(client: QueryClient, repoId: number): void {
   for (const queryKey of [

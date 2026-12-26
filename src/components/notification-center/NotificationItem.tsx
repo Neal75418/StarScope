@@ -25,33 +25,12 @@ function notificationItemRef(el: HTMLDivElement | null) {
   };
 }
 
-function shouldMarkAsRead(notification: Notification) {
-  return !notification.read;
-}
-
-function getTargetPage(notification: Notification): Page | null {
-  return notification.link?.page ?? null;
-}
-
 function isButtonTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.tagName === "BUTTON";
 }
 
 function isActivationKey(key: string): boolean {
   return key === "Enter" || key === " ";
-}
-
-function renderNotificationIcon(type: Notification["type"]) {
-  switch (type) {
-    case "alert":
-      return <span className="notification-type alert">!</span>;
-    case "signal":
-      return <span className="notification-type signal">⚡</span>;
-    case "system":
-      return <span className="notification-type system">ℹ</span>;
-    default:
-      return null;
-  }
 }
 
 export function formatTimeAgo(timestamp: string, t: ReturnType<typeof useI18n>["t"]): string {
@@ -87,13 +66,10 @@ export const NotificationItem = memo(function NotificationItem({
   const { t, language } = useI18n();
 
   const handleClick = () => {
-    if (shouldMarkAsRead(notification)) {
+    if (!notification.read) {
       onMarkAsRead(notification.id);
     }
-    const targetPage = getTargetPage(notification);
-    if (targetPage) {
-      onNavigate(targetPage);
-    }
+    onNavigate("watchlist");
   };
 
   const handleClear = (e: ReactMouseEvent<HTMLButtonElement>) => {
@@ -140,7 +116,7 @@ export const NotificationItem = memo(function NotificationItem({
         onKeyDown={handleKeyDown}
       >
         <div className="notification-icon" aria-hidden="true">
-          {renderNotificationIcon(notification.type)}
+          <span className="notification-type alert">!</span>
         </div>
         <div className="notification-content">
           <div className="notification-title" id={`notif-title-${notification.id}`}>

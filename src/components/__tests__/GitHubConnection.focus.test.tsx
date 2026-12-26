@@ -23,7 +23,7 @@ vi.mock("../../utils/url", () => ({
   isSafeUrl: () => true,
 }));
 vi.mock("../../contexts/AppStatusContext", () => ({
-  useAppStatus: () => ({ isOnline: true, level: "online", showBanner: false, bannerMessage: null }),
+  useAppStatus: () => ({ level: "online", showBanner: false, bannerMessage: null }),
 }));
 
 interface PollingCallbacks {

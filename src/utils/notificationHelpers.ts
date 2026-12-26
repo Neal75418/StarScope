@@ -38,21 +38,11 @@ export function alertsToNotifications(
       : alert.signal_type;
     return {
       id,
-      type: "alert" as const,
+      alertId: alert.id,
       title: alert.rule_name,
       message: `${alert.repo_name}: ${signalName} ${alert.operator} ${alert.threshold} (${(alert.signal_value ?? 0).toFixed(1)})`,
       timestamp: alert.triggered_at,
       read: alert.acknowledged_at !== null,
-      link: {
-        page: "watchlist" as const,
-        params: { repo: alert.repo_name },
-      },
-      metadata: {
-        repoName: alert.repo_name,
-        signalType: alert.signal_type,
-        alertId: alert.id,
-        triggeredAt: alert.triggered_at,
-      },
     };
   });
 }

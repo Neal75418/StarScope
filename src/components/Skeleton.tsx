@@ -6,33 +6,18 @@ import type { CSSProperties } from "react";
 import "./Skeleton.css";
 
 interface SkeletonProps {
-  className?: string;
-  variant?: "text" | "circular" | "rectangular" | "rounded";
+  variant?: "text" | "circular" | "rounded";
   width?: string | number;
   height?: string | number;
-  animation?: "pulse" | "wave" | "none";
   style?: CSSProperties;
 }
 
-export function Skeleton({
-  className = "",
-  variant = "text",
-  width,
-  height,
-  animation = "pulse",
-  style,
-}: SkeletonProps) {
+export function Skeleton({ variant = "text", width, height, style }: SkeletonProps) {
   const styles: CSSProperties = {
     width,
     height,
     ...style,
   };
 
-  return (
-    <span
-      aria-hidden="true"
-      className={`skeleton skeleton-${variant} skeleton-${animation} ${className}`}
-      style={styles}
-    />
-  );
+  return <span aria-hidden="true" className={`skeleton skeleton-${variant}`} style={styles} />;
 }

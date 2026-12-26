@@ -106,14 +106,14 @@ describe("ImportSection", () => {
   });
 
   it("counts unclear repos on their own, only when there are any", () => {
-    importState.result = { total: 3, success: 1, skipped: 0, failed: 1, uncertain: 1 };
+    importState.result = { success: 1, skipped: 0, failed: 1, uncertain: 1 };
     const { unmount } = render(<ImportSection />);
 
     const stats = screen.getByRole("status");
     expect(within(stats).getByText(t.settings.import.uncertain)).toBeInTheDocument();
     unmount();
 
-    importState.result = { total: 2, success: 1, skipped: 0, failed: 1, uncertain: 0 };
+    importState.result = { success: 1, skipped: 0, failed: 1, uncertain: 0 };
     render(<ImportSection />);
     expect(
       within(screen.getByRole("status")).queryByText(t.settings.import.uncertain)

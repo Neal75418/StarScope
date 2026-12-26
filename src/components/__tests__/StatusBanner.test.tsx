@@ -12,7 +12,6 @@ const status: { current: AppStatus } = {
     showBanner: false,
     bannerMessage: null,
     isSidecarUp: true,
-    isOnline: true,
   },
 };
 const listeners = new Set<() => void>();
@@ -39,7 +38,6 @@ describe("StatusBanner", () => {
       showBanner: true,
       bannerMessage: "sidecarStarting",
       isSidecarUp: false,
-      isOnline: true,
     };
     render(<StatusBanner />);
 
@@ -55,7 +53,6 @@ describe("StatusBanner", () => {
       showBanner: true,
       bannerMessage: "sidecarStarting",
       isSidecarUp: false,
-      isOnline: true,
     };
     render(<StatusBanner />);
     const starting = screen.getByTestId("status-banner");
@@ -75,7 +72,6 @@ describe("StatusBanner", () => {
       showBanner: true,
       bannerMessage: "offline",
       isSidecarUp: true,
-      isOnline: false,
     };
     render(<StatusBanner />);
 
@@ -91,7 +87,6 @@ describe("StatusBanner", () => {
       showBanner: true,
       bannerMessage: "sidecarDown",
       isSidecarUp: false,
-      isOnline: true,
     };
     render(<StatusBanner />);
 
@@ -107,7 +102,6 @@ describe("StatusBanner", () => {
       showBanner: true,
       bannerMessage: "offline",
       isSidecarUp: true,
-      isOnline: false,
     };
     render(<StatusBanner />);
 

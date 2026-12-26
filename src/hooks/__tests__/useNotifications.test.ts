@@ -109,7 +109,7 @@ describe("useNotifications", () => {
       capturedSetNotifications?.([
         {
           id: "n1",
-          type: "alert",
+          alertId: 1,
           title: "Test",
           message: "msg",
           timestamp: "2024-01-01",

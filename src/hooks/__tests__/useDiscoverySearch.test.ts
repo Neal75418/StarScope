@@ -93,7 +93,7 @@ describe("useDiscoverySearch", () => {
     const { result } = renderHook(() => useDiscoverySearch(), { wrapper: createWrapper() });
 
     act(() => {
-      result.current.executeSearch("react", undefined, {}, 1);
+      result.current.executeSearch("react", undefined, {});
     });
 
     await waitFor(() => {
@@ -117,7 +117,7 @@ describe("useDiscoverySearch", () => {
     const { result } = renderHook(() => useDiscoverySearch(), { wrapper: createWrapper() });
 
     act(() => {
-      result.current.executeSearch("test", undefined, {}, 1);
+      result.current.executeSearch("test", undefined, {});
     });
 
     await waitFor(() => {
@@ -153,7 +153,7 @@ describe("useDiscoverySearch", () => {
     const { result } = renderHook(() => useDiscoverySearch(), { wrapper: createWrapper() });
 
     act(() => {
-      result.current.executeSearch("react", undefined, {}, 1);
+      result.current.executeSearch("react", undefined, {});
     });
 
     await waitFor(() => {
@@ -161,7 +161,7 @@ describe("useDiscoverySearch", () => {
     });
 
     act(() => {
-      result.current.executeSearch("", undefined, {}, 1);
+      result.current.executeSearch("", undefined, {});
     });
 
     await waitFor(() => {
@@ -181,7 +181,7 @@ describe("useDiscoverySearch", () => {
     const { result } = renderHook(() => useDiscoverySearch(), { wrapper: createWrapper() });
 
     act(() => {
-      result.current.executeSearch("react", undefined, {}, 1);
+      result.current.executeSearch("react", undefined, {});
     });
 
     await waitFor(() => {
@@ -420,18 +420,18 @@ describe("useDiscoverySearch", () => {
     );
 
     act(() => {
-      result.current.executeSearch("react", undefined, {}, 1);
+      result.current.executeSearch("react", undefined, {});
     });
     await waitFor(() => expect(result.current.repos[0]?.full_name).toBe("facebook/react"));
     act(() => {
-      result.current.executeSearch("vue", undefined, {}, 1);
+      result.current.executeSearch("vue", undefined, {});
     });
     await waitFor(() => expect(result.current.repos[0]?.full_name).toBe("vuejs/vue"));
     expect(mockFetchResults).toHaveBeenCalledTimes(2);
 
     const switchedBack = shown.length;
     act(() => {
-      result.current.executeSearch("react", undefined, {}, 1);
+      result.current.executeSearch("react", undefined, {});
     });
     // 等 React Query 有機會送出重讀並通知畫面
     await act(() => new Promise((r) => setTimeout(r, 20)));

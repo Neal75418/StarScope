@@ -63,11 +63,8 @@ describe("watchlistReducer", () => {
 
   describe("add repo", () => {
     it("ADD_REPO_START sets loading state and opens dialog", () => {
-      const next = watchlistReducer(initialState, {
-        type: "ADD_REPO_START",
-        payload: { fullName: "facebook/react" },
-      });
-      expect(next.loadingState).toEqual({ type: "adding", fullName: "facebook/react" });
+      const next = watchlistReducer(initialState, { type: "ADD_REPO_START" });
+      expect(next.loadingState).toEqual({ type: "adding" });
       expect(next.ui.dialog.isOpen).toBe(true);
       expect(next.ui.dialog.error).toBeNull();
     });
@@ -232,8 +229,8 @@ describe("watchlistReducer", () => {
       },
       {
         name: "adding a repository",
-        start: { type: "ADD_REPO_START", payload: { fullName: "o/n" } },
-        busy: { type: "adding", fullName: "o/n" },
+        start: { type: "ADD_REPO_START" },
+        busy: { type: "adding" },
         ends: [{ type: "ADD_REPO_SUCCESS" }, { type: "ADD_REPO_FAILURE", payload: { error } }],
       },
       {

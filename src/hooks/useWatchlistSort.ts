@@ -73,16 +73,9 @@ export function useWatchlistSort() {
     });
   }, []);
 
-  const restoreSort = useCallback((key: WatchlistSortKey, direction: SortDirection) => {
-    const next: WatchlistSortState = { key, direction };
-    setSortState(next);
-    saveSort(next);
-  }, []);
-
   return {
     sortKey: sort.key,
     sortDirection: sort.direction,
     setSort,
-    restoreSort,
   };
 }

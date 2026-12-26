@@ -26,12 +26,11 @@ vi.mock("../../api/client", async (importOriginal) => {
 function makeNotification(overrides: Partial<Notification> = {}): Notification {
   return {
     id: "notif-1",
-    type: "alert",
+    alertId: 42,
     title: "Star spike",
     message: "facebook/react velocity > 30",
     timestamp: "2024-01-20T00:00:00Z",
     read: false,
-    metadata: { alertId: 42, triggeredAt: "2024-01-20T00:00:00+00:00" },
     ...overrides,
   };
 }
@@ -67,17 +66,19 @@ function renderWithList(initial: Notification[]) {
 
 const alertA = makeNotification({
   id: "alert-42",
-  metadata: { alertId: 42, triggeredAt: "2026-11-25T00:00:42+00:00" },
+  alertId: 42,
+  timestamp: "2026-11-25T00:00:42+00:00",
 });
 const alertB = makeNotification({
   id: "alert-43",
-  metadata: { alertId: 43, triggeredAt: "2026-11-25T00:00:43+00:00" },
+  alertId: 43,
+  timestamp: "2026-11-25T00:00:43+00:00",
 });
 const alertC = makeNotification({
   id: "alert-44",
-  metadata: { alertId: 44, triggeredAt: "2026-11-25T00:00:44+00:00" },
+  alertId: 44,
+  timestamp: "2026-11-25T00:00:44+00:00",
 });
-const systemNote = makeNotification({ id: "system-1", type: "system", metadata: undefined });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -144,21 +145,8 @@ describe("useNotificationActions", () => {
     expect(feedback.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("does not call the server or claim anything for a notification that is not an alert", async () => {
-    const { result } = renderWithList([systemNote]);
-
-    await act(async () => {
-      await result.current.markAsRead("system-1");
-    });
-
-    expect(result.current.notifications).toEqual([{ ...systemNote, read: true }]);
-    expect(apiClient.acknowledgeTriggeredAlert).not.toHaveBeenCalled();
-    expect(marksLeft()).toBe(0);
-    expect(feedback.refresh).not.toHaveBeenCalled();
-  });
-
   it("marks all as read and acknowledges every unread alert with its trigger time", async () => {
-    const { result } = renderWithList([alertA, { ...alertB, read: true }, alertC, systemNote]);
+    const { result } = renderWithList([alertA, { ...alertB, read: true }, alertC]);
 
     await act(async () => {
       await result.current.markAllAsRead();
@@ -207,7 +195,7 @@ describe("useNotificationActions", () => {
   });
 
   it("does not read the list again when marking all as read has nothing to acknowledge", async () => {
-    const { result } = renderWithList([{ ...alertA, read: true }, systemNote]);
+    const { result } = renderWithList([{ ...alertA, read: true }]);
 
     await act(async () => {
       await result.current.markAllAsRead();
@@ -257,18 +245,6 @@ describe("useNotificationActions", () => {
     });
     expect(localMarks.current.dismissals.has("alert-42")).toBe(true);
     expect(feedback.refresh).toHaveBeenCalledTimes(1);
-  });
-
-  it("clears a notification that is not an alert without calling the server", async () => {
-    const { result } = renderWithList([systemNote]);
-
-    await act(async () => {
-      await result.current.clearNotification("system-1");
-    });
-
-    expect(result.current.notifications).toEqual([]);
-    expect(apiClient.acknowledgeTriggeredAlert).not.toHaveBeenCalled();
-    expect(feedback.refresh).not.toHaveBeenCalled();
   });
 });
 

@@ -54,7 +54,7 @@ vi.mock("../../../hooks/usePersonalizedRecs", () => ({
 }));
 
 vi.mock("../../../contexts/AppStatusContext", () => ({
-  useAppStatus: () => ({ isOnline: true, level: "online", showBanner: false, bannerMessage: null }),
+  useAppStatus: () => ({ level: "online", showBanner: false, bannerMessage: null }),
 }));
 
 vi.mock("../../../hooks/useDismissedRecs", () => ({

@@ -14,7 +14,6 @@ import type { TranslationKeys } from "../i18n/translations";
 import { invalidateTriggeredAlerts, keepRefetchingAfterTimeout } from "../lib/react-query";
 import { describeWriteFailure, isRequestTimeout } from "../utils/writeFailure";
 import { useAsyncOperation } from "./useAsyncOperation";
-import { logger } from "../utils/logger";
 import type { Toast } from "./types";
 
 /**
@@ -71,13 +70,11 @@ export function useAlertRuleOperations({
   const { isSubmitting, execute } = useAsyncOperation();
 
   /**
-   * 寫入之後背景重讀，成功、失敗、規則已經不在都要（重讀失敗不影響寫入的結果）。已觸發警報也一起：
+   * 寫入之後背景重讀，成功、失敗、規則已經不在都要（重讀失敗不會拋錯，不影響寫入的結果）。已觸發警報也一起：
    * 刪規則時觸發紀錄跟著刪，鈴鐺與 Dashboard 列的標題是規則名
    */
   const reloadRules = useCallback(() => {
-    loadRules().catch((err) => {
-      logger.warn("[AlertRules] 寫入後 reload 失敗:", err);
-    });
+    void loadRules();
     void invalidateTriggeredAlerts(queryClient);
   }, [loadRules, queryClient]);
 

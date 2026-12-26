@@ -142,7 +142,6 @@ const actions = {
   success: vi.fn(),
   error: vi.fn(),
   info: vi.fn(),
-  warning: vi.fn(),
   clearError: vi.fn(),
   retry: vi.fn(),
   registerErrorBanner: () => () => undefined,
@@ -211,7 +210,6 @@ vi.mock("../../contexts/NavigationContext", () => ({
 }));
 vi.mock("../../contexts/AppStatusContext", () => ({
   useAppStatus: () => ({
-    isOnline: true,
     level: "online",
     showBanner: false,
     bannerMessage: null,
@@ -223,7 +221,6 @@ vi.mock("../../hooks/useWatchlistSort", () => ({
     sortKey: "added_at",
     sortDirection: "desc",
     setSort: vi.fn(),
-    restoreSort: vi.fn(),
   }),
 }));
 const view = vi.hoisted(() => ({ mode: "list" as "list" | "grid" }));

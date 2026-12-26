@@ -90,10 +90,6 @@ export function useSelectionMode() {
     [session]
   );
 
-  const clearSelection = useCallback(() => {
-    setState((prev) => ({ ...prev, selectedIds: new Set() }));
-  }, []);
-
   /** 修剪 selection，只保留仍在 visibleIds 中的項目 */
   const reconcile = useCallback((visibleIds: Set<number>) => {
     setState((prev) => {
@@ -115,7 +111,6 @@ export function useSelectionMode() {
     selectAll,
     deselect,
     finish,
-    clearSelection,
     reconcile,
   };
 }
