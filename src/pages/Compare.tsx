@@ -184,9 +184,12 @@ export function Compare() {
     // 這行拿掉的話 requested 會是 undefined、`span < undefined` 恆為 false，
     // 行為其實一樣——留著是把意圖寫明，順便讓下面的 map 查表在型別上是完整的
     if (timeRange === "all") return null;
+    // 範圍之前還有資料時不能說「選更長的範圍也是同一張圖」。範圍內不滿、之前卻還有，多半是停過一陣子沒抓，
+    // 或有回填的歷史（只有有人加星的日子才有資料）
+    if (data?.has_earlier_data) return null;
     const requested = { "7d": 7, "30d": 30, "90d": 90 }[timeRange];
     return span < requested ? span : null;
-  }, [chartData, timeRange]);
+  }, [chartData, data, timeRange]);
 
   // 圖例永遠列著每個 repo，所以圖上找不到的看起來像圖表壞了：只有一天有值的（多半是今天剛加入）連不成線，
   // 改畫一個點；一天都沒有的畫不出來，說出是哪一個、為什麼

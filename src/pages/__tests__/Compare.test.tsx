@@ -387,6 +387,7 @@ describe("Compare", () => {
         ],
         time_range: "30d",
         skipped_archived: [],
+        has_earlier_data: false,
       },
     };
     render(<Compare />);
@@ -401,6 +402,7 @@ describe("Compare", () => {
         repos: [makeComparisonRepo({ repo_id: 1, repo_name: "facebook/react" })],
         time_range: "30d",
         skipped_archived: [3],
+        has_earlier_data: false,
       },
     };
     render(<Compare />);
@@ -417,6 +419,7 @@ describe("Compare", () => {
         ],
         time_range: "30d",
         skipped_archived: [],
+        has_earlier_data: false,
       },
     };
     render(<Compare />);
@@ -449,6 +452,7 @@ describe("Compare", () => {
         ],
         time_range: "30d",
         skipped_archived: [],
+        has_earlier_data: false,
       },
       load: { ready: true, failed: true, inProgress: false, retry: mockRefetch },
     };
@@ -494,7 +498,7 @@ describe("Compare", () => {
   it("shows noData message when chart data is empty", () => {
     localStorage.setItem("starscope-compare-repos", JSON.stringify([1, 2]));
     mockComparisonReturn = {
-      data: { repos: [], time_range: "30d", skipped_archived: [] },
+      data: { repos: [], time_range: "30d", skipped_archived: [], has_earlier_data: false },
     };
     render(<Compare />);
     expect(screen.getByText("No data available for selected time range")).toBeInTheDocument();
@@ -528,6 +532,7 @@ describe("Compare", () => {
         ],
         time_range: "30d",
         skipped_archived: [],
+        has_earlier_data: false,
       },
     };
     render(<Compare />);
@@ -555,6 +560,7 @@ describe("Compare", () => {
         ].filter((r) => selected.includes(r.repo_id)),
         time_range: "30d",
         skipped_archived: [],
+        has_earlier_data: false,
       },
     };
     mockSignalsLoad.value = signals;
@@ -637,6 +643,7 @@ describe("Compare", () => {
         ],
         time_range: "30d",
         skipped_archived: [],
+        has_earlier_data: false,
       },
     };
     render(<Compare />);
@@ -759,6 +766,7 @@ describe("Compare", () => {
         ],
         time_range: "30d",
         skipped_archived: [],
+        has_earlier_data: false,
       },
     };
     render(<Compare />);
@@ -801,6 +809,7 @@ describe("Compare — 正規化與涵蓋天數", () => {
       data: {
         repos: [makeComparisonRepo(), makeComparisonRepo({ repo_id: 2 })],
         skipped_archived: [],
+        has_earlier_data: false,
         time_range: "30d" as const,
       },
     };
@@ -823,6 +832,7 @@ describe("Compare — 正規化與涵蓋天數", () => {
       data: {
         repos: [makeComparisonRepo(), makeComparisonRepo({ repo_id: 2 })],
         skipped_archived: [],
+        has_earlier_data: false,
         time_range: "30d" as const,
       },
     };
@@ -850,6 +860,7 @@ describe("Compare — 涵蓋天數提示只在需要時出現", () => {
           makeComparisonRepo({ repo_id: 2, data_points: points }),
         ],
         skipped_archived: [],
+        has_earlier_data: false,
         time_range: "30d" as const,
       },
     };
@@ -902,6 +913,7 @@ describe("Compare — 算不出百分比時說明原因", () => {
           }),
         ],
         skipped_archived: [],
+        has_earlier_data: false,
         time_range: "30d" as const,
       },
     };
@@ -1012,6 +1024,7 @@ describe("Compare — 下載失敗只留在當時那張圖旁邊", () => {
     ],
     time_range: "30d",
     skipped_archived: [],
+    has_earlier_data: false,
   });
   const downloadFailure = () => {
     const wrapper = screen.getByTestId("compare-download-btn").parentElement;

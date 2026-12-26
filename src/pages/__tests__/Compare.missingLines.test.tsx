@@ -23,9 +23,15 @@ vi.mock("recharts", async (importOriginal) => ({
 }));
 
 let mockRepos: ComparisonRepoData[];
+let mockHasEarlierData: boolean;
 vi.mock("../../hooks/useComparison", () => ({
   useComparison: () => ({
-    data: { repos: mockRepos, time_range: "30d", skipped_archived: [] },
+    data: {
+      repos: mockRepos,
+      time_range: "30d",
+      skipped_archived: [],
+      has_earlier_data: mockHasEarlierData,
+    },
     load: { ready: true, failed: false, inProgress: false, retry: () => undefined },
   }),
 }));
@@ -130,6 +136,7 @@ const notes = () =>
 
 beforeEach(() => {
   localStorage.clear();
+  mockHasEarlierData = false;
 });
 
 describe("a repository with a value on only one day", () => {
@@ -203,5 +210,23 @@ describe("a repository with nothing to draw", () => {
 
     expect(screen.getByText(t.noData)).toBeInTheDocument();
     expect(notes()).toEqual([]);
+  });
+});
+
+describe("saying that longer ranges show the same chart", () => {
+  const coverage = () => screen.queryByText(interpolate(t.coverageNote, { days: "4" }));
+
+  it.each([
+    ["nothing in the range", []],
+    ["only one day in the range", [point(3)]],
+    ["several days in the range", [point(2), point(3)]],
+  ])("depends on whether there is earlier data, not on a repository having %s", (_what, points) => {
+    const { unmount } = show(everyDay, repo(2, points));
+    expect(coverage()).toBeInTheDocument();
+    unmount();
+
+    mockHasEarlierData = true;
+    show(everyDay, repo(2, points));
+    expect(coverage()).not.toBeInTheDocument();
   });
 });

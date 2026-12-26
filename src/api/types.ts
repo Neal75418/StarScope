@@ -550,6 +550,8 @@ export interface ComparisonChartResponse {
   time_range: string;
   /** 被略過的封存 repo id。存好的比較組合中有人取消追蹤時，後端回報而非整批 404 */
   skipped_archived: number[];
+  /** 圖上的 repo 在範圍之前還有資料：選更長的範圍會看到更多 */
+  has_earlier_data: boolean;
 }
 
 export type ComparisonTimeRange = "7d" | "30d" | "90d" | "all";

@@ -129,6 +129,7 @@ const chart: ComparisonChartResponse = {
   repos: [comparisonRepo(1, "facebook/react"), comparisonRepo(2, "vuejs/vue")],
   time_range: "30d",
   skipped_archived: [],
+  has_earlier_data: false,
 };
 
 function renderCompare() {

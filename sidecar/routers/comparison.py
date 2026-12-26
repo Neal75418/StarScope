@@ -89,6 +89,8 @@ class ComparisonChartResponse(BaseModel):
     time_range: str
     # 被略過的封存 repo。存好的比較組合裡有 repo 被封存時列在這裡，不讓整批回 404
     skipped_archived: list[int] = []
+    # 圖上的 repo 在範圍之前還有沒有資料：有的話選更長的範圍會看到更多。範圍內的資料稀疏或中斷過時，前端從資料點推不出來
+    has_earlier_data: bool
 
 
 @router.post("/chart", response_model=ApiResponse[ComparisonChartResponse])
@@ -129,6 +131,10 @@ def comparison_chart(
         snapshot_query = snapshot_query.filter(RepoSnapshot.snapshot_date >= start_date)
     snapshot_query = snapshot_query.order_by(RepoSnapshot.snapshot_date.asc())
     all_snapshots = snapshot_query.all()
+
+    has_earlier_data = start_date is not None and db.query(RepoSnapshot.id).filter(
+        RepoSnapshot.repo_id.in_(repo_map), RepoSnapshot.snapshot_date < start_date
+    ).first() is not None
 
     snapshots_by_repo: dict[int, list[RepoSnapshot]] = {rid: [] for rid in req.repo_ids}
     for s in all_snapshots:
@@ -202,5 +208,6 @@ def comparison_chart(
         repos=result_repos,
         time_range=req.time_range,
         skipped_archived=archived_ids,
+        has_earlier_data=has_earlier_data,
     )
     return success_response(data=chart_data)

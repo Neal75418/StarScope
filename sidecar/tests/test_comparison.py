@@ -110,6 +110,51 @@ class TestComparisonEndpoint:
         # 第二個 repo 沒有訊號
         assert data["repos"][1]["velocity"] is None
 
+    @pytest.mark.parametrize("backfilled", [True, False])
+    @pytest.mark.parametrize(("time_range", "oldest", "expected"), [
+        ("30d", 31, True),
+        ("30d", 30, False),  # 範圍的第一天畫得到，不算更早
+        ("7d", 8, True),
+        ("90d", 90, False),
+        ("all", 400, False),
+    ])
+    def test_says_whether_there_is_data_before_the_range(self, client, mock_multiple_repos, test_db,
+                                                          time_range, oldest, expected, backfilled):
+        """
+        只要有一個 repo 在範圍之前還有資料就是 True，抓取的、回填的都算，它在範圍內一筆都沒有也算：
+        畫面靠它決定能不能說「選更長的範圍也是同一張圖」。
+        """
+        now = utc_now()
+        for repo, days in zip(mock_multiple_repos, ([0], [oldest], []), strict=True):
+            for days_ago in days:
+                at = now - timedelta(days=days_ago)
+                test_db.add(RepoSnapshot(repo_id=repo.id, snapshot_date=at.date(), fetched_at=now if backfilled else at,
+                                         stars=10, forks=0, watchers=0, open_issues=0))
+        test_db.commit()
+
+        response = client.post("/api/comparison/chart", json={
+            "repo_ids": [r.id for r in mock_multiple_repos], "time_range": time_range,
+        })
+        assert response.status_code == 200
+        assert response.json()["data"]["has_earlier_data"] is expected
+
+    def test_data_before_the_range_of_repos_not_in_the_chart_does_not_count(self, client, mock_multiple_repos, test_db):
+        """封存的不畫、沒選的不在圖上：它們有更早的資料，選更長的範圍也看不到。"""
+        shown, archived, not_selected = mock_multiple_repos
+        now = utc_now()
+        archived.unstarred_at = now
+        for repo, days_ago in ((shown, 0), (archived, 60), (not_selected, 60)):
+            at = now - timedelta(days=days_ago)
+            test_db.add(RepoSnapshot(repo_id=repo.id, snapshot_date=at.date(), fetched_at=at,
+                                     stars=10, forks=0, watchers=0, open_issues=0))
+        test_db.commit()
+
+        response = client.post("/api/comparison/chart", json={
+            "repo_ids": [shown.id, archived.id], "time_range": "30d",
+        })
+        assert response.status_code == 200
+        assert response.json()["data"]["has_earlier_data"] is False
+
     def test_normalize_mode(self, client, mock_multiple_repos, test_db):
         """正規化（百分比變化）模式。"""
         repos = mock_multiple_repos[:2]
