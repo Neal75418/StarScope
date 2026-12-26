@@ -32,6 +32,7 @@ if "STARSCOPE_DATA_DIR" not in os.environ:
 
 import gc
 import sqlite3
+import time
 import tracemalloc
 from contextlib import contextmanager
 from datetime import timedelta, timezone
@@ -309,6 +310,22 @@ def machine_utc_offset(monkeypatch) -> Callable[[int], None]:
         )
 
     return _set
+
+
+@pytest.fixture
+def taipei_time() -> Generator[None, None, None]:
+    """這段測試期間，整個行程的本機時區是台灣（UTC+8）"""
+    saved = os.environ.get("TZ")
+    os.environ["TZ"] = "Asia/Taipei"
+    time.tzset()
+    try:
+        yield
+    finally:
+        if saved is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = saved
+        time.tzset()
 
 
 @pytest.fixture

@@ -257,21 +257,6 @@ class TestReadingTheRecord:
         assert core_rate_limited_until(test_db, authenticated=True) == datetime(2026, 12, 9, 7, 30)
 
 
-@pytest.fixture
-def taipei_time():
-    saved = os.environ.get("TZ")
-    os.environ["TZ"] = "Asia/Taipei"
-    time.tzset()
-    try:
-        yield
-    finally:
-        if saved is None:
-            os.environ.pop("TZ", None)
-        else:
-            os.environ["TZ"] = saved
-        time.tzset()
-
-
 @pytest.mark.usefixtures("taipei_time")
 def test_the_time_is_shown_in_local_time():
     """背景收集器的心跳行開頭是本機時間（%Y-%m-%d %H:%M:%S）：說到什麼時候也用同一個時鐘與格式"""

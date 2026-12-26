@@ -440,6 +440,20 @@ class TestBackupCatchUp:
     def test_reports_a_successful_catch_up(self):
         assert self._call(None).result is True
 
+    @pytest.mark.parametrize("latest, said", [
+        pytest.param(
+            datetime(2026, 11, 7, 18, 0, tzinfo=timezone.utc),
+            "[collector] 上次備份是 2026-11-08 02:00:00，超過 24 小時，補跑", id="stale"),
+        pytest.param(None, "[collector] 找不到之前的備份，補跑", id="none-found"),
+    ])
+    @pytest.mark.usefixtures("taipei_time")
+    def test_the_log_says_when_the_last_backup_was_in_local_time(self, caplog, latest, said):
+        """同一行開頭的時間是本機時間，備份的時間讀出來是 UTC：直接印會差一個時區"""
+        with caplog.at_level(logging.INFO, logger="run_jobs"):
+            self._call(latest)
+
+        assert [r.getMessage() for r in caplog.records] == [said]
+
     def test_a_backup_that_raises_is_reported_as_failed(self, caplog):
         """備份目錄建不起來（例如磁碟滿）時 backup_database 會直接拋錯：不能把整輪 collector 變成 FAILED。
         那一行是 WARNING：同目錄的備份是本機資料唯一的保護，補不起來要跟一般訊息分得開"""
@@ -523,7 +537,7 @@ class TestCollectorLog:
             for level, name, text in records
         ), records
         assert any(
-            level == "INFO" and name == "run_jobs" and text.startswith("[collector] 備份超過 24h")
+            level == "INFO" and name == "run_jobs" and text == "[collector] 找不到之前的備份，補跑"
             for level, name, text in records
         ), records
         # STARSCOPE_DATA_DIR 也是 App 的資料目錄（db.database.get_app_data_dir），App 的 starscope.log 寫在這裡；

@@ -479,8 +479,8 @@ async def sync_starred_repos(db: Session, github: Any, *, background: bool = Fal
         if not pending:
             set_setting(AppSettingKey.LAST_STAR_SYNC_AT, utc_now().isoformat() + "Z", db)
         else:
-            logger.info(f"[Star 同步] 首次同步有 {len(pending)} 個 app 有、GitHub 沒有 star 的待決定，"
-                        "列在設定頁；處理之前不自動封存")
+            logger.info(f"[Star 同步] 首次同步：有 {len(pending)} 個 repo 在追蹤清單、但沒有在 GitHub 加星，"
+                        "列在設定頁等使用者決定，在那之前不自動封存")
         logger.info(
             f"[Star 同步] 新增 {len(added)}、復原 {len(diff.restored)}、"
             f"改名 {len(renames)}、"

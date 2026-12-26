@@ -125,13 +125,16 @@ def _backup_if_stale() -> bool | None:
     """超過 BACKUP_STALE_HOURS 沒有備份就補一次。回傳 None＝不需要補，True／False＝補跑成功／失敗。"""
     from db.database import DATABASE_PATH
     from services.backup import backup_database, find_latest_backup
+    from utils.time import as_naive_utc, local_time_text
 
     latest = find_latest_backup(str(DATABASE_PATH))
-    if latest is not None:
-        age = datetime.now(timezone.utc) - latest
-        if age < timedelta(hours=BACKUP_STALE_HOURS):
-            return None
-    logger.info(f"[collector] 備份超過 {BACKUP_STALE_HOURS}h（上次: {latest}），補跑")
+    if latest is None:
+        logger.info("[collector] 找不到之前的備份，補跑")
+    elif datetime.now(timezone.utc) - latest < timedelta(hours=BACKUP_STALE_HOURS):
+        return None
+    else:
+        logger.info(
+            f"[collector] 上次備份是 {local_time_text(as_naive_utc(latest))}，超過 {BACKUP_STALE_HOURS} 小時，補跑")
     try:
         return backup_database(str(DATABASE_PATH)) is not None
     except OSError as e:

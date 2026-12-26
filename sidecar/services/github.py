@@ -973,7 +973,7 @@ def resolve_github_token() -> str | None:
     try:
         token = get_setting(AppSettingKey.GITHUB_TOKEN)
         if token:
-            logger.info("[GitHub API] 使用資料庫中的 GitHub token (OAuth)")
+            logger.info("[GitHub API] 使用連結 GitHub 時存下的 token")
             return token
     except TokenUnreadableError as e:
         unreadable = e
