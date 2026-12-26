@@ -120,6 +120,7 @@ vi.mock("../../i18n", async () => {
           normalize: "Normalize (%)",
           coverageNote: "Only {days} days of snapshots so far — longer ranges show the same chart",
           zeroBaseNote: real.zeroBaseNote,
+          noLineNote: real.noLineNote,
           logScale: "Log Scale",
           growthRate: "Growth Rate",
           share: "Share",

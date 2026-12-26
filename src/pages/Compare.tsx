@@ -42,6 +42,11 @@ export type CompareChartType = "line" | "area";
 // 選不到兩個時傳給 useTrendEarlySignals 的空清單（空的時不發請求）；放在模組層，每次 render 都是同一個參照
 const NO_REPO_IDS: number[] = [];
 
+/** 某一天在選的那項指標上的值；null 是沒有值或算不出百分比（見 ChartDataPoint） */
+function metricValue(dp: ChartDataPoint, metric: CompareMetric): number | null {
+  return metric === "issues" ? dp.open_issues : dp[metric];
+}
+
 function loadSavedRepoIds(): number[] {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.COMPARE_REPOS) ?? "[]") as unknown[];
@@ -148,8 +153,6 @@ export function Compare() {
   type ChartRow = { date: string; [key: string]: string | number | null };
   const chartData = useMemo<ChartRow[]>(() => {
     if (!data?.repos.length) return [];
-    const getMetricValue = (dp: ChartDataPoint) =>
-      metric === "issues" ? dp.open_issues : dp[metric];
     const dateMap = new Map<string, Record<string, number | null>>();
     for (const repo of data.repos) {
       for (const dp of repo.data_points) {
@@ -157,7 +160,7 @@ export function Compare() {
         const existing = dateMap.get(key) ?? {};
         // null 照原樣傳給 Recharts，不會畫成 0：兩種圖都設了 connectNulls，中間的 null 會連過去，開頭與結尾的
         // 那幾天沒有線（回填的日子沒有 forks 與 issues，多半在開頭），整條都是 null 就整條不畫
-        existing[`${metric}_${repo.repo_id}`] = getMetricValue(dp);
+        existing[`${metric}_${repo.repo_id}`] = metricValue(dp, metric);
         dateMap.set(key, existing);
       }
     }
@@ -185,15 +188,21 @@ export function Compare() {
     return span < requested ? span : null;
   }, [chartData, timeRange]);
 
-  // 正規化算的是 (現值-基期)/基期，基期為 0 就算不出來，後端回 null，
-  // Recharts 於是整條線都不畫——圖例還列著它，看起來像圖表壞了。
-  // 把「哪個 repo 在這個指標下沒有百分比」講出來
-  const uncomputableNames = useMemo(() => {
-    if (!normalize || !data?.repos.length) return [];
-    const key = metric === "issues" ? "open_issues" : metric;
-    return data.repos
-      .filter((r) => r.data_points.length > 0 && r.data_points.every((dp) => dp[key] === null))
-      .map((r) => r.repo_name);
+  // 圖例永遠列著每個 repo，所以圖上找不到的看起來像圖表壞了：只有一天有值的（多半是今天剛加入）連不成線，
+  // 改畫一個點；一天都沒有的畫不出來，說出是哪一個、為什麼
+  const { oneDayIds, noDataNames, noPercentNames } = useMemo(() => {
+    const oneDayIds = new Set<number>();
+    const noDataNames: string[] = [];
+    const noPercentNames: string[] = [];
+    for (const repo of data?.repos ?? []) {
+      const days = repo.data_points.filter((dp) => metricValue(dp, metric) !== null).length;
+      if (days === 1) oneDayIds.add(repo.repo_id);
+      if (days > 0) continue;
+      // 正規化算的是 (現值-基期)/基期，基期為 0 時後端也回 null，跟沒有值分不出來：兩種原因都說
+      const mayBeZeroBase = normalize && repo.data_points.length > 0;
+      (mayBeZeroBase ? noPercentNames : noDataNames).push(repo.repo_name);
+    }
+    return { oneDayIds, noDataNames, noPercentNames };
   }, [data, metric, normalize]);
 
   const repos = reposQuery.data ?? [];
@@ -357,9 +366,15 @@ export function Compare() {
                 {interpolate(t.compare.coverageNote, { days: String(coverage) })}
               </p>
             )}
-            {uncomputableNames.length > 0 && (
+            {/* 一個都沒有資料時不逐一點名：下面那句「無資料」已經說了 */}
+            {chartData.length > 0 && noDataNames.length > 0 && (
               <p className="compare-coverage-note">
-                {interpolate(t.compare.zeroBaseNote, { repos: uncomputableNames.join("、") })}
+                {interpolate(t.compare.noLineNote, { repos: noDataNames.join("、") })}
+              </p>
+            )}
+            {noPercentNames.length > 0 && (
+              <p className="compare-coverage-note">
+                {interpolate(t.compare.zeroBaseNote, { repos: noPercentNames.join("、") })}
               </p>
             )}
             {chartData.length === 0 ? (
@@ -384,7 +399,7 @@ export function Compare() {
                         name={repo.repo_name}
                         stroke={repo.color}
                         strokeWidth={2}
-                        dot={false}
+                        dot={oneDayIds.has(repo.repo_id) && { fill: repo.color }}
                         connectNulls
                       />
                     ))}
@@ -417,6 +432,7 @@ export function Compare() {
                         fill={repo.color}
                         fillOpacity={0.15}
                         strokeWidth={2}
+                        dot={oneDayIds.has(repo.repo_id) && { fill: repo.color }}
                         connectNulls
                       />
                     ))}
