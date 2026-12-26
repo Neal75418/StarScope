@@ -518,9 +518,9 @@ def run_server() -> None:
             host=host,
             port=port,
             reload=True,
-            # uvicorn 只在 *.py 變動時重啟（沒傳 reload_includes），.coverage、coverage.xml、htmlcov/ 這些測試產物
-            # 本來就不會觸發。`.venv/*` 只擋得到 .venv 正下方的檔，擋不到 .venv/lib/… 底下的 .py
-            reload_excludes=[".coverage", "coverage.xml", "htmlcov/*", ".venv/*", "*.pyc"],
+            # uvicorn 看整個 sidecar/ 的 *.py，venv 也在裡面：不排除的話，開著時裝套件就會重啟。
+            # 要給絕對路徑的資料夾才連底下每一層都略過，寫 ".venv" 或 ".venv/*" 都擋不到 .venv/lib/…
+            reload_excludes=[sys.prefix],
         )
     else:
         # 傳物件而不是 "main:app"：PyInstaller 打包後入口模組叫 __main__，

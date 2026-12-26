@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from keyring.errors import KeyringLocked
 
 from sqlalchemy.orm import sessionmaker
+from uvicorn.supervisors.watchfilesreload import FileFilter
 
 from constants import APP_VERSION
 from db.database import create_app_engine
@@ -159,6 +160,20 @@ def test_debug_mode_keeps_hot_reload():
 
     assert run.call_args.args[0] == "main:app"
     assert run.call_args.kwargs["reload"] is True
+
+
+def test_installing_a_package_does_not_restart_the_dev_server():
+    """套件裝在 venv 底下好幾層：只擋得住最上層的話，開著時裝套件就會重啟，還可能讀到裝到一半的套件。"""
+    import httpx
+    import main
+
+    with patch.object(main, "DEBUG", True), patch("main.uvicorn.run") as run:
+        main.run_server()
+
+    excludes = run.call_args.kwargs["reload_excludes"]
+    restarts_for = FileFilter(uvicorn.Config("main:app", reload=True, reload_excludes=excludes, log_config=None))
+    assert not restarts_for(Path(httpx.__file__))
+    assert restarts_for(Path(main.__file__))
 
 
 def test_release_mode_passes_the_app_object_not_an_import_string():
