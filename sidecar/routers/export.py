@@ -46,21 +46,21 @@ _EXPORTED_REPO_EXAMPLE: dict[str, Any] = {
         "description": "Linux kernel source tree",
         "language": "C",
         "topics": '["kernel", "linux", "operating-system"]',
-        "added_at": "2024-01-01T00:00:00Z",
-        "updated_at": "2024-01-02T00:00:00Z",
+        "added_at": "2024-01-01T00:00:00+00:00",
+        "updated_at": "2024-01-02T00:00:00+00:00",
         "stars": 150000,
         "forks": 50000,
         "stars_delta_7d": 500.0,
         "stars_delta_30d": 2000.0,
-        "velocity": 100.0,
-        "acceleration": 5.0,
-        "trend": 0.8,
+        "velocity": 71.4,
+        "acceleration": 0.25,
+        "trend": 1.0,
     }
 }
 
 _WATCHLIST_EXAMPLE: dict[str, Any] = {
     "example": {
-        "exported_at": "2024-01-15T12:00:00Z",
+        "exported_at": "2024-01-15T12:00:00+00:00",
         "total": 42,
         "repos": [
             {
@@ -72,7 +72,7 @@ _WATCHLIST_EXAMPLE: dict[str, Any] = {
                 "description": "Linux kernel source tree",
                 "language": "C",
                 "stars": 150000,
-                "velocity": 100.0,
+                "velocity": 71.4,
             }
         ]
     }
@@ -96,9 +96,9 @@ class ExportedRepo(BaseModel):
     forks: int | None = Field(None, description="Fork 數量")
     stars_delta_7d: float | None = Field(None, description="7 日 Star 增量")
     stars_delta_30d: float | None = Field(None, description="30 日 Star 增量")
-    velocity: float | None = Field(None, description="Star 速度")
-    acceleration: float | None = Field(None, description="Star 加速度")
-    trend: float | None = Field(None, description="趨勢分數")
+    velocity: float | None = Field(None, description="近 7 天平均每天增加幾顆 star")
+    acceleration: float | None = Field(None, description="velocity 跟上週比的變化比例（0.25 是 +25%）")
+    trend: float | None = Field(None, description="動能方向：1 上升、0 持平、-1 下降")
 
     model_config = ConfigDict(json_schema_extra=_EXPORTED_REPO_EXAMPLE)
 
@@ -179,7 +179,12 @@ _WATCHLIST_CSV_RESPONSES: dict[int | str, dict[str, Any]] = {
                     "format": "binary",
                     "description": "CSV 檔案，包含欄位：full_name, owner, name, url, language, description, stars, forks, velocity, stars_delta_7d, stars_delta_30d, acceleration, trend, added_at"
                 },
-                "example": "full_name,owner,name,url,language,stars,velocity\ntorvalds/linux,torvalds,linux,https://github.com/torvalds/linux,C,150000,100.0\n"
+                "example": (
+                    "full_name,owner,name,url,language,description,stars,forks,velocity,"
+                    "stars_delta_7d,stars_delta_30d,acceleration,trend,added_at\n"
+                    "torvalds/linux,torvalds,linux,https://github.com/torvalds/linux,C,Linux kernel source tree,150000,50000,71.4,"
+                    "500.0,2000.0,0.25,1.0,2024-01-01T00:00:00+00:00\n"
+                )
             }
         }
     }

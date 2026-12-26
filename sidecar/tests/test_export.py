@@ -304,6 +304,16 @@ class TestExportWatchlistCsv:
         # 應該只有 header，無資料行
         assert len(rows) == 0
 
+    def test_the_documented_example_has_the_exported_columns(self, client):
+        """API 說明裡的範例是手寫的：欄位改了要一起改"""
+        response = client.app.openapi()["paths"]["/api/export/watchlist.csv"]["get"]["responses"]["200"]
+        [media] = [m for m in response["content"].values() if "example" in m]
+        header, *rows = csv.reader(io.StringIO(media["example"]))
+        exported = next(csv.reader(io.StringIO(client.get("/api/export/watchlist.csv").content.decode("utf-8-sig"))))
+
+        assert header == exported
+        assert [len(row) for row in rows] == [len(exported)]
+
     def test_export_watchlist_csv_column_headers(self, client, test_db, mock_repo):
         """CSV 匯出的欄位標題正確。"""
         response = client.get("/api/export/watchlist.csv")
