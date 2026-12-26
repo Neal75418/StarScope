@@ -317,6 +317,24 @@ describe("ConfirmDialog", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
   });
 
+  it.each([
+    ["keeps ESC from leaving macOS fullscreen while processing", true, false],
+    ["leaves ESC to the system when closed", false, true],
+  ])("%s", (_what, isOpen, leftToSystem) => {
+    render(
+      <ConfirmDialog
+        isOpen={isOpen}
+        title="Test"
+        message="Test"
+        isProcessing={isOpen}
+        onConfirm={mockOnConfirm}
+        onCancel={mockOnCancel}
+      />
+    );
+
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(leftToSystem);
+  });
+
   it("calls onCancel on ESC key while focus is inside the dialog", async () => {
     const user = userEvent.setup();
     render(

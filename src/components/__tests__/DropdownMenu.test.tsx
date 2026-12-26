@@ -90,6 +90,13 @@ describe("DropdownMenu", () => {
     expect(trigger).toHaveFocus();
   });
 
+  it("leaves ESC to the system when closed", () => {
+    renderMenu();
+
+    // 回 true＝按鍵沒被擋下（見 useEscapeKey）
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
+  });
+
   it("auto-focuses first menuitem on open", async () => {
     renderMenu();
     await userEvent.click(screen.getByTestId("trigger"));

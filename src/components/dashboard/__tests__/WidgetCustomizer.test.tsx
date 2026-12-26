@@ -87,6 +87,13 @@ describe("WidgetCustomizer", () => {
     expect(screen.queryByRole("group")).not.toBeInTheDocument();
   });
 
+  it("leaves ESC to the system when closed", () => {
+    render(<WidgetCustomizer visibility={defaultVisibility} onChange={vi.fn()} />);
+
+    // 回 true＝按鍵沒被擋下（見 useEscapeKey）
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
+  });
+
   it("returns focus to its button when closed with Escape from a checkbox", () => {
     // 勾選框跟著選單拿掉：不交回的話焦點掉到 body
     render(<WidgetCustomizer visibility={defaultVisibility} onChange={vi.fn()} />);

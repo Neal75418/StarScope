@@ -47,4 +47,27 @@ describe("useEscapeKey", () => {
 
     expect(handler).not.toHaveBeenCalled();
   });
+
+  // fireEvent 回 false＝有人呼叫了 preventDefault；沒擋下的 Esc，macOS 會拿去退出全螢幕
+  it("keeps the Escape it handled from also leaving macOS fullscreen", () => {
+    renderHook(() => useEscapeKey(vi.fn()));
+
+    expect(fireEvent.keyDown(mountInputInsideGuardedBox(), { key: "Escape" })).toBe(false);
+  });
+
+  it("still keeps the Escape when there is nothing to do with it", () => {
+    renderHook(() => useEscapeKey(null));
+
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(false);
+  });
+
+  it.each([
+    ["nothing is open", false, { key: "Escape" }],
+    ["an input method is composing", true, { key: "Escape", isComposing: true }],
+    ["another key is pressed", true, { key: "a" }],
+  ])("leaves the key to the system when %s", (_when, enabled, init) => {
+    renderHook(() => useEscapeKey(vi.fn(), enabled));
+
+    expect(fireEvent.keyDown(document.body, init)).toBe(true);
+  });
 });

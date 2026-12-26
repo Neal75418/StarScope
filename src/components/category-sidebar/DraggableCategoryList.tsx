@@ -10,6 +10,7 @@ import {
   closestCenter,
   KeyboardSensor,
   PointerSensor,
+  useDndContext,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -22,6 +23,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { CategoryTreeNode } from "../../api/client";
+import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { useI18n } from "../../i18n";
 import { CategoryTreeNodeRenderer } from "./CategoryTreeNodeRenderer";
 
@@ -85,6 +87,16 @@ function SortableCategoryNode({
   );
 }
 
+/**
+ * 用滑鼠拖曳時按 Esc，dnd-kit 會取消拖曳但不擋下按鍵；取消由它做，這裡只負責擋下（為什麼要擋見 useEscapeKey）。
+ * 讀 dnd-kit 自己的狀態，不靠 onDragStart／onDragEnd 記：快速一撥就放開時，它只叫 onDragStart。
+ */
+function KeepEscapeWhileDragging() {
+  const { active } = useDndContext();
+  useEscapeKey(null, active !== null);
+  return null;
+}
+
 export function DraggableCategoryList({
   tree,
   selectedCategoryId,
@@ -114,6 +126,7 @@ export function DraggableCategoryList({
 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+      <KeepEscapeWhileDragging />
       <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
         {tree.map((node) => (
           <SortableCategoryNode

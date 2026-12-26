@@ -311,6 +311,18 @@ describe("AddRepoDialog", () => {
     expect(mockOnClose).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["keeps ESC from leaving macOS fullscreen while adding", true, false],
+    ["leaves ESC to the system when closed", false, true],
+  ])("%s", (_what, isOpen, leftToSystem) => {
+    render(
+      <AddRepoDialog isOpen={isOpen} onClose={mockOnClose} onAdd={mockOnAdd} isLoading={isOpen} />
+    );
+
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(leftToSystem);
+    expect(mockOnClose).not.toHaveBeenCalled();
+  });
+
   describe("once the watchlist read again shows the repo got added after no response", () => {
     async function sendThenSeeItAdded(typed: string, typedAfter = "") {
       const user = userEvent.setup();

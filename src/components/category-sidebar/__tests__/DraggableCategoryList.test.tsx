@@ -43,15 +43,29 @@ async function dragWithKeyboard(row: number, arrows: string[]) {
   await press(document, " ", "Space");
 }
 
-/** 按住把手，往下（負的是往上）拖 distance 像素後放開 */
-async function dragWithMouse(row: number, distance: number) {
+/** 按住把手，往下（負的是往上）拖 distance 像素，先不放開；回傳放開的動作 */
+async function grabWithMouse(row: number, distance: number) {
   const from = row * ROW_HEIGHT + 5;
   const at = (clientY: number) => ({ isPrimary: true, button: 0, clientX: 5, clientY });
   await step(() => fireEvent.pointerDown(handles()[row], at(from)));
   // 先移一小段讓拖曳開始（要移超過 8 像素），再移到定點
   await step(() => fireEvent.pointerMove(document, at(from + Math.sign(distance) * 10)));
   await step(() => fireEvent.pointerMove(document, at(from + distance)));
-  await step(() => fireEvent.pointerUp(document, at(from + distance)));
+  return () => step(() => fireEvent.pointerUp(document, at(from + distance)));
+}
+
+async function dragWithMouse(row: number, distance: number) {
+  const drop = await grabWithMouse(row, distance);
+  await drop();
+}
+
+/** 按 Esc，回傳它有沒有被擋下（沒擋下的 Esc，macOS 會拿去退出全螢幕） */
+async function escapeIsKept() {
+  let kept = false;
+  await step(() => {
+    kept = !fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+  });
+  return kept;
 }
 
 describe("DraggableCategoryList", () => {
@@ -112,5 +126,33 @@ describe("DraggableCategoryList", () => {
     await drag();
 
     expect(onReorder).not.toHaveBeenCalled();
+  });
+
+  it("cancels a mouse drag with Escape without leaving macOS fullscreen", async () => {
+    const drop = await grabWithMouse(0, ROW_HEIGHT);
+
+    expect(await escapeIsKept()).toBe(true);
+    await drop();
+
+    expect(onReorder).not.toHaveBeenCalled();
+    expect(await escapeIsKept()).toBe(false); // 取消之後沒有在拖曳，Esc 照系統的意思
+  });
+
+  it("leaves Escape to the system once a row has been dropped", async () => {
+    await dragWithMouse(0, ROW_HEIGHT);
+
+    expect(await escapeIsKept()).toBe(false);
+  });
+
+  it("leaves Escape to the system after a flick that ends before React redraws", async () => {
+    // dnd-kit 這時叫了 onDragStart，卻不會叫 onDragEnd 或 onDragCancel
+    const at = (clientY: number) => ({ isPrimary: true, button: 0, clientX: 5, clientY });
+    await step(() => {
+      fireEvent.pointerDown(handles()[0], at(5));
+      fireEvent.pointerMove(document, at(5 + ROW_HEIGHT));
+      fireEvent.pointerUp(document, at(5 + ROW_HEIGHT));
+    });
+
+    expect(await escapeIsKept()).toBe(false);
   });
 });

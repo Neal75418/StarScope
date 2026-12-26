@@ -57,7 +57,7 @@ export function AddRepoDialog({
     if (addedMeanwhile && input.trim() === submitted) onAddedMeanwhile?.();
   }, [addedMeanwhile, input, submitted, onAddedMeanwhile]);
 
-  useEscapeKey(onClose, isOpen && !isLoading);
+  useEscapeKey(isLoading ? null : onClose, isOpen);
   const overlayDismiss = useOverlayDismiss(onClose, !isLoading);
 
   if (!isOpen) return null;

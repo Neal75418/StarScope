@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { BatchActionBar } from "../BatchActionBar";
 import { translations } from "../../../i18n/translations";
@@ -379,6 +379,13 @@ describe("BatchActionBar", () => {
 
       expect(screen.queryByTestId("batch-category-picker")).not.toBeInTheDocument();
       expect(screen.getByTestId("batch-add-to-category")).toHaveFocus();
+    });
+
+    it("leaves Esc to the system when closed", () => {
+      render(<BatchActionBar {...defaultProps} />);
+
+      // 回 true＝按鍵沒被擋下（見 useEscapeKey）
+      expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
     });
 
     it("adds to the category chosen from the keyboard, closes, and returns focus to its button", async () => {

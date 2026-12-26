@@ -95,6 +95,12 @@ describe("CategoryEditModal", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("keeps ESC from leaving macOS fullscreen while submitting", () => {
+    render(<CategoryEditModal {...defaultProps} isSubmitting={true} />);
+
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(false);
+  });
+
   it("does not close when modal content is clicked", async () => {
     const onClose = vi.fn();
     render(<CategoryEditModal {...defaultProps} onClose={onClose} />);

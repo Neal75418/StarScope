@@ -59,7 +59,7 @@ export function CategoryEditModal({
     }
   };
 
-  useEscapeKey(onClose, !isSubmitting);
+  useEscapeKey(isSubmitting ? null : onClose);
   const overlayDismiss = useOverlayDismiss(onClose, !isSubmitting);
 
   // 掛到 document.body（同 ConfirmDialog、AddRepoDialog）：遮罩是 position: fixed，祖先只要帶著 transform

@@ -39,7 +39,7 @@ export function ConfirmDialog({
   const descId = useId();
   const focusTrapRef = useFocusTrap(isOpen);
 
-  useEscapeKey(onCancel, isOpen && !isProcessing);
+  useEscapeKey(isProcessing ? null : onCancel, isOpen);
   const overlayDismiss = useOverlayDismiss(onCancel, !isProcessing);
 
   if (!isOpen) return null;
