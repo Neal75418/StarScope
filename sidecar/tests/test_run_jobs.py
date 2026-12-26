@@ -66,13 +66,24 @@ def _run(m, online=True, sync_result=None, backup_result=None):
 
 
 class TestRunOnce:
-    def test_offline_skips_everything_without_touching_services(self):
+    def test_offline_collects_nothing(self):
         """離線時不該對 94 個 repo 各失敗一次——預檢退出，下一小時重試。"""
         order: list = []
         m = _mocks(order)
         assert _run(m, online=False) == "offline-skip"
         assert order == []
         m["close_gh"].assert_not_called()  # 沒建立過就沒東西可關
+
+    @pytest.mark.parametrize("backed_up, outcome", [
+        (None, "offline-skip"),
+        (True, "offline-skip"),
+        (False, "degraded (backup failed; offline-skip)"),
+    ])
+    def test_offline_still_catches_up_the_backup(self, backed_up, outcome):
+        """備份是本機的事，不用網路：離線時也補跑，補不起來要寫進心跳"""
+        order: list = []
+        assert _run(_mocks(order), online=False, backup_result=backed_up) == outcome
+        assert order == []
 
     def test_jobs_run_in_the_startup_order(self):
         """star 同步先於抓取：抓取跑的是當下的追蹤清單，反過來會漏掉剛同步進來的。"""

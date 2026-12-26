@@ -13,8 +13,8 @@ core_rate_limited_until）。
 fetch_all_lock 只擋行程內同時，跨行程極端同時的最壞情況是重複抓一輪相同的
 值，寫入冪等。
 
-離線時在預檢就退出（exit 0）：不讓每個 repo 各失敗一次，
-下一個小時 launchd 自然重試——節奏本身就是重試機制。
+離線時不收集（exit 0）：不讓每個 repo 各失敗一次，下一個小時 launchd 自然重試——節奏本身就是重試機制。
+備份不用網路，離線時照樣補跑。
 
 日誌：INFO 以上只寫 stdout（setup_logging 不帶 log_dir），不寫 App 的 starscope.log——兩個行程各自輪替同一個檔會
 互相干擾。launchd 把 stdout 與 stderr 都寫進 ~/.starscope/jobs.log（見 scripts/launchd/ 的 plist），這個檔沒有輪替：
@@ -59,7 +59,7 @@ async def run_once() -> str:
     init_db()
 
     if not _online():
-        return "offline-skip"
+        return _with_problem("offline-skip", "backup failed") if _backup_if_stale() is False else "offline-skip"
 
     from services.collection import run_collection_cycle
     from services.github import close_github_service
