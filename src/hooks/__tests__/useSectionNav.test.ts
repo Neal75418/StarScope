@@ -14,6 +14,8 @@ const PAGE_TOP = 200;
 let heights: Record<string, number>;
 let viewport: number;
 let scrollY: number;
+/** 頁面進場的動畫（App.css 的 page-enter）把整頁往下移了多少：不是捲動。頁高多半跟著變，這裡只模擬沒有變的那幾格 */
+let shift: number;
 let onResize: () => void;
 let disconnect: ReturnType<typeof vi.fn<() => void>>;
 /** scrollIntoView 被要求捲去哪一區，與最後一次的 behavior。instant 當下就到，其他的動畫還沒走 */
@@ -59,12 +61,13 @@ beforeEach(() => {
   heights = { a: 500, b: 120, c: 700, d: 150, e: 100 };
   viewport = 600;
   scrollY = 0;
+  shift = 0;
   requested = [];
   disconnect = vi.fn();
   for (const id of IDS) {
     const el = document.createElement("div");
     el.id = id;
-    el.getBoundingClientRect = () => ({ top: docTop(id) - scrollY }) as DOMRect;
+    el.getBoundingClientRect = () => ({ top: docTop(id) - scrollY + shift }) as DOMRect;
     el.scrollIntoView = (options) => {
       requested.push(id);
       behavior = typeof options === "object" ? options.behavior : undefined;
@@ -163,6 +166,127 @@ describe("useSectionNav", () => {
     expect(nav.active()).toBe(id);
   });
 
+  /** 讓 d 捲到定位之後，再捲 px 就到底：到了底照捲動位置會算成 e */
+  function leaveBelowD(px: number) {
+    heights.e = viewport - HEADER - heights.d + px;
+  }
+
+  it.each([4, 8])(
+    "highlights the picked item when the scroll stops %ipx past it at the bottom of the page",
+    (past) => {
+      // 頁面進場的動畫（App.css 的 page-enter，從下面 8px 移上來）還沒跑完就點：捲動照當時的位置算，停下來時差幾 px
+      leaveBelowD(past);
+      const nav = renderNav();
+      nav.pick("d");
+      scrollTo(landing("d") + past);
+      settle();
+
+      expect(nav.active()).toBe("d");
+    }
+  );
+
+  it("follows the scroll when it stops further away than the entrance animation moves the page", () => {
+    leaveBelowD(11);
+    const nav = renderNav();
+    nav.pick("d");
+    scrollTo(landing("d") + 11);
+    settle();
+
+    expect(nav.active()).toBe("e");
+  });
+
+  it("keeps going to the picked item when the entrance animation moves the page after it got there", () => {
+    // 區塊晚載入、重新對準之後動畫還沒跑完：WebKit 在動畫最後一格會先彈回幾 px
+    const nav = renderNav();
+    nav.pick("c");
+    heights.a += 300;
+    act(() => onResize());
+    shift = 8;
+    scrollTo(scrollY);
+    shift = 0;
+    expect(nav.active()).toBe("c");
+
+    heights.a += 300;
+    act(() => onResize());
+
+    expect(scrollY).toBe(docTop("c") - HEADER);
+    expect(nav.active()).toBe("c");
+  });
+
+  it("keeps the picked item when Tab is pressed after the entrance animation has moved the page", () => {
+    // 動畫途中對準的，停的位置跟動畫跑完後差幾 px；按 Tab 之後版面再變，不能當成使用者捲走了
+    leaveBelowD(4);
+    const nav = renderNav();
+    nav.pick("d");
+    shift = 8;
+    heights.a += 300;
+    act(() => onResize());
+    shift = 0;
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" })));
+
+    heights.e += 4;
+    act(() => onResize());
+    settle();
+
+    expect(nav.active()).toBe("d");
+  });
+
+  it("keeps the picked item when the browser makes up for a section that loads after Tab was pressed", () => {
+    // 動畫途中對準的，動畫跑完差幾 px；上面的區塊載入時瀏覽器補捲，scroll 事件比 ResizeObserver 先到
+    leaveBelowD(4);
+    const nav = renderNav();
+    nav.pick("d");
+    shift = 8;
+    heights.a += 300;
+    act(() => onResize());
+    shift = 0;
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" })));
+
+    heights.a += 300;
+    scrollTo(scrollY + 300);
+    act(() => onResize());
+    settle();
+
+    expect(nav.active()).toBe("d");
+  });
+
+  it("follows the scroll when the scroll bar is dragged slowly", () => {
+    // 拖捲軸沒有滾輪或按鍵事件，每次只捲一點點：從停下來的地方算起，不是跟上一次比
+    const nav = renderNav();
+    nav.pick("d");
+    finishScrolling();
+
+    for (let i = 0; i < 60; i += 1) scrollTo(scrollY - 5);
+
+    expect(nav.active()).toBe("c");
+  });
+
+  it("follows the wheel over the last few pixels of the page", () => {
+    leaveBelowD(4);
+    const nav = renderNav();
+    nav.pick("d");
+    finishScrolling();
+    expect(nav.active()).toBe("d");
+
+    act(() => void window.dispatchEvent(new Event("wheel")));
+    scrollTo(maxScroll());
+
+    expect(nav.active()).toBe("e");
+  });
+
+  it("follows the wheel even when a section loads above at the same time", () => {
+    // 頁高變了、瀏覽器補捲 300；使用者同時往上捲了 20
+    const nav = renderNav();
+    nav.pick("d");
+    finishScrolling();
+    act(() => void window.dispatchEvent(new Event("wheel")));
+
+    heights.a += 300;
+    scrollTo(scrollY + 300 - 20);
+
+    expect(nav.active()).toBe("e");
+  });
+
   it("follows the scroll again after the user scrolls away from the picked item", () => {
     const nav = renderNav();
     nav.pick("c");
@@ -201,7 +325,7 @@ describe("useSectionNav", () => {
     expect(nav.active()).toBe("d");
     expect(requested).toEqual(["d"]);
 
-    scrollTo(scrollY - 5);
+    scrollTo(scrollY - 11);
     expect(nav.active()).toBe("e");
   });
 

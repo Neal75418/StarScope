@@ -18,6 +18,12 @@ const SETTLE_FRAMES = 5;
 const TOLERANCE_PX = 2;
 
 /**
+ * 差這麼多以內，可能是頁面進場的動畫（App.css 的 page-enter，從下面 8px 移上來）移的，不是使用者捲的。動畫還沒跑完就點選的話，
+ * 捲動照當時的位置算，停下來時會差幾 px；捲到之後那一區也還會自己移。只認 TOLERANCE_PX 的話會當成使用者捲走了
+ */
+const ENTRANCE_TOLERANCE_PX = 8 + TOLERANCE_PX;
+
+/**
  * 會捲動頁面的鍵：按下去就當成使用者自己捲（見 onUserScroll）。焦點在按鈕或欄位上時頁面不一定真的捲：
  * 停下來時點選的那一區在定位的話，反白會改回那一項
  */
@@ -66,7 +72,7 @@ function restOf(el: Element): Rest {
   };
 }
 
-const isSame = (a: number, b: number) => Math.abs(a - b) <= TOLERANCE_PX;
+const isSame = (a: number, b: number, tolerance = TOLERANCE_PX) => Math.abs(a - b) <= tolerance;
 
 /** 點選的那一項 */
 interface Picked {
@@ -80,7 +86,7 @@ interface Picked {
 /** 已經捲到定位：上緣到了該到的高度，或下面沒得捲了 */
 function hasArrived(el: Element): boolean {
   const toGo = Math.min(el.getBoundingClientRect().top - landingTop(el), scrollLeft());
-  return Math.abs(toGo) <= TOLERANCE_PX;
+  return Math.abs(toGo) <= ENTRANCE_TOLERANCE_PX;
 }
 
 /**
@@ -114,7 +120,9 @@ export function useSectionNav(ids: readonly string[]) {
     // 現在就量，之後沒有再捲的話停的就是這裡。等完才量的話，剛載入的區塊可能已經把它推走、onLayout 還沒跑，
     // 會被當成使用者捲走了
     const now = restOf(el);
-    const inPlace = item.rest ? isSame(now.top, item.rest.top) : hasArrived(el);
+    const inPlace = item.rest
+      ? isSame(now.top, item.rest.top, ENTRANCE_TOLERANCE_PX)
+      : hasArrived(el);
     const onSettled = () => {
       // 停在別的地方：途中被使用者捲走了，或到了之後被推走了
       if (!inPlace) return followScroll();
@@ -147,7 +155,11 @@ export function useSectionNav(ids: readonly string[]) {
       const el = document.getElementById(item.id);
       if (!el) return followScroll();
       const now = restOf(el);
-      if (isSame(now.top, item.rest.top)) return;
+      // 停下來之後使用者動過頁面的話，頁尾附近的最後幾 px 也要跟著他走。頁高變了不算：多半是區塊載入、
+      // 瀏覽器自己補捲，也可能是進場動畫還沒跑完時量的
+      const byUser = item.touched && isSame(now.pageHeight, item.rest.pageHeight);
+      const tolerance = byUser ? TOLERANCE_PX : ENTRANCE_TOLERANCE_PX;
+      if (isSame(now.top, item.rest.top, tolerance)) return;
       // 內容變高變矮時瀏覽器自己也會捲（補捲、或夾在頁尾），可能比 onLayout 先到：那不是使用者捲的
       if (!item.touched && !isSame(now.pageHeight, item.rest.pageHeight)) aimAgain(item, el);
       else followScroll();
