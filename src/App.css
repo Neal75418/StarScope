@@ -1828,7 +1828,7 @@ main
   color: var(--fg-default);
 }
 
-/* 照名次、不照第幾列：展開的詳細資料自己佔一列，「僅顯示突破」時第一列也不一定是第 1 名 */
+/* 照名次、不照第幾列：展開的詳細資料自己佔一列，「僅顯示有訊號」時第一列也不一定是第 1 名 */
 .rank-badge.rank-1 {
   background-color: var(--warning-subtle);
   color: var(--warning-fg);

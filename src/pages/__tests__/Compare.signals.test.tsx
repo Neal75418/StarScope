@@ -1,5 +1,5 @@
 /**
- * 比較頁接真的 useTrendEarlySignals：什麼時候去讀突破訊號。
+ * 比較頁接真的 useTrendEarlySignals：什麼時候去讀訊號。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -141,7 +141,7 @@ function renderCompare() {
   );
 }
 
-describe("Compare breakout signals", () => {
+describe("Compare signals", () => {
   beforeEach(() => {
     vi.mocked(getComparisonChart).mockReset().mockResolvedValue(chart);
     vi.mocked(getRepoSignalsBatch).mockReset().mockResolvedValue({});
@@ -149,7 +149,7 @@ describe("Compare breakout signals", () => {
   });
 
   it("does not read the signals while only one repo is selected, and reads them once a second one is", async () => {
-    // 只選一個時沒有指標表，突破徽章沒有地方顯示：讀了也用不到
+    // 只選一個時沒有指標表，訊號徽章沒有地方顯示：讀了也用不到
     renderCompare();
     expect(await screen.findByText(t.compare.minRepos)).toBeInTheDocument();
     // 查詢在訂閱時送出：等排好的工作都跑過一輪再看

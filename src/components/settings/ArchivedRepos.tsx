@@ -39,6 +39,19 @@ const PURGE_KEY = ["archivedRepos", "purge"] as const;
 
 const archivedItemRef = focusRescueRef();
 
+/** 逾時只是不確定有沒有做完：用警告色、role=status，不用紅色的 alert */
+function ActionFailure({ error, message }: { error: unknown; message: string }) {
+  const warning = failureTone(error) === "warning";
+  return (
+    <p
+      className={warning ? "settings-error warning" : "settings-error"}
+      role={warning ? "status" : "alert"}
+    >
+      {message}
+    </p>
+  );
+}
+
 export function ArchivedRepos() {
   const { t } = useI18n();
   const copy = t.settings.archived;
@@ -112,22 +125,11 @@ export function ArchivedRepos() {
     if (purgeDone) resetPurge();
   }, [purgeDone, resetPurge]);
   // 寫入在 sidecar 連不上時會立刻失敗（lib/react-query.ts 的 mutations.networkMode）：
-  // 一定要說出來，否則使用者只看到按鈕轉一下又恢復。兩個動作都有錯時說重新追蹤的；
+  // 一定要說出來，否則使用者只看到按鈕轉一下又恢復。一個還在跑時可以開始另一個，兩個都失敗時各說各的；
   // 後端的原始訊息是英文內部用語，不直接給使用者看
-  const actionError =
-    restar.error != null
-      ? restar.error
-      : purge.error != null && !isGoneLocally(purge.error)
-        ? purge.error
-        : null;
-  const actionMessage =
-    actionError === null
-      ? null
-      : actionError === restar.error
-        ? describeRestarFailure(actionError)
-        : describeDeleteFailure(actionError);
-  // 逾時只是不確定有沒有做完：用警告色、role=status，不用紅色的 alert
-  const actionTone = actionError === null ? null : failureTone(actionError);
+  const restarFailure = restar.error === null ? null : describeRestarFailure(restar.error);
+  const purgeFailure =
+    purge.error === null || isGoneLocally(purge.error) ? null : describeDeleteFailure(purge.error);
   function describeDeleteFailure(err: unknown): string {
     // 刪除只在那一列又回到追蹤清單時回 400（在 GitHub 上重新 star、背景同步把它復原了）：重試永遠不會好
     if (err instanceof ApiError && err.status === 400) return copy.deleteFailed.backOnWatchlist;
@@ -167,14 +169,8 @@ export function ArchivedRepos() {
         </div>
       </div>
 
-      {actionMessage != null && (
-        <p
-          className={actionTone === "warning" ? "settings-error warning" : "settings-error"}
-          role={actionTone === "warning" ? "status" : "alert"}
-        >
-          {actionMessage}
-        </p>
-      )}
+      {restarFailure !== null && <ActionFailure error={restar.error} message={restarFailure} />}
+      {purgeFailure !== null && <ActionFailure error={purge.error} message={purgeFailure} />}
 
       {/* 重讀失敗時清單還留在畫面上（上一次讀到的），所以錯誤另外說，不取代清單。清單不是空的（只可能是讀到的）
           才說沒有更新成功；上次是空的話空的說明也收起來了，畫面上什麼都沒有，照樣說讀不到 */}

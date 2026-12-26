@@ -97,7 +97,7 @@ export function Compare() {
   const skippedArchivedCount = data?.skipped_archived?.length ?? 0;
 
   const canCompare = selectedIds.length >= 2;
-  // 突破訊號只畫在指標表裡，選不到兩個時沒有指標表：不讀，讀不到時也不必說
+  // 訊號只畫在指標表裡，選不到兩個時沒有指標表：不讀，讀不到時也不必說
   const { signalsByRepoId, load: signalsLoad } = useTrendEarlySignals(
     canCompare ? selectedIds : NO_REPO_IDS
   );
@@ -449,7 +449,7 @@ export function Compare() {
       {canCompare && data && data.repos.length > 0 && (
         <FadeIn delay={0.25}>
           <DiffSummaryPanel repos={data.repos} />
-          {/* 突破訊號讀不到時徽章直接不出現，跟「沒有突破」分不出來：另外說 */}
+          {/* 訊號讀不到時徽章直接不出現，跟「沒有訊號」分不出來：另外說 */}
           {signalsLoad.failed && (
             <LoadError
               testId="compare-signals-load-error"

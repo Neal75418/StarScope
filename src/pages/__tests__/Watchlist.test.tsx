@@ -809,7 +809,11 @@ describe("Watchlist", () => {
     const keys = within(screen.getByRole("toolbar", { name: "Sort:" })).getAllByRole("button");
     const marked = keys.filter((key) => key.matches(":disabled") || key.title !== "");
     expect(marked.map((key) => [key.textContent, key.matches(":disabled"), key.title])).toEqual([
-      ["Accel", true, "Not enough history yet to sort by this"],
+      [
+        "Accel",
+        true,
+        "No repository has a value to sort by here yet, usually because there isn't enough history",
+      ],
     ]);
   });
 

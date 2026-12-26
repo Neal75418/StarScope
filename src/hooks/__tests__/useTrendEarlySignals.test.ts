@@ -95,7 +95,7 @@ describe("useTrendEarlySignals", () => {
   });
 
   it("reports that the signals could not be read instead of returning no breakouts", async () => {
-    // 讀不到時 reposWithBreakouts 是空的，跟「沒有突破」一樣：呼叫端要靠 load 分得出來
+    // 讀不到時 reposWithBreakouts 是空的，跟「沒有訊號」一樣：呼叫端要靠 load 分得出來
     const { getRepoSignalsBatch } = await import("../../api/client");
     vi.mocked(getRepoSignalsBatch).mockRejectedValueOnce(new Error("boom"));
     const { result } = renderHook(() => useTrendEarlySignals([1, 2, 3]), {
@@ -147,9 +147,9 @@ describe("useTrendEarlySignals", () => {
 
     await waitFor(() => expect(result.current.load.ready).toBe(true));
 
-    // repo 1 有未 acknowledged 的訊號 → 算突破
+    // repo 1 有未 acknowledged 的訊號 → 算有訊號
     expect(result.current.reposWithBreakouts.has(1)).toBe(true);
-    // repo 2 只有 acknowledged 過的訊號 → 不算突破
+    // repo 2 只有 acknowledged 過的訊號 → 不算有訊號
     expect(result.current.reposWithBreakouts.has(2)).toBe(false);
     // repo 3 沒有訊號
     expect(result.current.reposWithBreakouts.has(3)).toBe(false);

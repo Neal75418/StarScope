@@ -1,5 +1,5 @@
 /**
- * 趨勢匯出下拉選單（JSON／CSV）：照目前的排序、語言與最低星數，不含「僅顯示突破」。
+ * 趨勢匯出下拉選單（JSON／CSV）：照目前的排序、語言與最低星數，不含「僅顯示有訊號」。
  *
  * 不用 `<a href download>` 的理由見 watchlist/ExportDropdown；存檔流程在 utils/saveFile。
  */

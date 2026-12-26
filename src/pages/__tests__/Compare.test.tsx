@@ -88,7 +88,7 @@ vi.mock("../../contexts/NavigationContext", () => ({
 }));
 
 vi.mock("../../i18n", async () => {
-  // 突破訊號說明直接取真的 en 文案：手抄一份的話，改了真的文案這裡不會跟著紅
+  // 訊號與沒有線的說明直接取真的 en 文案：手抄一份的話，改了真的文案這裡不會跟著紅
   const real = (
     await vi.importActual<typeof import("../../i18n/translations")>("../../i18n/translations")
   ).translations.en.compare;
@@ -119,8 +119,7 @@ vi.mock("../../i18n", async () => {
           maxRepos: "Maximum 5 repos",
           normalize: "Normalize (%)",
           coverageNote: "Only {days} days of snapshots so far — longer ranges show the same chart",
-          zeroBaseNote:
-            "{repos} started at 0, so a percentage change cannot be computed — no line is drawn",
+          zeroBaseNote: real.zeroBaseNote,
           logScale: "Log Scale",
           growthRate: "Growth Rate",
           share: "Share",
@@ -185,7 +184,7 @@ vi.mock("../../i18n", async () => {
         },
         trends: {
           breakouts: {
-            filter: "Breakouts Only",
+            filter: "Signals Only",
             more: "+{count} more",
             types: {},
           },
@@ -566,15 +565,15 @@ describe("Compare", () => {
     [
       "could not be read",
       { ready: false, failed: true },
-      "Couldn't load breakout signals, so the signal labels next to repository names may be missing.",
+      "Couldn't load signals, so the signal labels next to repository names may be missing.",
     ],
     [
       "were not updated",
       { ready: true, failed: true },
-      "Couldn't update breakout signals. Showing what was loaded earlier.",
+      "Couldn't update signals. Showing what was loaded earlier.",
     ],
   ] as const)(
-    "says the breakout signals %s above the metrics, and retries them, instead of silently dropping the badges",
+    "says the signals %s above the metrics, and retries them, instead of silently dropping the badges",
     async (_what, state, message) => {
       const user = userEvent.setup();
       const retry = vi.fn();
@@ -592,7 +591,7 @@ describe("Compare", () => {
     }
   );
 
-  it("shows Retrying… on the breakout notice while the signals are read again", () => {
+  it("shows Retrying… on the signals notice while the signals are read again", () => {
     try {
       renderWithComparison([1, 2], {
         ready: false,
@@ -618,7 +617,7 @@ describe("Compare", () => {
     ],
     // 只選一個時沒有指標表、也沒有徽章可缺
     ["when only one repository is picked", [1], { ready: false, failed: true, inProgress: false }],
-  ] as const)("does not say anything about breakout signals %s", (_when, selected, state) => {
+  ] as const)("does not say anything about signals %s", (_when, selected, state) => {
     try {
       renderWithComparison([...selected], { ...state, retry: vi.fn() });
       expect(screen.queryByTestId("compare-signals-load-error")).not.toBeInTheDocument();
@@ -914,7 +913,10 @@ describe("Compare — 算不出百分比時說明原因", () => {
     render(<Compare />);
     await user.click(screen.getByText("Issues"));
 
-    expect(screen.getByText(/deepseek-ai\/deepseek-harness started at 0/)).toBeInTheDocument();
+    // 期初是 0，或這段期間只有回填的列（沒有 fork 與 issue 數）：前端看到的都是整條空值，兩種都說
+    expect(
+      screen.getByText(/deepseek-ai\/deepseek-harness started at 0 or had no data in this range/)
+    ).toBeInTheDocument();
   });
 
   it("關掉正規化就不提示——那句話只在算百分比時成立", async () => {

@@ -56,7 +56,7 @@ describe("TrendRow", () => {
   });
 
   it("colours the badge by rank, only for the top three", () => {
-    // 不照第幾列：展開的詳細資料自己佔一列，「僅顯示突破」時第一列也不一定是第 1 名
+    // 不照第幾列：展開的詳細資料自己佔一列，「僅顯示有訊號」時第一列也不一定是第 1 名
     const classOf = (rank: number) => {
       const { container, unmount } = renderInTable(
         <TrendRow repo={makeTrending({ rank })} isExpanded={false} onToggleExpand={vi.fn()} />

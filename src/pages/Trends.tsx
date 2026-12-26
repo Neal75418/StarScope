@@ -25,7 +25,7 @@ import { LoadError } from "../components/LoadError";
 import { useTrendEarlySignals } from "../hooks/useTrendEarlySignals";
 import { focusRescueRef } from "../lib/focusRescue";
 
-// 關掉「僅顯示突破」時這份排行已經沒有突破，按鈕跟著拿掉：焦點移到頁首標題
+// 關掉「僅顯示有訊號」時這份排行已經沒有訊號，按鈕跟著拿掉：焦點移到頁首標題
 const breakoutFilterRescueRef = focusRescueRef({ to: ["page"] });
 
 const SORT_KEYS: SortOption[] = [
@@ -337,7 +337,7 @@ export function Trends() {
             ))}
           </select>
 
-          {/* 開著篩選時一直留著：換了清單之後那批訊號讀不到的話，突破清單是空的，鈕跟著消失就關不掉、表格停在空的 */}
+          {/* 開著篩選時一直留著：換了清單之後那批訊號讀不到的話，有訊號的清單是空的，鈕跟著消失就關不掉、表格停在空的 */}
           {(reposWithBreakouts.size > 0 || showBreakoutsOnly) && (
             <button
               ref={breakoutFilterRescueRef}
@@ -346,7 +346,7 @@ export function Trends() {
               data-testid="trends-breakouts-filter"
               aria-pressed={showBreakoutsOnly}
             >
-              {/* 數量只在讀到了才說：還在讀或讀不到時是「還不知道」，寫成 (0) 看起來像沒有突破 */}
+              {/* 數量只在讀到了才說：還在讀或讀不到時是「還不知道」，寫成 (0) 看起來像沒有訊號 */}
               {t.trends.breakouts.filter}
               {signalsLoad.ready && ` (${reposWithBreakouts.size})`}
             </button>
@@ -434,7 +434,7 @@ export function Trends() {
               isRetrying={load.inProgress}
             />
           )}
-          {/* 突破訊號讀不到時徽章與「僅顯示突破」直接不出現，跟「沒有突破」分不出來：另外說 */}
+          {/* 訊號讀不到時徽章與「僅顯示有訊號」直接不出現，跟「沒有訊號」分不出來：另外說 */}
           {signalsLoad.failed && (
             <LoadError
               testId="trends-breakouts-load-error"
@@ -445,7 +445,7 @@ export function Trends() {
               isRetrying={signalsLoad.inProgress}
             />
           )}
-          {/* 開著「僅顯示突破」、這批的訊號還在讀：還不知道哪些在突破，畫骨架，不說「沒有結果」 */}
+          {/* 開著「僅顯示有訊號」、這批的訊號還在讀：還不知道哪些有訊號，畫骨架，不說「沒有結果」 */}
           {showBreakoutsOnly && trends.length > 0 && !signalsLoad.ready && !signalsLoad.failed ? (
             <TrendsSkeleton viewMode={viewMode} t={t} />
           ) : displayedTrends.length === 0 ? (
@@ -467,9 +467,9 @@ export function Trends() {
                   </button>
                 </>
               ) : showBreakoutsOnly && trends.length > 0 ? (
-                // 是「僅顯示突破」篩掉的：出口是關掉這個篩選。只說「這份排行上」沒有：排行只取前 50 筆、
-                // 又可能被語言或最低星數篩過，篩掉的那些可能有突破，有篩選時也提放寬。
-                // 訊號讀不到時還不知道有沒有突破，只說怎麼看到整份排行（讀不到另外在上面說）
+                // 是「僅顯示有訊號」篩掉的：出口是關掉這個篩選。只說「這份排行上」沒有：排行只取前 50 筆、
+                // 又可能被語言或最低星數篩過，篩掉的那些可能有訊號，有篩選時也提放寬。
+                // 讀不到時還不知道有沒有訊號，只說怎麼看到整份排行（讀不到另外在上面說）
                 <p data-testid="trends-breakouts-empty">
                   {!signalsLoad.ready
                     ? t.trends.breakouts.emptyUnknown

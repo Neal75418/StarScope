@@ -159,10 +159,6 @@ export function ImportSection() {
         </div>
       </div>
 
-      <div className="import-divider" aria-hidden="true">
-        <span>{t.settings.import.or}</span>
-      </div>
-
       <div className="import-form">
         <div className="import-method">
           <label htmlFor="import-file-input" className="import-label">

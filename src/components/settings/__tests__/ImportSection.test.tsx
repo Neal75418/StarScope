@@ -39,6 +39,13 @@ describe("ImportSection", () => {
     importState.isImporting = false;
   });
 
+  it("puts one 'or' between uploading a file and pasting text", () => {
+    const { container } = render(<ImportSection />);
+    const { uploadFile, pasteText, or } = t.settings.import;
+    const order = [...container.querySelectorAll(".import-label, .import-divider")];
+    expect(order.map((el) => el.textContent)).toEqual([uploadFile, or, pasteText]);
+  });
+
   it("marks Start Import unavailable without disabling it while importing", () => {
     importState.parsedRepos = [repo("owner/one", "pending")];
     importState.isImporting = true;

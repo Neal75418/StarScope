@@ -440,6 +440,44 @@ describe("ArchivedRepos", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 
+  it.each([
+    ["the restore fails first", ["restore", "delete"]],
+    ["the delete fails first", ["delete", "restore"]],
+  ] as const)("says both when a restore and a delete both fail (%s)", async (_order, order) => {
+    // 一個還在跑時可以開始另一個。兩個都沒做成卻只說一個的話，另一個就沒人知道
+    vi.mocked(client.getArchivedRepos).mockResolvedValue({
+      repos: [ROW, { ...ROW, id: 8, name: "two", full_name: "a/two" }],
+      total: 2,
+    });
+    const fail: Record<"restore" | "delete", (reason: Error) => void> = {
+      restore: () => {},
+      delete: () => {},
+    };
+    vi.mocked(client.restarRepo).mockReturnValue(
+      new Promise((_, reject) => (fail.restore = reject))
+    );
+    vi.mocked(client.deleteArchivedRepo).mockReturnValue(
+      new Promise((_, reject) => (fail.delete = reject))
+    );
+    renderWithClient(<ArchivedRepos />);
+    fireEvent.click(await screen.findByTestId("archived-restar-7"));
+    fireEvent.click(screen.getByTestId("archived-delete-8"));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /永久刪除|Delete permanently/i }));
+    await waitFor(() => expect(client.deleteArchivedRepo).toHaveBeenCalledWith(8));
+
+    // 重新追蹤等不到回應（不確定），刪除連不上（沒做成）：各說各的，顏色也各自的
+    const reason = {
+      restore: new ApiError(0, API_ERROR_MESSAGES.TIMED_OUT),
+      delete: new Error("Network error: Load failed"),
+    };
+    for (const action of order) await act(async () => fail[action](reason[action]));
+
+    const { restarFailed, deleteFailed } = translations.en.settings.archived;
+    expect(await screen.findByRole("status")).toHaveTextContent(restarFailed.timedOut);
+    expect(await screen.findByRole("alert")).toHaveTextContent(deleteFailed.notDone);
+  });
+
   describe("when the other action has just finished but the screen has not caught up", () => {
     // React Query 以 setTimeout(0) 才通知畫面：這時渲染出來的 isPending 還是 true，要看 mutation cache 才知道它已經結束。
     // cache 在 dispatch 時同步通知 listener：await 回來時畫面還沒收到通知

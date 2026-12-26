@@ -1,6 +1,6 @@
 /**
- * 趨勢頁上按了會被拿掉的東西（展開列的 ×、「僅顯示突破」、開著的匯出選單）或焦點所在的展開列不見之後，鍵盤焦點移到哪裡。
- * 頁面、useTrends、表格、展開列與星數圖表用真的；趨勢、圖表與回填狀態的 API 換成假的，突破訊號由測試決定。
+ * 趨勢頁上按了會被拿掉的東西（展開列的 ×、「僅顯示有訊號」、開著的匯出選單）或焦點所在的展開列不見之後，鍵盤焦點移到哪裡。
+ * 頁面、useTrends、表格、展開列與星數圖表用真的；趨勢、圖表與回填狀態的 API 換成假的，訊號由測試決定。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -40,7 +40,7 @@ vi.mock("../../contexts/NavigationContext", () => ({
   }),
 }));
 
-/** 哪些 repo 在突破：測試中途換掉時頁面跟著重新 render */
+/** 哪些 repo 有訊號：測試中途換掉時頁面跟著重新 render */
 const breakouts = vi.hoisted(() => {
   let ids = new Set<number>();
   const listeners = new Set<() => void>();
@@ -208,9 +208,9 @@ describe("Trends focus after the expanded row goes away", () => {
   });
 });
 
-describe("Trends focus after the breakouts filter goes away", () => {
-  it("moves to the page title when the filter is turned off and nothing is breaking out", async () => {
-    // 開著時一直留著，關掉時這份排行已經沒有突破：按鈕跟著拿掉
+describe("Trends focus after the signals filter goes away", () => {
+  it("moves to the page title when the filter is turned off and no signal is left", async () => {
+    // 開著時一直留著，關掉時這份排行已經沒有訊號：按鈕跟著拿掉
     breakouts.set([1]);
     const user = userEvent.setup();
     renderTrends([1, 2]);
