@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+---
+
+## [1.2.1] — 2026-12-28
+
 ### 修復
 
 - **展開卡片上的 HN 徽章，討論永遠讀不到** — 點卡片上的 HN 徽章想看相關討論，展開後只會顯示「討論載入失敗」，按重試也一樣。現在會列出這個專案在 Hacker News 上的討論
@@ -573,7 +577,8 @@
 
 ---
 
-[Unreleased]: https://github.com/Neal75418/StarScope/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/Neal75418/StarScope/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/Neal75418/StarScope/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Neal75418/StarScope/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/Neal75418/StarScope/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Neal75418/StarScope/compare/v1.0.0...v1.1.0
