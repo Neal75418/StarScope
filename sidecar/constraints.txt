@@ -12,7 +12,7 @@ altgraph==0.17.5
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
-APScheduler==3.11.3
+APScheduler==3.11.4
 ast_serialize==0.13.1
 certifi==2026.11.20
 click==8.5.1
